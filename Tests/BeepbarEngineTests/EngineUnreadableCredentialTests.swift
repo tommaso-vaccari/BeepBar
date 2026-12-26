@@ -170,4 +170,36 @@ struct EngineUnreadableCredentialTests {
         #expect(next.snapshot().root.state != .authorized)
         #expect(next.snapshot().root.confirmation != nil)
     }
+
+    /// The token is still stored: another university would be sent it at the next read (#823).
+    @Test func theUniversityStaysWhileTheCredentialCannotBeRead() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        install.fakes.credentials.failLoads(with: .write)
+        let (engine, recorder) = await start(install)
+
+        #expect(engine.submit(.updateSettings([.moodleSite("unipd-stem")])) == .state)
+        #expect(engine.submit(.updateSettings([.moodleSite(nil)])) == .ok, "the same university is no change")
+        await barrier(engine, recorder)
+        #expect(MoodleSite.site(id: engine.snapshot().settings.moodleSite).id == MoodleSite.site(id: nil).id)
+    }
+
+    @Test func signingOutIsTheWayOutOfAnUnreadableCredential() async throws {
+        let install = try await Install.make(owned: false)
+        defer { install.remove() }
+        // A launch that read the token has recorded it as the one the folder binds to by itself.
+        _ = await start(install)
+        #expect(legacy(install)?.fingerprint != nil)
+        install.fakes.credentials.failLoads(with: .write)
+        let (engine, recorder) = await start(install)
+
+        #expect(engine.submit(.signOut) == .ok)
+        await engines.until(engine, recorder) { !$0.account.credentialUnreadable }
+        #expect(install.fakes.credentials.stored == nil)
+        #expect(engine.snapshot().sync.phase == .loginRequired)
+        #expect(legacy(install) != nil && legacy(install)?.fingerprint == nil)
+        #expect(engine.submit(.updateSettings([.moodleSite("unipd-stem")])) == .ok)
+        await barrier(engine, recorder)
+        #expect(engine.snapshot().settings.moodleSite == "unipd-stem")
+    }
 }

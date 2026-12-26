@@ -63,7 +63,7 @@ internal sealed partial class CourseView
     internal void Preview(CourseFileRow file)
     {
         if (_preview is not null || file.IsAway || _shown is not { } page) return;
-        _preview = new QuickLook(this, _session, file, page.Cover.ShortName, _scale, _text);
+        _preview = new QuickLook(this, _session, file, page.Cover.ShortName, page.Cover.Hue, _scale, _text);
         _preview.Closed += last =>
         {
             _preview = null;

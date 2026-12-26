@@ -216,7 +216,7 @@ internal sealed partial class LectureView : UserControl
     private void Preview(CourseFileRow file)
     {
         if (_preview is not null || _shown is not { } page) return;
-        _preview = new QuickLook(this, _session, file, page.Course, 1, _text);
+        _preview = new QuickLook(this, _session, file, page.Course, page.Hue, 1, _text);
         _preview.Closed += last =>
         {
             _preview = null;

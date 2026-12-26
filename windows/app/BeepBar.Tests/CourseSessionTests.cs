@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using BeepBar.App;
 using BeepBar.Core.Interop;
+using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.Tests;
 
@@ -68,6 +69,16 @@ public sealed class CourseSessionTests : IDisposable
         Assert.Equal(("Numerical Analysis for Machine Learning", "Un po' indietro", "Riprendi la lezione 15", "Seguita in aula: segna «Graph neural networks» come fatta"),
             (cover.Title, cover.StatusText, cover.Play, cover.Mark));
         Assert.Equal(["10 da guardare · ~15 h", "14 di 24 fatte", @"Documenti\Polimi\NAML"], cover.Meta);
+    }
+
+    [Fact]
+    public void The_material_row_preserves_the_engine_icon_kind()
+    {
+        Change(Model.Course, course => course["files"]!.AsArray().Single(file => (string?)file!["id"] == "l15")!["iconKey"] = "zip");
+        Session();
+        var file = Shown.Files.Single(row => row.Id == "l15");
+        Assert.EndsWith(".pdf", file.Name, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(CourseMaterialIconKey.Zip, file.IconKey);
     }
 
     [Fact]

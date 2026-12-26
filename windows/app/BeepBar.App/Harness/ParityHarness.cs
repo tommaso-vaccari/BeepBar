@@ -129,8 +129,8 @@ internal static partial class ParityHarness
             files.Mark(page.DropOn(course.Shown!.Files.First(file => file.Id == "l16"), course.Shown.Files.First(file => file is { Id: null, Name: "Esercitazioni" })));
             return Task.CompletedTask;
         }),
-        ["WinQuickLook"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: LookAsync),
-        ["WinQuickLookDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), files: LookAsync),
+        ["WinQuickLook"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, context) => LookAsync(view, course, context, withSample: true)),
+        ["WinQuickLookDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), files: (view, course, context) => LookAsync(view, course, context, withSample: true)),
         ["WinMenuFile"] = Shell(state: "WinCourse", page: ShellPage.Course(101), menu: (101, 720, 98)),
         ["WinUnsync"] = Shell(state: "WinCourse", page: ShellPage.Course(101), question: view => view.AskToStop(101)),
         ["WinUnsyncDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), question: view => view.AskToStop(101)),
@@ -216,6 +216,8 @@ internal static partial class ParityHarness
         ["TourLookDark"] = Shell(dark: true, state: "WinHome", tour: 7),
         ["TourEnd"] = Shell(state: "WinHome", tour: 8),
         ["TourEndDark"] = Shell(dark: true, state: "WinHome", tour: 8),
+        ["WinQuickLookUnavailable"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, context) => LookAsync(view, course, context, withSample: false)),
+        ["WinQuickLookUnavailableDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), files: (view, course, context) => LookAsync(view, course, context, withSample: false)),
     };
 
     private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, LectureSize size = LectureSize.Page, (long Course, double X, double Y)? menu = null, string? root = null, EnrolmentRequest? enrol = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null, int? tour = null) => new(context =>
@@ -366,10 +368,10 @@ internal static partial class ParityHarness
         flyout.Hide();
     }
 
-    /// <summary>The preview of a file, open on a real PDF.</summary>
-    private static async Task LookAsync(ShellView view, CourseSession course, ParityContext context)
+    /// <summary>The preview of a real PDF or of a fixture material without a local file.</summary>
+    private static async Task LookAsync(ShellView view, CourseSession course, ParityContext context, bool withSample)
     {
-        using var samples = new PreviewSamples(context);
+        using var samples = withSample ? new PreviewSamples(context) : null;
         course.Published(EngineEventKind.Settings);
         var page = Look.Below(view).OfType<CourseView>().Single();
         page.Preview(course.Shown!.Files.First(file => file.Id == "l15"));

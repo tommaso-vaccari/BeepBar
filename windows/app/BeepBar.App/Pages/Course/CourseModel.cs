@@ -54,6 +54,8 @@ internal sealed record CourseLessonRow(string? Id, string Title, string Detail, 
 /// <param name="Path">Inside the folder of the course.</param>
 internal sealed record CourseFileRow(string? Id, string Path, string Name, int Depth, bool IsOpen, string Badge, CourseMaterialState State, string Time, string Size, string Note)
 {
+    /// <summary>The engine's file kind, when this row came from a course material.</summary>
+    public CourseMaterialIconKey? IconKey { get; init; }
     /// <summary>Its name is a field. The text is in the session: here it would draw the row again at every letter.</summary>
     public bool IsRenaming { get; init; }
     /// <summary>Under the name of an excluded file.</summary>
@@ -285,6 +287,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
         // The engine has no size for a file that is gone, and the time is when it was excluded. A time that the disk does not tell is year 1.
         IsExcluded(file) ? "" : file.Modified.Year == 1 ? "—" : text.File(file.Modified), IsExcluded(file) ? "" : text.Size(file.Bytes), file.UpdatedOnMoodle ? text["updated_on_webeep_c5704a"] : "")
     {
+        IconKey = file.IconKey,
         Detail = IsExcluded(file) ? text["excluded_returns_at_the_next_sync_with_download_83b8ac"] : "",
     };
 }

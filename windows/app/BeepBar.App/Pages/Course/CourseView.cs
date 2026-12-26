@@ -370,8 +370,8 @@ internal sealed partial class CourseView : UserControl
     {
         bool folder = file.Id is null, away = file.IsAway;
         FrameworkElement icon = folder
-            ? Look.Line(8, Look.Icon(file.IsOpen ? "\uE70D" : "\uE76C", 9, _look.Brush("Secondary")), Look.Icon("\uE8D5", 20, _look.Brush("Warn")))
-            : FileIcon.Of(_look, file.Name);
+            ? Look.Line(8, Look.Icon(file.IsOpen ? "\uE70D" : "\uE76C", 9, _look.Brush("Secondary")), FileIcon.Folder(_look, _hue))
+            : FileIcon.Of(_look, file.Name, file.IconKey);
         var fresh = file.State == CourseMaterialState.New;
         FrameworkElement said = file.IsRenaming ? Field(file) : _look.Text(file.Name, fresh ? "BodyStrong" : "Body", away ? "Secondary" : "Label");
         if (file.Detail.Length > 0) said = new StackPanel { Children = { said, _look.Text(file.Detail, "Caption", "Secondary") } };

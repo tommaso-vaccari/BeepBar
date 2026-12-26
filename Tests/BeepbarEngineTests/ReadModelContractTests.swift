@@ -109,6 +109,40 @@ struct ReadModelContractTests {
         #expect(runs.first?["trigger"] == "manual" && runs.first?["outcome"] == "cancelled")
     }
 
+    @Test func homeCardsCarryEveryLessonInHistogramOrder() throws {
+        func cards(_ snapshot: EngineSnapshot, _ inputs: PresentationInputs) throws -> [[String: Any]] {
+            let json = try #require(ReadModels.build(.home, snapshot: snapshot, inputs: inputs)).compact()
+            let document = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            return try #require(document["cards"] as? [[String: Any]])
+        }
+        var inputs = Fx.homeInputs
+        inputs.lessons.reverse()  // The card sorts them itself.
+        let card = try #require(try cards(Fx.snapshot(), inputs).first { $0["courseId"] as? Int == 101 })
+        let lessons = try #require(card["lessons"] as? [[String: Any]])
+        let histogram = try #require(card["histogram"] as? [[String: Any]])
+        #expect(lessons.map { $0["id"] as? String } == ["l101-1", "l101-2", "l101-3"])
+        #expect(lessons.map { $0["isDone"] as? Bool } == [true, false, false])
+        #expect(lessons.map { $0["fraction"] as? Double } == [0, 0.4, 0])
+        // A done lesson's bar is full whatever its fraction.
+        #expect(histogram.map { $0["watched"] as? Double } == [1, 0.4, 0])
+        #expect(lessons.map { $0["minutes"] as? Int } == [90, 90, 90])
+        #expect(lessons.map { $0["date"] as? String } == [400.0, 300, 100].map { ReadModelJSON.iso8601(Fx.ago($0)) })
+
+        // Archives that could not be read, as the engine fills them: no lessons and no bars.
+        let failed = Fx.recordings { r in
+            for key in r.listings.keys {
+                r.listings[key]?.recordings = nil
+                r.listings[key]?.problem = .unavailable
+            }
+        }
+        let pending = try cards(failed, PresentationInputs(failed)).filter { $0["isPending"] as? Bool == true }
+        #expect(!pending.isEmpty)
+        for card in pending {
+            #expect((card["lessons"] as? [Any])?.isEmpty == true)
+            #expect((card["histogram"] as? [Any])?.isEmpty == true)
+        }
+    }
+
     @Test func theOrganizeTreesCountEveryFileOnce() throws {
         func plan(_ preview: CourseLayoutPreview) throws -> [String: Any] {
             let json = ReadModels.build(.organize, snapshot: Fx.organize { $0.step = .preview; $0.plan = preview; $0.planID = 1 })!.compact()

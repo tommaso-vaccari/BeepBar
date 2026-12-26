@@ -185,7 +185,8 @@ public sealed record HomeCardsItem(
     HomeCardsItemLessonsState LessonsState,
     bool IsPending,
     bool NeedsPlaySignIn,
-    HomeCardsItemPlayAction? PlayAction);
+    HomeCardsItemPlayAction? PlayAction,
+    HomeLesson[] Lessons);
 
 public sealed record HomeFileRowsItem(
     long CourseId,

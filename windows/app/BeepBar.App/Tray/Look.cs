@@ -38,6 +38,7 @@ internal sealed class Look
     {
         if (palette == _used && custom == _custom) return;
         (_used, _custom) = (palette, custom);
+        CourseArtwork.Clear();
         Application.Current.Resources.MergedDictionaries[^1] = palette == Palette.Custom ? Make(custom!) : Load(palette);
     }
 
@@ -105,6 +106,7 @@ internal sealed class Look
     }
 
     public static Look Of(FrameworkElement element) => new(element.ActualTheme);
+    public static Look Of(ElementTheme theme) => new(theme);
     /// <summary>For what is over a video, in both themes.</summary>
     public static Look Dark => new(ElementTheme.Dark);
 

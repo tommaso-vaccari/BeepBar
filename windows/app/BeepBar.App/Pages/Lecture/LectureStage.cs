@@ -295,7 +295,8 @@ internal sealed partial class LectureStage : UserControl
         _next.Child = shown;
         (_next.CornerRadius, _next.Background) = (Look.Radius, page.Next is null ? glass : null);
 
-        while (_options.Children.Count > 2) _options.Children.RemoveAt(2);
+        // What <see cref="Show"/> put in for every size stays; only the buttons of the full screen are made again.
+        foreach (var old in _options.Children.Where(child => child != _mute && child != _audio && child != _speed).ToArray()) _options.Children.Remove(old);
         var zoom = Button("\uE8A3", _text("zoom_d8db85"), "player.zoom", () => { });
         var zooms = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Top };
         Add("zoom_in_fe9746", "Ctrl++", () => Zoom(1));

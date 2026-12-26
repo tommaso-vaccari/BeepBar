@@ -40,11 +40,14 @@ nonisolated struct OnboardingModel: Equatable {
         stored.flatMap(AppLanguage.init(rawValue:)) ?? .english
     }
 
-    /// The other-site choice maps to the controller's existing Padova flow. Keep every area
-    /// selectable; arbitrary Moodle URLs have no controller support in this checkout.
+    /// The site a university starts on: the current one if it is already the university's, so a
+    /// chosen area survives picking the same university again, otherwise its first.
     static func site(for university: MoodleUniversity, current: MoodleSite) -> MoodleSite {
-        university == .polimi ? .polimi : (current.university == .unipd ? current : MoodleSite.unipd[0])
+        current.university == university ? current : university.sites.first ?? .polimi
     }
+
+    /// The universities behind «Un altro ateneo con Moodle».
+    static let otherUniversities = MoodleUniversity.allCases.filter { $0 != .polimi }
 
     /// Reject unknown IDs instead of MoodleSite.site(id:)'s Polimi fallback: an invalid choice
     /// must never silently sign the user into a different university.

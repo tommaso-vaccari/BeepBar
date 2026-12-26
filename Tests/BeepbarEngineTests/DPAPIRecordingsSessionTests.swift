@@ -64,6 +64,15 @@ struct DPAPIRecordingsSessionTests {
         }
     }
 
+    /// The first launch: the path is missing, not only the file (ERROR_PATH_NOT_FOUND).
+    @Test func aMissingParentFolderHasNoSession() throws {
+        try with { directory, _ in
+            let store = DPAPIRecordingsSession(directory: directory.appendingPathComponent("Beepbar", isDirectory: true))
+            #expect(try store.load(now: start) == nil)
+            try store.delete()
+        }
+    }
+
     @Test func deleteRemovesTheFileAndLeftovers() throws {
         try with { directory, store in
             try store.delete()

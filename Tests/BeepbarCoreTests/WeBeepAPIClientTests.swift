@@ -127,6 +127,20 @@ import Testing
         }
     }
 
+    /// A site in a folder of its host (Turin, Udine, Trento…): its files are read, a neighbour's are
+    /// not, and the stored path is relative to the site like every other.
+    @Test func readsTheFilesOfASiteInAFolderAndOfNoOther() async throws {
+        let policy = MoodleSite.site(id: "unito-medicina").serverPolicy
+        let session = testSession { _ in
+            response(status: 200, body: #"[{"id":1,"name":"Week 1","modules":[{"id":4,"name":"Slides","contents":[{"type":"file","filename":"intro.pdf","filepath":"/","filesize":42,"timemodified":1,"fileurl":"https://elearning.unito.it/medicina/webservice/pluginfile.php/1/a.pdf"},{"type":"file","filename":"other.pdf","filepath":"/","filesize":42,"timemodified":1,"fileurl":"https://elearning.unito.it/lingue/webservice/pluginfile.php/1/a.pdf"}]}]}]"#)
+        }
+        let contents = try await WeBeepAPIClient(policy: policy, transport: session).fetchContents(courseID: 9, token: "token")
+        let files = contents.sections[0].modules[0].files
+        #expect(files.map(\.filename) == ["intro.pdf"])
+        #expect(files[0].canonicalPluginPath == "/webservice/pluginfile.php/1/a.pdf")
+        #expect(files[0].downloadURL?.path == "/medicina/webservice/pluginfile.php/1/a.pdf")
+    }
+
     @Test func decodesSupportedFileMetadataWithoutDownloading() async throws {
         let built = WeBeepAPIClient.contentsRequest(courseID: 9, token: "secret")
         #expect(built.url?.query == nil)

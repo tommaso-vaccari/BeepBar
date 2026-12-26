@@ -415,6 +415,27 @@ struct EngineRecordingsTests {
         }
     }
 
+    /// The session running out is not the student closing the lecture (#823).
+    @Test func theEndOfTheSessionKeepsThePlaceWithoutCompletingTheLecture() async throws {
+        try await with { setup in
+            setup.session.expiry = setup.install.fakes.clock.now().addingTimeInterval(86_400)
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == nil)
+            let shown = try await playing("a", setup, engine, recorder)
+            #expect(await run(.report(.paused, streamID: shown.streamID, position: 5_399, duration: 5_400), engine, recorder) == nil)
+            await engine.settleRecordings()
+
+            setup.install.fakes.clock.advance(by: 86_400)
+            await until(engine, recorder) { $0.access == .needsSignIn }
+            await engine.settleRecordings()
+            let state = engine.snapshot().recordings
+            #expect(state.playback == nil)
+            #expect(state.progress[Self.identity("a")]?.furthest == 5_399.0 / 5_400)
+            #expect(state.progress[Self.identity("a")]?.isCompleted == false)
+            #expect(state.study.bookmarks.count == 1)
+        }
+    }
+
     // MARK: `recordings play` (agent CLI, #603)
 
     private func agent(_ setup: Setup, _ engine: BeepbarEngine, shown: ShownPlayer) -> AgentCLI {

@@ -21,13 +21,14 @@
                 <x:Double x:Key="TitleBarIconMaxWidth">18</x:Double>
                 <x:Double x:Key="TitleBarIconMaxHeight">18</x:Double>
                 <Thickness x:Key="TitleBarIconMargin">0,0,8,0</Thickness>
+                <VerticalAlignment x:Key="TitleBarRightHeaderVerticalAlignment">Top</VerticalAlignment>
             </TitleBar.Resources>
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon/BeepBar.ico" />
             </TitleBar.IconSource>
             <TitleBar.RightHeader>
                 <StackPanel Orientation="Horizontal" Spacing="4">
-                <Button x:Name="HelpButton" Width="36" Height="32" Padding="0" BorderThickness="0" Background="Transparent" AutomationProperties.AutomationId="titlebar.help">
+                <Button x:Name="HelpButton" Width="36" Height="28" MinHeight="0" Padding="0" BorderThickness="0" Background="Transparent" AutomationProperties.AutomationId="titlebar.help">
                     <FontIcon Glyph="&#xE897;" FontSize="{StaticResource BbTypeBodySize}" />
                     <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
@@ -36,7 +37,7 @@
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
-                <Button x:Name="SearchButton" Width="36" Height="32" Padding="0" Margin="0,0,14,0" BorderThickness="0" Background="Transparent" AutomationProperties.AutomationId="titlebar.search">
+                <Button x:Name="SearchButton" Width="36" Height="28" MinHeight="0" Padding="0" BorderThickness="0" Background="Transparent" AutomationProperties.AutomationId="titlebar.search">
                     <FontIcon Glyph="&#xE721;" FontSize="{StaticResource BbTypeBodySize}" />
                     <Button.Flyout>
                         <Flyout x:Name="SearchFlyout" Placement="Bottom" Opened="OnSearchOpened">

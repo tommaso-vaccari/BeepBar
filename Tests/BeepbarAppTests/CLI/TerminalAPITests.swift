@@ -100,6 +100,43 @@ struct TerminalAPITests {
         #expect(json["counts"] == nil)
     }
 
+    /// #823. An unreachable folder that comes back while the run goes changes what the app holds, but
+    /// the run is still this command's: it reports what it did.
+    @Test @MainActor func waitingRunReportsItsResultWhenTheFolderComesBack() async throws {
+        let finishing = AsyncStream<Void>.makeStream()
+        let release = RunGate()
+        let fixture = try await Fixture(holding: (finishing.continuation, release))
+        defer { fixture.remove() }
+        let controller = fixture.controller
+        await controller.loadEngineCoursesForTesting()
+        let waiter = Task {
+            let response = await controller.terminalResponse(["sync", "--wait"])
+            finishing.continuation.finish()
+            return response
+        }
+        defer { release.open() }
+        var events = finishing.stream.makeAsyncIterator()
+        guard await events.next() != nil else {
+            Issue.record("The run finished before the folder could change.")
+            return
+        }
+        // The command is past its own wait for the engine once a later one has returned.
+        await controller.settleEngineForTesting()
+        let host = controller.engineHostForTesting
+        var unreachable = host.engine.snapshot()
+        unreachable.root.state = .unavailable(.folderNotReachable)
+        host.apply(unreachable)
+        #expect(controller.rootURL == nil)
+        host.applyCurrent()
+        #expect(controller.rootURL != nil)
+        release.open()
+        let result = await waiter.value
+        let json = try payload(result)
+        #expect(result.exitCode == 0)
+        #expect(json["outcome"] as? String == "completed")
+        #expect((json["counts"] as? [String: Int])?["added"] == 2)
+    }
+
     /// A cold catalog query may use matching saved courses and folder names. A cache belonging
     /// to another credential is rejected and preserved on disk.
     @Test @MainActor func savedCatalogChecksCredentialsAndDoesNotWrite() async throws {

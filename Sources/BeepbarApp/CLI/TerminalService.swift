@@ -176,9 +176,11 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
             return TerminalOutput.error("unavailable", tr("BeepBar non ha potuto avviare la sincronizzazione.", "BeepBar could not start a sync."))
         }
         if !wait { return TerminalOutput.success(["outcome": "started", "runId": operationID.uuidString]) }
-        let generation = terminalIdentityGeneration
         await host.engineHost.finishRun(operationID)
-        let run = (generation == terminalIdentityGeneration ? terminalRuns.first { $0.id == operationID } : nil)
+        // By ID alone (#823): the run itself may open the folder, which forgets older runs and changes
+        // the identity this command started under. A new account or folder empties the list, and a
+        // superseded run records nothing, so an entry with this ID is this run's own result.
+        let run = terminalRuns.first { $0.id == operationID }
             ?? TerminalRun(id: operationID, end: .superseded, summary: nil)
         return TerminalOutput.success(run.fields, exitCode: run.exitCode)
     }

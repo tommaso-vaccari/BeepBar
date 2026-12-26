@@ -426,12 +426,18 @@ struct SettingsScreen: View {
                 }).disabled(settingsCourseID == nil)
             }
             ComponentFormRow(title: tr("Organizzazione delle cartelle", "Folder organization"),
-                             subtitle: organizeActionBlock ?? tr("Tutti i corsi seguono le sezioni di WeBeep. Puoi organizzarli per modulo o per settimana.", "Courses follow WeBeep’s sections. You can organize them by module or by week.")) {
+                             subtitle: organizeActionBlock ?? organizeSubtitle) {
                 ComponentMenuButton.pill(title: tr("Organizza…", "Organize…"), items: {
                     settingsCourses.map { course in ComponentMenu.Item(id: "\(course.id)", title: course.displayName, action: { openCourseFromSettings(course.id, excluded: false) }) }
                 }).disabled(organizeActionBlock != nil)
             }
         }
+    }
+
+    private var organizeSubtitle: String {
+        let platform = authentication.selectedSite.platformName
+        return platform == "WeBeep" ? tr("Tutti i corsi seguono le sezioni di WeBeep. Puoi organizzarli per modulo o per settimana.", "Courses follow WeBeep’s sections. You can organize them by module or by week.")
+            : tr("Tutti i corsi seguono le sezioni di \(platform). Puoi organizzarli per modulo o per settimana.", "Courses follow \(platform)’s sections. You can organize them by module or by week.")
     }
 
     /// Recheck live eligibility before navigation; folder mutations remain in the existing

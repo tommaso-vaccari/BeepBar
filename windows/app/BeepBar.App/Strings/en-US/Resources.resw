@@ -272,6 +272,8 @@
   <data name="appearance_7c05a2" xml:space="preserve"><value>Appearance</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsTabs.swift, Sources/BeepbarApp/Shell/ShellCommands.swift, Sources/BeepbarApp/Shell/ShellNavigation.swift</comment></data>
   <data name="applying_31a062" xml:space="preserve"><value>Applying…</value><comment>Mac: Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift</comment></data>
   <data name="as_in_the_course_programme_1e4c5a" xml:space="preserve"><value>{0}, as in the course programme</value><comment>{0=list} Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
+  <data name="as_on_37cc1d" xml:space="preserve"><value>as on {0}</value><comment>{0=platform} Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
+  <data name="as_on_a1cfff" xml:space="preserve"><value>As on {0}</value><comment>{0=platform} Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="as_on_webeep_c228d7" xml:space="preserve"><value>as on WeBeep</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="as_on_webeep_da76ef" xml:space="preserve"><value>As on WeBeep</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="ascending_7c6b20" xml:space="preserve"><value>Ascending</value><comment>Mac: Sources/BeepbarApp/Components/ComponentMaterials.swift</comment></data>
@@ -445,7 +447,7 @@
   <data name="couldn_t_prepare_the_local_state_reopen_beepbar_2f429d" xml:space="preserve"><value>Couldn't prepare the local state. Reopen BeepBar.</value><comment>Mac: Sources/BeepbarApp/App/AppLaunch.swift</comment></data>
   <data name="couldn_t_prepare_the_preview_no_file_was_moved_9c5c47" xml:space="preserve"><value>Couldn't prepare the preview. No file was moved.</value><comment>Mac: Sources/BeepbarEngine/Courses/Organize.swift</comment></data>
   <data name="couldn_t_read_pending_choices_try_again_cfb935" xml:space="preserve"><value>Couldn't read pending choices. Try again.</value><comment>Mac: Sources/BeepbarApp/Sync/ConflictChoices.swift, Sources/BeepbarEngine/Runs/SyncCopy.swift</comment></data>
-  <data name="couldn_t_read_the_course_from_webeep_check_your_695faa" xml:space="preserve"><value>Couldn't read the course from WeBeep. Check your connection and try again.</value><comment>Mac: Sources/BeepbarEngine/Courses/Organize.swift</comment></data>
+  <data name="couldn_t_read_the_course_from_check_your_connect_854b63" xml:space="preserve"><value>Couldn't read the course from {0}. Check your connection and try again.</value><comment>{0=platform} Mac: Sources/BeepbarEngine/Courses/Organize.swift</comment></data>
   <data name="couldn_t_read_the_saved_credential_f2b950" xml:space="preserve"><value>Couldn't read the saved credential.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="couldn_t_refresh_courses_from_try_again_1be04c" xml:space="preserve"><value>Couldn't refresh courses from {0}. Try again.</value><comment>{0=platform} Mac: Sources/BeepbarEngine/Courses/CourseList.swift</comment></data>
   <data name="couldn_t_refresh_courses_try_again_aafe47" xml:space="preserve"><value>Couldn't refresh courses. Try again.</value><comment>Mac: Sources/BeepbarEngine/Courses/CourseList.swift</comment></data>
@@ -476,6 +478,7 @@
   <data name="course_palette_46fad3" xml:space="preserve"><value>Course palette</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
   <data name="course_view_5c2bda" xml:space="preserve"><value>Course view</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuPanelModel.swift</comment></data>
   <data name="courses_e69edf" xml:space="preserve"><value>Courses</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift, Sources/BeepbarApp/Shell/ShellCommands.swift, Sources/BeepbarApp/Shell/ShellSidebar.swift</comment></data>
+  <data name="courses_follow_s_sections_you_can_organize_them_dffc0c" xml:space="preserve"><value>Courses follow {0}’s sections. You can organize them by module or by week.</value><comment>{0=platform} Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="courses_follow_webeeps_sections_you_can_organize_ba3f13" xml:space="preserve"><value>Courses follow WeBeep’s sections. You can organize them by module or by week.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="courses_grid_13ce66" xml:space="preserve"><value>Courses: grid</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
   <data name="courses_list_488899" xml:space="preserve"><value>Courses: list</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
@@ -554,7 +557,7 @@
   <data name="excluded_material_updated_8844e4" xml:space="preserve"><value>Excluded material updated</value><comment>Mac: Sources/BeepbarEngine/Notifications/Notifications.swift</comment></data>
   <data name="excluded_materials_updated_526ef1" xml:space="preserve"><value>Excluded materials updated</value><comment>Mac: Sources/BeepbarEngine/Notifications/Notifications.swift</comment></data>
   <data name="excluded_returns_at_the_next_sync_with_download_83b8ac" xml:space="preserve"><value>Excluded · returns at the next sync with “Download again”</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsScreen.swift</comment></data>
-  <data name="excluded_was_updated_on_webeep_afffd9" xml:space="preserve"><value>“{0}” (excluded) was updated on WeBeep</value><comment>{0=update.fileName} Mac: Sources/BeepbarApp/Materials/CourseMaterialsScreen.swift</comment></data>
+  <data name="excluded_was_updated_on_df5363" xml:space="preserve"><value>“{0}” (excluded) was updated on {1}</value><comment>{0=update.fileName; 1=source.platformName} Mac: Sources/BeepbarApp/Materials/CourseMaterialsScreen.swift</comment></data>
   <data name="exercises_b0ee1c" xml:space="preserve"><value>Exercises</value><comment>Mac: Sources/BeepbarApp/Debug/NewsSample.swift</comment></data>
   <data name="exit_full_screen_62c7eb" xml:space="preserve"><value>Exit full screen</value><comment>Mac: Sources/BeepbarApp/Player/LectureScreen.swift</comment></data>
   <data name="expanded_a16301" xml:space="preserve"><value>Expanded</value><comment>Mac: Sources/BeepbarApp/Components/ComponentSurfaces.swift, Sources/BeepbarApp/Shell/ShellSidebar.swift, Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
@@ -585,6 +588,7 @@
   <data name="folder_missing_14c4f9" xml:space="preserve"><value>Folder missing</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="folder_name_048eb0" xml:space="preserve"><value>Folder name</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="folder_organization_3fda36" xml:space="preserve"><value>Folder organization</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
+  <data name="follows_again_470db8" xml:space="preserve"><value>{0} follows {1} again</value><comment>{0=abbreviation; 1=platform} Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="follows_the_mac_s_appearance_light_by_day_dark_b_c0052f" xml:space="preserve"><value>Follows the Mac's appearance: light by day, dark by night.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
   <data name="follows_webeep_again_54f569" xml:space="preserve"><value>{0} follows WeBeep again</value><comment>{0=abbreviation} Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="forget_486434" xml:space="preserve"><value>Forget</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
@@ -647,6 +651,7 @@
   <data name="invalid_file_metadata_03bda8" xml:space="preserve"><value>Invalid file metadata.</value><comment>Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="invalid_folder_name_30a4c5" xml:space="preserve"><value>Invalid folder name.</value><comment>Mac: Sources/BeepbarApp/App/WeBeepAuthenticationController.swift, Sources/BeepbarEngine/Courses/CourseList.swift</comment></data>
   <data name="is_too_close_to_the_blue_of_new_a239e0" xml:space="preserve"><value>is too close to the blue of “New”</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
+  <data name="isn_t_answering_for_322a72" xml:space="preserve"><value>{0} isn't answering for {1}</value><comment>{0=details.platform; 1=course} Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="isn_t_responding_try_again_5e5d39" xml:space="preserve"><value>{0} isn't responding. Try again.</value><comment>{0=platform} Mac: Sources/BeepbarEngine/Courses/CourseList.swift</comment></data>
   <data name="isolated_voice_ae0eaa" xml:space="preserve"><value>Isolated voice</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Player/AudioEnhancer.swift, Sources/BeepbarApp/Settings/SettingsTabs.swift +1</comment></data>
   <data name="it_783ee5" xml:space="preserve"><value>IT</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
@@ -841,6 +846,7 @@
   <data name="new_files_4344f0" xml:space="preserve"><value>{0} new files</value><comment>{0=newFiles} Mac: Sources/BeepbarApp/Home/HomeModel.swift</comment></data>
   <data name="new_files_d139f0" xml:space="preserve"><value>{0} new files</value><comment>{0=added} Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>
   <data name="new_files_d88e1e" xml:space="preserve"><value>new files</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayoutViews.swift, Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
+  <data name="new_files_from_land_in_the_right_folder_on_their_dd3e5b" xml:space="preserve"><value>New files from {0} land in the right folder on their own. You can go back whenever you like from “…” › Restore {0} Layout.</value><comment>{0=platform} Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="new_files_from_webeep_land_in_the_right_folder_o_3a9393" xml:space="preserve"><value>New files from WeBeep land in the right folder on their own. You can go back whenever you like from “…” › Restore WeBeep Layout.</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="new_files_to_open_8f0b2c" xml:space="preserve"><value>{0} new files to open</value><comment>{0=count} Mac: Sources/BeepbarApp/Home/HomeLayoutViews.swift</comment></data>
   <data name="new_lesson_6fb37f" xml:space="preserve"><value>New lesson</value><comment>Mac: Sources/BeepbarApp/Components/NewsComponents.swift</comment></data>
@@ -964,6 +970,7 @@
   <data name="open_in_browser_a1ce19" xml:space="preserve"><value>Open in browser</value><comment>Mac: Sources/BeepbarApp/Course/LessonPresentation.swift</comment></data>
   <data name="open_in_browser_aa6c76" xml:space="preserve"><value>Open in Browser</value><comment>Mac: Sources/BeepbarApp/Shell/BeepbarShellView.swift</comment></data>
   <data name="open_lessons_e63b4d" xml:space="preserve"><value>Open lessons</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuPanelModel.swift</comment></data>
+  <data name="open_on_4c0d6f" xml:space="preserve"><value>Open on {0}</value><comment>{0=platform} Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="open_on_webeep_e1842d" xml:space="preserve"><value>Open on WeBeep</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="open_on_webex_98c164" xml:space="preserve"><value>Open on Webex</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="open_or_select_a_lesson_78fe64" xml:space="preserve"><value>Open or select a lesson</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
@@ -1172,13 +1179,15 @@
   <data name="sign_in_again_in_settings_account_to_keep_gettin_8f5d29" xml:space="preserve"><value>Sign in again in Settings &gt; Account to keep getting new lectures.</value><comment>Mac: Sources/BeepbarCore/Domain/RecordingsSessionExpiryNotice.swift</comment></data>
   <data name="sign_in_again_to_play_lessons_f8650d" xml:space="preserve"><value>Sign in again to play lessons.</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
   <data name="sign_in_again_to_resume_syncing_1f4a1b" xml:space="preserve"><value>Sign in again to resume syncing.</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
+  <data name="sign_in_expired_5a7cb9" xml:space="preserve"><value>{0} sign-in expired</value><comment>{0=details.platform} Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="sign_in_expired_dd5e20" xml:space="preserve"><value>Sign-in expired</value><comment>Mac: Sources/BeepbarApp/App/WeBeepAuthenticationController.swift, Sources/BeepbarApp/Settings/SettingsScreen.swift, Sources/BeepbarEngine/Notifications/Notifications.swift +1</comment></data>
-  <data name="sign_in_once_with_your_polimi_credentials_they_s_35c069" xml:space="preserve"><value>Sign in once with your Polimi credentials. They stay in your Mac’s Keychain.</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
-  <data name="sign_in_once_with_your_university_credentials_th_e377b2" xml:space="preserve"><value>Sign in once with your university credentials. They stay in your Mac’s Keychain.</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
+  <data name="sign_in_once_with_your_polimi_credentials_the_si_9ae2ab" xml:space="preserve"><value>Sign in once with your Polimi credentials. The sign-in token stays on your Mac only.</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
+  <data name="sign_in_once_with_your_university_credentials_th_89789d" xml:space="preserve"><value>Sign in once with your university credentials. The sign-in token stays on your Mac only.</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="sign_in_to_08856b" xml:space="preserve"><value>Sign in to {0}</value><comment>{0=site.displayName} Mac: Sources/BeepbarApp/Account/LoginWindow.swift</comment></data>
   <data name="sign_in_to_815ec5" xml:space="preserve"><value>Sign in to {0}</value><comment>{0=model.site.platformName} Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="sign_in_to_cancelled_or_invalid_callback_c3eff4" xml:space="preserve"><value>Sign-in to {0} cancelled or invalid callback.</value><comment>{0=selectedSite.platformName} Mac: Sources/BeepbarApp/Account/AccountSession.swift, Sources/BeepbarEngine/Engine.swift</comment></data>
   <data name="sign_in_to_sync_bbbf35" xml:space="preserve"><value>sign in to sync</value><comment>Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
+  <data name="sign_in_to_to_see_your_courses_448ee7" xml:space="preserve"><value>Sign in to {0} to see your courses.</value><comment>{0=authentication.selectedSite.platformName} Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="sign_in_to_webeep_again_to_enter_the_address_5e9622" xml:space="preserve"><value>Sign in to WeBeep again to enter the address.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="sign_in_to_webeep_to_see_your_courses_02c456" xml:space="preserve"><value>Sign in to WeBeep to see your courses.</value><comment>Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="sign_in_under_account_to_refresh_courses_7f201d" xml:space="preserve"><value>Sign in under Account to refresh courses.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
@@ -1222,6 +1231,7 @@
   <data name="speed_92834a" xml:space="preserve"><value>Speed</value><comment>Mac: Sources/BeepbarApp/Player/LecturePlayer.swift, Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="speed_and_enhanced_audio_in_the_player_below_it_3446cf" xml:space="preserve"><value>Speed and enhanced audio in the player; below it «Done» and Watchlist, so you never lose your place.</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="speed_and_levelled_voice_a77024" xml:space="preserve"><value>Speed and levelled voice</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
+  <data name="splits_files_into_the_sections_of_the_course_pag_f0ed89" xml:space="preserve"><value>{0} splits files into the sections of the course page. You can keep them that way or rearrange them to follow how you study. Either way the files stay synced: a new file lands in the right folder.</value><comment>{0=flow.platform} Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="start_3abbe1" xml:space="preserve"><value>Start</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
   <data name="start_423827" xml:space="preserve"><value>Start {0}</value><comment>{0=next.title} Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="start_ee3066" xml:space="preserve"><value>Start “{0}”</value><comment>{0=target.title} Mac: Sources/BeepbarApp/Course/CourseLessonsModel.swift</comment></data>
@@ -1302,7 +1312,7 @@
   <data name="the_course_s_name_on_webeep_doesn_t_carry_its_co_5efa54" xml:space="preserve"><value>The course's name on WeBeep doesn't carry its code and academic year, so BeepBar can't look for archived recordings.</value><comment>Mac: Sources/BeepbarApp/Course/CourseLessonsStates.swift</comment></data>
   <data name="the_course_s_name_on_webeep_doesn_t_carry_its_co_afada9" xml:space="preserve"><value>The course's name on WeBeep doesn't carry its code and academic year, so BeepBar can't tell which recordings to look for.</value><comment>Mac: Sources/BeepbarApp/Course/CourseLessonsStates.swift</comment></data>
   <data name="the_courses_folder_22fee8" xml:space="preserve"><value>the courses folder</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
-  <data name="the_dates_on_webeep_don_t_tell_this_course_s_wee_4200b5" xml:space="preserve"><value>The dates on WeBeep don't tell this course's weeks apart: many files end up in the same folder.</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift, Sources/BeepbarEngine/Presentation/OrganizeModel.swift</comment></data>
+  <data name="the_dates_on_don_t_tell_this_course_s_weeks_apar_3f5708" xml:space="preserve"><value>The dates on {0} don't tell this course's weeks apart: many files end up in the same folder.</value><comment>{0=platform} Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift, Sources/BeepbarEngine/Presentation/OrganizeModel.swift</comment></data>
   <data name="the_destination_is_already_assigned_to_another_t_bd3d37" xml:space="preserve"><value>The destination is already assigned to another tracked file: {0}.</value><comment>{0=path} Mac: Sources/BeepbarCore/Sync/ModulePathMigrator.swift</comment></data>
   <data name="the_destination_is_already_taken_09d8cc" xml:space="preserve"><value>The destination is already taken: {0}.</value><comment>{0=path} Mac: Sources/BeepbarCore/Sync/ModulePathMigrator.swift</comment></data>
   <data name="the_download_folder_can_t_be_verified_check_that_4f1833" xml:space="preserve"><value>The download folder can't be verified: check that the synced folder is reachable. Windows network paths aren't supported.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
@@ -1450,6 +1460,8 @@
   <data name="updated_bb005b" xml:space="preserve"><value>updated</value><comment>Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>
   <data name="updated_e40ca5" xml:space="preserve"><value>Updated {0}</value><comment>{0=$0.relativeText} Mac: Sources/BeepbarApp/Course/CourseLessonsScreen.swift</comment></data>
   <data name="updated_files_654aa0" xml:space="preserve"><value>{0} updated files</value><comment>{0=updated} Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>
+  <data name="updated_on_cbc806" xml:space="preserve"><value>Updated on {0}</value><comment>{0=source.platformName} Mac: Sources/BeepbarApp/Materials/CourseMaterialsScreen.swift</comment></data>
+  <data name="updated_on_on_05402d" xml:space="preserve"><value>Updated on {0} on {1}</value><comment>{0=source.platformName; 1=day} Mac: Sources/BeepbarApp/Materials/CourseMaterialsScreen.swift</comment></data>
   <data name="updated_on_webeep_c5704a" xml:space="preserve"><value>Updated on WeBeep</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsScreen.swift</comment></data>
   <data name="updates_e1b48e" xml:space="preserve"><value>Updates</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="updates_will_arrive_here_1a6f1c" xml:space="preserve"><value>Updates will arrive here</value><comment>Mac: Sources/BeepbarApp/News/NewsModel.swift</comment></data>
@@ -1491,7 +1503,7 @@ If loading fails, close and try again, or press Reload.</value><comment>{0=site.
   <data name="watchlist_10783e" xml:space="preserve"><value>Watchlist ›</value><comment>Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="watchlist_c24fbf" xml:space="preserve"><value>Watchlist</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Course/CourseLessonsScreen.swift, Sources/BeepbarApp/Onboarding/TourOverlay.swift +4</comment></data>
   <data name="watchlist_lessons_for_later_70f46c" xml:space="preserve"><value>Watchlist · lessons for later</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
-  <data name="webeep_isn_t_answering_for_e63abe" xml:space="preserve"><value>WeBeep isn't answering for {0}</value><comment>{0=$0} Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
+  <data name="webeep_isn_t_answering_for_e63abe" xml:space="preserve"><value>WeBeep isn't answering for {0}</value><comment>{0=course} Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="webeep_plus_recorded_lectures_e304f9" xml:space="preserve"><value>WeBeep, plus recorded lectures</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="webeep_sign_in_expired_c25ad5" xml:space="preserve"><value>WeBeep sign-in expired</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="webeep_splits_files_into_the_sections_of_the_cou_a83587" xml:space="preserve"><value>WeBeep splits files into the sections of the course page. You can keep them that way or rearrange them to follow how you study. Either way the files stay synced: a new file lands in the right folder.</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>

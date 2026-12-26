@@ -274,7 +274,8 @@ import Foundation
             progress: state == .syncing ? WeBeepAuthenticationController.progressDetail(progress) : nil,
             retryAt: retry.map(time),
             failedCourse: data.failedCourse,
-            folder: rootURL.map(CoursesTableModel.displayPath(of:))
+            folder: rootURL.map(CoursesTableModel.displayPath(of:)),
+            platform: selectedSite.platformName
         ))
         // The panel draws the subtitle, not `line`, which carries this text in the shared
         // presentation. A new root must visibly say it has never been synced (#347).

@@ -265,6 +265,27 @@ struct AgentCLITests {
         #expect(!everything.contains("sesskey") && !everything.contains("pluginfile") && !everything.contains("secret-token"))
     }
 
+    /// What a site or a teacher wrote reaches a terminal: nothing hidden or reordering in it (#823).
+    @Test func namesInMaterialsAndPlayedTitlesAreCleaned() async throws {
+        let world = World()
+        world.moodle.contents[1] = RemoteCourseContents(sections: [], issueCount: 0, pageFiles: [RemoteFileCandidate(
+            id: "1:5:/:x", courseID: 1, sectionID: 1, moduleID: 5, sectionName: "Es\u{202E}ami", moduleName: "Temi\u{200B}d'esame",
+            filename: "notes\u{202E}fdp.exe", remoteFilePath: "/", canonicalPluginPath: "/x",
+            downloadURL: URL(string: "https://webeep.polimi.it/webservice/pluginfile.php/1/x"), size: 1,
+            modifiedAt: Date(timeIntervalSince1970: 0), observedRevision: "r", isSupported: true)])
+        world.player = { id, _, _ in AgentCLIPlayedRecording(lessonID: id, courseID: nil, title: "Lezione\u{202E}1") }
+        let cli = world.makeCLI()
+        let item = try #require((try cliObject(await cli.execute(listing))["items"] as? [[String: Any]])?.first)
+        #expect(item["section"] as? String == AgentCLI.displayName("Es\u{202E}ami"))
+        #expect(item["module"] as? String == AgentCLI.displayName("Temi\u{200B}d'esame"))
+        #expect(item["fileName"] as? String == AgentCLI.displayName("notes\u{202E}fdp.exe"))
+        let played = try cliObject(await cli.execute(["recordings", "play", "a"]))
+        #expect(played["title"] as? String == AgentCLI.displayName("Lezione\u{202E}1"))
+        for value in [item["section"], item["module"], item["fileName"], played["title"]] {
+            #expect((value as? String)?.unicodeScalars.contains { $0 == "\u{202E}" || $0 == "\u{200B}" } == false)
+        }
+    }
+
     @Test func privateTokenLinksAreRefused() {
         for name in ["privatetoken", "SessKey"] {
             #expect(MaterialCatalog.rows(courseID: 1, contents: RemoteCourseContents(

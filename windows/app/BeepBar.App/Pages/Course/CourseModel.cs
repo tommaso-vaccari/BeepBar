@@ -7,6 +7,7 @@ namespace BeepBar.App;
 internal enum LessonFilter { ToDo, All }
 internal enum FileFilter { All, New, Mine }
 internal enum FileSort { Name, Date, Size }
+internal enum CourseFileLayout { List, Icons }
 
 /// <summary>What the user chose on the page. It lasts as long as the page is open, as on the Mac.</summary>
 /// <param name="Folded">The folders that are closed, by their path.</param>
@@ -14,6 +15,10 @@ internal enum FileSort { Name, Date, Size }
 internal sealed record CourseChoices(LessonFilter Lessons = LessonFilter.ToDo, FileFilter Files = FileFilter.All, FileSort Sort = FileSort.Name, bool Descending = false, bool Excluded = false, bool? OldestFirst = null)
 {
     public Values<string> Folded { get; init; } = new(["Esami"]);
+    public CourseFileLayout FileLayout { get; init; }
+    public string FileFolder { get; init; } = "";
+    /// <summary>What is on screen: the excluded files are always in the list.</summary>
+    public CourseFileLayout ShownLayout => Excluded ? CourseFileLayout.List : FileLayout;
     /// <summary>The lessons that were ticked here, which stay in sight.</summary>
     public Values<string> Ticked { get; init; } = new([]);
 }
@@ -54,6 +59,8 @@ internal sealed record CourseLessonRow(string? Id, string Title, string Detail, 
 /// <param name="Path">Inside the folder of the course.</param>
 internal sealed record CourseFileRow(string? Id, string Path, string Name, int Depth, bool IsOpen, string Badge, CourseMaterialState State, string Time, string Size, string Note)
 {
+    /// <summary>The engine's file kind, when this row came from a course material.</summary>
+    public CourseMaterialIconKey? IconKey { get; init; }
     /// <summary>Its name is a field. The text is in the session: here it would draw the row again at every letter.</summary>
     public bool IsRenaming { get; init; }
     /// <summary>Under the name of an excluded file.</summary>
@@ -108,6 +115,17 @@ internal sealed class CourseBuilder(EngineText text, string home)
             FileFilter.Mine => file.State is CourseMaterialState.Modified or CourseMaterialState.Personal,
             _ => true,
         }).ToArray();
+        string prefix = choices.ShownLayout == CourseFileLayout.Icons && choices.FileFolder.Length > 0 ? choices.FileFolder + "/" : "";
+        if (prefix.Length > 0)
+        {
+            var inside = shown.Where(file => file.Path.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+            if (inside.Length > 0) shown = inside;
+            else
+            {
+                choices = choices with { FileFolder = "" };
+                prefix = "";
+            }
+        }
         // An engine that has not read the folder has no files: nothing to count.
         bool unread = all.Length == 0 && !model.Materials.IsLoaded, loading = unread && (model.Materials.IsLoading || edits.IsListing && (model.Materials.Problem is null || model.Materials.Problem == edits.Old));
         string? link = excluded.Length switch { 0 => null, 1 => text["1_excluded_46086b"], _ => text.Format("excluded_ef977a", excluded.Length) };
@@ -115,7 +133,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
         return new CoursePage(choices, Cover(model, source, signedOut),
             archive.IsEnabled || model.Lessons.Length > 0, LessonCount(model.Counts),
             model.Lessons.Length == 0 && reading, new(lessons), lessons.Count > 0 ? null : NoLessons(model, reading), signedOut,
-            unread ? "" : count, loading, new(Rows(shown, choices, edits.Renaming)),
+            unread ? "" : count, loading, new(Rows(shown, choices, edits.Renaming, prefix)),
             loading || shown.Length > 0 ? null : unread ? text["CourseFilesUnread"] : text[choices.Files switch
             {
                 FileFilter.New => "no_new_files_94188f",
@@ -249,7 +267,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
         foreach (var inside in files.Where(file => file.Path.IndexOf('/', folder.Length) > folder.Length).GroupBy(file => file.Path[folder.Length..file.Path.IndexOf('/', folder.Length)]))
         {
             string path = folder + inside.Key;
-            bool open = choices.Files != FileFilter.All || !choices.Folded.Contains(path);
+            bool open = choices.ShownLayout == CourseFileLayout.List && (choices.Files != FileFilter.All || !choices.Folded.Contains(path));
             yield return new CourseFileRow(null, path, inside.Key, depth, open, "", CourseMaterialState.Synced, text.Plural("file_de516f_one", "file_de516f_other", inside.Count()), "", "");
             if (!open) continue;
             foreach (var row in Rows([.. inside], choices, renaming, path + "/", depth + 1)) yield return row;
@@ -285,6 +303,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
         // The engine has no size for a file that is gone, and the time is when it was excluded. A time that the disk does not tell is year 1.
         IsExcluded(file) ? "" : file.Modified.Year == 1 ? "—" : text.File(file.Modified), IsExcluded(file) ? "" : text.Size(file.Bytes), file.UpdatedOnMoodle ? text["updated_on_webeep_c5704a"] : "")
     {
+        IconKey = file.IconKey,
         Detail = IsExcluded(file) ? text["excluded_returns_at_the_next_sync_with_download_83b8ac"] : "",
     };
 }

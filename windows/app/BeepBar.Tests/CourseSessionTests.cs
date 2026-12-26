@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using BeepBar.App;
 using BeepBar.Core.Interop;
+using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.Tests;
 
@@ -38,13 +39,13 @@ public sealed class CourseSessionTests : IDisposable
         return new ParityFixtures(json).Documents("WinCourse");
     }
 
-    private CourseSession Session(string language = "it", long course = 101, bool running = true)
+    private CourseSession Session(string language = "it", long course = 101, bool running = true, Action<CourseFileLayout>? saveFileLayout = null)
     {
         _running = running;
         var texts = XDocument.Load(Path.Combine(AppContext.BaseDirectory, $"Resources.{language}.resw")).Root!.Elements("data")
             .ToDictionary(data => (string)data.Attribute("name")!, data => data.Element("value")!.Value);
         var builder = new CourseBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()), @"C:\Users\studente");
-        var session = new CourseSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)));
+        var session = new CourseSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), saveFileLayout: saveFileLayout);
         session.Open(course, _drawn.Add);
         return session;
     }
@@ -69,6 +70,122 @@ public sealed class CourseSessionTests : IDisposable
             (cover.Title, cover.StatusText, cover.Play, cover.Mark));
         Assert.Equal(["10 da guardare · ~15 h", "14 di 24 fatte", @"Documenti\Polimi\NAML"], cover.Meta);
     }
+
+    [Fact]
+    public void The_material_row_preserves_the_engine_icon_kind()
+    {
+        Change(Model.Course, course => course["files"]!.AsArray().Single(file => (string?)file!["id"] == "l15")!["iconKey"] = "zip");
+        Session();
+        var file = Shown.Files.Single(row => row.Id == "l15");
+        Assert.EndsWith(".pdf", file.Name, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(CourseMaterialIconKey.Zip, file.IconKey);
+    }
+
+    [Fact]
+    public void File_icons_show_one_folder_and_return_to_the_root_when_it_disappears()
+    {
+        var session = Session();
+        session.ShowFilesAs(CourseFileLayout.Icons);
+        Assert.All(Shown.Files, row => Assert.DoesNotContain('/', row.Path));
+        var folder = Shown.Files.First(row => row.Id is null);
+        string prefix = folder.Path + "/";
+        session.ShowFileFolder(folder.Path);
+        Assert.Equal(folder.Path, Shown.Choices.FileFolder);
+        Assert.NotEmpty(Shown.Files);
+        Assert.All(Shown.Files, row => Assert.DoesNotContain('/', row.Path[prefix.Length..]));
+
+        Change(Model.Course, course =>
+        {
+            var files = course["files"]!.AsArray();
+            foreach (var removed in files.Where(row => ((string)row!["path"]!).StartsWith(prefix, StringComparison.Ordinal)).ToArray()) files.Remove(removed);
+        });
+        session.Published(EngineEventKind.Courses);
+        Assert.Empty(Shown.Choices.FileFolder);
+        Assert.All(Shown.Files, row => Assert.DoesNotContain('/', row.Path));
+    }
+
+    [Fact]
+    public void Excluded_files_use_the_list_and_keep_the_icons_preference()
+    {
+        var session = Session();
+        session.ShowFilesAs(CourseFileLayout.Icons);
+        session.ToggleExcluded();
+        Assert.Equal(CourseFileLayout.List, Shown.Choices.ShownLayout);
+        Assert.Equal(CourseFileLayout.Icons, Shown.Choices.FileLayout);
+        Assert.NotEmpty(Shown.Excluded);
+        session.ToggleExcluded();
+        Assert.Equal(CourseFileLayout.Icons, Shown.Choices.ShownLayout);
+    }
+
+    [Fact]
+    public void The_view_of_the_files_is_saved_when_it_changes()
+    {
+        var saved = new List<CourseFileLayout>();
+        var session = Session(saveFileLayout: saved.Add);
+        session.ShowFilesAs(CourseFileLayout.List);
+        Assert.Empty(saved);
+        session.ShowFilesAs(CourseFileLayout.Icons);
+        session.ShowFilesAs(CourseFileLayout.Icons);
+        Assert.Equal([CourseFileLayout.Icons], saved);
+        session.Close();
+        session.Open(101, _drawn.Add);
+        Assert.Equal(CourseFileLayout.Icons, Shown.Choices.ShownLayout);
+        session.ShowFilesAs(CourseFileLayout.List);
+        Assert.Equal([CourseFileLayout.Icons, CourseFileLayout.List], saved);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_list_keeps_the_excluded_files_and_the_icons_leave_them(bool icons)
+    {
+        var session = Session();
+        session.ShowFilesAs(icons ? CourseFileLayout.Icons : CourseFileLayout.List);
+        session.ToggleExcluded();
+        session.ShowFilesAs(CourseFileLayout.List); // checked already: excluded files are always in the list
+        Assert.NotEmpty(Shown.Excluded);
+        session.ToggleExcluded();
+        Assert.Equal(CourseFileLayout.List, Shown.Choices.ShownLayout);
+        session.ToggleExcluded();
+        session.ShowFilesAs(CourseFileLayout.Icons);
+        Assert.Equal((CourseFileLayout.Icons, 0), (Shown.Choices.ShownLayout, Shown.Excluded.Count));
+    }
+
+    [Fact]
+    public void Another_view_opens_the_folder_of_the_selected_file()
+    {
+        var session = Session();
+        var file = Shown.Files.First(row => row.Id == "l22");
+        session.ShowFilesAs(CourseFileLayout.Icons, file);
+        Assert.Equal("Slide", Shown.Choices.FileFolder);
+        Assert.Contains(Shown.Files, row => row.Id == file.Id);
+        session.ShowFilesAs(CourseFileLayout.List, file);
+        session.ShowFilesAs(CourseFileLayout.Icons, Shown.Files.First(row => row.Id is null));
+        Assert.Empty(Shown.Choices.FileFolder);
+    }
+
+    [Fact]
+    public void In_the_icons_the_order_turns_round_inside_the_folder_and_the_preview_stays_in_it()
+    {
+        var session = Session();
+        session.ShowFilesAs(CourseFileLayout.Icons);
+        session.ShowFileFolder("Slide");
+        string[] names = [.. Shown.Files.Select(row => row.Name)];
+        Assert.Equal("Lecture 05 - Principal component analysis.pdf", names[0]);
+        session.Sort(FileSort.Name);
+        Assert.Equal((true, "Slide"), (Shown.Choices.Descending, Shown.Choices.FileFolder));
+        Assert.Equal(names.Reverse(), Shown.Files.Select(row => row.Name));
+        Assert.Equal(Shown.Files.Where(row => row.Id is not null), session.Previews());
+        Assert.All(session.Previews(), row => Assert.StartsWith("Slide/", row.Path, StringComparison.Ordinal));
+        session.Sort(FileSort.Size);
+        Assert.Equal((false, FileSort.Size), (Shown.Choices.Descending, Shown.Choices.Sort));
+    }
+
+    [Theory]
+    [InlineData("A/B/C", "A/B", "A/B/C")]
+    [InlineData("A/B/C", "A", "A/B")]
+    [InlineData("A/B/C", "", "A")]
+    public void The_way_back_ends_on_the_folder_just_left(string from, string to, string left) => Assert.Equal(left, CourseFiles.Child(from, to));
 
     [Fact]
     public void Lessons_to_do_go_by_week_from_the_oldest()

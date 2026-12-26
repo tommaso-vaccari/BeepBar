@@ -1551,6 +1551,11 @@ struct EngineRecordingsTests {
             setup.install.api.answer("A", .failure(URLError(.notConnectedToInternet)))
             setup.install.api.answer("B", .failure(URLError(.notConnectedToInternet)))
             try setup.install.fakes.credentials.save(token)
+            // Only Moodle is offline: the archive still answers, and its fresh list replaces the saved one. Held, so
+            // that the saved one can be checked; opened on every way out, as settling waits for it.
+            let lists = PlainGate()
+            setup.archive.holdLists(lists)
+            defer { lists.open() }
             let (second, secondRecorder) = await setup.launch(refreshes: false)
             await EngineCoursesTests().askForSavedCourses(second, secondRecorder)
             #expect(second.submit(.refreshCourses) == .ok)
@@ -1558,10 +1563,13 @@ struct EngineRecordingsTests {
             await second.settleCourseListIO()
             _ = second.submit(.recordings(.refresh(courseIDs: [], force: false)))
             if token == "A" {
-                await until(second, secondRecorder) { $0.listings[Self.key]?.recordings?.count == 3 }
-                #expect(second.snapshot().recordings.listings[Self.key]?.isCached == true)
+                var saved: CourseRecordings?
+                await until(second, secondRecorder) { saved = $0.listings[Self.key]; return saved?.recordings?.count == 3 }
+                #expect(saved?.isCached == true)
             }
+            lists.open()
             await second.settleRecordings()
+            if token == "A" { #expect(second.snapshot().recordings.listings[Self.key]?.isCached == false) }
             #expect(second.snapshot().recordings.study.bookmarks.count == (token == "A" ? 1 : 0))
             #expect(second.snapshot().recordings.listings.isEmpty == (token == "B"))
 

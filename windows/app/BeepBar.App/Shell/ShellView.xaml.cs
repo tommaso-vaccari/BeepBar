@@ -143,6 +143,16 @@ internal sealed partial class ShellView : UserControl
         window.SystemBackdrop = new MicaBackdrop();
         if (!AppWindowTitleBar.IsCustomizationSupported()) return;
         var caption = window.AppWindow.TitleBar;
+        // Lives as long as the window, through this handler. It says when a contrast theme comes or goes.
+        var contrast = Microsoft.UI.System.ThemeSettings.CreateForWindowId(window.AppWindow.Id);
+        double fitted = 0;
+        bool isClosed = false; // the queued calls below can come after it
+        window.Closed += (_, _) =>
+        {
+            isClosed = true;
+            contrast.Changed -= Contrast;
+        };
+        ColourCaption(caption, view);
         // The TitleBar template refreshes its native appearance while WinUI propagates the theme.
         bar.ActualThemeChanged += (_, _) => QueueColour();
         view.Loaded += (_, _) =>
@@ -151,6 +161,7 @@ internal sealed partial class ShellView : UserControl
             QueueFit();
             QueueColour();
             root.Changed += Fit;
+            contrast.Changed += Contrast;
             view.Unloaded += Leave;
 
             void Fit(XamlRoot sender, XamlRootChangedEventArgs e) => QueueFit();
@@ -158,10 +169,12 @@ internal sealed partial class ShellView : UserControl
             void Leave(object sender, RoutedEventArgs e)
             {
                 root.Changed -= Fit;
+                contrast.Changed -= Contrast;
                 view.Unloaded -= Leave;
             }
         };
 
+        void Contrast(Microsoft.UI.System.ThemeSettings sender, object e) => QueueColour();
         void QueueFit() => view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, FitSystemButtons);
         void QueueColour() => view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ColourSystemButtons);
 
@@ -169,24 +182,30 @@ internal sealed partial class ShellView : UserControl
         // it leaves half as much again beside them.
         void FitSystemButtons()
         {
-            if (!view.IsLoaded || view.XamlRoot is not { } root) return;
+            if (isClosed || !view.IsLoaded || view.XamlRoot is not { } root) return;
             double scale = root.RasterizationScale;
+            bool moved = scale != fitted;
+            fitted = scale;
             if (VisualTreeHelper.GetChildrenCount(bar) != 0 && VisualTreeHelper.GetChild(bar, 0) is Grid { ColumnDefinitions: [.., var last] })
             {
                 var width = new GridLength(caption.RightInset / scale);
-                if (last.Width != width) last.Width = width;
+                if (last.Width != width) (last.Width, moved) = (width, true);
             }
             // The 40-DIP app bar and the native button area can have different heights.
-            if (bar.RightHeader is FrameworkElement commands && caption.Height > 0)
+            if (view is ShellView && bar.RightHeader is FrameworkElement commands && caption.Height > 0)
             {
                 var margin = new Thickness(0, CaptionChrome.CommandTop(caption, scale), CaptionChrome.SearchGap, 0);
-                if (commands.Margin != margin) commands.Margin = margin;
+                if (commands.Margin != margin) (commands.Margin, moved) = (margin, true);
             }
+            if (!moved) return;
+            // The control leaves the clicks of its header to the page only where the header was when it last looked.
+            bar.UpdateLayout();
+            bar.RecomputeDragRegions();
         }
 
         void ColourSystemButtons()
         {
-            if (view.IsLoaded) ColourCaption(caption, view);
+            if (!isClosed && view.IsLoaded) ColourCaption(caption, view);
         }
     }
 

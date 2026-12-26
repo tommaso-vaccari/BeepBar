@@ -530,6 +530,12 @@ internal static partial class ParityHarness
         if (caption.Height <= 0 || search.ActualWidth <= 0 || Math.Abs(searchCenter - captionCenter) > 1 || Math.Abs(searchGap - CaptionChrome.SearchGap) > 1)
             throw new InvalidOperationException($"Search center {searchCenter:F1}, native caption center {captionCenter:F1}, gap {searchGap:F1} at {scale}x DPI.");
 
+        // Elsewhere on the title bar a click moves the window.
+        double x = (position.X + search.ActualWidth / 2) * scale, y = searchCenter * scale;
+        var clickable = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(window.AppWindow.Id).GetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough);
+        if (!clickable.Any(area => x >= area.X && x < area.X + area.Width && y >= area.Y && y < area.Y + area.Height))
+            throw new InvalidOperationException($"A click on Search at {x:F0},{y:F0} moves the window: only {string.Join("; ", clickable.Select(area => $"{area.X},{area.Y} {area.Width}x{area.Height}"))} is for the page.");
+
         if (new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast) return;
         CheckInk(dark);
         view.ShowTheme(dark ? ShellTheme.Light : ShellTheme.Dark);

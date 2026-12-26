@@ -6,6 +6,10 @@
 
 - BeepBar for Mac connects to the Moodle of more than 50 other Italian universities, besides Politecnico di Milano and Padova. Choose yours at first launch or, when signed out, in Settings › Account; where a university has several Moodles, also choose your area or year. Universities whose Moodle does not allow apps to connect are not listed.
 
+### Fixed
+
+- When the Polimi sign-in for recordings runs out with a lecture open, the lecture keeps its position and is no longer marked as watched or removed from the Watchlist.
+
 ## 2026-12-26
 
 ### Release highlights

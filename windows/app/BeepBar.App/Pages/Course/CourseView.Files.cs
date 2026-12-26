@@ -115,9 +115,11 @@ internal sealed partial class CourseView
         }
     }
 
-    private void Rename(CourseFileRow file)
+    internal void Rename(CourseFileRow file)
     {
         _wantsField = true;
+        // There the field is under the selected file.
+        if (Layout == CourseFileLayout.Gallery) _fileList.Go($"file {file.Id}", focus: false);
         _session.StartRename(file);
     }
 

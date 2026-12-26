@@ -159,6 +159,14 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
             Expect(Find("course.lessons.row[0]") is not null && Find("course.materials.row[0]") is not null, "the rows follow the page");
             rest.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             Track();
+            session.ShowFilesAs(CourseFileLayout.Gallery);
+            await Later();
+            session.ShowFilesAs(CourseFileLayout.Columns);
+            await Later();
+            var column = (CourseList)Find("course.materials.column[0]")!;
+            (column.ContainerFromIndex(0) as Control)!.Focus(FocusState.Pointer);
+            column.SelectedIndex = 0; // as a click: the page waits for a second one
+            session.ShowFilesAs(CourseFileLayout.List);
         }
         for (int i = 0; i < 50 && Alive() > 1; i++)
         {
@@ -452,6 +460,14 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         Expect(Below(view).OfType<CourseView>().Single().DropOn(slide, session.Shown.Columns[0].Files.First(row => row.Name == "Esercitazioni")) is { Key: "folder Esercitazioni" }, "a file can be dropped on a folder of the column before");
 
         Column(1).Go($"file {slide.Id}", focus: true);
+        await Later();
+        ((Button)Find("course.materials.info.preview")!).Focus(FocusState.Keyboard);
+        Below(view).OfType<CourseView>().Single().Redraw();
+        await Until(() => Focused() is Button);
+        Expect(Focused() is Button { ActualWidth: > 0 } still2 && AutomationProperties.GetAutomationId(still2) == "course.materials.info.preview", $"the button beside the file keeps the keyboard when it is drawn again, not {Focused()}");
+        Column(1).SelectedItem = null;
+        Expect(About().Length == 0, "without a selection there is nothing beside the columns");
+        Column(1).Go($"file {slide.Id}", focus: true);
         await Arrow(VirtualKey.Left);
         Expect(Selected() is ["Slide"] && Keys().StartsWith("Slide", StringComparison.Ordinal) && Columns() == 2 && About().Length == 0, $"Left goes back to the folder: {string.Join(", ", Selected())}; {Keys()}; {Columns()}");
         await Arrow(VirtualKey.Left);
@@ -467,14 +483,39 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         session.ShowFileFolder("Tanti");
         view.UpdateLayout();
         int made = Below(Column(1)).OfType<ListViewItem>().Count();
-        Expect(Column(1).Items.Count == 1000 && made < 100, $"of a column of 1000 rows only those on screen are made, not {made}");
+        // After a click nothing moves until a second one can no longer come.
+        const string deep = "Tanti/Uno/Due/Tre";
+        Change(course =>
+        {
+            foreach (string folder in new[] { "Tanti/Uno", deep })
+            {
+                var file = course["files"]![0]!.DeepClone();
+                (file["id"], file["folder"], file["path"]) = (folder, folder, $"{folder}/{file["name"]}");
+                course["files"]!.AsArray().Add(file);
+            }
+        });
+        var page = Below(view).OfType<CourseView>().Single();
+        page.Width = 1600;
+        session.ShowFileFolder(deep);
+        view.UpdateLayout();
+        await FramesAsync(3);
+        double offset = scroll.HorizontalOffset;
+        ((ListViewItem)Column(2).ContainerFromIndex(1)).Focus(FocusState.Pointer);
+        Column(2).SelectedItem = null;
+        Column(2).SelectedIndex = 1;
+        await FramesAsync(3); // a scroll that no longer fits moves by itself in the next ones
+        Expect(Columns() == 3 && offset > 200 && scroll.HorizontalOffset == offset, $"what was clicked stays under the pointer for a double click: at {scroll.HorizontalOffset:0}, it was at {offset:0} of {scroll.ScrollableWidth:0}, with {Columns()} columns in {scroll.ActualWidth:0}");
+        page.Width = double.NaN;
+        Expect(Column(1).Items.Count == 1001 && made < 100, $"of a column of 1000 rows only those on screen are made, not {made}");
         context.Folders = folders;
     }
 
     /// <summary>The gallery, and the pictures of the files in every view.</summary>
     private async Task GalleryAsync(CourseList files)
     {
-        string settings = context.Documents[(Model.Settings, 0)];
+        string settings = context.Documents[(Model.Settings, 0)], full = context.Documents[Course];
+        var (sent, folders) = (new List<string>(), context.Folders);
+        context.Folders = (name, _) => { sent.Add(name); return Status.Ok; };
         var page = Below(view).OfType<CourseView>().Single();
         Grid Stage() => (Grid)Find("course.materials.stage")!;
         string Large() => Below(Stage()).OfType<TextBlock>().Select(text => text.Text).FirstOrDefault(text => text.Length > 4) ?? "";
@@ -502,6 +543,32 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         session.CancelRename();
         await Until(() => Focused() is ListViewItem);
         Expect(Focused() is ListViewItem tile && Name(tile).StartsWith(rows[1].Name, StringComparison.Ordinal), $"Esc gives the keyboard back to the strip, not to {Focused()}");
+        files.PressFocused(VirtualKey.F2);
+        await Until(() => Focused() is TextBox);
+        page.Redraw();
+        await Until(() => Focused() is TextBox { IsLoaded: true });
+        Expect(Focused() is TextBox { IsLoaded: true }, $"a name that is drawn again keeps the keyboard, not {Focused()}");
+        Change(course => course["files"]!.AsArray().Remove(course["files"]!.AsArray().First(file => (string)file!["id"]! == rows[1].Id)));
+        await Until(() => Focused() is ListViewItem);
+        sent.Clear();
+        files.PressFocused(VirtualKey.Delete);
+        Expect(files.SelectedItem is null && Focused() is ListViewItem && sent.Count == 0, $"a sync that takes the file away under its name selects no other: {files.SelectedIndex}, {Focused()}, {string.Join(", ", sent)}");
+        context.Documents[Course] = full;
+        session.Published(EngineEventKind.Courses);
+        files.Go($"file {rows[0].Id}", focus: true);
+        page.Rename(session.Shown!.Files[2]); // from the menu of a tile that is not selected
+        await Until(() => Focused() is TextBox);
+        Expect(Focused() is TextBox { Text: var typed } && typed == rows[2].Name, $"the menu renames its own file, not {Large()}");
+        files.Go($"file {rows[0].Id}", focus: true);
+        Expect(session.Shown!.Files.All(row => !row.IsRenaming), "another file ends the rename");
+        Change(course => (course["files"], course["materials"]!["isLoaded"], course["materials"]!["problem"]) = (new JsonArray(), false, new JsonObject { ["kind"] = "failed", ["text"] = "Cartella non leggibile." }));
+        view.UpdateLayout();
+        var open = (Button)Find("course.materials.openFolder")!;
+        Expect(VisualTreeHelper.FindElementsInHostCoordinates(open.TransformToVisual(null).TransformPoint(new(open.ActualWidth / 2, open.ActualHeight / 2)), view).First() is DependencyObject top && (ReferenceEquals(top, open) || Below(open).Contains(top)), "the button that opens the folder takes the click");
+        context.Documents[Course] = full;
+        session.Published(EngineEventKind.Courses);
+        context.Folders = folders;
+
         session.ShowFileFolder("");
         files.Go("folder Slide", focus: true);
         Expect(Large() == "Slide", $"a selected folder is shown large too, not {Large()}");
@@ -511,12 +578,14 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         using (var samples = new PreviewSamples(context))
         {
             File.WriteAllText(samples.Path("Slide/Lecture 22 - Convolutional networks.pdf"), "not a PDF");
+            File.SetAttributes(samples.Path("Slide/Lecture 16 - Adam.pdf"), FileAttributes.Offline); // as OneDrive leaves what it has not downloaded
             session.Published(EngineEventKind.Settings);
             page.Redraw();
             files.Go("file l15", focus: false);
             await DrawnAsync();
             Expect(HasPicture(Stage()) && HasPicture(files), "a PDF shows its first page, large and in the strip");
             Expect(!HasPicture(files.ContainerFromItem(files.Items[Row("l22")])) && !HasPicture(files.ContainerFromItem(files.Items[Row("l5")])), "a file that is damaged or not here keeps its glyph");
+            Expect(!HasPicture(files.ContainerFromItem(files.Items[Row("l16")])), "a file that OneDrive would download is not read");
             int read = page.Pictures.Read;
             page.Redraw();
             await DrawnAsync();
@@ -595,6 +664,18 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         }
         context.Documents[(Model.Settings, 0)] = settings;
         session.Published(EngineEventKind.Settings);
+    }
+
+    private static async Task FramesAsync(int count)
+    {
+        for (; count > 0; count--)
+        {
+            var drawn = new TaskCompletionSource();
+            EventHandler<object> next = (_, _) => drawn.TrySetResult();
+            CompositionTarget.Rendering += next;
+            await drawn.Task;
+            CompositionTarget.Rendering -= next;
+        }
     }
 
     /// <summary>What WinUI does some frames later, on a slow machine many. A check that follows says what is missing.</summary>

@@ -127,6 +127,8 @@ internal sealed partial class CourseList : ListView
             e.Cancel = _dragged is null;
             e.Data.RequestedOperation = DataPackageOperation.Move;
         };
+        // A column can go while one of its rows is dragged.
+        Unloaded += (_, _) => { if (!IsLoaded && _dragged is { } line && _lines.Contains(line)) _dragged = null; };
         DragItemsCompleted += (_, _) => { _dragged = null; Mark(null); };
         DragOver += (_, e) =>
         {

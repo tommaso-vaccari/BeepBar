@@ -18,6 +18,12 @@ internal sealed class BoundedCache<TKey, TValue>(int most, long mostBytes) where
         return isKept;
     }
 
+    public void Clear()
+    {
+        _kept.Clear();
+        Bytes = 0;
+    }
+
     public void Add(TKey key, TValue value, long bytes)
     {
         if (_kept.Remove(key, out var old)) Bytes -= old.Bytes;

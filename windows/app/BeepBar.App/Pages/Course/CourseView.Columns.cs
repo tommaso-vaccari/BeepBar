@@ -51,7 +51,19 @@ internal sealed partial class CourseView
         AutomationProperties.SetAutomationId(_columnScroll, "course.materials.columns");
         AutomationProperties.SetAutomationId(_info, "course.materials.info");
         AutomationProperties.SetAutomationId(_stage, "course.materials.stage");
-        _fileList.SelectionChanged += (_, _) => { if (!_drawsFiles) DrawLarge(redraw: false); };
+        _fileList.SelectionChanged += (_, _) =>
+        {
+            if (_drawsFiles) return;
+            // The field goes with the file that was shown.
+            if (Layout == CourseFileLayout.Gallery && _shown!.Files.Any(row => row.IsRenaming && row.Id != SelectedFile?.Id)) _session.CancelRename();
+            DrawLarge(redraw: false);
+        };
+        Unloaded += (_, _) =>
+        {
+            if (IsLoaded) return;
+            StopWaiting();
+            _thumbnails.Clear();
+        };
         _stage.Tapped += (_, e) => { if (ReferenceEquals(e.OriginalSource, _stage)) _fileList.SelectedItem = null; };
     }
 
@@ -141,8 +153,14 @@ internal sealed partial class CourseView
     /// <summary>A folder opens beside its column, a file closes what was open beside its own.</summary>
     private void Choose(CourseList list)
     {
-        if (_drawsFiles || list.Selected.FirstOrDefault() is not CourseFileRow row) return;
+        if (_drawsFiles) return;
+        if (list.Selected.FirstOrDefault() is not CourseFileRow row)
+        {
+            if (Selected is null) DrawLarge(redraw: false);
+            return;
+        }
         foreach (var (_, other) in _folders) if (!ReferenceEquals(other, list)) other.SelectedItem = null;
+        if (WasClicked) HoldStill();
         _session.ShowFileFolder(row.Id is null ? row.Path : CourseFiles.Folder(row.Path));
         DrawLarge(redraw: false);
         ShowLastColumn();
@@ -170,24 +188,37 @@ internal sealed partial class CourseView
     private void ShowLastColumn()
     {
         if (Layout != CourseFileLayout.Columns) return;
-        if (XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is Control { FocusState: FocusState.Pointer } clicked && IsInFiles(clicked))
+        if (WasClicked)
         {
-            if (_reveal is null)
-            {
-                _reveal = DispatcherQueue.CreateTimer();
-                _reveal.IsRepeating = false;
-                _reveal.Tick += (_, _) => { if (IsLoaded) Reveal(); };
-            }
-            _reveal.Interval = TimeSpan.FromMilliseconds(TextSettings.DoubleClickTime);
+            StopWaiting();
+            HoldStill();
+            _reveal = DispatcherQueue.CreateTimer();
+            (_reveal.IsRepeating, _reveal.Interval) = (false, TimeSpan.FromMilliseconds(TextSettings.DoubleClickTime));
+            _reveal.Tick += Reveal;
             _reveal.Start();
         }
-        else Reveal();
+        else Reveal(null, null);
+    }
 
-        void Reveal()
-        {
-            _columnScroll.UpdateLayout();
-            _columnScroll.ChangeView(_columnScroll.ScrollableWidth, null, null, disableAnimation: true);
-        }
+    private bool WasClicked => XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is Control { FocusState: FocusState.Pointer } clicked && IsInFiles(clicked);
+
+    /// <summary>With fewer columns the scroll would no longer fit, and would move by itself.</summary>
+    private void HoldStill() => _columnRow.MinWidth = _columnScroll.HorizontalOffset + _columnScroll.ActualWidth;
+
+    private void Reveal(Microsoft.UI.Dispatching.DispatcherQueueTimer? timer, object? args)
+    {
+        StopWaiting();
+        _columnRow.MinWidth = 0;
+        _columnScroll.UpdateLayout();
+        _columnScroll.ChangeView(_columnScroll.ScrollableWidth, null, null, disableAnimation: true);
+    }
+
+    private void StopWaiting()
+    {
+        if (_reveal is null) return;
+        _reveal.Stop();
+        _reveal.Tick -= Reveal; // as in Toast: with it the page would never be freed
+        _reveal = null;
     }
 
     private FrameworkElement ColumnRow(CourseFileRow file)
@@ -216,20 +247,33 @@ internal sealed partial class CourseView
             _ => null,
         };
         if (!redraw && shown == _large) return;
+        bool same = shown?.Id == _large?.Id;
         _large = shown;
-        bool hadFocus = IsIn(_stage) && _session.IsActive;
+        bool active = _session.IsActive, stageHadFocus = active && IsIn(_stage), infoHadFocus = active && IsIn(_info);
+        if (stageHadFocus && same && shown!.IsRenaming) _wantsField = true;
         _stage.Children.Clear();
         _info.Content = null;
         _info.Visibility = Layout == CourseFileLayout.Columns && shown is not null ? Visibility.Visible : Visibility.Collapsed;
-        if (shown is null) return;
+        if (shown is null)
+        {
+            if (infoHadFocus && _folders.Count > 0) _folders[^1].List.Focus(FocusState.Programmatic);
+            return;
+        }
         if (Layout == CourseFileLayout.Columns)
         {
             FitInfo();
-            _info.Content = Info(shown);
+            var about = Info(shown);
+            _info.Content = about;
+            if (!infoHadFocus) return;
+            _info.UpdateLayout();
+            about.Children.OfType<Button>().Single().Focus(FocusState.Programmatic);
+            return;
         }
-        else FillStage(shown);
-        // The name was a field there. The keyboard goes back to its tile.
-        if (hadFocus && !shown.IsRenaming) _fileList.Go(FileRow(shown, "").Key, focus: true);
+        FillStage(shown);
+        // The name was a field there. The keyboard goes back to its tile; without the file to the strip, where nothing is selected.
+        if (!stageHadFocus || shown.IsRenaming) return;
+        if (same) _fileList.Go(FileRow(shown, "").Key, focus: true);
+        else _fileList.Focus(FocusState.Programmatic);
     }
 
     /// <summary>In a small pane there is room for the whole column of the file beside it, and for the 20 that Windows leaves before a row with the keyboard.</summary>

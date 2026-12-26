@@ -40,5 +40,8 @@ public sealed class BoundedCacheTests
         cache.Add("a", 2, 50);
         Assert.True(cache.TryGet("a", out int a) && a == 2);
         Assert.Equal(50, cache.Bytes);
+        cache.Clear();
+        Assert.False(cache.TryGet("a", out _));
+        Assert.Equal(0, cache.Bytes);
     }
 }

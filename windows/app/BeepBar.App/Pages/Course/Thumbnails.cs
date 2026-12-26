@@ -29,7 +29,7 @@ internal sealed class Thumbnails(Func<CancellationToken, Task>? settle = null)
 
     private readonly Func<CancellationToken, Task> _settle = settle ?? (stop => Task.Delay(120, stop));
     /// <summary>Null for a file without a picture: it is not asked again.</summary>
-    private readonly BoundedCache<Key, BitmapImage?> _made = new(600, 128 * 1024 * 1024);
+    private readonly BoundedCache<Key, BitmapImage?> _made = new(600, 48 * 1024 * 1024);
     private readonly SemaphoreSlim _atOnce = new(2);
 
     private readonly List<Task> _making = [];
@@ -38,6 +38,9 @@ internal sealed class Thumbnails(Func<CancellationToken, Task>? settle = null)
     internal int Read { get; private set; }
     /// <summary>Every picture that is wanted now is there, for the checks.</summary>
     internal Task Settled => Task.WhenAll([.. _making]);
+
+    /// <summary>The page was left: it can be some time until its memory is collected.</summary>
+    public void Clear() => _made.Clear();
 
     /// <param name="path">Where the file is, null when it is not here.</param>
     /// <param name="side">Of the square the picture is in.</param>
@@ -98,12 +101,14 @@ internal sealed class Thumbnails(Func<CancellationToken, Task>? settle = null)
         try
         {
             if (_made.TryGet(key, out var known)) return known; // another tile of the same file
-            Read++;
             var picture = await DrawAsync(key.Path, (uint)key.Pixels);
+            Read++;
             _made.Add(key, picture, picture is null ? 0 : 4L * picture.PixelWidth * picture.PixelHeight);
             return picture;
         }
-        // A file that is damaged, locked, protected or gone: whatever it is, its glyph stays.
+        // It is away, or another program has it now: the next time it can be there.
+        catch (IOException) { return null; }
+        // A file that is damaged or protected: whatever it is, its glyph stays.
         catch (Exception error)
         {
             Debug.WriteLine(error);
@@ -124,8 +129,11 @@ internal sealed class Thumbnails(Func<CancellationToken, Task>? settle = null)
 
     private static async Task<IRandomAccessStream?> PageAsync(string path, uint pixels)
     {
-        using var file = await Task.Run(() => IsHere(path) ? FilePreview.Hold(path) : null);
-        if (file is null) return null;
+        using var file = await Task.Run(() =>
+        {
+            ThrowIfAway(path);
+            return FilePreview.Hold(path);
+        });
         // To the end, even when nobody waits any more: Windows draws from the file on threads of its own.
         var pdf = await PdfDocument.LoadFromStreamAsync(file.AsRandomAccessStream());
         if (pdf.PageCount == 0) return null;
@@ -143,7 +151,7 @@ internal sealed class Thumbnails(Func<CancellationToken, Task>? settle = null)
     /// <summary>The picture that Explorer shows, which it keeps too. The icon of a kind of file is none.</summary>
     private static async Task<IRandomAccessStream?> OfWindowsAsync(string path, uint pixels)
     {
-        if (!await Task.Run(() => IsHere(path))) return null;
+        await Task.Run(() => ThrowIfAway(path));
         var file = await StorageFile.GetFileFromPathAsync(path);
         var picture = await file.GetThumbnailAsync(ThumbnailMode.SingleItem, pixels, ThumbnailOptions.ResizeThumbnail);
         if (picture is { Type: ThumbnailType.Image, Size: > 0 }) return picture;
@@ -151,5 +159,8 @@ internal sealed class Thumbnails(Func<CancellationToken, Task>? settle = null)
         return null;
     }
 
-    private static bool IsHere(string path) => (File.GetAttributes(path) & Away) == 0;
+    private static void ThrowIfAway(string path)
+    {
+        if ((File.GetAttributes(path) & Away) != 0) throw new IOException("The file is not on this computer.");
+    }
 }

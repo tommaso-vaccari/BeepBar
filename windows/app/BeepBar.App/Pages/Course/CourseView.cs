@@ -42,6 +42,7 @@ internal sealed partial class CourseView : UserControl
             Grid.Children.Add(header);
             Add(list, 2);
             Add(State, 2);
+            Canvas.SetZIndex(State, 1); // over every view of the files: it can have a button
             Root = new Border { Child = Grid, CornerRadius = Look.Radius, BorderThickness = new Thickness(1) };
             AutomationProperties.SetAutomationId(Root, id);
             AutomationProperties.SetAutomationId(header, id + ".header");

@@ -153,6 +153,8 @@ public sealed class CourseSessionTests : IDisposable
         session.ShowFileFolder(file.Path);
         session.Show(FileFilter.New);
         Assert.All(Shown.Columns.SelectMany(column => column.Files).Where(row => row.Id is not null), row => Assert.Equal(CourseMaterialState.New, row.State));
+        var fresh = Shown.Columns[0].Files.Where(row => row.Id is null).Select(row => row.Path).ToArray();
+        Assert.Equal(JsonNode.Parse(_documents[(Model.Course, 101)])!["files"]!.AsArray().Where(row => (string?)row!["state"] == "new").Select(row => ((string)row!["path"]!).Split('/')[0]).Distinct().Order(), fresh.Order());
     }
 
     /// <summary>A picture of a file is of one state of it.</summary>

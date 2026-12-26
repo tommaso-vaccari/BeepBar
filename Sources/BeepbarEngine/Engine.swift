@@ -478,6 +478,8 @@ public actor BeepbarEngine {
     var agentSyncStarts = RollingHourLimit(12)
     /// `sync --wait` of the agent CLI, by waiter.
     var runWaiters: [UUID: (run: UUID, continuation: CheckedContinuation<Void, Never>)] = [:]
+    /// Agent commands waiting for the folder to be verified (`AgentCLIFolder.swift`).
+    var folderWaiters: [UUID: (check: AgentFolderCheck, continuation: CheckedContinuation<Void, Never>)] = [:]
     var materialsRuntime = MaterialsRuntime()
     var homeMaterials = HomeMaterialsRuntime()
     var organizeRuntime = OrganizeRuntime()
@@ -1215,6 +1217,7 @@ public actor BeepbarEngine {
         box.publish(state)
         for event in events { queue(event) }
         if !runWaiters.isEmpty { resumeRunWaiters() }
+        if !folderWaiters.isEmpty { resumeFolderWaiters() }
     }
 
     private func publish(_ event: EngineEvent, rejection: EngineStatus?) { publish([event], rejection: rejection) }

@@ -168,7 +168,8 @@ extension BeepbarEngine {
     /// running answers this one too.
     /// While a run is active only the run's own refresh (`forRun`) is accepted: 4.0.x defers a list
     /// load asked for during a sync until it ends, and a refresh could rename folders under the run.
-    func beginRefresh(forRun: Bool = false) -> CourseOutcome {
+    /// `forCommand`: an agent command's folder check (`agentCheckFolder`), which leaves no watch behind.
+    func beginRefresh(forRun: Bool = false, forCommand: Bool = false) -> CourseOutcome {
         guard let factory = platform.courseAPI else { return .rejected(.unsupported) }
         guard state.account.state == .connected else { return .rejected(.notSignedIn) }
         guard !courseRuntime.adoptingRoot, forRun || !state.sync.isActive else { return .rejected(.busy) }
@@ -213,14 +214,15 @@ extension BeepbarEngine {
             } catch {
                 result = .failure(error)
             }
-            await self?.finishRefresh(serial: serial, stamp: stamp, token: token, result: result, forRun: forRun)
+            await self?.finishRefresh(
+                serial: serial, stamp: stamp, token: token, result: result, forRun: forRun, forCommand: forCommand)
         }
         return CourseOutcome()
     }
 
     private func finishRefresh(
         serial: UInt64, stamp: CourseStamp, token: String, result: Result<(userID: Int, info: WeBeepSiteInfo?, courses: [RemoteCourseSummary]), any Error>,
-        forRun: Bool
+        forRun: Bool, forCommand: Bool
     ) async {
         func isLive() -> Bool { serial == courseRuntime.refreshSerial && isCurrent(stamp) }
         guard isLive() else {
@@ -316,7 +318,8 @@ extension BeepbarEngine {
             } else if courseRuntime.watch != nil {
                 replayMissedChange(.courses)
             } else if !forRun {
-                startCourseWatch()
+                // A command nobody is looking at leaves nothing waiting for the network.
+                if !forCommand || listVisibility.visible || listVisibility.askedByHost { startCourseWatch() }
             } else if listVisibility.visible {
                 listVisibility.wantsRefresh = true
             }

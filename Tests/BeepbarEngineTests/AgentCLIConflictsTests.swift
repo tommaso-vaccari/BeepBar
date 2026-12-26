@@ -187,11 +187,14 @@ struct AgentCLIConflictsTests {
         await h.until { $0.settings.rootPath == other.path && !$0.courses.isLoading }
     }
 
+    /// The command has the folder checked (#823), and another account's stays refused.
     @Test func anUnconfirmedFolderTakesNoKeepBoth() async throws {
-        let h = try await RunHarness.make(confirm: false)
+        let h = try await RunHarness.make(confirm: false) {
+            $0.api.answer(RunHarness.token, userID: 2, .success([remoteCourse(1, "Analisi")]))
+        }
         defer { h.remove() }
         let code = try cliCode(await allow(h).execute(["conflicts", "resolve", name, "--keep-both"]))
-        #expect(code == "not_ready" || code == "sign_in_expired")
+        #expect(code == "not_ready")
         #expect(h.runner.resolutions.isEmpty)
     }
 

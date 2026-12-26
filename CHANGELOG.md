@@ -30,6 +30,10 @@
 - Files you excluded stay excluded in that folder after you sign out, change account or change university.
 - The notice that an excluded file changed on WeBeep is no longer marked as seen while BeepBar is hidden, covered or on another Space.
 
+### Fixed
+
+- While the saved sign-in cannot be read, the university cannot be changed, so it is never sent to another one. A materials folder set up before 4.1.0 is not offered to another university than its own.
+
 ## 2026-12-20
 
 ### Release highlights

@@ -66,6 +66,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: ffmpeg-windows-${{ matrix.arch }}
+          # So that a re-run can upload it again (#823).
+          overwrite: true
           path: out/ffmpeg
           if-no-files-found: error
 

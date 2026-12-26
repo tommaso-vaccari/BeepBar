@@ -235,7 +235,7 @@ import Foundation
 
     func selectUniversity(_ university: MoodleUniversity) {
         guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress else { return }
-        selectSite(university == .polimi ? .polimi : MoodleSite.unipd[0])
+        selectSite(OnboardingModel.site(for: university, current: selectedSite))
     }
 
     func selectSite(_ site: MoodleSite) {

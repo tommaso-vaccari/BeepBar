@@ -110,8 +110,8 @@ public enum WeBeepCourseImage {
         // No `.` or `..` segment, spelled out or percent-encoded (`%2e%2e`): the prefix check
         // must not be escaped into another script of the site once the server normalizes it.
         if components.path.split(separator: "/", omittingEmptySubsequences: false).contains(where: { $0 == "." || $0 == ".." }) { return nil }
-        if components.percentEncodedPath.hasPrefix("/pluginfile.php/") {
-            components.percentEncodedPath = "/webservice" + components.percentEncodedPath
+        if let path = policy.sitePath(url), path.hasPrefix("/pluginfile.php/") {
+            components.percentEncodedPath = policy.basePath + "/webservice" + path
         }
         guard let rewritten = components.url, policy.acceptsPluginURL(rewritten) else { return nil }
         return rewritten
@@ -290,6 +290,9 @@ public struct WeBeepServerPolicy: Sendable, Equatable {
     public let scheme: String
     public let host: String
     public let port: Int?
+    /// The folder of the host the site lives in, percent-encoded, with no trailing slash: empty for
+    /// a site at the root, `/medicina` for `https://elearning.unito.it/medicina`.
+    public let basePath: String
 
     public static let production = WeBeepServerPolicy(
         endpoint: MoodleSite.polimi.serverPolicy.endpoint,
@@ -303,10 +306,24 @@ public struct WeBeepServerPolicy: Sendable, Equatable {
         self.scheme = scheme
         self.host = host.lowercased()
         self.port = port
+        var path = URLComponents(url: siteURL, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""
+        while path.hasSuffix("/") { path.removeLast() }
+        basePath = path
     }
 
+    /// `url`'s path inside the site, still percent-encoded, or nil outside the site's folder. Only
+    /// the path is checked: the host is `acceptsPluginURL`'s. Everything that recognises a file
+    /// address reads this and not the full path, so one rule holds for sites at the root and in a folder.
+    func sitePath(_ url: URL) -> String? {
+        guard let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+              path.hasPrefix(basePath + "/") else { return nil }
+        return String(path.dropFirst(basePath.count))
+    }
+
+    /// Whether the token may go to `url`: a file script of this site. On a host shared by several
+    /// Moodles the folder counts too, or the token would reach another site.
     public func acceptsPluginURL(_ url: URL) -> Bool {
-        let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath
+        let path = sitePath(url)
         let effectivePort = url.port ?? (url.scheme == "https" ? 443 : url.scheme == "http" ? 80 : nil)
         let expectedPort = port ?? (scheme == "https" ? 443 : scheme == "http" ? 80 : nil)
         return url.scheme == scheme && url.host?.lowercased() == host && url.user == nil && url.password == nil && effectivePort == expectedPort && url.fragment == nil &&
@@ -889,10 +906,9 @@ private func decodedHTMLEntity(_ entity: String) -> Character? {
 }
 
 private func canonicalPluginPath(_ url: URL, policy: WeBeepServerPolicy) -> String? {
-    let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath
-    guard policy.acceptsPluginURL(url),
-          let path, path.hasPrefix("/webservice/pluginfile.php/") || path.hasPrefix("/pluginfile.php/") else { return nil }
-    return path
+    // Relative to the site: `SyncCoordinator` recognises old identifiers by these prefixes.
+    guard policy.acceptsPluginURL(url) else { return nil }
+    return policy.sitePath(url)
 }
 
 private func validContentHash(_ value: String?) -> String? {

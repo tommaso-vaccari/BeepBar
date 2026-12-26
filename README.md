@@ -92,8 +92,9 @@ Both apps update themselves from GitHub Releases: Sparkle on the Mac, WinSparkle
 |---|---|:---:|:---:|
 | WeBeep | Politecnico di Milano | ✓ | ✓ |
 | Moodle | Università di Padova (every Moodle area) | ✓ | — |
+| Moodle | More than 50 other Italian universities ([list](Sources/BeepbarCore/Network/MoodleSiteCatalog.swift)), Mac only for now | ✓ | — |
 
-Both universities work on Mac and Windows. **Coming soon:** more universities and lecture transcripts.
+Politecnico di Milano and Padova work on Mac and Windows. A university is missing from the list when its Moodle does not allow apps to connect (for example Bologna's Virtuale and Milan's MyAriel). **Coming soon:** lecture transcripts.
 
 The Windows app follows the Mac one, with these differences for now:
 

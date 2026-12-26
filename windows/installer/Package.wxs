@@ -72,10 +72,11 @@
                   Value="&quot;[System64Folder]cmd.exe&quot; /d /s /c &quot;&quot;[System64Folder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v BeepBar /f &amp;&amp; &quot;[System64Folder]reg.exe&quot; delete HKCU\Software\BeepBar /v LaunchAtLoginDefaultApplied /f&quot;" />
     <CustomAction Id="RemoveLoginItem" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="deferred" Impersonate="yes" Return="ignore" />
 
-    <!-- A real uninstall leaves no sign-in behind (#474): the file of DPAPICredentialStore and its temporaries, and nothing
-         else in that folder. An upgrade removes the old product too and must keep it, or every update would sign the user out. -->
+    <!-- A real uninstall leaves no sign-in behind (#474): the files of DPAPICredentialStore and DPAPIRecordingsSession and
+         their temporaries, and nothing else in that folder. An upgrade removes the old product too and must keep them, or
+         every update would sign the user out. The command is 255 characters, all that the Target column declares. -->
     <CustomAction Id="SetRemoveSignIn" Property="RemoveSignIn"
-                  Value="&quot;[System64Folder]cmd.exe&quot; /d /s /c &quot;del /f /q /a &quot;[LocalAppDataFolder]BeepBar\credential.dpapi&quot; &quot;[LocalAppDataFolder]BeepBar\.credential-*.tmp&quot;&quot;" />
+                  Value="&quot;[System64Folder]cmd.exe&quot; /d /s /c &quot;del /f /q /a &quot;[LocalAppDataFolder]BeepBar\credential.dpapi&quot; &quot;[LocalAppDataFolder]BeepBar\.credential-*.tmp&quot; &quot;[LocalAppDataFolder]BeepBar\recordings-session.dpapi&quot; &quot;[LocalAppDataFolder]BeepBar\.recordings-session-*.tmp&quot;&quot;" />
     <CustomAction Id="RemoveSignIn" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="deferred" Impersonate="yes" Return="ignore" />
 
     <InstallExecuteSequence>

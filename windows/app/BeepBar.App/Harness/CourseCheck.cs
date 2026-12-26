@@ -218,6 +218,13 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         Expect(page.IsToastRunning, "and goes some time after");
         session.HideToast();
         Expect(Find("course.toast") is not FrameworkElement { Visibility: Visibility.Visible } && !page.IsToastRunning, "the message goes");
+
+        // One that is in no window: it goes by itself without ever being loaded.
+        var ended = new TaskCompletionSource();
+        var brief = new Toast("check.toast", files, ended.SetResult, TimeSpan.FromMilliseconds(1));
+        brief.Show(Look.Of(view), 1, "Fatto", "\uE73E", null, isNew: true);
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Expect(!brief.IsRunning, "a message goes by itself when its time is over");
     }
 
     /// <summary>One folder at a time: what the keys act on, where the keyboard goes, and what stays in sight.</summary>

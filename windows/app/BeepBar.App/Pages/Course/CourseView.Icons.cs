@@ -174,7 +174,8 @@ internal sealed partial class CourseView
             }
         }
         if (Cuts.Count >= 1000) Cuts.Clear();
-        return Cuts[(name, style, _scale)] = best;
+        // The text size changed since the page was drawn: this was measured at the new one.
+        return TextSettings.TextScaleFactor == _scale ? Cuts[(name, style, _scale)] = best : best;
 
         bool Fits(string value)
         {

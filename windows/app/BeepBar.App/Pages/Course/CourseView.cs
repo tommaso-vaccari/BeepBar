@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.UI.ViewManagement;
 
 namespace BeepBar.App;
 
@@ -58,6 +59,9 @@ internal sealed partial class CourseView : UserControl
             (Title.Foreground, Note.Foreground) = (look.Brush("Label"), look.Brush("Secondary"));
         }
     }
+
+    /// <summary>For the text size of Windows: one for every page, so it outlives each of them.</summary>
+    private static readonly UISettings TextSettings = new();
 
     private readonly CourseSession _session;
     private readonly Func<string, string> _text;
@@ -137,6 +141,14 @@ internal sealed partial class CourseView : UserControl
 
         foreach (var part in new FrameworkElement[] { _scroll, _cover, _problem }) part.SizeChanged += (_, _) => Arrange();
         ActualThemeChanged += (_, _) => { if (_opened) Draw(_shown, redraw: true); };
+        // Only while the page is in the window: the settings would keep it. An Unloaded can come after the next Loaded.
+        Loaded += (_, _) =>
+        {
+            TextSettings.TextScaleFactorChanged -= TextSizeChanged;
+            TextSettings.TextScaleFactorChanged += TextSizeChanged;
+            FollowTextSize();
+        };
+        Unloaded += (_, _) => { if (!IsLoaded) TextSettings.TextScaleFactorChanged -= TextSizeChanged; };
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loading += (_, _) =>
         {
@@ -144,6 +156,15 @@ internal sealed partial class CourseView : UserControl
             _opened = true;
             session.Open(course, page => Draw(page, redraw: _shown is null));
         };
+    }
+
+    /// <summary>Comes on another thread.</summary>
+    private void TextSizeChanged(UISettings settings, object args) => DispatcherQueue.TryEnqueue(FollowTextSize);
+
+    /// <summary>What has a size of its own, and the cut names, are made for one text size.</summary>
+    private void FollowTextSize()
+    {
+        if (_shown is not null && _scale != TextSettings.TextScaleFactor) Draw(_shown, redraw: true);
     }
 
     // ----- Where the panes are -----
@@ -182,7 +203,7 @@ internal sealed partial class CourseView : UserControl
         if (redraw)
         {
             _look = Look.Of(this);
-            _scale = new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
+            _scale = TextSettings.TextScaleFactor;
             _lessons.Color(_look);
             _files.Color(_look);
             _columns.Background = _footer.Background = _look.Brush("Fill");
@@ -204,7 +225,7 @@ internal sealed partial class CourseView : UserControl
         bool folderChanged = before?.Choices.FileFolder != page.Choices.FileFolder;
         if (fileLayoutChanged) ShowMaterialLayout(page.Choices.ShownLayout);
         _fileList.UseTiles(ShowsIcons, _scale);
-        // Another view opens on the folder of the selected file, which stays selected.
+        // Another view opens on the folder of the selected file. The file stays selected where it has a row: in the list it has none inside a closed folder, as on the Mac.
         if (folderChanged && !fileLayoutChanged) _fileList.SelectedItem = null;
         if (_filled)
         {

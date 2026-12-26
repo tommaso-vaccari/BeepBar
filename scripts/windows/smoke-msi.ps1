@@ -31,7 +31,7 @@ Check (-not (Test-Path $install) -and @(Get-Entry).Count -eq 0) 'no BeepBar inst
 
 # Stand-ins for the user's data and courses: nothing may touch them.
 $course = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BeepBar smoke course'
-$sentinels = @((Join-Path $data 'smoke-sentinel.txt'), (Join-Path $data 'credential.dpapi.txt'), (Join-Path $course 'notes.txt'))
+$sentinels = @((Join-Path $data 'smoke-sentinel.txt'), (Join-Path $data 'credential.dpapi.txt'), (Join-Path $data 'recordings-session.dpapi.txt'), (Join-Path $course 'notes.txt'))
 foreach ($file in $sentinels) {
     $null = New-Item -ItemType Directory -Force (Split-Path $file)
     Set-Content $file 'mine'
@@ -60,8 +60,8 @@ Check ("$(& (Join-Path $install 'ffmpeg.exe') -version)" -match '^ffmpeg version
 $answer = ''
 $null = Wait-Until { $script:answer = (& (Join-Path $install 'beepbar-cli.exe') operations) -join ''; $LASTEXITCODE -eq 1 -and $script:answer -match '"agent_access_disabled"' } 'the CLI to be answered'
 
-# Stand-ins for the saved sign-in, written while BeepBar runs: it reads the file only when it starts.
-$signIn = 'credential.dpapi', '.credential-smoke.tmp' | ForEach-Object { Join-Path $data $_ }
+# Stand-ins for the saved sign-ins (WeBeep and recordings), written while BeepBar runs: it reads the files only when it starts.
+$signIn = 'credential.dpapi', '.credential-smoke.tmp', 'recordings-session.dpapi', '.recordings-session-smoke.tmp' | ForEach-Object { Join-Path $data $_ }
 foreach ($file in $signIn) { Set-Content $file 'mine' }
 
 Write-Host "--- upgrade to $version over the running app"

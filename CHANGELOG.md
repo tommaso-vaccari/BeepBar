@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 2026-12-26
+
+### Release highlights
+
+- The materials folder belongs to the account that set it up, and interrupted operations wait for Moodle to confirm the account. After updating, a compatible folder is claimed automatically when your saved sign-in is confirmed; if you were signed out or sign in again after expiry, confirm it or choose another. If the previous account differs, sign in with that account or choose another folder.
+- AI assistants can use the command line to work with courses and sync when you allow agents in Settings.
+- BeepBar uses less processor, graphics and battery while its window is open.
+- Lesson progress, time left and Watchlist completion follow where you stopped.
+
+### Improved
+
 - The privacy notice now covers BeepBar for Windows and the command line for scripts and agents, and states more precisely how sync and lecture recordings work.
 - On a new installation, automatic sync is now on (every 8 hours) once the first-run setup is completed. If you already use BeepBar, your setting does not change.
 - BeepBar uses far less processor, graphics and battery while its window is open and in front: the coloured background looks and moves the same, but no longer makes the app redraw the window.
@@ -13,7 +24,7 @@
 - Every sync checks your course list on Moodle before it starts.
 - An operation interrupted by a quit or a crash is now completed only after Moodle has confirmed your account, also if BeepBar starts offline. Until then BeepBar writes nothing in the materials folder.
 - Offline after a restart, your course files can still be listed, opened, previewed and shown in Finder; changing them waits for Moodle. Unlike 4.0.2, the files are not shown offline at the first launch after updating, before a sign-in has been confirmed, or while an interrupted operation waits to be completed.
-- Lesson progress and time left now follow where you stopped, also after going back. A lesson counts as watched, and leaves the Watchlist, only if you close the player near its end.
+- Lesson progress and time left now follow where you stopped, also after going back. Closing the player at 90% or later can mark a lesson as watched; closing it at 98% or later can remove its bookmark from the Watchlist. You can also mark a lesson as watched with its checkbox.
 - Files you excluded stay excluded in that folder after you sign out, change account or change university.
 - The notice that an excluded file changed on WeBeep is no longer marked as seen while BeepBar is hidden, covered or on another Space.
 

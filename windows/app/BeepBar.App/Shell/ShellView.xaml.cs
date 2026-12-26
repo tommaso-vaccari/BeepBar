@@ -23,7 +23,6 @@ internal sealed partial class ShellView : UserControl
     private const double CompactWidth = 1024;
 
     /// <summary>A square of 22 with round corners: as an icon it stays when the pane is closed.</summary>
-    private const string Swatch = "M4,0 H18 A4,4 0 0 1 22,4 V18 A4,4 0 0 1 18,22 H4 A4,4 0 0 1 0,18 V4 A4,4 0 0 1 4,0 Z";
 
     private readonly ShellSession _session;
     private readonly HomeSession _homePage;
@@ -303,7 +302,7 @@ internal sealed partial class ShellView : UserControl
         foreach (var course in model.Courses)
         {
             var item = Item(ShellPage.Course(course.Id),
-                new PathIcon { Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), Swatch), Foreground = look.CourseFill(course.Hue) }, course.ShortName);
+                CourseArtwork.Icon(look, course.Id, course.ShortName, course.Hue, 20, 6), course.ShortName);
             item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 22.0;
             AutomationProperties.SetName(item, course.Name);
             int digit = position++ + 4;

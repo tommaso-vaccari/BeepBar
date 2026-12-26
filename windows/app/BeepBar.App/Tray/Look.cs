@@ -38,6 +38,7 @@ internal sealed class Look
     {
         if (palette == _used && custom == _custom) return;
         (_used, _custom) = (palette, custom);
+        CourseArtwork.Clear();
         Application.Current.Resources.MergedDictionaries[^1] = palette == Palette.Custom ? Make(custom!) : Load(palette);
     }
 

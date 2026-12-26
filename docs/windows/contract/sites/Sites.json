@@ -1,0 +1,1979 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "universities": [
+    {
+      "id": "polimi",
+      "name": "Politecnico di Milano",
+      "sites": [
+        {
+          "id": "polimi",
+          "area": null,
+          "platform": "WeBeep",
+          "baseUrl": "https://webeep.polimi.it",
+          "loginUrl": "https://webeep.polimi.it/auth/shibboleth/index.php",
+          "landingPaths": [
+            "/my"
+          ],
+          "needsNewSessionToStartAgain": false
+        }
+      ]
+    },
+    {
+      "id": "unibz",
+      "name": "Libera Università di Bolzano",
+      "sites": [
+        {
+          "id": "unibz",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://ole.unibz.it",
+          "loginUrl": "https://ole.unibz.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "poliba",
+      "name": "Politecnico di Bari",
+      "sites": [
+        {
+          "id": "poliba",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://e-learning.poliba.it",
+          "loginUrl": "https://e-learning.poliba.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "polito",
+      "name": "Politecnico di Torino",
+      "sites": [
+        {
+          "id": "polito",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://moodle.polito.it",
+          "loginUrl": "https://moodle.polito.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "uniroma1",
+      "name": "Sapienza Università di Roma",
+      "sites": [
+        {
+          "id": "uniroma1",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.uniroma1.it",
+          "loginUrl": "https://elearning.uniroma1.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unitelma",
+      "name": "UnitelmaSapienza",
+      "sites": [
+        {
+          "id": "unitelma",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://learn.unitelmasapienza.it",
+          "loginUrl": "https://learn.unitelmasapienza.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unive",
+      "name": "Università Ca' Foscari Venezia",
+      "sites": [
+        {
+          "id": "unive",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://moodle.unive.it",
+          "loginUrl": "https://moodle.unive.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unicampus",
+      "name": "Università Campus Bio-Medico di Roma",
+      "sites": [
+        {
+          "id": "unicampus",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unicampus.it",
+          "loginUrl": "https://elearning.unicampus.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unifortunato",
+      "name": "Università Giustino Fortunato",
+      "sites": [
+        {
+          "id": "unifortunato-elearning",
+          "area": "Unifortunato eLearning",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unifortunato.eu",
+          "loginUrl": "https://elearning.unifortunato.eu/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unifortunato-learning",
+          "area": "Unifortunato Learning",
+          "platform": "Moodle",
+          "baseUrl": "https://learning.unifortunato.eu",
+          "loginUrl": "https://learning.unifortunato.eu/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unifortunato-campus",
+          "area": "Unifortunato Campus",
+          "platform": "Moodle",
+          "baseUrl": "https://campus.unifortunato.eu",
+          "loginUrl": "https://campus.unifortunato.eu/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "iuav",
+      "name": "Università Iuav di Venezia",
+      "sites": [
+        {
+          "id": "iuav",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://moodle.iuav.it",
+          "loginUrl": "https://moodle.iuav.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unirc",
+      "name": "Università Mediterranea di Reggio Calabria",
+      "sites": [
+        {
+          "id": "unirc",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://e-learning.unirc.it",
+          "loginUrl": "https://e-learning.unirc.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "univpm",
+      "name": "Università Politecnica delle Marche",
+      "sites": [
+        {
+          "id": "univpm",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://learn.univpm.it",
+          "loginUrl": "https://learn.univpm.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "uniroma3",
+      "name": "Università Roma Tre",
+      "sites": [
+        {
+          "id": "uniroma3-architettura",
+          "area": "Architettura",
+          "platform": "Moodle",
+          "baseUrl": "https://architettura.el.uniroma3.it",
+          "loginUrl": "https://architettura.el.uniroma3.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "uniroma3-filcospe",
+          "area": "Filosofia, Comunicazione e Spettacolo",
+          "platform": "Moodle",
+          "baseUrl": "https://filosofiacomunicazionespettacolo.el.uniroma3.it",
+          "loginUrl": "https://filosofiacomunicazionespettacolo.el.uniroma3.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "uniroma3-giurisprudenza",
+          "area": "Giurisprudenza",
+          "platform": "Moodle",
+          "baseUrl": "https://giurisprudenza.el.uniroma3.it",
+          "loginUrl": "https://giurisprudenza.el.uniroma3.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "uniroma3-ing-civile",
+          "area": "Ingegneria Civile, Informatica e Aeronautica",
+          "platform": "Moodle",
+          "baseUrl": "https://ingegneriacivileinformaticatecnologieaeronautiche.el.uniroma3.it",
+          "loginUrl": "https://ingegneriacivileinformaticatecnologieaeronautiche.el.uniroma3.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "uniroma3-ing-industriale",
+          "area": "Ingegneria Industriale, Elettronica e Meccanica",
+          "platform": "Moodle",
+          "baseUrl": "https://ingegneriaindustrialeelettronicameccanica.el.uniroma3.it",
+          "loginUrl": "https://ingegneriaindustrialeelettronicameccanica.el.uniroma3.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "uniroma3-matfis",
+          "area": "Matematica e Fisica",
+          "platform": "Moodle",
+          "baseUrl": "https://matematicafisica.el.uniroma3.it",
+          "loginUrl": "https://matematicafisica.el.uniroma3.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "uniroma3-scienze",
+          "area": "Scienze",
+          "platform": "Moodle",
+          "baseUrl": "https://scienze.el.uniroma3.it",
+          "loginUrl": "https://scienze.el.uniroma3.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "uniroma3-umanistici",
+          "area": "Studi Umanistici",
+          "platform": "Moodle",
+          "baseUrl": "https://studiumanistici.el.uniroma3.it",
+          "loginUrl": "https://studiumanistici.el.uniroma3.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "uniroma3-formonline",
+          "area": "Formonline",
+          "platform": "Moodle",
+          "baseUrl": "https://formonline.uniroma3.it",
+          "loginUrl": "https://formonline.uniroma3.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "uniroma5",
+      "name": "Università San Raffaele Roma",
+      "sites": [
+        {
+          "id": "uniroma5-formazione",
+          "area": "Master e perfezionamento",
+          "platform": "Moodle",
+          "baseUrl": "https://formazione.uniroma5.it",
+          "loginUrl": "https://formazione.uniroma5.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unimol",
+      "name": "Università del Molise",
+      "sites": [
+        {
+          "id": "unimol",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://www.e-learning.unimol.it",
+          "loginUrl": "https://www.e-learning.unimol.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "uniupo",
+      "name": "Università del Piemonte Orientale",
+      "sites": [
+        {
+          "id": "uniupo",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://www.dir.uniupo.it",
+          "loginUrl": "https://www.dir.uniupo.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unisalento",
+      "name": "Università del Salento",
+      "sites": [
+        {
+          "id": "unisalento",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unisalento.it",
+          "loginUrl": "https://elearning.unisalento.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unisannio",
+      "name": "Università del Sannio",
+      "sites": [
+        {
+          "id": "unisannio",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://handy.unisannio.it",
+          "loginUrl": "https://handy.unisannio.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "univaq",
+      "name": "Università dell'Aquila",
+      "sites": [
+        {
+          "id": "univaq",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://moodle.univaq.it",
+          "loginUrl": "https://moodle.univaq.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "uninsubria",
+      "name": "Università dell'Insubria",
+      "sites": [
+        {
+          "id": "uninsubria",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.uninsubria.it",
+          "loginUrl": "https://elearning.uninsubria.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unibas",
+      "name": "Università della Basilicata",
+      "sites": [
+        {
+          "id": "unibas",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://learning.unibas.it/moodle",
+          "loginUrl": "https://learning.unibas.it/moodle/login/index.php",
+          "landingPaths": [
+            "/moodle",
+            "/moodle/index.php",
+            "/moodle/my",
+            "/moodle/my/index.php",
+            "/moodle/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unical",
+      "name": "Università della Calabria",
+      "sites": [
+        {
+          "id": "unical",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unical.it",
+          "loginUrl": "https://elearning.unical.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unitus",
+      "name": "Università della Tuscia",
+      "sites": [
+        {
+          "id": "unitus",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://moodle.unitus.it/moodle",
+          "loginUrl": "https://moodle.unitus.it/moodle/login/index.php",
+          "landingPaths": [
+            "/moodle",
+            "/moodle/index.php",
+            "/moodle/my",
+            "/moodle/my/index.php",
+            "/moodle/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "uniba",
+      "name": "Università di Bari Aldo Moro",
+      "sites": [
+        {
+          "id": "uniba",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.uniba.it",
+          "loginUrl": "https://elearning.uniba.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unibg",
+      "name": "Università di Bergamo",
+      "sites": [
+        {
+          "id": "unibg",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning15.unibg.it",
+          "loginUrl": "https://elearning15.unibg.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unibs",
+      "name": "Università di Brescia",
+      "sites": [
+        {
+          "id": "unibs",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unibs.it",
+          "loginUrl": "https://elearning.unibs.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unica",
+      "name": "Università di Cagliari",
+      "sites": [
+        {
+          "id": "unica",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unica.it",
+          "loginUrl": "https://elearning.unica.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unicam",
+      "name": "Università di Camerino",
+      "sites": [
+        {
+          "id": "unicam",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://learn.unicam.it",
+          "loginUrl": "https://learn.unicam.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unict",
+      "name": "Università di Catania",
+      "sites": [
+        {
+          "id": "unict",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unict.it",
+          "loginUrl": "https://elearning.unict.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unich",
+      "name": "Università di Chieti-Pescara",
+      "sites": [
+        {
+          "id": "unich-fad",
+          "area": "G@SL, supporto alla didattica",
+          "platform": "Moodle",
+          "baseUrl": "https://fad.unich.it",
+          "loginUrl": "https://fad.unich.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unife",
+      "name": "Università di Ferrara",
+      "sites": [
+        {
+          "id": "unife",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unife.it",
+          "loginUrl": "https://elearning.unife.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unifi",
+      "name": "Università di Firenze",
+      "sites": [
+        {
+          "id": "unifi",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://e-l.unifi.it",
+          "loginUrl": "https://e-l.unifi.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unifg",
+      "name": "Università di Foggia",
+      "sites": [
+        {
+          "id": "unifg",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unifg.it",
+          "loginUrl": "https://elearning.unifg.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unige",
+      "name": "Università di Genova",
+      "sites": [
+        {
+          "id": "unige-2026",
+          "area": "AulaWeb 2026/27",
+          "platform": "Moodle",
+          "baseUrl": "https://2026.aulaweb.unige.it",
+          "loginUrl": "https://2026.aulaweb.unige.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unige-2025",
+          "area": "AulaWeb 2025/26",
+          "platform": "Moodle",
+          "baseUrl": "https://2025.aulaweb.unige.it",
+          "loginUrl": "https://2025.aulaweb.unige.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unige-2024",
+          "area": "AulaWeb 2024/25",
+          "platform": "Moodle",
+          "baseUrl": "https://2024.aulaweb.unige.it",
+          "loginUrl": "https://2024.aulaweb.unige.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unime",
+      "name": "Università di Messina",
+      "sites": [
+        {
+          "id": "unime",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unime.it",
+          "loginUrl": "https://elearning.unime.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unimib",
+      "name": "Università di Milano-Bicocca",
+      "sites": [
+        {
+          "id": "unimib",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unimib.it",
+          "loginUrl": "https://elearning.unimib.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unimore",
+      "name": "Università di Modena e Reggio Emilia",
+      "sites": [
+        {
+          "id": "unimore",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://moodle.unimore.it",
+          "loginUrl": "https://moodle.unimore.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unior",
+      "name": "Università di Napoli L'Orientale",
+      "sites": [
+        {
+          "id": "unior",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unior.it",
+          "loginUrl": "https://elearning.unior.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "uniparthenope",
+      "name": "Università di Napoli Parthenope",
+      "sites": [
+        {
+          "id": "uniparthenope",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.uniparthenope.it",
+          "loginUrl": "https://elearning.uniparthenope.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unipd",
+      "name": "Università di Padova",
+      "sites": [
+        {
+          "id": "unipd-stem",
+          "area": "Macroarea STEM",
+          "platform": "Moodle",
+          "baseUrl": "https://stem.elearning.unipd.it",
+          "loginUrl": "https://stem.elearning.unipd.it/auth/shibboleth/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": false
+        },
+        {
+          "id": "unipd-medicine",
+          "area": "Medicina e Chirurgia",
+          "platform": "Moodle",
+          "baseUrl": "https://medicina.elearning.unipd.it",
+          "loginUrl": "https://medicina.elearning.unipd.it/auth/shibboleth/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": false
+        },
+        {
+          "id": "unipd-psychology",
+          "area": "Psicologia",
+          "platform": "Moodle",
+          "baseUrl": "https://psico.elearning.unipd.it",
+          "loginUrl": "https://psico.elearning.unipd.it/auth/shibboleth/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": false
+        },
+        {
+          "id": "unipd-law",
+          "area": "Giurisprudenza",
+          "platform": "Moodle",
+          "baseUrl": "https://giuri.elearning.unipd.it",
+          "loginUrl": "https://giuri.elearning.unipd.it/auth/shibboleth/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": false
+        },
+        {
+          "id": "unipd-economics",
+          "area": "Economia e Scienze Politiche",
+          "platform": "Moodle",
+          "baseUrl": "https://sesp.elearning.unipd.it",
+          "loginUrl": "https://sesp.elearning.unipd.it/auth/shibboleth/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": false
+        },
+        {
+          "id": "unipd-humanities",
+          "area": "Scienze Umane",
+          "platform": "Moodle",
+          "baseUrl": "https://ssu.elearning.unipd.it",
+          "loginUrl": "https://ssu.elearning.unipd.it/auth/shibboleth/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": false
+        },
+        {
+          "id": "unipd-agriculture",
+          "area": "Agraria e Medicina Veterinaria",
+          "platform": "Moodle",
+          "baseUrl": "https://samv.elearning.unipd.it",
+          "loginUrl": "https://samv.elearning.unipd.it/auth/shibboleth/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": false
+        }
+      ]
+    },
+    {
+      "id": "unipa",
+      "name": "Università di Palermo",
+      "sites": [
+        {
+          "id": "unipa",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unipa.it",
+          "loginUrl": "https://elearning.unipa.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unipr",
+      "name": "Università di Parma",
+      "sites": [
+        {
+          "id": "unipr-2026",
+          "area": "Elly 2026 Didattica",
+          "platform": "Moodle",
+          "baseUrl": "https://elly2026.didattica.unipr.it",
+          "loginUrl": "https://elly2026.didattica.unipr.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unipr-2025",
+          "area": "Elly 2025 Didattica",
+          "platform": "Moodle",
+          "baseUrl": "https://elly2025.didattica.unipr.it",
+          "loginUrl": "https://elly2025.didattica.unipr.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unipr-2026-formazione",
+          "area": "Elly 2026 Formazione",
+          "platform": "Moodle",
+          "baseUrl": "https://elly2026.formazione.unipr.it",
+          "loginUrl": "https://elly2026.formazione.unipr.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unipr-2025-formazione",
+          "area": "Elly 2025 Formazione",
+          "platform": "Moodle",
+          "baseUrl": "https://elly2025.formazione.unipr.it",
+          "loginUrl": "https://elly2025.formazione.unipr.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unipv",
+      "name": "Università di Pavia",
+      "sites": [
+        {
+          "id": "unipv",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unipv.it",
+          "loginUrl": "https://elearning.unipv.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unipg",
+      "name": "Università di Perugia",
+      "sites": [
+        {
+          "id": "unipg",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://unistudium.unipg.it/unistudium",
+          "loginUrl": "https://unistudium.unipg.it/unistudium/login/index.php",
+          "landingPaths": [
+            "/unistudium",
+            "/unistudium/index.php",
+            "/unistudium/my",
+            "/unistudium/my/index.php",
+            "/unistudium/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unipi",
+      "name": "Università di Pisa",
+      "sites": [
+        {
+          "id": "unipi-informatica",
+          "area": "Informatica",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.di.unipi.it",
+          "loginUrl": "https://elearning.di.unipi.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unipi-ingegneria",
+          "area": "Ingegneria",
+          "platform": "Moodle",
+          "baseUrl": "https://elearn.ing.unipi.it",
+          "loginUrl": "https://elearn.ing.unipi.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unipi-matematica",
+          "area": "Matematica",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.dm.unipi.it",
+          "loginUrl": "https://elearning.dm.unipi.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unipi-fisica",
+          "area": "Fisica",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.df.unipi.it",
+          "loginUrl": "https://elearning.df.unipi.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unipi-scienze",
+          "area": "Biologia, Chimica e Scienze della Terra",
+          "platform": "Moodle",
+          "baseUrl": "https://polo3.elearning.unipi.it",
+          "loginUrl": "https://polo3.elearning.unipi.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unipi-cli",
+          "area": "Centro Linguistico",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.cli.unipi.it",
+          "loginUrl": "https://elearning.cli.unipi.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unipi-formazione",
+          "area": "Portale per la formazione",
+          "platform": "Moodle",
+          "baseUrl": "https://formazione.elearning.unipi.it",
+          "loginUrl": "https://formazione.elearning.unipi.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unipi-pf60",
+          "area": "Formazione insegnanti (PF60/30)",
+          "platform": "Moodle",
+          "baseUrl": "https://pf60.elearning.unipi.it",
+          "loginUrl": "https://pf60.elearning.unipi.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unipi-edvance",
+          "area": "Edvance",
+          "platform": "Moodle",
+          "baseUrl": "https://edvance.elearning.unipi.it",
+          "loginUrl": "https://edvance.elearning.unipi.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "uniroma4",
+      "name": "Università di Roma Foro Italico",
+      "sites": [
+        {
+          "id": "uniroma4",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://learnroma4.cineca.it",
+          "loginUrl": "https://learnroma4.cineca.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unisa",
+      "name": "Università di Salerno",
+      "sites": [
+        {
+          "id": "unisa",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.new.unisa.it",
+          "loginUrl": "https://elearning.new.unisa.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "uniss",
+      "name": "Università di Sassari",
+      "sites": [
+        {
+          "id": "uniss",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.uniss.it",
+          "loginUrl": "https://elearning.uniss.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unisg",
+      "name": "Università di Scienze Gastronomiche",
+      "sites": [
+        {
+          "id": "unisg",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://e-learning.unisg.it",
+          "loginUrl": "https://e-learning.unisg.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unisi",
+      "name": "Università di Siena",
+      "sites": [
+        {
+          "id": "unisi",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unisi.it",
+          "loginUrl": "https://elearning.unisi.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unito",
+      "name": "Università di Torino",
+      "sites": [
+        {
+          "id": "unito-samev",
+          "area": "Agraria e Medicina Veterinaria",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/samev",
+          "loginUrl": "https://elearning.unito.it/samev/login/index.php",
+          "landingPaths": [
+            "/samev",
+            "/samev/index.php",
+            "/samev/my",
+            "/samev/my/index.php",
+            "/samev/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-biologia",
+          "area": "Biologia",
+          "platform": "Moodle",
+          "baseUrl": "https://biologia.i-learn.unito.it",
+          "loginUrl": "https://biologia.i-learn.unito.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-cmb",
+          "area": "Biologia cellulare e molecolare",
+          "platform": "Moodle",
+          "baseUrl": "https://cmb.i-learn.unito.it",
+          "loginUrl": "https://cmb.i-learn.unito.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-biotec",
+          "area": "Biotecnologie",
+          "platform": "Moodle",
+          "baseUrl": "https://biotec.i-learn.unito.it",
+          "loginUrl": "https://biotec.i-learn.unito.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-chimica",
+          "area": "Chimica",
+          "platform": "Moodle",
+          "baseUrl": "https://chimica.i-learn.unito.it",
+          "loginUrl": "https://chimica.i-learn.unito.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-competenze",
+          "area": "Competenze trasversali",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/competenzetrasversali",
+          "loginUrl": "https://elearning.unito.it/competenzetrasversali/login/index.php",
+          "landingPaths": [
+            "/competenzetrasversali",
+            "/competenzetrasversali/index.php",
+            "/competenzetrasversali/my",
+            "/competenzetrasversali/my/index.php",
+            "/competenzetrasversali/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-dottorato",
+          "area": "Dottorato",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/dottorato",
+          "loginUrl": "https://elearning.unito.it/dottorato/login/index.php",
+          "landingPaths": [
+            "/dottorato",
+            "/dottorato/index.php",
+            "/dottorato/my",
+            "/dottorato/my/index.php",
+            "/dottorato/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-giurisprudenza",
+          "area": "Giurisprudenza, insegnamenti online",
+          "platform": "Moodle",
+          "baseUrl": "https://giurisprudenza.i-learn.unito.it",
+          "loginUrl": "https://giurisprudenza.i-learn.unito.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-informatica",
+          "area": "Informatica",
+          "platform": "Moodle",
+          "baseUrl": "https://informatica.i-learn.unito.it",
+          "loginUrl": "https://informatica.i-learn.unito.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-lingue",
+          "area": "Lingue e Letterature Straniere",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/lingue",
+          "loginUrl": "https://elearning.unito.it/lingue/login/index.php",
+          "landingPaths": [
+            "/lingue",
+            "/lingue/index.php",
+            "/lingue/my",
+            "/lingue/my/index.php",
+            "/lingue/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-sme",
+          "area": "Management ed Economia",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/sme",
+          "loginUrl": "https://elearning.unito.it/sme/login/index.php",
+          "landingPaths": [
+            "/sme",
+            "/sme/index.php",
+            "/sme/my",
+            "/sme/my/index.php",
+            "/sme/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-matematica",
+          "area": "Matematica",
+          "platform": "Moodle",
+          "baseUrl": "https://math.i-learn.unito.it",
+          "loginUrl": "https://math.i-learn.unito.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-medicina",
+          "area": "Medicina",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/medicina",
+          "loginUrl": "https://elearning.unito.it/medicina/login/index.php",
+          "landingPaths": [
+            "/medicina",
+            "/medicina/index.php",
+            "/medicina/my",
+            "/medicina/my/index.php",
+            "/medicina/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-psicologia",
+          "area": "Psicologia",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/psych",
+          "loginUrl": "https://elearning.unito.it/psych/login/index.php",
+          "landingPaths": [
+            "/psych",
+            "/psych/index.php",
+            "/psych/my",
+            "/psych/my/index.php",
+            "/psych/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-dstf",
+          "area": "Scienza e Tecnologia del Farmaco",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/dstf",
+          "loginUrl": "https://elearning.unito.it/dstf/login/index.php",
+          "landingPaths": [
+            "/dstf",
+            "/dstf/index.php",
+            "/dstf/my",
+            "/dstf/my/index.php",
+            "/dstf/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-natura",
+          "area": "Scienze della Natura",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/scienzedellanatura",
+          "loginUrl": "https://elearning.unito.it/scienzedellanatura/login/index.php",
+          "landingPaths": [
+            "/scienzedellanatura",
+            "/scienzedellanatura/index.php",
+            "/scienzedellanatura/my",
+            "/scienzedellanatura/my/index.php",
+            "/scienzedellanatura/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-cle",
+          "area": "Scienze Giuridiche, Politiche ed Economico-Sociali",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/scuolacle",
+          "loginUrl": "https://elearning.unito.it/scuolacle/login/index.php",
+          "landingPaths": [
+            "/scuolacle",
+            "/scuolacle/index.php",
+            "/scuolacle/my",
+            "/scuolacle/my/index.php",
+            "/scuolacle/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-naturali",
+          "area": "Scienze Naturali",
+          "platform": "Moodle",
+          "baseUrl": "https://naturali.i-learn.unito.it",
+          "loginUrl": "https://naturali.i-learn.unito.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-umanistiche",
+          "area": "Scienze Umanistiche",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/scienzeumanistiche",
+          "loginUrl": "https://elearning.unito.it/scienzeumanistiche/login/index.php",
+          "landingPaths": [
+            "/scienzeumanistiche",
+            "/scienzeumanistiche/index.php",
+            "/scienzeumanistiche/my",
+            "/scienzeumanistiche/my/index.php",
+            "/scienzeumanistiche/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-diter",
+          "area": "Scienze, Progetto e Politiche del Territorio",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/diter",
+          "loginUrl": "https://elearning.unito.it/diter/login/index.php",
+          "landingPaths": [
+            "/diter",
+            "/diter/index.php",
+            "/diter/my",
+            "/diter/my/index.php",
+            "/diter/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-specializzazione",
+          "area": "Scuole di specializzazione",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/scuole_specializzazione",
+          "loginUrl": "https://elearning.unito.it/scuole_specializzazione/login/index.php",
+          "landingPaths": [
+            "/scuole_specializzazione",
+            "/scuole_specializzazione/index.php",
+            "/scuole_specializzazione/my",
+            "/scuole_specializzazione/my/index.php",
+            "/scuole_specializzazione/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-strutture",
+          "area": "Strutture universitarie",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unito.it/strutture_universitarie",
+          "loginUrl": "https://elearning.unito.it/strutture_universitarie/login/index.php",
+          "landingPaths": [
+            "/strutture_universitarie",
+            "/strutture_universitarie/index.php",
+            "/strutture_universitarie/my",
+            "/strutture_universitarie/my/index.php",
+            "/strutture_universitarie/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "unito-start",
+          "area": "Start@UniTo",
+          "platform": "Moodle",
+          "baseUrl": "https://start.unito.it",
+          "loginUrl": "https://start.unito.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unitn",
+      "name": "Università di Trento",
+      "sites": [
+        {
+          "id": "unitn",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://didatticaonline.unitn.it/dol",
+          "loginUrl": "https://didatticaonline.unitn.it/dol/login/index.php",
+          "landingPaths": [
+            "/dol",
+            "/dol/index.php",
+            "/dol/my",
+            "/dol/my/index.php",
+            "/dol/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "units",
+      "name": "Università di Trieste",
+      "sites": [
+        {
+          "id": "units",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://moodle2.units.it",
+          "loginUrl": "https://moodle2.units.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "uniud",
+      "name": "Università di Udine",
+      "sites": [
+        {
+          "id": "uniud",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.uniud.it/moodle",
+          "loginUrl": "https://elearning.uniud.it/moodle/login/index.php",
+          "landingPaths": [
+            "/moodle",
+            "/moodle/index.php",
+            "/moodle/my",
+            "/moodle/my/index.php",
+            "/moodle/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "uniurb",
+      "name": "Università di Urbino Carlo Bo",
+      "sites": [
+        {
+          "id": "uniurb-elearning",
+          "area": "E-learning UniUrb",
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.uniurb.it/moodle",
+          "loginUrl": "https://elearning.uniurb.it/moodle/login/index.php",
+          "landingPaths": [
+            "/moodle",
+            "/moodle/index.php",
+            "/moodle/my",
+            "/moodle/my/index.php",
+            "/moodle/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        },
+        {
+          "id": "uniurb-blended",
+          "area": "Blended learning UniUrb",
+          "platform": "Moodle",
+          "baseUrl": "https://blended.uniurb.it/moodle",
+          "loginUrl": "https://blended.uniurb.it/moodle/login/index.php",
+          "landingPaths": [
+            "/moodle",
+            "/moodle/index.php",
+            "/moodle/my",
+            "/moodle/my/index.php",
+            "/moodle/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "univr",
+      "name": "Università di Verona",
+      "sites": [
+        {
+          "id": "univr",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://moodledidattica.univr.it",
+          "loginUrl": "https://moodledidattica.univr.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    },
+    {
+      "id": "unistrasi",
+      "name": "Università per Stranieri di Siena",
+      "sites": [
+        {
+          "id": "unistrasi",
+          "area": null,
+          "platform": "Moodle",
+          "baseUrl": "https://elearning.unistrasi.it",
+          "loginUrl": "https://elearning.unistrasi.it/login/index.php",
+          "landingPaths": [
+            "",
+            "/index.php",
+            "/my",
+            "/my/index.php",
+            "/my/courses.php"
+          ],
+          "needsNewSessionToStartAgain": true
+        }
+      ]
+    }
+  ]
+}

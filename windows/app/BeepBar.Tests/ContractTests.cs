@@ -31,6 +31,7 @@ public class ContractTests
         Check<PlaybackModel>("playback");
         Check<RootModel>("root");
         Check<WatchlistModel>("watchlist");
+        Check<SitesModel>("sites");
 
         Assert.Equal(Directory.GetFiles(FixtureRoot, "*.json", SearchOption.AllDirectories).Order(), checkedPaths.Order());
 

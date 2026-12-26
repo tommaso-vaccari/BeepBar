@@ -253,7 +253,7 @@ internal sealed partial class AppHost
             SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetPlayer = SavePlayer, SetTheme = SetTheme, SetPalette = SetPalette, SaveCustom = custom => { _look = _look with { Custom = custom }; SetPalette(Palette.Custom); }, ShowFolder = OpenFolder,
             OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
             ShowExcluded = course => { _course.ShowExcluded(course); _shell.Go(ShellPage.Course(course)); }, Organize = course => { _shell.Go(ShellPage.Course(course)); _organize!.Open(course, restore: false); },
-            SignIn = SignIn, PickFolder = PickFolder, PickAgentDownloads = () => PickFolder("choose_where_files_downloaded_by_agents_are_save_c4ea28"), NotificationsBlocked = _notifications.BlockedAsync,
+            SignIn = SignIn, LeaveSignIn = () => _signIn?.Close(), PickFolder = PickFolder, PickAgentDownloads = () => PickFolder("choose_where_files_downloaded_by_agents_are_save_c4ea28"), NotificationsBlocked = _notifications.BlockedAsync,
             OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
             Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck), CheckForUpdates = Updater.Check, SetAutomaticUpdates = SetAutomaticUpdates,
         }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
@@ -503,7 +503,8 @@ internal sealed partial class AppHost
         if (_signIn is not null) { _signIn.Activate(); return; }
         if (!SignInWindow.IsRuntimeInstalled) { await OfferRuntime(); return; }
         _signIn = new SignInWindow(site, Path.Combine(BrowserFolder, Guid.NewGuid().ToString("N")), _strings.GetString, _look.Theme.ToElementTheme(),
-            address => { if (LiveEngine?.CompleteLogin(address) != Status.Ok) SignInFailed(); }, SignInFailed);
+            // The engine sends the token to the site it has now, and never may that be another university.
+            address => { if (!MoodleSites.IsChosen(LiveEngine, site) || LiveEngine?.CompleteLogin(address) != Status.Ok) SignInFailed(); }, SignInFailed);
         _signIn.Closed += (_, _) => _signIn = null;
         _signIn.Activate();
     }

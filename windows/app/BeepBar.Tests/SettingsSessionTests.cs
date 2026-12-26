@@ -14,6 +14,7 @@ public sealed class SettingsSessionTests : IDisposable
     private readonly Engine _engine;
     private readonly FixtureNative _native;
     private readonly List<MoodleSite> _signIns = [];
+    private int _left;
     private SettingsOptions _options = new(LoginItemStatus.NotRegistered, true, new(), ShellTheme.System, Palette.Politecnico);
     private LoginItemChange _change = LoginItemChange.Done;
     private Task<string?> _pick = Task.FromResult<string?>(@"D:\Corsi");
@@ -63,7 +64,7 @@ public sealed class SettingsSessionTests : IDisposable
             SaveCustom = custom => _options = _options with { Palette = Palette.Custom, Custom = custom },
             ShowFolder = () => { },
             OpenWindowsStartup = () => { },
-            SignIn = _signIns.Add, ShowExcluded = id => _opened.Add($"excluded {id}"), Organize = id => _opened.Add($"organize {id}"),
+            SignIn = _signIns.Add, LeaveSignIn = () => _left++, ShowExcluded = id => _opened.Add($"excluded {id}"), Organize = id => _opened.Add($"organize {id}"),
             PickFolder = () => _pick, PickAgentDownloads = () => _pick,
             NotificationsBlocked = () => Task.FromResult(_blocked),
             OpenWindowsNotifications = () => { },
@@ -588,7 +589,7 @@ public sealed class SettingsSessionTests : IDisposable
         var session = Session();
         Assert.Null(Shown.Account); // not on this tab
         session.Show(SettingsTab.Account);
-        Assert.Equal(new SettingsAccount("WeBeep", "Politecnico di Milano", "no_account_connected_2b935b", AccountState.NotConnected, false, "sign_in_30c4f4", false), Shown.Account);
+        Assert.Equal(new SettingsAccount("WeBeep", "Politecnico di Milano", "no_account_connected_2b935b", AccountState.NotConnected, false, "sign_in_30c4f4", false, MoodleSites.Of(_engine).With("polimi")), Shown.Account);
 
         Account("notConnected", authenticating: true);
         session.Published(EngineEventKind.Account);
@@ -596,12 +597,12 @@ public sealed class SettingsSessionTests : IDisposable
 
         Account("connected", "Fabio Zorloni");
         session.Published(EngineEventKind.Account);
-        Assert.Equal(new SettingsAccount("WeBeep", "Fabio Zorloni", "connected_726f71", AccountState.Connected, false, null, true), Shown.Account);
+        Assert.Equal(new SettingsAccount("WeBeep", "Fabio Zorloni", "connected_726f71", AccountState.Connected, false, null, true, MoodleSites.Of(_engine).With("polimi")), Shown.Account);
 
         // The engine keeps no name yet.
         Account("expired");
         session.Published(EngineEventKind.Account);
-        Assert.Equal(new SettingsAccount("WeBeep", "WeBeep", "sign_in_expired_dd5e20", AccountState.Expired, false, "sign_in_again_3f7896", true), Shown.Account);
+        Assert.Equal(new SettingsAccount("WeBeep", "WeBeep", "sign_in_expired_dd5e20", AccountState.Expired, false, "sign_in_again_3f7896", true, MoodleSites.Of(_engine).With("polimi")), Shown.Account);
     }
 
     private void Recordings(bool on, string access, string? problem = null, JsonObject? audio = null) =>
@@ -968,6 +969,71 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.Equal(("Moodle", "Macroarea STEM"), (Shown.Account!.Platform, Shown.Account.Name));
         session.SignIn();
         Assert.Equal("unipd-stem", Assert.Single(_signIns).Id);
+    }
+
+    [Fact]
+    public void Another_university_can_be_chosen_until_there_is_an_account()
+    {
+        List<string> sent = [];
+        int status = Status.Ok;
+        _native.SetSite = site => { sent.Add(site); return status; };
+        Account("notConnected");
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        Assert.Equal("polimi", Shown.Account!.Site!.Id);
+        Assert.True(session.ChooseSite("polimi"));
+        Assert.Empty(sent);
+        Assert.True(session.ChooseSite("unito-medicina"));
+        Assert.Equal(("unito-medicina", 1), (Assert.Single(sent), _left)); // the page of the university before goes away
+        Assert.Equal("polimi", Shown.Account!.Site!.Id); // until the engine says so
+        Change(Model.Settings, "moodleSite", "unito-medicina");
+        session.Published(EngineEventKind.Settings);
+        Assert.Equal(("unito-medicina", "Medicina"), (Shown.Account!.Site!.Id, Shown.Account.Name));
+        status = Status.State;
+        Assert.False(session.ChooseSite("polimi"));
+        Assert.Equal((1, "no_account_connected_2b935b"), (_left, Shown.Account!.Detail));
+        status = Status.Busy;
+        Assert.False(session.ChooseSite("polimi"));
+        Assert.Equal("another_operation_is_running_on_the_folder_try_a_8fbae6", Shown.Account!.Detail); // why it went back
+        status = Status.Ok;
+        Assert.True(session.ChooseSite("polimi"));
+        Assert.Equal("no_account_connected_2b935b", Shown.Account!.Detail);
+    }
+
+    [Fact]
+    public void Settings_that_cannot_be_read_are_not_a_choice_of_the_first_university()
+    {
+        Account("notConnected");
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        _documents[(Model.Settings, 0)] = "{";
+        session.SignIn();
+        Assert.Empty(_signIns);
+        Assert.Null(Shown.Account!.Site);
+    }
+
+    [Fact]
+    public void A_token_is_for_the_site_that_the_engine_has_now()
+    {
+        var sites = MoodleSites.Of(_engine);
+        Assert.True(MoodleSites.IsChosen(_engine, sites.With("polimi")!));
+        Change(Model.Settings, "moodleSite", "unito-medicina"); // before any page has heard of it
+        Assert.False(MoodleSites.IsChosen(_engine, sites.With("polimi")!));
+        Assert.True(MoodleSites.IsChosen(_engine, sites.With("unito-medicina")!));
+        Assert.False(MoodleSites.IsChosen(null, sites.With("polimi")!));
+    }
+
+    [Fact]
+    public void A_site_that_this_version_does_not_know_is_not_signed_in_to()
+    {
+        Change(Model.Settings, "moodleSite", "a-university-of-tomorrow");
+        Account("notConnected");
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        session.SignIn();
+        Assert.Empty(_signIns);
+        Assert.Null(Shown.Account!.Site);
+        Assert.Equal("SettingsSignInFailed", Shown.Account.Detail);
     }
 
     [Fact]

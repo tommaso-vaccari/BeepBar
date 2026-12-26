@@ -190,7 +190,7 @@ public sealed class OnboardingSessionTests : IDisposable
         Assert.Equal(["language en"], _sent);
         int before = _drawn.Count;
         Settings(settings => settings["language"] = "en");
-        Assert.Equal((before + 1, SettingsLanguage.En, 2, "unipd-law", @"D:\Corsi"), (_drawn.Count, Shown.Language, Shown.Step, Shown.Site.Id, Shown.Folder));
+        Assert.Equal((before + 1, SettingsLanguage.En, 2, "unipd-law", @"D:\Corsi"), (_drawn.Count, Shown.Language, Shown.Step, Shown.Site!.Id, Shown.Folder));
         _status = Status.State;
         Assert.False(_session.SetLanguage(SettingsLanguage.It)); // refused: the switch goes back
     }
@@ -203,15 +203,51 @@ public sealed class OnboardingSessionTests : IDisposable
         Open();
         Assert.True(_session.ChooseSite("unipd-stem"));
         Assert.Equal(["site unipd-stem"], _sent);
-        Assert.Equal("polimi", Shown.Site.Id); // until the engine says so
+        Assert.Equal("polimi", Shown.Site!.Id); // until the engine says so
         Settings(settings => settings["moodleSite"] = "unipd-law");
-        Assert.Equal("unipd-law", Shown.Site.Id);
+        Assert.Equal("unipd-law", Shown.Site!.Id);
         _sent.Clear();
         Assert.True(_session.ChooseSite("unipd-law"));
         Assert.Empty(_sent);
         _status = Status.State;
         Assert.False(_session.ChooseSite("polimi"));
         Assert.Equal(1, _left); // only a change ends the sign-in to the university before
+    }
+
+    [Fact]
+    public void A_choice_that_comes_while_the_folder_is_in_use_says_why_it_went_back()
+    {
+        Open();
+        _status = Status.Busy;
+        Assert.False(_session.ChooseSite("unibas"));
+        Assert.Equal(("polimi", "another_operation_is_running_on_the_folder_try_a_8fbae6", 0), (Shown.Site!.Id, Shown.SiteProblem, _left));
+        _status = Status.Ok;
+        Assert.True(_session.ChooseSite("unibas"));
+        Assert.Null(Shown.SiteProblem);
+    }
+
+    [Fact]
+    public void Settings_that_cannot_be_read_are_not_a_choice_of_the_first_university()
+    {
+        Settings(settings => settings["rootPath"] = @"D:\Corsi");
+        Open(3);
+        _documents[(Model.Settings, 0)] = "{";
+        _session.SignIn();
+        Assert.Empty(_signIns);
+        Assert.Null(Shown.Site);
+    }
+
+    [Fact]
+    public void A_site_that_this_version_does_not_know_is_no_other_one()
+    {
+        Settings(settings => (settings["moodleSite"], settings["rootPath"]) = ("a-university-of-tomorrow", @"D:\Corsi"));
+        Open(3);
+        Assert.Null(Shown.Site);
+        Assert.Null(Shown.Recordings); // only the Polimi has them
+        _session.SignIn();
+        Assert.Empty(_signIns);
+        Assert.True(_session.ChooseSite("polimi"));
+        Assert.Equal(["site polimi"], _sent);
     }
 
     [Theory]

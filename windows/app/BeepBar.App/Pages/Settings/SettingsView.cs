@@ -93,7 +93,7 @@ internal sealed partial class SettingsView : UserControl
         if (page.Tab == SettingsTab.General) General(page);
         else if (page.Sync is { } sync) Sync(sync);
         else if (page.Tab == SettingsTab.Lessons) Lessons(page);
-        else if (page.Account is { } account) Account(account, page.Lessons);
+        else if (page.Account is { } shown) Account(shown, page.Lessons);
         else if (page.Updates is { } updates) Advanced(updates);
         else Appearance(page);
         // Narrator says what became of the folder just picked.
@@ -223,6 +223,12 @@ internal sealed partial class SettingsView : UserControl
     private void Account(SettingsAccount account, SettingsLessons? lessons)
     {
         Title(null, string.Format(_text("materials_b71c50"), account.Platform));
+        if (account.State == AccountState.NotConnected)
+        {
+            var sites = new SitePicker(_text, _session.Universities, "settings.site", false, _session.ChooseSite) { Width = 340 };
+            sites.Show(account.Site, !account.IsBusy);
+            Card("university_733946", null, sites);
+        }
         var signOut = account.CanSignOut ? Button("sign_out_362571", "settings.account.signOut", ConfirmSignOut) : null;
         Button? signIn = null;
         if (account.SignIn is { } label)

@@ -1,4 +1,5 @@
 using BeepBar.App;
+using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.Tests;
 
@@ -6,7 +7,14 @@ namespace BeepBar.Tests;
 public sealed class SignInFlowTests
 {
     private const string Token = "moodlemobile://token=c2l0ZTo6OnRva2Vu";
-    private static readonly MoodleSite Polimi = MoodleSite.With(null);
+    private static readonly IReadOnlyList<MoodleUniversity> Sites = MoodleSites.From(ContractJson.Parse<SitesModel>(SitesJson()));
+    private static readonly MoodleSite Polimi = Sites.With("polimi")!;
+
+    private static string SitesJson()
+    {
+        using var sites = new StreamReader(typeof(SignInFlowTests).Assembly.GetManifestResourceStream("BeepBar.Harness.Sites.json")!);
+        return sites.ReadToEnd();
+    }
 
     private static SignInFlow Launching(MoodleSite site)
     {
@@ -53,7 +61,7 @@ public sealed class SignInFlowTests
     [Fact]
     public void Padova_lands_on_the_front_page_too()
     {
-        var stem = MoodleSite.With("unipd-stem");
+        var stem = Sites.With("unipd-stem")!;
         Assert.Equal(SignInStep.Launch, new SignInFlow(stem).Next("https://stem.elearning.unipd.it/"));
     }
 
@@ -77,15 +85,68 @@ public sealed class SignInFlowTests
         Assert.Equal(SignInStep.Launch, flow.Next(Polimi.Home + "/my/"));
     }
 
-    /// <summary>The list is the Core's: a site that changes there must change here.</summary>
     [Fact]
-    public void The_sites_are_those_of_the_Core()
+    public void Only_while_the_user_signs_in_does_a_landing_page_ask_for_the_token()
     {
-        string source = File.ReadAllText(Path.Combine(RepositoryRoot(), "Sources", "BeepbarCore", "Network", "MoodleSite.swift"));
-        var core = System.Text.RegularExpressions.Regex.Matches(source, "id: \"([^\"]+)\",\\s*university: \\.\\w+,\\s*areaName: (?:nil|\"[^\"]*\"),\\s*baseURL: URL\\(string: \"([^\"]+)\"")
-            .Select(match => (match.Groups[1].Value, match.Groups[2].Value)).ToArray();
-        Assert.Equal(8, core.Length);
-        Assert.Equal(core, MoodleSite.All.Select(site => (site.Id, site.Home)));
+        var flow = new SignInFlow(Polimi);
+        Assert.True(flow.IsSigningIn);
+        flow = Launching(Polimi);
+        Assert.False(flow.IsSigningIn);
+        Assert.Equal(SignInStep.Allow, flow.Next(Polimi.Home + "/my/"));
+        flow.Restart();
+        Assert.True(flow.IsSigningIn);
+    }
+
+    /// <summary>Turin has many Moodles on one host: the token of one must not be asked of another.</summary>
+    [Theory]
+    [InlineData("/medicina", true)]
+    [InlineData("/medicina/", true)]
+    [InlineData("/medicina/?redirect=0", true)]
+    [InlineData("/medicina/my/courses.php", true)]
+    [InlineData("", false)]
+    [InlineData("/", false)]
+    [InlineData("/my/", false)]
+    [InlineData("/lingue/my/", false)]
+    [InlineData("/medicina2/my/", false)]
+    [InlineData("/medicina/login/index.php", false)]
+    public void A_site_in_a_folder_lands_in_its_folder(string path, bool isLanding)
+    {
+        var site = Sites.With("unito-medicina")!;
+        Assert.Equal(isLanding ? SignInStep.Launch : SignInStep.Allow, new SignInFlow(site).Next("https://elearning.unito.it" + path));
+        Assert.Equal("https://elearning.unito.it/medicina/login/index.php", site.LoginUri);
+        Assert.StartsWith("https://elearning.unito.it/medicina/admin/tool/mobile/launch.php?", site.LaunchUri("p"), StringComparison.Ordinal);
+    }
+
+    /// <summary>As the contract says: https, the host of the site in any case, one final slash more or less.</summary>
+    [Fact]
+    public void Every_site_lands_on_its_own_pages_only()
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(SitesJson());
+        foreach (var model in document.RootElement.GetProperty("universities").EnumerateArray().SelectMany(university => university.GetProperty("sites").EnumerateArray()))
+        {
+            var site = Sites.With(model.GetProperty("id").GetString())!;
+            string host = new Uri(site.Home).Host;
+            foreach (string path in model.GetProperty("landingPaths").EnumerateArray().Select(path => path.GetString()!))
+            {
+                Assert.True(site.IsLanding(new Uri($"https://{host.ToUpperInvariant()}{path}")), $"{site.Id} {path}");
+                Assert.True(site.IsLanding(new Uri($"https://{host}{path}/?lang=it#top")), $"{site.Id} {path}/");
+                Assert.False(site.IsLanding(new Uri($"http://{host}{path}")), site.Id);
+                Assert.False(site.IsLanding(new Uri($"https://{host}.example.com{path}")), site.Id);
+            }
+        }
+    }
+
+    [Fact]
+    public void The_universities_are_those_of_the_engine_and_an_unknown_site_is_no_other()
+    {
+        Assert.Equal("polimi", Sites.With(null)!.Id);
+        Assert.Null(Sites.With("a-university-of-tomorrow"));
+        Assert.Null(Array.Empty<MoodleUniversity>().With(null));
+        Assert.Empty(MoodleSites.Of(null));
+        Assert.Equal(["polimi"], Sites.SelectMany(university => university.Sites).Where(site => site.IsPolimi).Select(site => site.Id));
+        Assert.All(Sites, university => Assert.All(university.Sites, site => Assert.Same(university, site.University)));
+        // The only ones whose session may stay when the sign-in starts again.
+        Assert.Equal(["polimi", "unipd"], Sites.Where(university => university.Sites.Any(site => !site.NeedsNewSession)).Select(university => university.Id));
     }
 
     [Fact]
@@ -94,7 +155,4 @@ public sealed class SignInFlowTests
         Assert.Equal("https://webeep.polimi.it/auth/shibboleth/index.php", Polimi.LoginUri);
         Assert.Equal("https://webeep.polimi.it/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=p", Polimi.LaunchUri("p"));
     }
-
-    private static string RepositoryRoot([System.Runtime.CompilerServices.CallerFilePath] string file = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", "..", ".."));
 }

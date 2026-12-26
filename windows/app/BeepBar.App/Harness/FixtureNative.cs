@@ -29,10 +29,17 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
         return 1;
     }
 
+    /// <summary>The catalogue is the same on every board.</summary>
+    private static readonly Lazy<string> s_sites = new(() =>
+    {
+        using var sites = new StreamReader(typeof(FixtureNative).Assembly.GetManifestResourceStream("BeepBar.Harness.Sites.json")!);
+        return sites.ReadToEnd();
+    });
+
     public int EngineRead(nint engine, int model, long arg, out nint json)
     {
         json = 0;
-        if (!documents.TryGetValue((model, arg), out string? document)) return Status.NotFound;
+        if (!documents.TryGetValue((model, arg), out string? document) && (document = model == Model.Sites ? s_sites.Value : null) is null) return Status.NotFound;
         json = Marshal.StringToCoTaskMemUTF8(document);
         return Status.Ok;
     }
@@ -77,7 +84,7 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int CourseRefresh(nint engine) => RefreshCourses?.Invoke() ?? Status.Ok;
     public Func<EngineSetting, int, int>? Set { get; init; }
     public int SettingsSet(nint engine, EngineSetting setting, int value) => Set?.Invoke(setting, value) ?? Status.Ok;
-    public Func<string, int>? SetSite { get; init; }
+    public Func<string, int>? SetSite { get; set; }
     public Func<string, int>? SetLanguage { get; set; }
     public int SettingsSetAgentDownloads(nint engine, string? path) => Folders?.Invoke(nameof(SettingsSetAgentDownloads), [path]) ?? Status.Ok;
     public int SettingsSetLanguage(nint engine, string language) => SetLanguage?.Invoke(language) ?? Status.Ok;

@@ -23,6 +23,7 @@ internal sealed record ParityContext(Engine Engine, TimeProvider Time, Func<stri
     public Func<string, object?[], int>? Folders { get; set; }
     /// <summary>What the engine does with a language; it accepts every one when null.</summary>
     public Func<string, int>? SetLanguage { get; set; }
+    public Func<string, int>? SetSite { get; set; }
     /// <summary>What has to happen once the page is on screen, before the capture.</summary>
     public Func<Task>? Ready { get; set; }
     /// <summary>What a page that is a whole window does with it.</summary>
@@ -138,6 +139,8 @@ internal static partial class ParityHarness
         ["WinSettings"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings)),
         ["WinSettingsDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings)),
         ["WinSettingsAccount"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Account),
+        ["WinSettingsSignedOut"] = Shell(state: "WinSettingsSignedOut", page: new(ShellPageKind.Settings), tab: SettingsTab.Account), // no board
+        ["WinSettingsSignedOutDark"] = Shell(dark: true, state: "WinSettingsSignedOut", page: new(ShellPageKind.Settings), tab: SettingsTab.Account),
         ["WinSettingsSync"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Sync),
         ["WinSettingsLessons"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Lessons),
         ["WinSettingsAdvanced"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Advanced),
@@ -178,6 +181,9 @@ internal static partial class ParityHarness
         ["WinOnboarding3"] = Onboarding(3),
         ["WinOnboardingDark"] = Onboarding(1, dark: true),
         ["WinOnboardingEnglish"] = Onboarding(1, language: "en"), // no board: the Mac's switch, on its other side
+        // No boards: the universities of the catalogue, one with areas and one without.
+        ["WinOnboardingOther"] = Onboarding(1, site: "unito-medicina"),
+        ["WinOnboardingOtherDark"] = Onboarding(1, dark: true, site: "unibas"),
         ["WinOnboardingRefused"] = Onboarding(2, refused: true),
         ["WinShortcuts"] = Shell(shortcuts: true),
         ["WinShortcutsDark"] = Shell(dark: true, state: "WinShortcuts", page: ShellPage.Course(101), shortcuts: true),
@@ -251,7 +257,7 @@ internal static partial class ParityHarness
             SetTheme = theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); },
             SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen, options.Custom); view!.Recolour(); },
             SaveCustom = custom => { options = options with { Custom = custom, Palette = Palette.Custom }; Look.Use(Palette.Custom, custom); view!.Recolour(); },
-            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, ShowExcluded = id => { course.ShowExcluded(id); session.Go(ShellPage.Course(id)); }, Organize = id => { session.Go(ShellPage.Course(id)); organize.Open(id, restore: false); }, PickFolder = () => Task.FromResult<string?>(null), PickAgentDownloads = () => Task.FromResult<string?>(@"D:\Agenti"), NotificationsBlocked = () => Task.FromResult(false), OpenWindowsNotifications = () => { },
+            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, LeaveSignIn = () => { }, ShowExcluded = id => { course.ShowExcluded(id); session.Go(ShellPage.Course(id)); }, Organize = id => { session.Go(ShellPage.Course(id)); organize.Open(id, restore: false); }, PickFolder = () => Task.FromResult<string?>(null), PickAgentDownloads = () => Task.FromResult<string?>(@"D:\Agenti"), NotificationsBlocked = () => Task.FromResult(false), OpenWindowsNotifications = () => { },
             Updates = () => updates, CheckForUpdates = () => updates = updates with { LastCheck = context.Time.GetUtcNow() }, SetAutomaticUpdates = isOn => updates = updates with { IsAutomatic = isOn },
         }, @"C:\Users\studente");
         settings.Show(tab);
@@ -319,7 +325,7 @@ internal static partial class ParityHarness
             : page?.Kind == ShellPageKind.Watchlist ? new WatchlistCheck(view, watchlist, context).RunAsync()
             : menu is not null || question is not null ? new CourseMenuCheck(view, session, menus, context, opened).RunAsync()
             : sheet ? new OrganizeCheck(view, organize, modules, context).RunAsync()
-            : tab == SettingsTab.Account ? BrowsersAsync(context.Text)
+            : tab == SettingsTab.Account ? BrowsersAsync(context)
             : page?.Kind == ShellPageKind.Settings ? new SettingsCheck(view, session, settings, () => options, panel => options = options with { Panel = panel }, context).RunAsync()
             : page?.Kind == ShellPageKind.Course ? new CourseCheck(view, session, course, context, opened).RunAsync()
             : page is null ? new HomeCheck(view, session, home, context, layout).RunAsync() : new NewsCheck(view, session, news, context).RunAsync();
@@ -328,9 +334,11 @@ internal static partial class ParityHarness
         return view;
     }, 1328, 808, dark, state);
 
-    private static async Task BrowsersAsync(Func<string, string> text)
+    private static async Task BrowsersAsync(ParityContext context)
     {
-        await SignInCheck.RunAsync(text);
+        var sites = MoodleSites.Of(context.Engine);
+        await SignInCheck.RunAsync(sites.With("polimi")!, context.Text);
+        await SignInCheck.RunAsync(sites.With("unito-medicina")!, context.Text);
         await RecordingsCheck.RunAsync();
     }
 
@@ -402,7 +410,7 @@ internal static partial class ParityHarness
         view.UpdateLayout();
     }
 
-    private static Page Onboarding(int step, bool dark = false, bool refused = false, string language = "it") => new(context =>
+    private static Page Onboarding(int step, bool dark = false, bool refused = false, string language = "it", string? site = null) => new(context =>
     {
         var strings = new AppText(AppText.OfWindows); // the language changes under the page, as in the app
         strings.Use("it");
@@ -417,6 +425,7 @@ internal static partial class ParityHarness
             view.Slides = false;
             check.Restore(session, isConnected: step == 3);
             check.Speak(session, language);
+            if (site is not null) check.Move(session, site);
             for (int i = 0; i < OnboardingPage.Steps && view.Step != step; i++)
                 if (view.Step < step) session.Next(); else session.Back();
             if (view.Step != step) throw new InvalidOperationException($"The first run stays at step {view.Step}");
@@ -488,7 +497,7 @@ internal static partial class ParityHarness
         var documents = FixtureNative.Documents(page.State ?? board);
         var clock = new ParityClock();
         ParityContext? context = null;
-        var engine = Engine.Create(new FixtureNative(documents) { Resolve = (id, option) => context?.Resolve?.Invoke(id, option) ?? Status.Ok, Folders = (name, arguments) => context?.Folders?.Invoke(name, arguments) ?? Status.Ok, SetLanguage = language => context?.SetLanguage?.Invoke(language) ?? Status.Ok }, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
+        var engine = Engine.Create(new FixtureNative(documents) { Resolve = (id, option) => context?.Resolve?.Invoke(id, option) ?? Status.Ok, Folders = (name, arguments) => context?.Folders?.Invoke(name, arguments) ?? Status.Ok, SetLanguage = language => context?.SetLanguage?.Invoke(language) ?? Status.Ok, SetSite = site => context?.SetSite?.Invoke(site) ?? Status.Ok }, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
         context = new ParityContext(engine, clock, HomePreview.ItalianTexts(), documents);
         var content = page.Build(context);
         content.RequestedTheme = page.Dark ? ElementTheme.Dark : ElementTheme.Light;

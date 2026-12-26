@@ -86,6 +86,7 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_MODEL_ROOT            14  /* what the sync folder needs from the user */
 #define BEEPBAR_MODEL_WATCHLIST       15
 #define BEEPBAR_MODEL_PLAYBACK        16  /* holds a signed address: never log or save it */
+#define BEEPBAR_MODEL_SITES           17  /* the universities and their Moodle sites: never changes */
 
 /* Event ids passed to the observer. Append-only; a host ignores ids it does not know.
    Coalesced per kind, except RUN_ENDED (one per run) and PLAYER_ASKED (one per command). */

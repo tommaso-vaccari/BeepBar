@@ -156,7 +156,7 @@ No. There is no telemetry. BeepBar connects to your university's services (inclu
 
 <details><summary><strong>What happens to my files if I uninstall?</strong></summary>
 
-Your course folders stay where they are. On Windows, uninstalling removes the WeBeep sign-in but keeps your settings and the encrypted Polimi recordings session; to delete that session too, turn Recordings off or disconnect your account before uninstalling.
+Your course folders stay where they are. On Windows, uninstalling also removes your saved sign-in, including the Polimi recordings session, and keeps your settings.
 </details>
 
 More answers on the [website](https://www.tommasovaccari.com/beepbar/en#faq).

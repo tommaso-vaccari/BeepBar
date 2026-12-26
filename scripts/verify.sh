@@ -101,10 +101,16 @@ fi
 bash scripts/probes/check-probes.sh
 bash scripts/release/test-release-notes.sh
 bash scripts/release/test-build-version.sh
-xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -clonedSourcePackagesDirPath build/SourcePackages build CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$test_log"
+commit=$(git rev-parse --short=8 HEAD)
+xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -clonedSourcePackagesDirPath build/SourcePackages build \
+    CODE_SIGNING_ALLOWED=NO "BEEPBAR_COMMIT=$commit" 2>&1 | tee "$test_log"
 bash scripts/checks/check-warnings.sh "$test_log"
 file build/Release/Beepbar.app/Contents/MacOS/Beepbar | grep -q 'arm64'
 plutil -lint build/Release/Beepbar.app/Contents/Info.plist
+if [[ "$(/usr/libexec/PlistBuddy -c 'Print :BeepBarCommit' build/Release/Beepbar.app/Contents/Info.plist)" != "$commit" ]]; then
+    echo "Release app is missing the build commit $commit" >&2
+    exit 1
+fi
 test -f build/Release/Beepbar.app/Contents/Resources/Assets.car
 test -d build/Release/Beepbar.app/Contents/Frameworks/Sparkle.framework
 bash scripts/build-ffmpeg.sh --output build/FFmpeg

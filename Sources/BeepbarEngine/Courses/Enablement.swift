@@ -50,6 +50,15 @@ extension BeepbarEngine {
         }
     }
 
+    /// Whether the batch leaves `site`. Only its last site counts: settings apply in order.
+    nonisolated static func changesSite(_ changes: [SettingsChange], from site: String?) -> Bool {
+        // A double optional: `.moodleSite(nil)` names the default site and is not "no site".
+        var newSite: String?? = nil
+        for case .moodleSite(let v) in changes { newSite = .some(v) }
+        guard let newSite else { return false }
+        return MoodleSite.site(id: newSite).id != MoodleSite.site(id: site).id
+    }
+
     /// 4.0.x ignores `setAutomaticSync` and `setAutomaticSyncInterval` while a sync is active.
     nonisolated static func changesAutomaticSync(_ changes: [SettingsChange]) -> Bool {
         changes.contains { if case .autoSync = $0 { true } else if case .autoSyncInterval = $0 { true } else { false } }
@@ -59,7 +68,8 @@ extension BeepbarEngine {
     /// enable whatever course shares an id on the new one. Forgets the list, clears the selection and
     /// turns the courses of the configured folder off in its records, keeping folders and exclusions. Only
     /// a folder of the university being left is written to (#581): one with no recorded owner waits for a
-    /// confirmation, and another university's selection is not the one being given up.
+    /// confirmation, which only its own university is offered (`contradicts`, #823), and another
+    /// university's selection is not the one being given up.
     func siteChanged(from previousSite: String) -> [EngineEvent] {
         forgetCourses()
         _ = updateSettings([.enabledCourses([])])

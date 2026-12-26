@@ -32,6 +32,7 @@
 
 ### Fixed
 
+- While the saved sign-in cannot be read, the university cannot be changed, so it is never sent to another one. A materials folder set up before 4.1.0 is not offered to another university than its own.
 - A recordings sign-in that expires with a lecture open keeps its position and no longer marks it as watched.
 - On Mac, universities other than Politecnico di Milano see “Moodle” instead of “WeBeep”, and their sign-in pages with captcha or consent frames work better.
 - The first-launch screen no longer mentions the Mac's Keychain: the sign-in token is kept in a file on your Mac only.

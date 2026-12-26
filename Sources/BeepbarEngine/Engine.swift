@@ -598,7 +598,10 @@ public actor BeepbarEngine {
             guard !(Self.changesAutomaticSync(changes) && box.read().sync.isActive) else { return .busy }
             // As on the Mac, the university is not changed under a run or a folder change.
             if changes.contains(where: { if case .moodleSite = $0 { true } else { false } }) {
-                guard !box.read().sync.isActive, !rootChange.isPending else { return .busy }
+                let current = box.read()
+                guard !current.sync.isActive, !rootChange.isPending else { return .busy }
+                // Refused here too, so a host sees it at once and leaves its university as it was.
+                if current.account.credentialUnreadable, Self.changesSite(changes, from: current.settings.moodleSite) { return .state }
             }
         case .resolveChoice(let id, let option):
             guard platform.syncRunner != nil else { return .unsupported }
@@ -835,13 +838,10 @@ public actor BeepbarEngine {
             // A site change would send the stored token to another host: refused whole (atomic)
             // while an account is stored or signing in. Sites are compared resolved, as 4.0.x does:
             // nil, an unknown id and "polimi" are the same site.
-            // Only the batch's last site counts: settings apply in order.
-            // A double optional: `.moodleSite(nil)` names the default site and is not "no site".
-            var newSite: String?? = nil
-            for case .moodleSite(let v) in changes { newSite = .some(v) }
+            // A credential that cannot be read is still stored: a later read must not send it to another site.
             let previousSite = MoodleSite.site(id: state.settings.moodleSite).id
-            let changesSite = newSite.map { MoodleSite.site(id: $0).id != previousSite } ?? false
-            if changesSite, state.account.state != .notConnected || state.account.isAuthenticating {
+            let changesSite = Self.changesSite(changes, from: previousSite)
+            if changesSite, state.account.state != .notConnected || state.account.isAuthenticating || credentialUnreadable {
                 rejection = .state
             } else if updateSettings(changes) {
                 event = .settings
@@ -883,8 +883,9 @@ public actor BeepbarEngine {
                 rejection = .unsupported
             }
         case .signOut:
-            // Nothing stored: a no-op, not even a snapshot (#521).
-            if state.account.state == .notConnected {
+            // Nothing stored: a no-op, not even a snapshot (#521). An unreadable credential is stored, and
+            // signing out is the way out of it.
+            if state.account.state == .notConnected, !credentialUnreadable {
                 intake.ran()
                 return
             }
@@ -895,7 +896,9 @@ public actor BeepbarEngine {
             } else {
                 do {
                     try platform.credentials.delete()
-                    // A later sign-in never binds the folder by itself.
+                    // A later sign-in never binds the folder by itself. A launch that could not read the
+                    // token has not loaded the record yet.
+                    if credentialUnreadable { ownership.legacy = Self.loadLegacyRecord(platform: platform, settings: state.settings, token: nil) }
                     retireLegacyRecord(keepEvidence: true)
                     if updateSettings([.credentialExpired(false)]) { extra = [.settings] }
                     resetAccount()

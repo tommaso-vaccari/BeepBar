@@ -158,31 +158,28 @@ struct EngineSiteChangeTests {
         #expect(try await enabledScopes(install) == [1])
     }
 
-    /// Known limit (#464, docs/sync-behavior.en.md "Folder ownership"): a folder from before owners were
-    /// recorded, confirmed for another site than its records are from, keeps its stored selection, so a
-    /// course with the same id on the new site is enabled. The student can turn it off.
-    @Test func anUnownedFolderConfirmedForAnotherSiteKeepsItsStoredSelection() async throws {
+    /// A folder from before owners were recorded is of the university it was configured with. Confirmed for
+    /// another, its course 1 would be enabled, renamed and excluded as the new site's course 1 (#823).
+    @Test func anUnownedFolderIsNotOfferedToAnotherUniversity() async throws {
         let install = try await Install.make(token: nil, owned: false)
         defer { install.remove() }
         let app = await start(install)
+        install.api.answer("U", userID: 7, .success([remoteCourse(1, "Diritto")]))
+        let before = try await install.database.scopes(rootID: install.rootID)
         await run(app, .updateSettings([.moodleSite(Self.secondSite)]))
         try await signIn(app, "U")
         await refresh(app)
-        let confirmation = try #require(app.engine.snapshot().root.confirmation)
+
+        #expect(app.engine.snapshot().root.state == .conflictingEvidence)
+        #expect(app.engine.snapshot().root.confirmation == nil)
         #expect(enabledOnScreen(app).isEmpty)
+        #expect(app.engine.snapshot().courses.selectedForSync.isEmpty)
+        #expect(try await install.database.rootOwner(id: install.rootID) == nil)
+        #expect(try await install.database.scopes(rootID: install.rootID).map(\.localFolder) == before.map(\.localFolder))
 
-        await run(app, .confirmRootOwnership(confirmation))
-        await app.engine.courseRuntime.rootTask?.value
-
-        #expect(app.engine.snapshot().root.state == .authorized)
-        // The grant reconciles the confirmed list with the folder's records, as a refresh does.
-        #expect(enabledOnScreen(app) == [1])
-        #expect(app.engine.snapshot().settings.enabledCourses == [1])
-
-        await run(app, .setCourseEnabled(id: 1, enabled: false))
-        await app.engine.awaitScopeWrites()
-        await engines.refreshAgain(app.engine, app.recorder)
-        #expect(enabledOnScreen(app).isEmpty)
-        #expect(try await enabledScopes(install).isEmpty)
+        await changeSite(app, to: nil)
+        try await signIn(app, "A")
+        await refresh(app)
+        #expect(app.engine.snapshot().root.state == .needsConfirmation(.unownedRecords), "its own university can still take it")
     }
 }

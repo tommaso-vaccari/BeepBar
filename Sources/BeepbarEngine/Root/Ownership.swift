@@ -629,10 +629,14 @@ extension BeepbarEngine {
         return record.fingerprint == identity.fingerprint && record.siteID == identity.owner.siteID
     }
 
-    /// 4.0.x accepted another account for this folder's records.
+    /// The folder's records are of another university than `identity`'s, or 4.0.x accepted another
+    /// account for them. Course ids are unique within one university only, so confirming such a folder
+    /// would enable, rename and exclude another course's files (#823).
     func contradicts(rootID: UUID, _ identity: ValidatedIdentity) -> Bool {
-        guard let record = ownership.legacy, record.rootID == rootID.uuidString,
-              let site = record.priorSiteID, let account = record.priorAccountID else { return false }
+        guard let record = ownership.legacy, record.rootID == rootID.uuidString else { return false }
+        // The university selected when the folder was found configured, before it had an owner.
+        if record.siteID != identity.owner.siteID { return true }
+        guard let site = record.priorSiteID, let account = record.priorAccountID else { return false }
         return site != identity.owner.siteID || account != identity.owner.userID
     }
 

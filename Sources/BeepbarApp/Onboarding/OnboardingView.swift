@@ -213,8 +213,8 @@ struct OnboardingPresentation<Recordings: View>: View {
             tr("Una cartella per corso, aggiornata da sola. Usala come qualsiasi cartella, oppure dalla finestra di BeepBar, che la tiene in ordine per te.", "A folder for each course, updated automatically. Use it like any folder, or from the BeepBar window, which keeps it organised for you.")
         case .account:
             model.site.university == .polimi
-                ? tr("Accedi una volta con le credenziali del Politecnico. Restano nel Portachiavi del Mac.", "Sign in once with your Polimi credentials. They stay in your Mac’s Keychain.")
-                : tr("Accedi una volta con le credenziali del tuo ateneo. Restano nel Portachiavi del Mac.", "Sign in once with your university credentials. They stay in your Mac’s Keychain.")
+                ? tr("Accedi una volta con le credenziali del Politecnico. Il token di accesso resta solo sul tuo Mac.", "Sign in once with your Polimi credentials. The sign-in token stays on your Mac only.")
+                : tr("Accedi una volta con le credenziali del tuo ateneo. Il token di accesso resta solo sul tuo Mac.", "Sign in once with your university credentials. The sign-in token stays on your Mac only.")
         }
     }
 

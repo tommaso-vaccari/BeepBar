@@ -30,7 +30,7 @@ struct SiteNameTextTests {
             let files = try #require(FileManager.default.enumerator(at: sources.appendingPathComponent(module), includingPropertiesForKeys: nil))
             for case let file as URL in files where file.pathExtension == "swift" {
                 if file.pathComponents.contains("Debug") || file.lastPathComponent == "ComponentPreviews.swift" { continue }
-                let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                let lines = try String(contentsOf: file, encoding: .utf8).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init) // CRLF checkout on Windows
                 for (index, line) in lines.enumerated() {
                     let code = line.trimmingCharacters(in: .whitespaces)
                     if code.hasPrefix("//") || !(code.contains("tr(") || code.contains("BilingualText(") || code.hasPrefix("\"")) || code.firstMatch(of: literal) == nil { continue }

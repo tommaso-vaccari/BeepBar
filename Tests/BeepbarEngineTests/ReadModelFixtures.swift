@@ -140,6 +140,20 @@ enum Fx {
         return (snapshot { $0.materials.files[101] = files }, homeInputs)
     }
 
+    static func largeHome(courses: Int, lessonsPerCourse: Int) -> (EngineSnapshot, PresentationInputs) {
+        var inputs = PresentationInputs()
+        inputs.recordingsEnabled = true
+        inputs.lessons = (0..<courses).flatMap { c in
+            (0..<lessonsPerCourse).map { n in
+                lesson("2026:0\(58_000 + c):\(n)", Int64(101 + c), n + 1, "Graph neural networks and message passing, part \(n)",
+                       ageHours: Double(lessonsPerCourse - n) * 12, fraction: n % 5 == 0 ? 0.4 : 0, done: n % 3 == 0, new: n % 7 == 0)
+            }
+        }
+        return (snapshot { s in
+            s.courses.courses = (0..<courses).map { course(Int64(101 + $0), "C\($0)", "Numerical Analysis for Machine Learning \($0)") }
+        }, inputs)
+    }
+
     static func entry(_ model: ReadModelID, _ state: String, arg: Int64 = 0, _ s: EngineSnapshot, _ inputs: PresentationInputs = PresentationInputs()) -> Entry {
         Entry(model: model, state: state, arg: arg, json: ReadModels.build(model, arg: arg, snapshot: s, inputs: inputs)!)
     }

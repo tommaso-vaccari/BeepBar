@@ -26,9 +26,7 @@ internal sealed partial class CourseView
     private void SetUpFiles()
     {
         _fileList.Press = Press;
-        _fileList.Drags = row => row is CourseFileRow { Id: not null, IsAway: false } && _shown?.CanEdit == true;
-        _fileList.DropOn = DropOn;
-        _fileList.DragItemsStarting += (_, _) => _hideButtons?.Invoke();
+        SetUpDragging(_fileList);
         _problem.CloseButtonClick += (_, _) => _session.HideProblem();
         Unloaded += (_, _) => _preview?.Close();
 
@@ -42,6 +40,13 @@ internal sealed partial class CourseView
         };
         KeyboardAccelerators.Add(undo);
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+    }
+
+    private void SetUpDragging(CourseList list)
+    {
+        list.Drags = row => row is CourseFileRow { Id: not null, IsAway: false } && _shown?.CanEdit == true;
+        list.DropOn = DropOn;
+        list.DragItemsStarting += (_, _) => _hideButtons?.Invoke();
     }
 
     private bool IsUnderDialog => VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(popup => popup.Child is ContentDialog);
@@ -63,13 +68,13 @@ internal sealed partial class CourseView
     internal void Preview(CourseFileRow file)
     {
         if (_preview is not null || file.IsAway || _shown is not { } page) return;
-        _preview = new QuickLook(this, _session, file, page.Cover.ShortName, _scale, _text);
+        _preview = new QuickLook(this, _session, file, page.Cover.ShortName, page.Cover.Hue, _scale, _text);
         _preview.Closed += last =>
         {
             _preview = null;
             if (_shown is null || !IsLoaded) return;
             _session.Unfold(last); // the preview goes through closed folders too
-            _fileList.Go($"file {last.Id}", focus: _session.IsActive && !IsUnderDialog);
+            ListOf(last).Go($"file {last.Id}", focus: _session.IsActive && !IsUnderDialog);
         };
         _preview.Open();
     }
@@ -110,9 +115,11 @@ internal sealed partial class CourseView
         }
     }
 
-    private void Rename(CourseFileRow file)
+    internal void Rename(CourseFileRow file)
     {
         _wantsField = true;
+        // There the field is under the selected file.
+        if (Layout == CourseFileLayout.Gallery) _fileList.Go($"file {file.Id}", focus: false);
         _session.StartRename(file);
     }
 
@@ -146,7 +153,7 @@ internal sealed partial class CourseView
         field.KeyDown += (_, e) =>
         {
             // The list would move to another row and take the keyboard from the field.
-            e.Handled = e.Key is VirtualKey.Enter or VirtualKey.Escape or VirtualKey.Up or VirtualKey.Down or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Home or VirtualKey.End or VirtualKey.Space;
+            e.Handled = e.Key is VirtualKey.Enter or VirtualKey.Escape or VirtualKey.Up or VirtualKey.Down or VirtualKey.Left or VirtualKey.Right or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Home or VirtualKey.End or VirtualKey.Space;
             if (e.KeyStatus.WasKeyDown) return;
             if (e.Key == VirtualKey.Enter)
             {
@@ -160,7 +167,7 @@ internal sealed partial class CourseView
 
     private bool IsInFiles(object? element)
     {
-        for (var at = element as DependencyObject; at is not null; at = VisualTreeHelper.GetParent(at)) if (ReferenceEquals(at, _fileList)) return true;
+        for (var at = element as DependencyObject; at is not null; at = VisualTreeHelper.GetParent(at)) if (at is CourseList list) return !ReferenceEquals(list, _lessonList);
         return false;
     }
 

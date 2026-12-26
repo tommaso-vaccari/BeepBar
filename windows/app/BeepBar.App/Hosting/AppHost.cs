@@ -246,7 +246,7 @@ internal sealed partial class AppHost
             Go = _shell.Go, OpenBrowser = Browse, ShowFile = ShowFile, Links = _links,
             Read = () => _look.Player ?? new(), Save = SavePlayer,
         }, TimeProvider.System, new DispatcherQueueDispatcher(_queue));
-        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile, _links);
+        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile, _links, _look.Materials, SetMaterialsLayout);
         _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
         {
             Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette, _look.Custom, _look.Player),
@@ -608,6 +608,12 @@ internal sealed partial class AppHost
     private void SetLayout(HomeLayout layout)
     {
         _look = _look with { Home = layout };
+        _look.Save(LookFile);
+    }
+
+    private void SetMaterialsLayout(CourseFileLayout layout)
+    {
+        _look = _look with { Materials = layout };
         _look.Save(LookFile);
     }
 

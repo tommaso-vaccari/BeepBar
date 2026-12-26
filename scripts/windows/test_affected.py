@@ -52,7 +52,7 @@ class ClassifyTests(unittest.TestCase):
         return affected.classify(list(files), root=self.repo.root)
 
     def test_docs_only_needs_nothing(self):
-        r = self.classify("docs/windows/ui-harness-plan.md", "README.md")
+        r = self.classify("docs/windows/ui-workflow.md", "README.md")
         self.assertEqual(r.checks, [])
         self.assertEqual(r.areas, ["docs"])
 
@@ -130,7 +130,7 @@ class PostEditTests(unittest.TestCase):
 
     def test_generated_and_unrelated_files_build_nothing(self):
         self.assertEqual(post_edit.commands_for("windows/app/BeepBar.App/Theme/Tokens.xaml"), [])
-        self.assertEqual(post_edit.commands_for("docs/windows/ui-harness-plan.md"), [])
+        self.assertEqual(post_edit.commands_for("docs/windows/ui-workflow.md"), [])
 
 
 if __name__ == "__main__":

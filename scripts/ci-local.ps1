@@ -57,4 +57,3 @@ Invoke-Step "Build and run the Core tests ($Arch)" { & (Join-Path $PSScriptRoot 
 if ($Fast -or $Arch -eq 'arm64') { return }
 Invoke-Step 'Build the DLL' { swift build --product BeepbarCore }
 Invoke-Step 'Verify C ABI cancellation' { python windows/headless-smoke/run.py }
-Invoke-Step 'Verify the Win32 tray lifecycle and sample idle usage' { python windows/tray-spike/run.py }

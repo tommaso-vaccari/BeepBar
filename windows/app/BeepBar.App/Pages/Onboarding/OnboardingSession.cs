@@ -49,7 +49,9 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
     private string? _root, _rootError;
     /// <summary>The folder was taken before the engine could know whose files are in it.</summary>
     private bool _isTooEarly;
-    private bool _picking, _signInFailed, _siteBusy;
+    private bool _picking, _signInFailed;
+    /// <summary>Why the engine refused the last university.</summary>
+    private int _siteRefused;
     /// <summary>What the engine asks or says about the folder.</summary>
     private RootModel? _asked;
 
@@ -94,7 +96,7 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
         if (_step < OnboardingPage.Steps)
         {
             _step++;
-            _siteBusy = false;
+            _siteRefused = Status.Ok;
             Refresh();
             return;
         }
@@ -115,8 +117,8 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
     {
         if (_shown is not { CanChooseSite: true } page) return false;
         if (page.Site?.Id == id) return true;
-        int status = engine()?.SetMoodleSite(id) ?? Status.State;
-        (_signInFailed, _siteBusy) = (false, status == Status.Busy);
+        int? status = engine()?.SetMoodleSite(id);
+        (_signInFailed, _siteRefused) = (false, status ?? Status.Ok); // without an engine there is no reason to give
         Refresh();
         if (status != Status.Ok) return false;
         host.LeaveSignIn();
@@ -174,6 +176,13 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
         Refresh();
     }
 
+    private string? SiteProblem() => _siteRefused switch
+    {
+        Status.Busy => T(FolderBusy),
+        Status.State => T("beepbar_can_t_save_or_read_the_local_credential_3d29dd"), // as on the Mac: the saved credential cannot be read
+        _ => null,
+    };
+
     private const string FolderHasFiles = "OnboardingFolderHasFiles", FolderBusy = "another_operation_is_running_on_the_folder_try_a_8fbae6", FolderUnusable = "this_folder_couldn_t_be_used_choose_another_one_cb3b4e";
 
     private void Refresh()
@@ -186,7 +195,7 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
         bool connected = account?.State == AccountState.Connected, busy = account?.IsAuthenticating == true;
         var site = MoodleSites.Chosen(engine(), settings);
         var page = new OnboardingPage(_step, site, account?.State is null or AccountState.NotConnected && !busy, _root is null ? null : Short(_root), FolderProblem(),
-            _asked?.Prompt is { ConfirmationId: not null } question ? question.Actions.FirstOrDefault(action => action.Kind == RootPromptActionsItemKind.Confirm)?.Title : null, _siteBusy ? T(FolderBusy) : null, connected, busy,
+            _asked?.Prompt is { ConfirmationId: not null } question ? question.Actions.FirstOrDefault(action => action.Kind == RootPromptActionsItemKind.Confirm)?.Title : null, SiteProblem(), connected, busy,
             !connected ? T("needed_to_download_your_materials_598721") : account!.DisplayName is { Length: > 0 } name ? text("connected_as_fff934", [name]) : T("account_connected_ec2ace"),
             connected || busy ? null : _signInFailed ? T("SettingsSignInFailed") : account?.Feedback is { Length: > 0 } feedback ? feedback : null,
             settings is null || site?.IsPolimi != true ? null : Recordings(settings.Recordings, connected), settings?.Language);

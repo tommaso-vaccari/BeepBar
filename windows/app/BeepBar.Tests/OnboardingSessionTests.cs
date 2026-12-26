@@ -227,6 +227,18 @@ public sealed class OnboardingSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_choice_refused_for_a_credential_that_cannot_be_read_says_so()
+    {
+        Open();
+        _status = Status.State;
+        Assert.False(_session.ChooseSite("unibas"));
+        Assert.Equal(("polimi", "beepbar_can_t_save_or_read_the_local_credential_3d29dd", 0), (Shown.Site!.Id, Shown.SiteProblem, _left));
+        _status = Status.Ok;
+        Assert.True(_session.ChooseSite("unibas"));
+        Assert.Null(Shown.SiteProblem);
+    }
+
+    [Fact]
     public void Settings_that_cannot_be_read_are_not_a_choice_of_the_first_university()
     {
         Settings(settings => settings["rootPath"] = @"D:\Corsi");

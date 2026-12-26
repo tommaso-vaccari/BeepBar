@@ -101,7 +101,9 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     /// <summary>The last folder the user picked, what its command answered if not OK, and the reason of the engine that was already seen.</summary>
     private string? _picked, _notTaken, _seen;
     private MoodleSite? _site;
-    private bool _loginFailed, _signOutHeld, _signInFailed, _siteBusy, _picking, _blocked, _refreshHeld;
+    private bool _loginFailed, _signOutHeld, _signInFailed, _picking, _blocked, _refreshHeld;
+    /// <summary>Why the engine refused the last university.</summary>
+    private int _siteRefused;
     private SyncStatusPhase? _phase;
     /// <summary>The engine's address as last seen, and what the field holds.</summary>
     private string _email = "", _draft = "";
@@ -162,7 +164,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         if (kind is not (EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.PendingChoices or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
         if (kind == EngineEventKind.RunEnded) _signOutHeld = false;
         if (kind is EngineEventKind.RunEnded or EngineEventKind.PendingChoices && _notTaken == FolderBusy) _notTaken = null;
-        if (kind == EngineEventKind.Account) _signInFailed = _siteBusy = false;
+        if (kind == EngineEventKind.Account) (_signInFailed, _siteRefused) = (false, Status.Ok);
         if (kind is EngineEventKind.Courses or EngineEventKind.RunEnded) _refreshHeld = false;
         ReadRoot();
         Refresh();
@@ -180,7 +182,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
 
     public void Show(SettingsTab tab)
     {
-        (Tab, _loginFailed, _signOutHeld, _signInFailed, _siteBusy, _refreshHeld) = (tab, false, false, false, false, false);
+        (Tab, _loginFailed, _signOutHeld, _signInFailed, _siteRefused, _refreshHeld) = (tab, false, false, false, Status.Ok, false);
         ForgetPick();
         ForgetDraft();
         _unconfirmed = false;
@@ -244,7 +246,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     /// <summary>From the panel too, before the page has read anything.</summary>
     public void SignIn()
     {
-        _signInFailed = _siteBusy = false;
+        (_signInFailed, _siteRefused) = (false, Status.Ok);
         ReadRoot();
         Refresh();
         if (_site is { } site) host.SignIn(site);
@@ -257,8 +259,8 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     public bool ChooseSite(string id)
     {
         if (_site?.Id == id) return true;
-        int status = engine()?.SetMoodleSite(id) ?? Status.State;
-        (_signInFailed, _siteBusy) = (false, status == Status.Busy);
+        int? status = engine()?.SetMoodleSite(id);
+        (_signInFailed, _siteRefused) = (false, status ?? Status.Ok); // without an engine there is no reason to give
         Refresh();
         if (status != Status.Ok) return false;
         host.LeaveSignIn();
@@ -549,7 +551,8 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         bool busy = account?.IsAuthenticating == true;
         string detail = busy ? Text("signing_in_d218b2")
             : _signOutHeld ? Text("wait_for_sync_to_finish_before_signing_out_b8e75b")
-            : _siteBusy ? Text("another_operation_is_running_on_the_folder_try_a_8fbae6")
+            : _siteRefused == Status.Busy ? Text("another_operation_is_running_on_the_folder_try_a_8fbae6")
+            : _siteRefused == Status.State ? Text("beepbar_can_t_save_or_read_the_local_credential_3d29dd") // as on the Mac: the saved credential cannot be read
             : _signInFailed ? Text("SettingsSignInFailed")
             : account?.Feedback is { Length: > 0 } feedback ? feedback // always something that went wrong, a sign-out included
             : Text(state switch { AccountState.Connected => "connected_726f71", AccountState.Expired => "sign_in_expired_dd5e20", _ => "no_account_connected_2b935b" });

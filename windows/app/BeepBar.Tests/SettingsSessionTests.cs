@@ -991,7 +991,9 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.Equal(("unito-medicina", "Medicina"), (Shown.Account!.Site!.Id, Shown.Account.Name));
         status = Status.State;
         Assert.False(session.ChooseSite("polimi"));
-        Assert.Equal((1, "no_account_connected_2b935b"), (_left, Shown.Account!.Detail));
+        Assert.Equal((1, "beepbar_can_t_save_or_read_the_local_credential_3d29dd"), (_left, Shown.Account!.Detail)); // the saved credential cannot be read
+        session.Published(EngineEventKind.Account);
+        Assert.Equal("no_account_connected_2b935b", Shown.Account!.Detail);
         status = Status.Busy;
         Assert.False(session.ChooseSite("polimi"));
         Assert.Equal("another_operation_is_running_on_the_folder_try_a_8fbae6", Shown.Account!.Detail); // why it went back

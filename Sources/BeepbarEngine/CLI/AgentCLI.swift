@@ -585,7 +585,7 @@ public actor AgentCLI {
         let played = try await player(id, at.map(TimeInterval.init), session.scope.accountEpoch)
         return .success([
             "outcome": "opening", "lessonId": played.lessonID, "courseId": played.courseID.map { String($0) as Any } ?? NSNull(),
-            "title": played.title, "startAt": at.map { $0 as Any } ?? NSNull(),
+            "title": Self.displayName(played.title), "startAt": at.map { $0 as Any } ?? NSNull(),
         ])
     }
 
@@ -693,10 +693,10 @@ public actor AgentCLI {
     private static func fields(_ match: MaterialMatch, localPath: String?) -> [String: Any] {
         let row = match.row
         var fields: [String: Any] = [
-            "id": row.id, "courseId": String(row.courseID), "section": row.sectionName, "module": row.moduleName,
+            "id": row.id, "courseId": String(row.courseID), "section": displayName(row.sectionName), "module": displayName(row.moduleName),
             "kind": row.kind.rawValue, "folderPath": row.folderPath, "downloadable": row.downloadable,
             "matchedIn": match.matchedIn.map(\.rawValue),
-            "fileName": row.fileName.map { $0 as Any } ?? NSNull(),
+            "fileName": row.fileName.map { displayName($0) as Any } ?? NSNull(),
             "type": row.type.map { $0 as Any } ?? NSNull(),
             "size": row.size.map { $0 as Any } ?? NSNull(),
             "modifiedAt": row.modifiedAt.map { text($0) as Any } ?? NSNull(),

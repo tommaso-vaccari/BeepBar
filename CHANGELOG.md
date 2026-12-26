@@ -30,6 +30,13 @@
 - Files you excluded stay excluded in that folder after you sign out, change account or change university.
 - The notice that an excluded file changed on WeBeep is no longer marked as seen while BeepBar is hidden, covered or on another Space.
 
+### Fixed
+
+- A recordings sign-in that expires with a lecture open keeps its position and no longer marks it as watched.
+- On Mac, universities other than Politecnico di Milano see “Moodle” instead of “WeBeep”, and their sign-in pages with captcha or consent frames work better.
+- The first-launch screen no longer mentions the Mac's Keychain: the sign-in token is kept in a file on your Mac only.
+- Command line answers strip hidden characters from material names and lecture titles.
+
 ## 2026-12-20
 
 ### Release highlights

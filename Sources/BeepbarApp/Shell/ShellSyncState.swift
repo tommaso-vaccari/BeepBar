@@ -114,10 +114,12 @@ struct ShellSyncPresentation: Equatable {
         var progress: String?
         /// When the next attempt runs («11:42»).
         var retryAt: String?
-        /// The course WeBeep did not answer for.
+        /// The course the site did not answer for.
         var failedCourse: String?
         /// The missing folder, as the student knows it («~/Documents/Polimi»).
         var folder: String?
+        /// The site's `platformName`. The literal "WeBeep" pairs stay whole: Windows uses their keys (#823).
+        var platform = "WeBeep"
     }
 
     var tone: Tone
@@ -156,7 +158,9 @@ struct ShellSyncPresentation: Equatable {
                          showsStop: false)
         case .webeep:
             let stale = details.lastSync.map { tr("materiali fermi a \($0)", "materials as of \($0)") } ?? ""
-            return .init(tone: .warning, line: tr("Accesso a WeBeep scaduto", "WeBeep sign-in expired"), title: tr("Accesso a WeBeep scaduto", "WeBeep sign-in expired"),
+            let expired = details.platform == "WeBeep" ? tr("Accesso a WeBeep scaduto", "WeBeep sign-in expired")
+                : tr("Accesso a \(details.platform) scaduto", "\(details.platform) sign-in expired")
+            return .init(tone: .warning, line: expired, title: expired,
                          subtitle: stale,
                          banner: Banner(title: tr("Accedi di nuovo", "Sign in again"), subtitle: tr("i materiali sono fermi", "materials are on hold"), button: signIn, action: .signInWeBeep),
                          showsStop: false)
@@ -167,7 +171,10 @@ struct ShellSyncPresentation: Equatable {
             return .init(tone: .muted, line: tr("In pausa · Risparmio dati", "Paused · Data Saver"), title: tr("In pausa · Risparmio dati", "Paused · Data Saver"),
                          subtitle: tr("aspetto il Wi-Fi", "waiting for Wi-Fi"), banner: nil, showsStop: false)
         case .incomplete:
-            let reason = details.failedCourse.map { tr("WeBeep non risponde per \($0)", "WeBeep isn't answering for \($0)") }
+            let reason = details.failedCourse.map { course in
+                details.platform == "WeBeep" ? tr("WeBeep non risponde per \(course)", "WeBeep isn't answering for \(course)")
+                    : tr("\(details.platform) non risponde per \(course)", "\(details.platform) isn't answering for \(course)")
+            }
             return .init(tone: .warning, line: tr("Incompleta", "Incomplete") + retry, title: tr("Sincronizzazione incompleta", "Sync incomplete"),
                          subtitle: (reason ?? tr("alcuni file non sono aggiornati", "some files aren't up to date")) + retry, banner: nil, showsStop: false)
         case .nofolder:

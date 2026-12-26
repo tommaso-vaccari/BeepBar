@@ -76,6 +76,23 @@ struct ShellCommandsTests {
         #expect(ShellSyncState.resolve(Self.inputs(.readyUnchecked) { $0.lessonsToWatch = 0 }) == .ok)
     }
 
+    /// "WeBeep" is Polimi's Moodle: another university's student must not read it (#823).
+    @Test func syncAndOrganizeTextsNameTheSite() {
+        let details = ShellSyncPresentation.Details(failedCourse: "NAML", platform: "Moodle")
+        let expired = ShellSyncPresentation.make(.webeep, details)
+        let incomplete = ShellSyncPresentation.make(.incomplete, details)
+        let organize = [
+            CourseOrganizeDecisions.modeName(.webeep, platform: "Moodle"), CourseOrganizeDecisions.choiceTitle(.webeep, platform: "Moodle"),
+            CourseOrganizeDecisions.doneTitle(layout: .webeep, moved: 1, abbreviation: "NAML", platform: "Moodle"),
+            CourseOrganizeDecisions.doneText(layout: .webeep, platform: "Moodle"), CourseOrganizeDecisions.doneText(layout: .module, platform: "Moodle"),
+        ].flatMap { [$0.italian, $0.english] }
+        for text in [expired.line, expired.title, incomplete.subtitle, CourseOrganizeScreen.openOnSiteTitle("Moodle")] + organize {
+            #expect(!text.contains("WeBeep"), "\(text)")
+        }
+        #expect(expired.title == "Accesso a Moodle scaduto")
+        #expect(ShellSyncPresentation.make(.webeep, .init()).title == "Accesso a WeBeep scaduto")
+    }
+
     /// The lines the toolbar and the sidebar footer show, with the prototype's copy, and the stop
     /// button only while syncing.
     @Test func syncPresentationLines() {

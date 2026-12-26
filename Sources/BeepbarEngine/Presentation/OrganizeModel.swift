@@ -27,7 +27,7 @@ extension ReadModels {
             })),
             ("moduleNames", .array(sheet.moduleNames.map { .string($0) })), ("moveEditedFiles", .bool(sheet.moveEditedFiles)),
             ("isLoading", .bool(sheet.isLoading)), ("problem", .string(sheet.problem?.text(for: s.language))),
-            ("plan", sheet.plan.map { organizePlan($0, id: sheet.planID, courseFolder: sheet.folder, language: s.language) } ?? .null),
+            ("plan", sheet.plan.map { organizePlan($0, id: sheet.planID, courseFolder: sheet.folder, platform: MoodleSite.site(id: s.settings.moodleSite).platformName, language: s.language) } ?? .null),
             ("canApply", .bool(sheet.step == .preview && !sheet.isLoading && sheet.plan != nil)),
             ("movedFiles", .int(sheet.movedFiles)), ("previous", .string(sheet.previous?.rawValue)), ("isCommitted", .bool(sheet.isCommitted)),
         ])
@@ -42,7 +42,7 @@ extension ReadModels {
         }
     }
 
-    private static func organizePlan(_ plan: CourseLayoutPreview, id: UInt64, courseFolder: String, language: AppLanguage) -> ReadModelJSON {
+    private static func organizePlan(_ plan: CourseLayoutPreview, id: UInt64, courseFolder: String, platform: String, language: AppLanguage) -> ReadModelJSON {
         // The files directly in the course folder are grouped under its own name.
         let root = splitPath(courseFolder).name
         let prefix = courseFolder + "/"
@@ -72,7 +72,7 @@ extension ReadModels {
             ("id", .int(Int64(id))), ("layout", .string(plan.layout.rawValue)),
             ("movingFiles", .int(plan.files.count)), ("trackedFiles", .int(plan.trackedCount)),
             ("summary", .string(organizeSummary(plan).text(for: language))),
-            ("notes", .array(organizeNotes(plan).map { .string($0.text(for: language)) })),
+            ("notes", .array(organizeNotes(plan, platform: platform).map { .string($0.text(for: language)) })),
             ("before", .array(ordered(before.keys).map { .object([("name", .string($0)), ("count", .int(before[$0]!))]) })),
             ("after", .array(ordered(after.keys).map { name in
                 let group = after[name]!
@@ -94,7 +94,7 @@ extension ReadModels {
                             "\(moving) of \(all) change folder. Nothing is downloaded again and they all stay synced.")
     }
 
-    private static func organizeNotes(_ plan: CourseLayoutPreview) -> [BilingualText] {
+    private static func organizeNotes(_ plan: CourseLayoutPreview, platform: String) -> [BilingualText] {
         var notes: [BilingualText] = []
         let waiting = plan.waitingForAChoice.count, kept = plan.keptEdited.count
         if waiting > 0 {
@@ -106,8 +106,8 @@ extension ReadModels {
                                        "\(englishCount(kept, "file", "files")) with your notes stay where \(kept == 1 ? "it is" : "they are")."))
         }
         if plan.datesDoNotSeparateWeeks {
-            notes.append(BilingualText("Le date su WeBeep non distinguono le settimane di questo corso: molti file finiscono nella stessa cartella.",
-                                       "The dates on WeBeep don't tell this course's weeks apart: many files end up in the same folder."))
+            notes.append(BilingualText("Le date su \(platform) non distinguono le settimane di questo corso: molti file finiscono nella stessa cartella.",
+                                       "The dates on \(platform) don't tell this course's weeks apart: many files end up in the same folder."))
         }
         return notes
     }

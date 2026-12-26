@@ -76,7 +76,7 @@ struct OnboardingPresentation<Recordings: View>: View {
     var folderError: String? = nil
     var folderDisplayPath: String? = nil
     var changeStep: (OnboardingModel.Step) -> Void = { _ in }
-    var chooseUniversity: (MoodleUniversity) -> Void = { _ in }
+    var chooseUniversity: @MainActor (MoodleUniversity) -> Void = { _ in }
     var chooseSite: @MainActor (String) -> Void = { _ in }
     var chooseRoot: () -> Void = {}
     var signIn: () -> Void = {}
@@ -224,14 +224,30 @@ struct OnboardingPresentation<Recordings: View>: View {
                             subtitle: tr("WeBeep, più le registrazioni delle lezioni", "WeBeep, plus recorded lectures"),
                             selected: model.site.university == .polimi) { chooseUniversity(.polimi) }
             ComponentChoice(title: tr("Un altro ateneo con Moodle", "Another university with Moodle"),
-                            subtitle: tr("Università di Padova · scegli la tua area Moodle", "Università di Padova · choose your Moodle area"),
-                            selected: model.site.university == .unipd) { chooseUniversity(.unipd) }
-            if model.site.university == .unipd {
-                ComponentPopupMenu(label: tr("Area Moodle", "Moodle area"),
-                                   options: MoodleSite.unipd.map { .init(value: $0.id, title: $0.displayName) },
-                                   selection: Binding(get: { model.site.id }, set: chooseSite))
+                            subtitle: otherUniversitySubtitle,
+                            selected: model.site.university != .polimi) {
+                if model.site.university == .polimi, let first = OnboardingModel.otherUniversities.first { chooseUniversity(first) }
+            }
+            if model.site.university != .polimi {
+                OnboardingSiteMenu(label: tr("Università", "University"), title: model.site.university.displayName,
+                                   options: OnboardingModel.otherUniversities, name: \.displayName,
+                                   selection: Binding(get: { model.site.university }, set: chooseUniversity))
+                let areas = model.site.university.sites
+                if areas.count > 1 {
+                    OnboardingSiteMenu(label: tr("Area Moodle", "Moodle area"), title: model.site.displayName,
+                                       options: areas, name: \.displayName,
+                                       selection: Binding(get: { model.site }, set: { chooseSite($0.id) }))
+                }
             }
         }.disabled(!model.canChooseSite)
+    }
+
+    /// The Padova text is also the Windows app's, which takes its strings from this pair and offers
+    /// only Padova so far: keep it until Windows lists the other universities.
+    private var otherUniversitySubtitle: String {
+        model.site.university == .unipd
+            ? tr("Università di Padova · scegli la tua area Moodle", "Università di Padova · choose your Moodle area")
+            : tr("Scegli la tua università dall'elenco", "Choose your university from the list")
     }
 
     private var folderChoice: some View {
@@ -264,8 +280,8 @@ struct OnboardingPresentation<Recordings: View>: View {
         }
     }
 
-    /// AppOnboarding3 names the platform for Polimi («WeBeep»). A Padova area keeps
-    /// «Accedi a <area>», so the chosen area stays visible rather than a generic «Moodle».
+    /// AppOnboarding3 names the platform for Polimi («WeBeep»). Any other site keeps
+    /// «Accedi a <area>», so the choice stays visible rather than a generic «Moodle».
     var accountTitle: String {
         model.site.university == .polimi
             ? model.site.platformName
@@ -330,6 +346,30 @@ struct OnboardingRecordingsRow: View {
     }
 }
 
+/// The university and area choice of the first step. It wears the app's popup label but opens a
+/// system menu, not `ComponentPopupMenu`: that one draws every row inside the window without
+/// scrolling, and the universities are far more than fit. The system menu scrolls and jumps to
+/// what is typed.
+private struct OnboardingSiteMenu<Option: Hashable & Identifiable>: View {
+    let label: String
+    let title: String
+    let options: [Option]
+    let name: KeyPath<Option, String>
+    @Binding var selection: Option
+    var body: some View {
+        Menu {
+            Picker(label, selection: $selection) {
+                ForEach(options) { Text($0[keyPath: name]).tag($0) }
+            }.pickerStyle(.inline).labelsHidden()
+        } label: {
+            ComponentPopupLabel(title: title)
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .componentFocus(ComponentMetrics.popup.radius)
+        .accessibilityLabel(label).accessibilityValue(title)
+    }
+}
+
 /// Shared Settings picker: keep its original API and native names outside onboarding.
 struct MoodleSitePicker: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
@@ -340,11 +380,12 @@ struct MoodleSitePicker: View {
             )) {
                 ForEach(MoodleUniversity.allCases) { Text($0.displayName).tag($0) }
             }
-            if authentication.selectedSite.university == .unipd {
+            let areas = authentication.selectedSite.university.sites
+            if areas.count > 1 {
                 Picker(tr("Area Moodle", "Moodle area"), selection: Binding(
                     get: { authentication.selectedSite }, set: { authentication.selectSite($0) }
                 )) {
-                    ForEach(MoodleSite.unipd) { Text($0.displayName).tag($0) }
+                    ForEach(areas) { Text($0.displayName).tag($0) }
                 }
             }
         }

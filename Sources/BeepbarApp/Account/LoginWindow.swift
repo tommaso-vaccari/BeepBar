@@ -104,7 +104,23 @@ enum LoginWindowError: Error { case cancelled }
         automaticRetriesRemaining = Self.maximumAutomaticRetries
         phase = .signingIn
         waitingOverlay.isHidden = false
-        webView.load(URLRequest(url: site.loginURL))
+        startAgain()
+    }
+
+    /// Loads the sign-in page again, for Reload and for the automatic retry alike.
+    private func startAgain() {
+        guard site.university != .polimi, site.university != .unipd else {
+            webView.load(URLRequest(url: site.loginURL)); return
+        }
+        // Many catalogue sites give the token only right after a sign-in (`isAuthenticatedLandingURL`).
+        // If that moment was missed, reloading with the session still open only shows Moodle's "you are
+        // already logged in" page: forget the session, so the new sign-in can succeed.
+        let store = webView.configuration.websiteDataStore
+        Task { @MainActor [weak self] in
+            await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+            guard let self, self.phase == .signingIn else { return }
+            self.webView.load(URLRequest(url: self.site.loginURL))
+        }
     }
 
     /// `nonisolated` + hop (#241, #30): this class is `@MainActor`, and an isolated witness of an
@@ -164,7 +180,7 @@ enum LoginWindowError: Error { case cancelled }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self, self.phase != .finished, self.phase != .collecting else { return }
             self.phase = .signingIn
-            self.webView.load(URLRequest(url: self.site.loginURL))
+            self.startAgain()
         }
     }
 

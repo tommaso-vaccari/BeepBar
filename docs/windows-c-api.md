@@ -380,7 +380,7 @@ These signatures were decided by the owner (2026-12-18). They cover engine setti
 | `beepbar_settings_set_onboarding_completed(e, int32_t completed)` | 0, 1 |
 | root path | `beepbar_root_set` |
 
-- **Moodle site values:** `polimi`, `unipd-stem`, `unipd-medicine`, `unipd-psychology`, `unipd-law`, `unipd-economics`, `unipd-humanities`, `unipd-agriculture`. The setter returns `E_STATE` while an account is stored or signing in; setting the current site again is `OK`.
+- **Moodle site values:** `polimi`, `unipd-stem`, `unipd-medicine`, `unipd-psychology`, `unipd-law`, `unipd-economics`, `unipd-humanities`, `unipd-agriculture`, and the ids in [MoodleSiteCatalog.swift](../Sources/BeepbarCore/Network/MoodleSiteCatalog.swift) (the university's id, plus `-` and the area's where it has areas), which the Windows app does not offer yet. The setter returns `E_STATE` while an account is stored or signing in; setting the current site again is `OK`.
 - **Stored interval:** a stored value outside the set loads as 480 (`validatedAutomaticInterval`).
 - **Language change:** after a `SETTINGS` event that changes the language, the UI re-reads every model it shows.
 

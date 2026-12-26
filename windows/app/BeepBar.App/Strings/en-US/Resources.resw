@@ -382,6 +382,7 @@
   <data name="choose_where_files_downloaded_by_agents_are_save_c4ea28" xml:space="preserve"><value>Choose where files downloaded by agents are saved.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="choose_which_version_to_keep_e3b875" xml:space="preserve"><value>Choose which version to keep</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/MenuBar/MenuBarPresenter.swift</comment></data>
   <data name="choose_which_version_to_keep_under_to_resolve_in_bd3bc1" xml:space="preserve"><value>Choose which version to keep under To Resolve in What’s New.</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
+  <data name="choose_your_university_from_the_list_9b54db" xml:space="preserve"><value>Choose your university from the list</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="circle_marks_done_de1793" xml:space="preserve"><value>Circle: marks «Done»</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="classic_c4f52c" xml:space="preserve"><value>Classic</value><comment>Mac: Sources/BeepbarApp/Design/AppPalette.swift</comment></data>
   <data name="click_4ba126" xml:space="preserve"><value>click</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>

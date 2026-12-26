@@ -30,6 +30,10 @@ internal sealed class EngineText(Func<string, string> text, CultureInfo culture,
     /// <summary>«oggi 9:58», «ieri 18:20» or «6 ott».</summary>
     public string File(DateTimeOffset moment) => DaysAgo(moment) is 0 or 1 ? When(moment) : ShortDay(Local(moment).DateTime);
     public string ShortDay(DateTime day) => day.ToString("d MMM", Language);
+    public string ShortDay(DateOnly day) => day.ToString("d MMM", Language);
+    public string Month(DateOnly day) => day.ToString("MMM", Language);
+    /// <summary>«MAR».</summary>
+    public string WeekdayName(DateOnly day) => day.ToString("ddd", Language).ToUpper(Language);
 
     /// <summary>«4,0 MB», «420 KB»: always one decimal from a megabyte up, in thousands as on the Mac.</summary>
     public string Size(long bytes)
@@ -63,7 +67,8 @@ internal sealed class EngineText(Func<string, string> text, CultureInfo culture,
     }
 
     /// <summary>«mar 1 dic».</summary>
-    public string Weekday(DateTimeOffset moment) => Local(moment).ToString("ddd d MMM", Language);
+    public string Weekday(DateTimeOffset moment) => Weekday(DateOnly.FromDateTime(Local(moment).DateTime));
+    public string Weekday(DateOnly day) => day.ToString("ddd d MMM", Language);
 
     /// <summary>«mercoledì 2 dicembre».</summary>
     public string Today() => time.GetLocalNow().ToString(Language.TwoLetterISOLanguageName == "it" ? "dddd d MMMM" : "dddd, MMMM d", Language);

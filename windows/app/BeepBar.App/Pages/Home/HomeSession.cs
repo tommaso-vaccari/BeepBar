@@ -10,7 +10,7 @@ namespace BeepBar.App;
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
 internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show)
 {
-    private static readonly HomePage.Source Nothing = new(null, null, null, null, null, new Dictionary<long, CourseModel>());
+    private static readonly HomePage.Source Nothing = new(null, null, null, null, null);
 
     private HomePage.Source _source = Nothing;
     private Action<HomePage>? _draw;
@@ -21,6 +21,20 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     private bool _isVisible = true;
     /// <summary>What the engine knows.</summary>
     private bool _told;
+
+    /// <summary>What is on screen.</summary>
+    public HomePage? Page => _shown;
+
+    public HomeLayout Layout
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Refresh();
+        }
+    }
 
     /// <param name="draw">Gets the page now and whenever it changes, until <see cref="Close"/>.</param>
     public void Open(Action<HomePage> draw)
@@ -84,15 +98,21 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         Refresh();
     }
 
+    /// <summary>What «Parti da qui» does.</summary>
+    public void Start(HomeGo go)
+    {
+        if (go.Kind == HomeGoKind.Files) OpenNews();
+        else if (go.LessonId is { } lesson) Play(lesson, go.CourseId);
+    }
+
     public void Play(HomeCard card)
     {
         if (card.Next is { } next) Play(next.LessonId, card.Id);
     }
 
-    public void Play(HomeHero hero) => Play(hero.LessonId, hero.CourseId);
     public void Play(HomeLessonRow lesson) => Play(lesson.Id, lesson.CourseId);
 
-    private void Play(string lesson, long course)
+    public void Play(string lesson, long course)
     {
         if (_source.Home?.Cards.FirstOrDefault(card => card.CourseId == course) is { } card && PanelModelBuilder.NeedsSignIn(card, _source.Tray)) engine()?.SignInToRecordings();
         else go(ShellPage.Lesson(lesson, course));
@@ -101,12 +121,22 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     /// <summary>«In aula»: the latest lesson of the course was seen there.</summary>
     public void Mark(HomeCard card)
     {
-        if (card.MarkTarget is { } id && _source.Course.GetValueOrDefault(card.Id)?.Lessons.FirstOrDefault(lesson => lesson.Id == id) is { } lesson) Mark(id, builder.Marked(lesson));
+        if (card.MarkTarget is { } id && _source.Home?.Cards.FirstOrDefault(item => item.CourseId == card.Id)?.Lessons.FirstOrDefault(lesson => lesson.Id == id) is { } lesson) Mark(id, builder.Marked(lesson));
     }
 
     public void Tick(HomeLessonRow lesson)
     {
         if (lesson.CanCheck) Mark(lesson.Id, builder.Marked(lesson));
+    }
+
+    /// <summary>The box of a lesson that stays where it is when it is done.</summary>
+    public void Toggle(HomeLesson lesson)
+    {
+        if (!lesson.CheckboxEnabled) return;
+        if (!lesson.IsDone) { Mark(lesson.Id, builder.Marked(lesson)); return; }
+        bool taken = engine()?.SetLessonDone(lesson.Id, false, leavesWatchlist: false) == Status.Ok;
+        (_marked, _toast) = (null, taken ? null : builder.Refused);
+        Refresh();
     }
 
     private void Mark(string lesson, HomeToast done)
@@ -145,19 +175,12 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         if (CourseFiles.Find(_source.Settings?.RootPath, _source.Courses?.Courses.FirstOrDefault(course => course.Id == file.CourseId)?.Folder, file.Path) is { } path) show(path, open);
     }
 
-    private void ReadAll()
-    {
-        var home = Read<HomeModel>();
-        var courses = new Dictionary<long, CourseModel>();
-        foreach (var card in home?.Cards ?? [])
-            if (card.NextLessonId is not null && Read<CourseModel>(card.CourseId) is { } course) courses[card.CourseId] = course;
-        _source = new(home, Read<TrayModel>(), Read<CoursesModel>(), Read<SettingsModel>(), Read<AccountModel>(), courses);
-    }
+    private void ReadAll() => _source = new(Read<HomeModel>(), Read<TrayModel>(), Read<CoursesModel>(), Read<SettingsModel>(), Read<AccountModel>());
 
     private void Refresh()
     {
         if (_draw is null) return;
-        var page = builder.Build(_source) with { Toast = _toast };
+        var page = builder.Build(_source, Layout) with { Toast = _toast };
         if (page == _shown) return;
         _shown = page;
         _draw(page);

@@ -18,11 +18,7 @@ WinCourseTrash
 WinHome
 WinHomeCustom
 WinHomeDark
-WinHomeGriglia
 WinHomeNoNew
-WinHomeRighe
-WinHomeStriscia
-WinHomeStrisciaDark
 WinLecture
 WinLectureDark
 WinLoading

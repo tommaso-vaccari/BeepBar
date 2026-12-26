@@ -30,10 +30,11 @@ internal sealed record HomeNext(string Verb, string Title, string Amount, bool N
 /// <param name="MarkTarget">The lesson that «In aula» marks, null for none.</param>
 internal sealed record HomeCard(long Id, string ShortName, string Title, string Name, long Hue, string Meta, string ToWatch, string New, string Files, long Unseen,
     HomeCardsItemStatus Status, string? StatusText, long Done, long Total, string ProgressLabel, Values<(double Watched, bool IsNew)> Histogram,
-    string? PendingNote, string? LastFile, HomeNext? Next, string? MarkTarget, string MarkLabel, string? Summary, bool IsDone);
-
-/// <summary>The lesson on top of the rows.</summary>
-internal sealed record HomeHero(long CourseId, long Hue, string Verb, string Lesson, string Title, double Progress, string Amount, string Label, string LessonId);
+    string? PendingNote, string? LastFile, HomeNext? Next, string? MarkTarget, string MarkLabel, string? Summary, bool IsDone)
+{
+    /// <summary>«~15 h · Non aggiornato», empty when nothing is left.</summary>
+    public string Left { get; init; } = "";
+}
 
 internal sealed record HomeLessonRow(string Id, long CourseId, string Course, string CourseName, long Hue, string Title, string Detail, string Amount, double? Progress, bool HasCheckbox, bool CanCheck);
 
@@ -48,52 +49,100 @@ internal sealed record HomeNotice(string Title, string Detail, string? Action);
 internal sealed record HomeToast(string Text, bool CanUndo);
 
 /// <summary>Home in one language: the Mac's HomeScreen on the engine's read models.</summary>
-internal sealed record HomePage(string CoursesNote, Values<HomeNotice> Notices, Values<HomeCard> Cards, HomeHero? Hero, string? CoursesEmpty,
+internal sealed record HomePage(string CoursesNote, Values<HomeNotice> Notices, Values<HomeCard> Cards, string? CoursesEmpty,
     bool ShowsLessons, Values<HomeLessonRow> Lessons, string? LessonsEmpty, string? MoreLessons,
     string FilesTitle, string FilesNote, bool HasNewFiles, string? ToResolve, Values<HomeFileRow> Files, Values<HomeFileRow> OtherFiles, string? FilesEmpty)
 {
     public HomeToast? Toast { get; init; }
 
-    /// <summary>The read models the page draws from. HOME names the next lesson of a course only by its id: <see cref="Course"/> has the lesson.</summary>
-    internal sealed record Source(HomeModel? Home, TrayModel? Tray, CoursesModel? Courses, SettingsModel? Settings, AccountModel? Account, IReadOnlyDictionary<long, CourseModel> Course);
+    /// <summary>How the courses are drawn. Only the plan of this layout is there.</summary>
+    public HomeLayout Layout { get; init; }
+    public string CoursesTitle { get; init; } = "";
+    public string LessonsTitle { get; init; } = "";
+    public string LessonsNote { get; init; } = "";
+    public HomeGo? Go { get; init; }
+    public HomeWeekPlan? Week { get; init; }
+    public HomeMosaicPlan? Mosaic { get; init; }
+    public HomeSemesterPlan? Semester { get; init; }
+
+    /// <summary>The pane of the courses would look the same.</summary>
+    public bool HasCoursesOf(HomePage other) => Layout == other.Layout && (Week is not null || Cards.Equals(other.Cards)) // the week shows no card && CoursesEmpty == other.CoursesEmpty && ShowsLessons == other.ShowsLessons
+        && Go == other.Go && Week == other.Week && Mosaic == other.Mosaic && Semester == other.Semester;
+
+    /// <summary>The read models the page draws from.</summary>
+    internal sealed record Source(HomeModel? Home, TrayModel? Tray, CoursesModel? Courses, SettingsModel? Settings, AccountModel? Account);
 }
 
 internal sealed class HomeBuilder(EngineText text)
 {
+    /// <summary>As many rows as the engine sends.</summary>
+    private const int MostLessons = 8;
+
+    /// <summary>Why the numbers of a course are the saved ones, null when they are not.</summary>
+    public static string? Pending(EngineText text, HomeCardsItem card) =>
+        !card.IsPending ? null : text[card.LessonsState == HomeCardsItemLessonsState.Failed ? "not_up_to_date_40ccd6" : "loading_3ca791"];
+
     /// <param name="lesson">Its number is enough where the title is not at hand.</param>
-    public HomeToast Marked(CourseLesson lesson) => new(lesson.Number is { } number ? text.Format("lesson_marked_as_done_1fa75f", number) : text.Format("marked_as_done_8a867c", lesson.Title), true);
+    public HomeToast Marked(HomeLesson lesson) => new(lesson.Number is { } number ? text.Format("lesson_marked_as_done_1fa75f", number) : text.Format("marked_as_done_8a867c", lesson.Title), true);
     public HomeToast Marked(HomeLessonRow lesson) => new(text.Format("marked_as_done_8a867c", lesson.Title), true);
     public HomeToast Refused => new(text["couldn_t_save_the_lesson_status_try_again_f8727e"], false);
 
-    public HomePage Build(HomePage.Source source)
+    public HomePage Build(HomePage.Source source, HomeLayout layout)
     {
-        var (home, tray, courses, settings, account, _) = source;
+        var (home, tray, courses, settings, account) = source;
         var cards = home?.Cards ?? [];
         var names = cards.ToDictionary(card => card.CourseId);
-        var next = cards.Select(card => (Card: card, Lesson: Next(card, source))).ToArray();
+        bool showsLessons = ShowsLessons(home, tray, settings);
         long total = home?.NewFilesTotal ?? 0, waiting = home?.ToResolve ?? 0;
         var files = (home?.FileRows ?? []).Select(row => File(row.CourseId, row.File, names)).ToArray();
         var lessons = home?.LessonRows ?? [];
+        long more = home?.MoreLessons ?? 0;
+
+        HomePlans? plans = layout == HomeLayout.Column || cards.Length == 0 ? null
+            : new(text, Array.ConvertAll(cards, card => new HomeCourse(card, text, PanelModelBuilder.NeedsSignIn(card, tray))), showsLessons);
+        var go = plans?.Go();
+        var featured = new HashSet<string>();
+        var week = layout == HomeLayout.Week ? plans?.Week(featured) : null;
+        var mosaic = layout == HomeLayout.Mosaic ? plans?.Mosaic(go!) : null;
+        var semester = layout == HomeLayout.Semester ? plans?.Semester() : null;
+        if (featured.Count > 0)
+        {
+            // The engine's list has only the first rows: without some of them it needs those that follow.
+            HomeLesson[] left = [.. cards.SelectMany(card => card.Lessons).Where(lesson => !lesson.IsDone && !featured.Contains(lesson.Id))
+                .OrderByDescending(lesson => lesson.Date).ThenByDescending(lesson => lesson.Number ?? 0).ThenByDescending(lesson => lesson.Id, StringComparer.Ordinal)];
+            lessons = left[..Math.Min(left.Length, MostLessons)];
+            more = left.Length - lessons.Length;
+        }
+
         return new HomePage(
-            home is null || cards.Length == 0 ? "" : text.Format("to_watch_h_99a75e", home.ToWatchTotal, home.HoursTotal),
+            home is null || cards.Length == 0 ? "" : week?.Current.Range ?? mosaic?.Note ?? semester?.Note ?? text.Format("to_watch_h_99a75e", home.ToWatchTotal, home.HoursTotal),
             new(Notices(tray, courses, settings)),
-            new(next.Select(item => Card(item.Card, item.Lesson, tray))),
-            Hero(next, tray),
+            new(cards.Select(card => Card(card, tray))),
             home is null || cards.Length > 0 ? null
                 : text[account?.State == AccountState.Connected ? "no_synced_courses_choose_which_to_sync_from_not_64be14" : "sign_in_to_webeep_to_see_your_courses_02c456"],
-            ShowsLessons(home, tray, settings),
+            showsLessons,
             new(lessons.Select(lesson => Lesson(lesson, names))),
             home is null || lessons.Length > 0 ? null
                 : text[cards.Any(card => card.LessonsState == HomeCardsItemLessonsState.Failed) ? "lessons_are_not_up_to_date_bbef31"
-                    : cards.Any(card => card.LessonsState == HomeCardsItemLessonsState.Loading) ? "loading_lessons_cf8efb" : "nothing_left_to_watch_e6b1f8"],
-            home?.MoreLessons > 0 ? text.Format("more_in_your_courses_7f5f4f", home.MoreLessons) : null,
+                    : cards.Any(card => card.LessonsState == HomeCardsItemLessonsState.Loading) ? "loading_lessons_cf8efb"
+                    : featured.Count > 0 ? "the_rest_is_already_in_the_week_on_the_left_7ed350" : "nothing_left_to_watch_e6b1f8"],
+            more > 0 ? text.Format("more_in_your_courses_7f5f4f", more) : null,
             text[total == 0 ? "recent_materials_bb604d" : "new_materials_84e6b0"],
             total > 0 ? text.Format("since_yesterday_03aa0e", total)
                 : tray?.LastSyncAt is { } at ? text.Format("nothing_new_since_5b0191", text.Time(at)) : text["nothing_new_bdfb9e"],
             total > 0,
             waiting == 0 ? null : text.Plural("file_to_resolve_3f1d61_one", "file_to_resolve_3f1d61_other", waiting),
             new(files), new((home?.OtherFileRows ?? []).Select(row => File(row.CourseId, row.File, names))),
-            home is null || files.Length > 0 || waiting > 0 ? null : text[total == 0 ? "no_materials_available_ba7a02" : "no_new_files_since_the_last_sync_d68644"]);
+            home is null || files.Length > 0 || waiting > 0 ? null : text[total == 0 ? "no_materials_available_ba7a02" : "no_new_files_since_the_last_sync_d68644"])
+        {
+            Layout = layout, Go = go, Week = week, Mosaic = mosaic, Semester = semester,
+            CoursesTitle = text[layout switch
+            {
+                HomeLayout.Week => "this_week_7f2590", HomeLayout.Mosaic => "backlog_86f205", HomeLayout.Semester => "the_semester_39ce9f", _ => "your_courses_29b1b1",
+            }],
+            LessonsTitle = text[layout == HomeLayout.Week ? "to_catch_up_e3b64f" : "to_watch_771669"],
+            LessonsNote = text[layout == HomeLayout.Week ? "before_last_week_80fc76" : "newest_first_f13590"],
+        };
     }
 
     /// <summary>
@@ -109,13 +158,11 @@ internal sealed class HomeBuilder(EngineText text)
             _ => home is null || home.LessonRows.Length > 0 || home.Cards.Any(card => card.HasLessons || card.IsPending),
         };
 
-    private static CourseLesson? Next(HomeCardsItem card, HomePage.Source source) =>
-        card.NextLessonId is { } id ? source.Course.GetValueOrDefault(card.CourseId)?.Lessons.FirstOrDefault(lesson => lesson.Id == id) : null;
-
-    private HomeCard Card(HomeCardsItem card, CourseLesson? next, TrayModel? tray)
+    private HomeCard Card(HomeCardsItem card, TrayModel? tray)
     {
+        var next = card.NextLessonId is { } id ? card.Lessons.FirstOrDefault(lesson => lesson.Id == id) : null;
         bool pending = card.IsPending, lessons = card.HasLessons;
-        string? note = !pending ? null : text[card.LessonsState == HomeCardsItemLessonsState.Failed ? "not_up_to_date_40ccd6" : "loading_3ca791"];
+        string? note = Pending(text, card);
         string files = text.Files(card.NewFiles);
         string meta = !lessons ? note ?? (card.NewFiles == 0 ? text["nothing_new_e2ba72"] : files)
             : card.ToWatch == 0 ? text.Format("lessons_all_done_6f1569", card.Total)
@@ -131,15 +178,15 @@ internal sealed class HomeBuilder(EngineText text)
             card.NewFiles == 0 ? "" : text.Plural("file_de516f_one", "file_de516f_other", card.NewFiles), card.NewLessons + card.NewFiles,
             card.Status, pending || !lessons ? null : text[PanelModelBuilder.Key(card.Status)], finished, card.Total,
             lessons ? text.Format("of_lessons_done_722a58", finished, card.Total) : "",
-            new(pending ? [] : card.Histogram.Select(bar => (bar.Watched, bar.IsNew))),
+            new(pending ? [] : HomeLayoutMath.Bars(card.Histogram)),
             lessons ? note : null,
             pending || lessons || card.LastFileName is null ? null : text.Format("latest_45a200", card.LastFileName),
             next is null || pending ? null : Play(card, next, tray),
             pending || card.ToWatch == 0 ? null : card.MarkTargetLessonId, text["attended_in_class_mark_the_latest_lesson_as_done_a9823b"],
-            summary, done);
+            summary, done) { Left = EngineText.Join(lessons && card.ToWatch > 0 ? $"~{card.HoursLeft} h" : null, note) };
     }
 
-    private HomeNext Play(HomeCardsItem card, CourseLesson next, TrayModel? tray)
+    private HomeNext Play(HomeCardsItem card, HomeLesson next, TrayModel? tray)
     {
         string verb = Verb(next);
         if (PanelModelBuilder.NeedsSignIn(card, tray))
@@ -147,24 +194,12 @@ internal sealed class HomeBuilder(EngineText text)
             string signIn = text["sign_in_with_polimi_to_play_9c3e49"];
             return new HomeNext(verb, signIn, "", true, EngineText.Join(signIn, next.Title), next.Id);
         }
-        int percent = PanelModelBuilder.Percent(next);
-        return new HomeNext(verb, PanelModelBuilder.Title(next), percent > 0 ? $"{percent}%" : Length(next.Minutes), false, $"{verb} {next.Title}", next.Id);
+        int percent = PanelModelBuilder.Percent(next.Progress);
+        return new HomeNext(verb, PanelModelBuilder.Title(next.Number, next.Title), percent > 0 ? $"{percent}%" : Length(next.Minutes), false, $"{verb} {next.Title}", next.Id);
     }
 
-    private string Verb(CourseLesson lesson) => text[lesson.Fraction > 0 ? "resume_2f25ef" : "start_3abbe1"];
+    private string Verb(HomeLesson lesson) => text[lesson.Fraction > 0 ? "resume_2f25ef" : "start_3abbe1"];
     private static string Length(long? minutes) => minutes is { } known ? PanelModelBuilder.Duration(known) : "";
-
-    /// <summary>The lesson in progress, else one to start: of several, the most recent.</summary>
-    private HomeHero? Hero(IEnumerable<(HomeCardsItem Card, CourseLesson? Lesson)> next, TrayModel? tray)
-    {
-        var (card, lesson) = next.Where(item => item.Lesson is not null && !item.Card.IsPending && !PanelModelBuilder.NeedsSignIn(item.Card, tray))
-            .OrderByDescending(item => item.Lesson!.Fraction > 0).ThenByDescending(item => item.Lesson!.Date).FirstOrDefault();
-        if (lesson is null) return null;
-        string verb = Verb(lesson);
-        return new HomeHero(card.CourseId, card.HueIndex, verb, EngineText.Join(lesson.Number is { } number ? $"L{number}" : null, card.ShortName), lesson.Title, lesson.Fraction,
-            lesson.Fraction > 0 ? EngineText.Join($"{PanelModelBuilder.Percent(lesson)}%", lesson.Minutes is { } minutes ? text.Left(minutes, lesson.Fraction) : null) : Length(lesson.Minutes),
-            $"{verb} {lesson.Title}", lesson.Id);
-    }
 
     private HomeLessonRow Lesson(HomeLesson lesson, Dictionary<long, HomeCardsItem> names)
     {

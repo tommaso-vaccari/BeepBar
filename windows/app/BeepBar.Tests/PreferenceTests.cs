@@ -18,16 +18,17 @@ public sealed class PreferenceTests : IDisposable
     {
         new ShellPreferences(ShellTheme.Dark).Save(File);
         Assert.Equal(ShellTheme.Dark, ShellPreferences.Load(File).Theme);
-        new ShellPreferences(ShellTheme.Light, HomeLayout.Rows, Palette.Carta, IsSetUp: true, ChecksForUpdates: false, Language: "en").Save(File);
-        Assert.Equal(new ShellPreferences(ShellTheme.Light, HomeLayout.Rows, Palette.Carta, IsSetUp: true, ChecksForUpdates: false, Language: "en"), ShellPreferences.Load(File));
+        new ShellPreferences(ShellTheme.Light, HomeLayout.Mosaic, Palette.Carta, IsSetUp: true, ChecksForUpdates: false, Language: "en").Save(File);
+        Assert.Equal(new ShellPreferences(ShellTheme.Light, HomeLayout.Mosaic, Palette.Carta, IsSetUp: true, ChecksForUpdates: false, Language: "en"), ShellPreferences.Load(File));
     }
 
     [Theory]
     [InlineData("""{"Theme":2}""", ShellTheme.Dark, HomeLayout.Column)] // written before the layouts
     [InlineData("""{"Theme":2,"Language":"de"}""", ShellTheme.Dark, HomeLayout.Column)]
     [InlineData("""{"Theme":2,"Home":9}""", ShellTheme.Dark, HomeLayout.Column)]
-    [InlineData("""{"Theme":9,"Home":3}""", ShellTheme.System, HomeLayout.Grid)]
-    [InlineData("""{"Theme":2,"Home":3,"Palette":6}""", ShellTheme.Dark, HomeLayout.Grid)]
+    [InlineData("""{"Theme":9,"Home":3}""", ShellTheme.System, HomeLayout.Column)] // the grid of before
+    [InlineData("""{"Theme":2,"Home":1}""", ShellTheme.Dark, HomeLayout.Column)]
+    [InlineData("""{"Theme":2,"Home":6,"Palette":6}""", ShellTheme.Dark, HomeLayout.Semester)]
     public void AnUnknownChoiceFallsBackAlone(string text, object theme, object home)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(File)!);

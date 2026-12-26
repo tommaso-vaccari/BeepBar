@@ -38,6 +38,7 @@ internal sealed class Look
     {
         if (palette == _used && custom == _custom) return;
         (_used, _custom) = (palette, custom);
+        CourseArtwork.Clear();
         Application.Current.Resources.MergedDictionaries[^1] = palette == Palette.Custom ? Make(custom!) : Load(palette);
     }
 
@@ -107,6 +108,9 @@ internal sealed class Look
     public static Look Of(FrameworkElement element) => new(element.ActualTheme);
     /// <summary>For what is over a video, in both themes.</summary>
     public static Look Dark => new(ElementTheme.Dark);
+
+    /// <summary>What was drawn with one looks the same with the other.</summary>
+    public bool HasColoursOf(Look other) => _palette == other._palette;
 
     public static CornerRadius Radius => (CornerRadius)Application.Current.Resources["BbRadiusOverlay"];
     public static CornerRadius SmallRadius => (CornerRadius)Application.Current.Resources["BbRadiusControl"];
@@ -338,7 +342,8 @@ internal sealed class Look
 
     /// <summary>One bar per lesson, filled as far as it was watched. Three shapes however many lessons, as a row of elements would take longer to make than the rest of the panel.</summary>
     /// <param name="bars">Share watched and whether the lesson is new, oldest first.</param>
-    public Canvas Histogram(IReadOnlyList<(double Watched, bool IsNew)> bars, Brush color, double height, double gap)
+    /// <param name="widest">Few lessons leave the rest of the line empty.</param>
+    public Canvas Histogram(IReadOnlyList<(double Watched, bool IsNew)> bars, Brush color, double height, double gap, double widest = double.PositiveInfinity)
     {
         var fresh = Brush("New");
         var (empty, watched, added) = (Shape(Brush("Fill2")), Shape(color), Shape(new SolidColorBrush(fresh.Color) { Opacity = IsDark ? .6 : .5 }));
@@ -349,7 +354,7 @@ internal sealed class Look
             double scale = canvas.XamlRoot?.RasterizationScale ?? 1;
             double Snap(double value) => Math.Round(value * scale) / scale;
             var (emptyBars, watchedBars, addedBars) = (new GeometryGroup(), new GeometryGroup(), new GeometryGroup());
-            double step = (size.NewSize.Width + gap) / bars.Count;
+            double step = Math.Min((size.NewSize.Width + gap) / bars.Count, widest + gap);
             for (int i = 0; i < bars.Count; i++)
             {
                 double left = Snap(i * step), right = Math.Max(left + 1 / scale, Snap((i + 1) * step - gap));

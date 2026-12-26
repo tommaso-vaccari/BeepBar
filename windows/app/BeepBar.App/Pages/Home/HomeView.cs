@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Media;
 
 namespace BeepBar.App;
 
-/// <summary>The page «Home» (#481): the courses in one of four layouts (HomeView.Courses.cs), what is left to watch and the new files.</summary>
+/// <summary>The page «Home» (#481): the courses in one of four layouts (HomeView.Courses.cs and the files after the layouts), what is left to watch and the new files.</summary>
 internal sealed partial class HomeView : UserControl
 {
     private const double Gap = 12, HeaderHeight = 54, RowHeight = 48;
@@ -16,11 +16,15 @@ internal sealed partial class HomeView : UserControl
     /// <summary>Below it the panes would show less than two rows.</summary>
     private const double Shortest = 480;
 
+    private static readonly TimeSpan Entrance = TimeSpan.FromMilliseconds(280);
+
     private sealed class Pane
     {
         public readonly TextBlock Title = new(), Note = new();
         public readonly ContentControl Trailing = new() { IsTabStop = false, VerticalAlignment = VerticalAlignment.Center };
         public readonly ScrollViewer Scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        /// <summary>Under what scrolls.</summary>
+        public readonly Border Bottom = new();
         public readonly Border Root;
 
         /// <param name="index">Its place on the boards.</param>
@@ -32,8 +36,9 @@ internal sealed partial class HomeView : UserControl
             AutomationProperties.SetHeadingLevel(Title, AutomationHeadingLevel.Level2);
             var header = Look.Row(10, Title, Note, Trailing);
             (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(19, 0, 19, 0));
-            var grid = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { header, Scroll } };
+            var grid = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new(), new() { Height = GridLength.Auto } }, Children = { header, Scroll, Bottom } };
             Grid.SetRow(Scroll, 1);
+            Grid.SetRow(Bottom, 2);
             Root = new Border { Child = grid, CornerRadius = Look.Radius, BorderThickness = new Thickness(1) };
             AutomationProperties.SetAutomationId(Root, $"home.pane[{index}]");
             AutomationProperties.SetAutomationId(header, $"home.pane.header[{index}]");
@@ -55,18 +60,19 @@ internal sealed partial class HomeView : UserControl
     private readonly Grid _page = new() { Margin = new Thickness(20, 4, 20, 20), RowDefinitions = { new() { Height = GridLength.Auto }, new() } };
     private readonly ScrollViewer _scroll;
     private readonly Toast _toast;
-    private HomeLayout _layout;
+    private readonly Action<HomeLayout> _choose;
+    private HomeLayoutSwitch? _layouts;
     private Look _look;
     /// <summary>The user's text size, 1 to 2.25: what has a height of its own grows with it.</summary>
     private double _scale = 1;
     private HomePage? _shown;
 
-    public HomeView(HomeSession session, Func<string, string> text, HomeLayout layout)
+    /// <param name="choose">The user chose another layout, which comes back with <see cref="SetLayout"/>.</param>
+    public HomeView(HomeSession session, Func<string, string> text, HomeLayout layout, Action<HomeLayout> choose)
     {
-        (_session, _text, _layout, _look) = (session, text, layout, Look.Of(this));
-        _courses.Title.Text = text("your_courses_29b1b1");
-        _lessons.Title.Text = text("to_watch_771669");
-        _lessons.Note.Text = text("newest_first_f13590");
+        (_session, _text, _look, _choose) = (session, text, Look.Of(this), choose);
+        session.Layout = layout;
+        _courses.Trailing.Margin = new Thickness(0, 0, -6, 0);
         foreach (var pane in new[] { _courses, _lessons, _files }) _panes.Children.Add(pane.Root);
         AutomationProperties.SetAutomationId(_page, "home");
         _page.Children.Add(_notices);
@@ -87,26 +93,20 @@ internal sealed partial class HomeView : UserControl
         _scroll.SizeChanged += (_, _) => Arrange();
         _notices.SizeChanged += (_, _) => Arrange();
         _courses.Scroll.SizeChanged += (_, _) => FitCourses();
-        ActualThemeChanged += (_, _) => { if (_shown is { } shown) Draw(shown, redraw: true); };
+        // Also said on the way into the window, where nothing changed, and out of it, where nobody looks.
+        ActualThemeChanged += (_, _) => { if (IsLoaded && _shown is { } shown && !Look.Of(this).HasColoursOf(_look)) Draw(shown, redraw: true); };
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loading += (_, _) => { if (_shown is null) session.Open(page => Draw(page, redraw: false)); };
     }
 
-    public void SetLayout(HomeLayout layout)
-    {
-        if (_layout == layout) return;
-        _layout = layout;
-        if (_shown is not { } shown) return;
-        DrawCourses(shown);
-        Arrange();
-    }
+    public void SetLayout(HomeLayout layout) => _session.Layout = layout;
 
     // ----- Where the panes are -----
 
     private void Arrange()
     {
         if (_shown is not { } shown || _scroll.ActualWidth == 0) return;
-        bool wide = _scroll.ActualWidth >= SideBySide, strip = _layout == HomeLayout.Strip;
+        bool wide = _scroll.ActualWidth >= SideBySide, column = shown.Layout == HomeLayout.Column;
         var (columns, rows) = (_panes.ColumnDefinitions, _panes.RowDefinitions);
         columns.Clear();
         rows.Clear();
@@ -118,20 +118,10 @@ internal sealed partial class HomeView : UserControl
             Place(_lessons, 1, 0);
             Place(_files, shown.ShowsLessons ? 2 : 1, 0);
         }
-        else if (strip)
-        {
-            columns.Add(new ColumnDefinition());
-            columns.Add(new ColumnDefinition());
-            rows.Add(new RowDefinition { Height = GridLength.Auto });
-            rows.Add(new RowDefinition());
-            Place(_courses, 0, 0, columns: 2);
-            Place(_lessons, 1, 0);
-            Place(_files, 1, shown.ShowsLessons ? 1 : 0, columns: shown.ShowsLessons ? 1 : 2);
-        }
         else
         {
-            columns.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
-            columns.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
+            columns.Add(new ColumnDefinition { Width = new GridLength(column ? 2 : 5, GridUnitType.Star) });
+            columns.Add(new ColumnDefinition { Width = new GridLength(column ? 3 : 6, GridUnitType.Star) });
             rows.Add(new RowDefinition { Height = new GridLength(1.2, GridUnitType.Star) });
             rows.Add(new RowDefinition());
             Place(_courses, 0, 0, rows: 2);
@@ -165,10 +155,12 @@ internal sealed partial class HomeView : UserControl
             _look = Look.Of(this);
             _scale = new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
             foreach (var pane in new[] { _courses, _lessons, _files }) pane.Color(_look);
+            _courses.Trailing.Content = _layouts = new HomeLayoutSwitch(_text, _choose); // WinUI reads the brushes of a button once
         }
         if (redraw || !before!.Notices.Equals(page.Notices)) DrawNotices(page);
-        if (redraw || !before!.Cards.Equals(page.Cards) || before.Hero != page.Hero || before.CoursesEmpty != page.CoursesEmpty) DrawCourses(page);
-        _courses.Note.Text = page.CoursesNote;
+        if (redraw || !before!.HasCoursesOf(page)) DrawCourses(page);
+        if (redraw || before!.Layout != page.Layout) _layouts!.Show(_look, page.Layout);
+        (_courses.Title.Text, _courses.Note.Text, _lessons.Title.Text, _lessons.Note.Text) = (page.CoursesTitle, page.CoursesNote, page.LessonsTitle, page.LessonsNote);
         if (redraw || !before!.Lessons.Equals(page.Lessons) || before.LessonsEmpty != page.LessonsEmpty || before.MoreLessons != page.MoreLessons) DrawLessons(page);
         if (redraw || !before!.Files.Equals(page.Files) || !before.OtherFiles.Equals(page.OtherFiles) || before.ToResolve != page.ToResolve
             || before.FilesEmpty != page.FilesEmpty || before.HasNewFiles != page.HasNewFiles) DrawFiles(page);
@@ -176,7 +168,27 @@ internal sealed partial class HomeView : UserControl
         if (redraw || before!.Toast != page.Toast)
             _toast.Show(_look, _scale, page.Toast?.Text, page.Toast?.CanUndo == false ? "\uE7BA" : "\uE73E", page.Toast?.CanUndo == true ? (_text("undo_524dfc"), _session.Undo) : null, before?.Toast != page.Toast);
         Arrange();
+        if (before is not null && before.Layout != page.Layout) Enter(_courses.Scroll, _courses.Bottom);
         if (focused is not null) KeepFocus(focused, state);
+    }
+
+    /// <summary>Another layout comes in from just below.</summary>
+    private static void Enter(params UIElement[] parts)
+    {
+        if (!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) return;
+        foreach (var part in parts)
+        {
+            (part.OpacityTransition, part.TranslationTransition) = (null, null);
+            (part.Opacity, part.Translation) = (0, new(0, 6, 0));
+        }
+        parts[0].DispatcherQueue.TryEnqueue(() =>
+        {
+            foreach (var part in parts)
+            {
+                (part.OpacityTransition, part.TranslationTransition) = (new ScalarTransition { Duration = Entrance }, new Vector3Transition { Duration = Entrance });
+                (part.Opacity, part.Translation) = (1, default);
+            }
+        });
     }
 
     private void DrawNotices(HomePage page)
@@ -340,7 +352,7 @@ internal sealed partial class HomeView : UserControl
         string id = AutomationProperties.GetAutomationId(focused);
         // The same lesson, file or course, wherever it is now: Enter must not open another one. Else the same place.
         var again = (focused.Tag is string item ? Find(this, control => control.Tag is string tag && tag == item) : null)
-            ?? Find(this, control => AutomationProperties.GetAutomationId(control) == id) ?? Find(this, control => AutomationProperties.GetAutomationId(control) == "home.course.open[0]");
+            ?? Find(this, control => AutomationProperties.GetAutomationId(control) == id) ?? Find(this, control => AutomationProperties.GetAutomationId(control) is "home.course.open[0]" or "home.week.slot[0]" or "home.mosaic.tile[0]" or "home.semester.course[0]");
         again?.Focus(state == FocusState.Unfocused ? FocusState.Programmatic : state);
 
         static Control? Find(DependencyObject parent, Predicate<Control> wanted)

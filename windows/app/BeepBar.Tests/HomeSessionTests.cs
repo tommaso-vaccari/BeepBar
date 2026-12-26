@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using BeepBar.App;
 using BeepBar.Core.Interop;
+using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.Tests;
 
@@ -74,21 +75,111 @@ public sealed class HomeSessionTests : IDisposable
         Assert.All(Shown.Cards, card => Assert.NotNull(card.MarkTarget));
     }
 
-    [Fact]
-    public void The_lesson_to_resume_is_the_last_one_started()
+    // ----- Layouts -----
+
+    /// <summary>A Home with every lesson of its courses, in the given layout.</summary>
+    private HomeSession Session(HomeLayout layout)
     {
-        Session();
-        Assert.Equal(("Riprendi", "L17 · AMSC", "MPI collective operations", "38% · 1 h 08 rimasti", 102L),
-            (Shown.Hero!.Verb, Shown.Hero.Lesson, Shown.Hero.Title, Shown.Hero.Amount, Shown.Hero.CourseId));
+        HomeFixtures.Fill(_documents);
+        var session = Session();
+        session.Layout = layout;
+        return session;
     }
 
     [Fact]
-    public void Without_a_lesson_in_progress_the_newest_to_start_is_offered()
+    public void Only_the_plan_of_the_layout_on_screen_is_made()
     {
-        foreach (long course in new[] { 101L, 102L })
-            Change(Model.Course, model => { model["lessons"]![0]!["fraction"] = 0; model["lessons"]![0]!["progress"] = null; }, course);
-        Session();
-        Assert.Equal(("Inizia", "L21 · PC", "1 h 31"), (Shown.Hero!.Verb, Shown.Hero.Lesson, Shown.Hero.Amount));
+        var session = Session(HomeLayout.Week);
+        Assert.Equal((true, true, false, false), (Shown.Go is not null, Shown.Week is not null, Shown.Mosaic is not null, Shown.Semester is not null));
+        session.Layout = HomeLayout.Mosaic;
+        Assert.Equal((true, false, true, false), (Shown.Go is not null, Shown.Week is not null, Shown.Mosaic is not null, Shown.Semester is not null));
+        session.Layout = HomeLayout.Semester;
+        Assert.Equal((true, false, false, true), (Shown.Go is not null, Shown.Week is not null, Shown.Mosaic is not null, Shown.Semester is not null));
+        int drawn = _drawn.Count;
+        session.Layout = HomeLayout.Semester;
+        Assert.Equal(drawn, _drawn.Count);
+        session.Layout = HomeLayout.Column;
+        Assert.Equal((null, null, null, null), (Shown.Go, Shown.Week, Shown.Mosaic, Shown.Semester));
+    }
+
+    [Fact]
+    public void The_note_of_the_courses_follows_the_layout()
+    {
+        var session = Session(HomeLayout.Week);
+        Assert.Equal("30 nov – 4 dic", Shown.CoursesNote);
+        session.Layout = HomeLayout.Mosaic;
+        Assert.Equal("ore da guardare, per corso", Shown.CoursesNote);
+        session.Layout = HomeLayout.Semester;
+        Assert.EndsWith("lezioni viste", Shown.CoursesNote);
+    }
+
+    [Fact]
+    public void The_lessons_of_the_weeks_are_not_listed_twice()
+    {
+        var session = Session(HomeLayout.Column);
+        var column = Shown.Lessons.ToArray();
+        session.Layout = HomeLayout.Week;
+        string[] shown = [.. new[] { Shown.Week!.Current, Shown.Week.Last }.SelectMany(week => week.Days).SelectMany(day => day.Slots).Select(slot => slot.Lesson?.Id).OfType<string>()];
+        Assert.NotEmpty(column.Select(row => row.Id).Intersect(shown));
+        Assert.Empty(Shown.Lessons.Select(row => row.Id).Intersect(shown));
+        Assert.True(Shown.Lessons.Count is > 0 and <= 8);
+    }
+
+    [Fact]
+    public void When_the_weeks_have_all_that_is_left_the_list_says_so()
+    {
+        HomeFixtures.Fill(_documents, perCourse: 3);
+        Change(Model.Home, home =>
+        {
+            foreach (var lesson in home["cards"]!.AsArray().SelectMany(card => card!["lessons"]!.AsArray()).Where(lesson => string.CompareOrdinal((string)lesson!["date"]!, "2026-11-23") < 0))
+                (lesson!["isDone"], lesson["fraction"]) = (true, 1);
+        });
+        Session().Layout = HomeLayout.Week;
+        Assert.Equal((0, null, Texts("it")["the_rest_is_already_in_the_week_on_the_left_7ed350"]), (Shown.Lessons.Count, Shown.MoreLessons, Shown.LessonsEmpty));
+    }
+
+    [Fact]
+    public void Start_here_opens_the_lesson_or_the_news()
+    {
+        var session = Session(HomeLayout.Mosaic);
+        session.Start(Shown.Go!);
+        Assert.Equal(ShellPage.Lesson(Shown.Go!.LessonId!, Shown.Go.CourseId), Assert.Single(_went));
+        session.Start(new(HomeGoKind.Files, ""));
+        Assert.Equal(new ShellPage(ShellPageKind.News), _went[^1]);
+        session.Start(new(HomeGoKind.CaughtUp, ""));
+        Assert.Equal(2, _went.Count);
+    }
+
+    [Fact]
+    public void The_box_of_a_lesson_of_the_week_marks_and_unmarks()
+    {
+        var session = Session(HomeLayout.Week);
+        var lessons = Shown.Week!.Last.Days.SelectMany(day => day.Slots).Select(slot => slot.Lesson).OfType<HomeLesson>().ToArray();
+        var left = lessons.First(lesson => !lesson.IsDone);
+        session.Toggle(left);
+        Assert.True(Shown.Toast!.CanUndo);
+        session.Toggle(left with { IsDone = true });
+        Assert.Null(Shown.Toast);
+        session.Toggle(left with { CheckboxEnabled = false });
+        Assert.Equal([$"RecordingsSetDone {left.Id} True False", $"RecordingsSetDone {left.Id} False False"], _asked);
+        _answer = Status.State;
+        session.Toggle(left with { IsDone = true });
+        Assert.False(Shown.Toast!.CanUndo);
+    }
+
+    [Fact]
+    public void A_change_outside_the_courses_leaves_their_pane_alone()
+    {
+        Session(HomeLayout.Semester);
+        var before = Shown;
+        Change(Model.Home, home => home["toResolve"] = 9);
+        Session().Layout = HomeLayout.Semester;
+        Assert.NotEqual(before.ToResolve, Shown.ToResolve);
+        Assert.True(Shown.HasCoursesOf(before));
+        Card(0, card => card["lessons"]![0]!["isDone"] = false);
+        Card(0, card => (card["lessons"]![0]!["fraction"], card["toWatch"]) = (0, 11));
+        Session().Layout = HomeLayout.Semester;
+        Assert.False(Shown.HasCoursesOf(before));
     }
 
     [Theory]
@@ -159,7 +250,6 @@ public sealed class HomeSessionTests : IDisposable
         Change(Model.Account, model => model["state"] = account);
         Session();
         Assert.Equal(text, Shown.CoursesEmpty);
-        Assert.Null(Shown.Hero);
     }
 
     // ----- Lessons -----

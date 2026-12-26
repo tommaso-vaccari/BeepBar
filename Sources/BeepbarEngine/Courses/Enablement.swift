@@ -68,7 +68,8 @@ extension BeepbarEngine {
     /// enable whatever course shares an id on the new one. Forgets the list, clears the selection and
     /// turns the courses of the configured folder off in its records, keeping folders and exclusions. Only
     /// a folder of the university being left is written to (#581): one with no recorded owner waits for a
-    /// confirmation, and another university's selection is not the one being given up.
+    /// confirmation, which only its own university is offered (`contradicts`, #823), and another
+    /// university's selection is not the one being given up.
     func siteChanged(from previousSite: String) -> [EngineEvent] {
         forgetCourses()
         _ = updateSettings([.enabledCourses([])])

@@ -742,6 +742,24 @@ import Testing
         await barrier(engine, recorder)
     }
 
+    /// The Windows app's launch: nothing asks for the list at start, then `.setCourseListVisible` once a window or the
+    /// tray panel is there. Without that last one there is no list and the folder stays unverified (review of #823).
+    @Test func aRelaunchShowsTheSavedListAndVerifiesTheFolderOnceAListIsOnScreen() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await install.save([remoteCourse(1, "Analisi")], token: "A")
+        answer(install)
+        let (engine, recorder) = await start(install)
+        await barrier(engine, recorder)
+        await engine.settleLaunch()
+        #expect(engine.snapshot().courses.courses.isEmpty && install.api.fetchCount == 0)
+        #expect(engine.snapshot().root.state == .unverified)
+        await show(true, engine, recorder)
+        await helpers.until(engine, recorder) { $0.root.state == .authorized && !$0.courses.isLoading }
+        #expect(engine.snapshot().courses.courses.map(\.id) == [1, 2])
+        #expect(engine.snapshot().courses.freshness == .current && install.api.fetchCount == 1)
+    }
+
     /// No `.loadSavedCourses`: showing the list is asking for it, and offline it is all there is.
     @Test func showingTheListAtLaunchOfflineShowsTheSavedList() async throws {
         let install = try await Install.make()

@@ -33,12 +33,18 @@ internal sealed partial class Toast : UserControl
         AutomationProperties.SetAutomationId(this, id);
         (_end = DispatcherQueue.CreateTimer()).Interval = Time;
         _end.IsRepeating = false;
-        _end.Tick += (_, _) => ended();
+        // The timer is no part of the page, and with a handler left on it the garbage collector never frees the page it was on.
+        void End(DispatcherQueueTimer timer, object args) => ended();
+        Loaded += (_, _) => _end.Tick += End;
         PointerEntered += (_, _) => Hold(true);
         PointerExited += (_, _) => Hold(false);
         GettingFocus += (_, _) => Hold(true);
         LostFocus += (_, _) => Hold(false);
-        Unloaded += (_, _) => _end.Stop();
+        Unloaded += (_, _) =>
+        {
+            _end.Stop();
+            _end.Tick -= End;
+        };
     }
 
     /// <param name="text">Null for no message.</param>

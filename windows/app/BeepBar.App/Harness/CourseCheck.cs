@@ -137,7 +137,7 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
 
         context.Documents[Course] = before;
         session.Published(EngineEventKind.Courses);
-        var (open, times, rest) = (ShellPage.Course(101), new List<double>(), new List<double>());
+        var (open, times, rest, pages) = (ShellPage.Course(101), new List<double>(), new List<double>(), new List<WeakReference>());
         for (int i = 0; i < 5; i++)
         {
             shell.Go(new(ShellPageKind.Settings));
@@ -150,11 +150,21 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
             started = Stopwatch.GetTimestamp();
             Expect(Find("course.lessons.row[0]") is not null && Find("course.materials.row[0]") is not null, "the rows follow the page");
             rest.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            Track();
         }
+        for (int i = 0; i < 50 && Alive() > 1; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            await Later();
+        }
+        Expect(Alive() <= 1, $"a page that was left is freed: {Alive()} of {pages.Count} are still there");
         Console.Error.WriteLine($"Course: made in {string.Join(", ", times.Select(time => time.ToString("0")))} ms, rows in {string.Join(", ", rest.Select(time => time.ToString("0")))} ms");
         if (_failures.Count > 0) throw new InvalidOperationException("The page of a course does not do this:\n" + string.Join('\n', _failures));
 
         object Row(int index) => session.Shown!.Files[index];
+        void Track() => pages.Add(new WeakReference(Below(view).OfType<CourseView>().Single()));
+        int Alive() => pages.Count(page => page.IsAlive);
     }
 
     /// <summary>The name in its row, the keys, the menu, where a file can be dropped, and the message.</summary>

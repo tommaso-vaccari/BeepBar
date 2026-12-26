@@ -503,12 +503,65 @@ internal static partial class ParityHarness
         window.AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(page.Width * scale), (int)Math.Ceiling(page.Height * scale)));
         HomePreview.CaptureOnLoad(window, content, snapshot, includeBounds: true, async () =>
         {
-            if (Environment.GetCommandLineArgs().Contains("--check-preview") && context.Check is { } check) await check();
+            if (Environment.GetCommandLineArgs().Contains("--check-preview"))
+            {
+                if (board is "WinHome" or "WinHomeDark" && content is ShellView shell) await CheckCaptionAsync(window, shell, page.Dark);
+                if (context.Check is { } check) await check();
+            }
             if (context.Ready is { } ready) await ready();
             await ImagesAsync(content);
         });
         window.Activate();
         return window;
+    }
+
+    private static async Task CheckCaptionAsync(Window window, ShellView view, bool dark)
+    {
+        if (!Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported()) return;
+        await FlushLayout();
+        var caption = window.AppWindow.TitleBar;
+        var search = (Button)view.FindName("SearchButton");
+        var bar = (TitleBar)view.FindName("Bar");
+        double scale = view.XamlRoot.RasterizationScale;
+        var position = search.TransformToVisual(bar).TransformPoint(new Windows.Foundation.Point());
+        double searchCenter = position.Y + search.ActualHeight / 2;
+        double captionCenter = caption.Height / (2 * scale);
+        double searchGap = bar.ActualWidth - (position.X + search.ActualWidth) - caption.RightInset / scale;
+        if (caption.Height <= 0 || search.ActualWidth <= 0 || Math.Abs(searchCenter - captionCenter) > 1 || Math.Abs(searchGap - CaptionChrome.SearchGap) > 1)
+            throw new InvalidOperationException($"Search center {searchCenter:F1}, native caption center {captionCenter:F1}, gap {searchGap:F1} at {scale}x DPI.");
+
+        // Elsewhere on the title bar a click moves the window.
+        double x = (position.X + search.ActualWidth / 2) * scale, y = searchCenter * scale;
+        var clickable = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(window.AppWindow.Id).GetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough);
+        if (!clickable.Any(area => x >= area.X && x < area.X + area.Width && y >= area.Y && y < area.Y + area.Height))
+            throw new InvalidOperationException($"A click on Search at {x:F0},{y:F0} moves the window: only {string.Join("; ", clickable.Select(area => $"{area.X},{area.Y} {area.Width}x{area.Height}"))} is for the page.");
+
+        if (new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast) return;
+        CheckInk(dark);
+        view.ShowTheme(dark ? ShellTheme.Light : ShellTheme.Dark);
+        view.UpdateLayout();
+        await FlushLayout();
+        CheckInk(!dark);
+        view.ShowTheme(dark ? ShellTheme.Dark : ShellTheme.Light);
+        view.UpdateLayout();
+        await FlushLayout();
+        CheckInk(dark);
+
+        async Task FlushLayout()
+        {
+            var laidOut = new TaskCompletionSource();
+            window.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, laidOut.SetResult);
+            await laidOut.Task;
+            view.UpdateLayout();
+        }
+
+        void CheckInk(bool expectedDark)
+        {
+            var ink = Look.Of(view).Brush("Label").Color;
+            ink.A = byte.MaxValue;
+            if ((view.ActualTheme == ElementTheme.Dark) != expectedDark || caption.ButtonForegroundColor != ink || caption.ButtonInactiveForegroundColor != ink)
+                throw new InvalidOperationException($"The native caption buttons do not match the {view.ActualTheme} background (expected dark: {expectedDark}, ink: {ink}, active: {caption.ButtonForegroundColor}, inactive: {caption.ButtonInactiveForegroundColor}).");
+        }
     }
 
     /// <summary>Pictures are decoded in the background and would be missing from a capture made as soon as the page is laid out.</summary>

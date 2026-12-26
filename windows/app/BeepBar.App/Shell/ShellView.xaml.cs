@@ -141,40 +141,85 @@ internal sealed partial class ShellView : UserControl
         window.ExtendsContentIntoTitleBar = true;
         window.SetTitleBar(bar);
         window.SystemBackdrop = new MicaBackdrop();
-        view.ActualThemeChanged += (_, _) => ColourSystemButtons();
-        ColourSystemButtons();
+        if (!AppWindowTitleBar.IsCustomizationSupported()) return;
+        var caption = window.AppWindow.TitleBar;
+        // Lives as long as the window, through this handler. It says when a contrast theme comes or goes.
+        var contrast = Microsoft.UI.System.ThemeSettings.CreateForWindowId(window.AppWindow.Id);
+        double fitted = 0;
+        bool isClosed = false; // the queued calls below can come after it
+        window.Closed += (_, _) =>
+        {
+            isClosed = true;
+            contrast.Changed -= Contrast;
+        };
+        ColourCaption(caption, view);
+        // The TitleBar template refreshes its native appearance while WinUI propagates the theme.
+        bar.ActualThemeChanged += (_, _) => QueueColour();
         view.Loaded += (_, _) =>
         {
-            FitSystemButtons();
             var root = view.XamlRoot;
+            QueueFit();
+            QueueColour();
             root.Changed += Fit;
+            contrast.Changed += Contrast;
             view.Unloaded += Leave;
 
-            void Fit(XamlRoot sender, XamlRootChangedEventArgs e) => FitSystemButtons();
+            void Fit(XamlRoot sender, XamlRootChangedEventArgs e) => QueueFit();
             // Another view may take its place in the window, in another language.
             void Leave(object sender, RoutedEventArgs e)
             {
                 root.Changed -= Fit;
+                contrast.Changed -= Contrast;
                 view.Unloaded -= Leave;
             }
         };
+
+        void Contrast(Microsoft.UI.System.ThemeSettings sender, object e) => QueueColour();
+        void QueueFit() => view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, FitSystemButtons);
+        void QueueColour() => view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ColourSystemButtons);
 
         // Windows App SDK 2.7.2: the TitleBar control takes the width of the system buttons in physical pixels, so at 150%
         // it leaves half as much again beside them.
         void FitSystemButtons()
         {
-            if (VisualTreeHelper.GetChild(bar, 0) is Grid { ColumnDefinitions: [.., var last] })
-                last.Width = new GridLength(window.AppWindow.TitleBar.RightInset / view.XamlRoot.RasterizationScale);
+            if (isClosed || !view.IsLoaded || view.XamlRoot is not { } root) return;
+            double scale = root.RasterizationScale;
+            bool moved = scale != fitted;
+            fitted = scale;
+            if (VisualTreeHelper.GetChildrenCount(bar) != 0 && VisualTreeHelper.GetChild(bar, 0) is Grid { ColumnDefinitions: [.., var last] })
+            {
+                var width = new GridLength(caption.RightInset / scale);
+                if (last.Width != width) (last.Width, moved) = (width, true);
+            }
+            // The 40-DIP app bar and the native button area can have different heights.
+            if (view is ShellView && bar.RightHeader is FrameworkElement commands && caption.Height > 0)
+            {
+                var margin = new Thickness(0, CaptionChrome.CommandTop(caption, scale), CaptionChrome.SearchGap, 0);
+                if (commands.Margin != margin) (commands.Margin, moved) = (margin, true);
+            }
+            if (!moved) return;
+            // The control leaves the clicks of its header to the page only where the header was when it last looked.
+            bar.UpdateLayout();
+            bar.RecomputeDragRegions();
         }
 
-        // Windows draws them for its own theme, not for the one chosen in the app.
-        void ColourSystemButtons() => window.AppWindow.TitleBar.PreferredTheme = view.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        void ColourSystemButtons()
+        {
+            if (!isClosed && view.IsLoaded) ColourCaption(caption, view);
+        }
+    }
+
+    private static void ColourCaption(AppWindowTitleBar caption, FrameworkElement view)
+    {
+        var theme = view.RequestedTheme == ElementTheme.Default ? view.ActualTheme : view.RequestedTheme;
+        CaptionChrome.ApplyColors(caption, theme, Look.Of(theme).Brush("Label").Color);
     }
 
     public void ShowTheme(ShellTheme theme)
     {
         _theme = theme;
         RequestedTheme = theme.ToElementTheme();
+        if (_window is { } window && AppWindowTitleBar.IsCustomizationSupported()) ColourCaption(window.AppWindow.TitleBar, this);
     }
 
     /// <summary>Another palette is in the resources: only a change of theme makes WinUI and the pages read them again.</summary>

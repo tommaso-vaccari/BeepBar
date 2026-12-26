@@ -27,7 +27,6 @@ One topic, one document. Open the line that matches your task. Plans, task notes
 |---|---|
 | [windows-c-api.md](windows-c-api.md) | C ABI between the engine and the Windows app; schemas in [windows/contract/](windows/contract/) |
 | [windows/ui-workflow.md](windows/ui-workflow.md) | steps to build or change a Windows screen |
-| [windows/ui-harness-plan.md](windows/ui-harness-plan.md) | design of the Windows harness, hooks and test policy |
 | [windows/README.md](../windows/README.md) | Windows build setup and commands |
 | [windows/app/README.md](../windows/app/README.md) | the WinUI app |
 | [windows/installer/README.md](../windows/installer/README.md) | the MSI installer |

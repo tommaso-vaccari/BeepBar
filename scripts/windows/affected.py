@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Map a diff to the checks it needs (docs/windows/ui-harness-plan.md §5).
+"""Map a diff to the checks it needs (docs/windows/ui-workflow.md, "Test policy").
 
 Usage:
     python scripts/windows/affected.py                 # origin/windows...HEAD plus uncommitted changes
@@ -215,7 +215,7 @@ def classify(files: list[str], root: Path = ROOT) -> Result:
         arg = ",".join(boards) if boards else "<the issue's boards>"
         r.add("commit", f"capture with BeepBar.exe --parity <Board>, then python scripts/windows/parity.py --run <dir> --boards {arg}",
               "views change pixels: compare against the references")
-        r.add("pr", "attach the parity report (light and dark) to the PR", "ui-harness-plan.md §6: done means a report")
+        r.add("pr", "attach the parity report (light and dark) to the PR", "ui-workflow.md: done means a report")
     if logic or app_tests:
         r.area("app-logic")
         r.add("commit", "dotnet test windows/app/BeepBar.sln --filter <Area>", "targeted app tests")

@@ -110,7 +110,7 @@ The project needs `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` for `LibraryImpo
 
 ## Verification
 
-`windows/headless-smoke` is a C consumer that runs on the Windows Core CI job against a loopback fixture. It checks the ABI version, invalid arguments, the one-run-per-process rule, cancellation, the observer (it notifies the terminal state once, a replaced observer is no longer called, a removed one is never called, destroying a running handle produces no callback), network refusals and the absence of files on disk. `windows/tray-spike` shows the lifecycle from a Win32 message loop.
+`windows/headless-smoke` is a C consumer that runs on the Windows Core CI job against a loopback fixture. It checks the ABI version, invalid arguments, the one-run-per-process rule, cancellation, the observer (it notifies the terminal state once, a replaced observer is no longer called, a removed one is never called, destroying a running handle produces no callback), network refusals and the absence of files on disk.
 
 ## Not yet covered
 

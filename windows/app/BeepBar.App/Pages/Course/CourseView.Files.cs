@@ -146,7 +146,7 @@ internal sealed partial class CourseView
         field.KeyDown += (_, e) =>
         {
             // The list would move to another row and take the keyboard from the field.
-            e.Handled = e.Key is VirtualKey.Enter or VirtualKey.Escape or VirtualKey.Up or VirtualKey.Down or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Home or VirtualKey.End or VirtualKey.Space;
+            e.Handled = e.Key is VirtualKey.Enter or VirtualKey.Escape or VirtualKey.Up or VirtualKey.Down or VirtualKey.Left or VirtualKey.Right or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Home or VirtualKey.End or VirtualKey.Space;
             if (e.KeyStatus.WasKeyDown) return;
             if (e.Key == VirtualKey.Enter)
             {

@@ -492,16 +492,16 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         });
         var page = Below(view).OfType<CourseView>().Single();
         page.Width = 1600;
+        ShowInWindow(scroll);
         session.ShowFileFolder(deep);
-        view.UpdateLayout();
-        await FramesAsync(3);
+        await Until(() => scroll.HorizontalOffset > 200);
         double offset = scroll.HorizontalOffset;
         ((ListViewItem)Column(2).ContainerFromIndex(1)).Focus(FocusState.Pointer);
         Column(2).SelectedItem = null;
         Column(2).SelectedIndex = 1;
         await FramesAsync(3); // a scroll that no longer fits moves by itself in the next ones
         Expect(Columns() == 3 && offset > 200 && scroll.HorizontalOffset == offset, $"what was clicked stays under the pointer for a double click: at {scroll.HorizontalOffset:0}, it was at {offset:0} of {scroll.ScrollableWidth:0}, with {Columns()} columns in {scroll.ActualWidth:0}");
-        page.Width = double.NaN;
+        (page.Width, view.Margin) = (double.NaN, default);
         Expect(Column(1).Items.Count == 1001 && made < 100, $"of a column of 1000 rows only those on screen are made, not {made}");
         context.Folders = folders;
     }
@@ -560,7 +560,9 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         Change(course => (course["files"], course["materials"]!["isLoaded"], course["materials"]!["problem"]) = (new JsonArray(), false, new JsonObject { ["kind"] = "failed", ["text"] = "Cartella non leggibile." }));
         view.UpdateLayout();
         var open = (Button)Find("course.materials.openFolder")!;
-        Expect(VisualTreeHelper.FindElementsInHostCoordinates(open.TransformToVisual(null).TransformPoint(new(open.ActualWidth / 2, open.ActualHeight / 2)), view).First() is DependencyObject top && (ReferenceEquals(top, open) || Below(open).Contains(top)), "the button that opens the folder takes the click");
+        ShowInWindow(open);
+        Expect(VisualTreeHelper.FindElementsInHostCoordinates(open.TransformToVisual(null).TransformPoint(new(open.ActualWidth / 2, open.ActualHeight / 2)), view).FirstOrDefault() is DependencyObject top && (ReferenceEquals(top, open) || Below(open).Contains(top)), "the button that opens the folder takes the click");
+        view.Margin = default;
         context.Documents[Course] = full;
         session.Published(EngineEventKind.Courses);
         context.Folders = folders;
@@ -662,6 +664,16 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         session.Published(EngineEventKind.Settings);
     }
 
+    /// <summary>The window of a CI runner is smaller than the page, and nothing scrolls or is hit outside it.</summary>
+    private void ShowInWindow(FrameworkElement part)
+    {
+        view.UpdateLayout();
+        var place = part.TransformToVisual(view).TransformPoint(new(0, 0));
+        view.Margin = new Thickness(50 - place.X, 50 - place.Y, 0, 0);
+        view.UpdateLayout();
+    }
+
+    /// <summary>Frames that are really drawn: a flyout is empty until one is, and turns of the queue alone can keep it waiting on a CI runner.</summary>
     private static async Task FramesAsync(int count)
     {
         for (; count > 0; count--)
@@ -680,7 +692,7 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         long started = Stopwatch.GetTimestamp();
         while (!holds() && Stopwatch.GetElapsedTime(started).TotalSeconds < 5)
         {
-            await Later();
+            await FramesAsync(1);
             view.UpdateLayout();
         }
     }

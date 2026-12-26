@@ -1447,9 +1447,7 @@ struct EngineRecordingsTests {
             setup.runner.setLinks([1: RemoteCourseLinks(links: [link(1), link(2)], isComplete: true)])
             func sync(_ engine: BeepbarEngine, _ recorder: EventRecorder, runs: Int) async {
                 #expect(engine.submit(.startSync(.all)) == .ok)
-                while engine.snapshot().sync.recentRuns.count < runs || engine.snapshot().sync.isActive, !Task.isCancelled {
-                    await recorder.waitForGeneration(engine.snapshot().generation + 1)
-                }
+                await untilSnapshot(engine, recorder) { $0.sync.recentRuns.count >= runs && !$0.sync.isActive }
             }
             func shown(_ engine: BeepbarEngine) -> [String] { PresentationInputs(engine.snapshot()).lessons.filter { $0.courseID == 1 }.map(\.title) }
 
@@ -1516,9 +1514,7 @@ struct EngineRecordingsTests {
             func sync(_ links: [RemoteContentLink], isComplete: Bool, runs: Int) async -> Int {
                 setup.runner.setLinks([1: RemoteCourseLinks(links: links, isComplete: isComplete)])
                 #expect(engine.submit(.startSync(.all)) == .ok)
-                while engine.snapshot().sync.recentRuns.count < runs || engine.snapshot().sync.isActive, !Task.isCancelled {
-                    await recorder.waitForGeneration(engine.snapshot().generation + 1)
-                }
+                await untilSnapshot(engine, recorder) { $0.sync.recentRuns.count >= runs && !$0.sync.isActive }
                 return engine.snapshot().recordings.added.lessons.count
             }
             #expect(await sync([link(1)], isComplete: true, runs: 1) == 1)
@@ -1559,7 +1555,7 @@ struct EngineRecordingsTests {
             let (second, secondRecorder) = await setup.launch(refreshes: false)
             await EngineCoursesTests().askForSavedCourses(second, secondRecorder)
             #expect(second.submit(.refreshCourses) == .ok)
-            while second.snapshot().courses.loadError == nil { await secondRecorder.waitForGeneration(second.snapshot().generation + 1) }
+            await untilSnapshot(second, secondRecorder) { $0.courses.loadError != nil }
             await second.settleCourseListIO()
             _ = second.submit(.recordings(.refresh(courseIDs: [], force: false)))
             if token == "A" {

@@ -42,8 +42,16 @@ public struct MoodleSite: Sendable, Equatable, Hashable, Identifiable {
         ]
         return components.url!
     }
-    /// Pages Moodle sends a student to after signing in, relative to the site.
-    private static let landingPaths: Set<String> = ["", "/index.php", "/my", "/my/index.php", "/my/courses.php"]
+    /// Pages Moodle sends a student to after signing in, as paths on the host without a final slash.
+    /// The site can live in a folder of its host, next to other Moodles (elearning.unito.it).
+    public var landingPaths: [String] {
+        if university == .polimi { return ["/my"] }
+        return ["", "/index.php", "/my", "/my/index.php", "/my/courses.php"].map { serverPolicy.basePath + $0 }
+    }
+    /// Whether a sign-in that starts over has to forget the web session first. Many catalogue sites give the
+    /// token only right after a sign-in, so with the session still open Moodle would only answer "you are
+    /// already logged in".
+    public var needsNewSessionToStartAgain: Bool { university != .polimi && university != .unipd }
 
     /// Whether `url` is where the site lands after a sign-in. The caller must act on it before the
     /// page loads: a site set to sign in "via the app" gives the token only until the first page is shown.
@@ -51,14 +59,8 @@ public struct MoodleSite: Sendable, Equatable, Hashable, Identifiable {
         guard url.scheme == "https",
               url.host?.lowercased() == baseURL.host?.lowercased()
         else { return false }
-        if university == .polimi { return url.path == "/my" || url.path == "/my/" }
-        // The site can live in a folder of its host, next to other Moodles (elearning.unito.it).
-        var path = url.path
-        let base = serverPolicy.basePath
-        guard path == base || path.hasPrefix(base + "/") else { return false }
-        path.removeFirst(base.count)
-        if path.hasSuffix("/") { path.removeLast() }
-        return Self.landingPaths.contains(path)
+        let path = url.path
+        return landingPaths.contains(path.hasSuffix("/") ? String(path.dropLast()) : path)
     }
     public var serverPolicy: WeBeepServerPolicy {
         WeBeepServerPolicy(

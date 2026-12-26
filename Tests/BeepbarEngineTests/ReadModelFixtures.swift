@@ -371,6 +371,8 @@ enum Fx {
         // TOUR: no board exists (parity-boards.json has no tour board); one document per language.
         out.append(entry(.tour, "Tour", snapshot()))
         out.append(entry(.tour, "TourEnglish", snapshot(language: .english)))
+        // SITES: the catalogue itself, so a new university shows up in the review of its fixture.
+        out.append(entry(.sites, "Sites", snapshot()))
         // NOTIFICATIONS (#462): empty, pending, multiple, acknowledged. WinNotifica is the toast board.
         out.append(entry(.notifications, "Empty", snapshot()))
         let first = notification(1, .newMaterials, "3 nuovi file in NAML", "3 new files in NAML")

@@ -527,6 +527,28 @@ public sealed record SettingsModel(
     public static int ModelId => Model.Settings;
 }
 
+public sealed record SitesModel(
+    int SchemaVersion,
+    ulong Generation,
+    SitesUniversity[] Universities) : IReadModel
+{
+    public static int ModelId => Model.Sites;
+}
+
+public sealed record SitesSite(
+    string Id,
+    string? Area,
+    string Platform,
+    string BaseUrl,
+    string LoginUrl,
+    string[] LandingPaths,
+    bool NeedsNewSessionToStartAgain);
+
+public sealed record SitesUniversity(
+    string Id,
+    string Name,
+    SitesSite[] Sites);
+
 public enum SyncStatusPhase { Starting, LoginRequired, NeedsFolder, Ready, Checking, Syncing, Cancelling, Synced, Conflicts, Partial, Failed, RecoveryBlocked }
 
 public sealed record SyncStatusProgress(

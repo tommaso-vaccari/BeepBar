@@ -46,10 +46,25 @@ internal static partial class ParityHarness
         ["WinHome"] = Shell(),
         ["WinHomeDark"] = Shell(dark: true, state: "WinHome"),
         ["WinHomeNoNew"] = Shell(),
-        ["WinHomeStriscia"] = Shell(state: "WinHome", layout: HomeLayout.Strip),
-        ["WinHomeStrisciaDark"] = Shell(dark: true, state: "WinHome", layout: HomeLayout.Strip),
-        ["WinHomeRighe"] = Shell(state: "WinHome", layout: HomeLayout.Rows),
-        ["WinHomeGriglia"] = Shell(state: "WinHome", layout: HomeLayout.Grid),
+        // Home's other layouts, with every lesson of the courses. 7: seven courses; Done: nothing left; Off: no recordings.
+        ["HomeWeek"] = Shell(state: "WinHome", layout: HomeLayout.Week),
+        ["HomeWeekDark"] = Shell(dark: true, state: "WinHome", layout: HomeLayout.Week),
+        ["HomeWeek7"] = Shell(state: "WinHome", layout: HomeLayout.Week, fill: home => HomeFixtures.Fill(home, courses: 7)),
+        ["HomeWeekDone"] = Shell(state: "WinHome", layout: HomeLayout.Week, fill: home => HomeFixtures.Fill(home, caughtUp: true)),
+        ["HomeWeekOff"] = Shell(state: "WinHome", layout: HomeLayout.Week, fill: home => HomeFixtures.Fill(home, recordings: false)),
+        ["HomeMosaic"] = Shell(state: "WinHome", layout: HomeLayout.Mosaic),
+        ["HomeMosaicDark"] = Shell(dark: true, state: "WinHome", layout: HomeLayout.Mosaic),
+        ["HomeMosaic7"] = Shell(state: "WinHome", layout: HomeLayout.Mosaic, fill: home => HomeFixtures.Fill(home, courses: 7)),
+        ["HomeMosaic1"] = Shell(state: "WinHome", layout: HomeLayout.Mosaic, fill: home => HomeFixtures.Fill(home, courses: 1)),
+        ["HomeMosaicDone"] = Shell(state: "WinHome", layout: HomeLayout.Mosaic, fill: home => HomeFixtures.Fill(home, caughtUp: true)),
+        ["HomeMosaicOff"] = Shell(state: "WinHome", layout: HomeLayout.Mosaic, fill: home => HomeFixtures.Fill(home, recordings: false)),
+        ["HomeSemester"] = Shell(state: "WinHome", layout: HomeLayout.Semester),
+        ["HomeSemesterDark"] = Shell(dark: true, state: "WinHome", layout: HomeLayout.Semester),
+        ["HomeSemester7"] = Shell(state: "WinHome", layout: HomeLayout.Semester, fill: home => HomeFixtures.Fill(home, courses: 7)),
+        ["HomeSemesterDone"] = Shell(state: "WinHome", layout: HomeLayout.Semester, fill: home => HomeFixtures.Fill(home, caughtUp: true)),
+        ["HomeSemesterOff"] = Shell(state: "WinHome", layout: HomeLayout.Semester, fill: home => HomeFixtures.Fill(home, recordings: false)),
+        // The largest Home there is a budget for: seven courses with eighty lessons each.
+        ["HomeLarge"] = Shell(state: "WinHome", fill: home => HomeFixtures.Fill(home, courses: 7, perCourse: 80)),
         ["WinCarta_Home"] = Shell(state: "WinHome", palette: Palette.Carta),
         ["WinCarta_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Carta),
         ["WinNebbia_Home"] = Shell(state: "WinHome", palette: Palette.Nebbia),
@@ -218,8 +233,10 @@ internal static partial class ParityHarness
         ["TourEndDark"] = Shell(dark: true, state: "WinHome", tour: 8),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, LectureSize size = LectureSize.Page, (long Course, double X, double Y)? menu = null, string? root = null, EnrolmentRequest? enrol = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null, int? tour = null) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, LectureSize size = LectureSize.Page, (long Course, double X, double Y)? menu = null, string? root = null, EnrolmentRequest? enrol = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null, int? tour = null, Action<Dictionary<(int Model, long Argument), string>>? fill = null) => new(context =>
     {
+        if (fill is not null) fill(context.Documents);
+        else if (layout != HomeLayout.Column) HomeFixtures.Fill(context.Documents);
         Look.Use(palette, palette == Palette.Custom ? draft : null);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
         var session = new ShellSession(() => context.Engine, new ShellModelBuilder(texts));
@@ -322,6 +339,7 @@ internal static partial class ParityHarness
             : tab == SettingsTab.Account ? BrowsersAsync(context.Text)
             : page?.Kind == ShellPageKind.Settings ? new SettingsCheck(view, session, settings, () => options, panel => options = options with { Panel = panel }, context).RunAsync()
             : page?.Kind == ShellPageKind.Course ? new CourseCheck(view, session, course, context, opened).RunAsync()
+            : fill is not null ? new HomeCheck(view, session, home, context, layout).MeasureAsync()
             : page is null ? new HomeCheck(view, session, home, context, layout).RunAsync() : new NewsCheck(view, session, news, context).RunAsync();
         // Mica is not in a capture.
         ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];

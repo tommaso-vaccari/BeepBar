@@ -74,8 +74,7 @@
   <data name="EnrolTeachers" xml:space="preserve"><value>Teachers: {0}</value><comment>Mac: AgentEnrolmentDialog.swift; {0} is a list of names</comment></data>
   <data name="EnrolTitle" xml:space="preserve"><value>Enrol in “{0}”?</value><comment>Mac: AgentEnrolmentDialog.swift; {0} is the course</comment></data>
   <data name="EnrolWarning" xml:space="preserve"><value>Your name will appear among the course participants. BeepBar cannot undo the enrolment.</value><comment>Mac: AgentEnrolmentDialog.swift</comment></data>
-  <data name="HomeLayoutRows" xml:space="preserve"><value>Rows</value><comment>View menu, layout of the courses on Home: the lesson to resume and a list</comment></data>
-  <data name="HomeLayoutStrip" xml:space="preserve"><value>Strip</value><comment>View menu, layout of the courses on Home: a row of covers</comment></data>
+  <data name="HomeWeeksOfLectures" xml:space="preserve"><value>about {0} weeks of lectures</value><comment>{0=weeks} Home, mosaic layout; the Mac pair is interpolated and cannot be converted</comment></data>
   <data name="HybridSettingsAutomatic" xml:space="preserve"><value>Automatic sync</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsComplete" xml:space="preserve"><value>Complete</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsCourses" xml:space="preserve"><value>Enabled courses</value><comment>Settings preview with live Core values</comment></data>

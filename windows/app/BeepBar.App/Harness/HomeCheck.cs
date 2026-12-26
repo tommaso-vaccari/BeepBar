@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 
@@ -23,44 +24,64 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         ShellPage? page = null;
         shell.Changed += content => page = content.Page;
 
-        await Leads("home.course.open[1]", ShellPage.Course(102));
-        await Leads("home.course.play[0]", ShellPage.Lesson("l101-15", 101));
-        await Leads("home.toWatch.row[2]", ShellPage.Lesson("l104-16", 104));
+        (string Id, ShellPage? Where)[] clicks = layout switch
+        {
+            HomeLayout.Week => [("home.go", Next(3)), ("home.week.slot[0]", First())],
+            HomeLayout.Mosaic => [("home.mosaic.tile[1]", ShellPage.Course(102)), ("home.course.play[0]", Next(0))],
+            HomeLayout.Semester => [("home.go", Next(3)), ("home.semester.course[1]", ShellPage.Course(102)), ("home.semester.box[0]", First())],
+            _ => [("home.course.open[1]", ShellPage.Course(102)), ("home.course.play[0]", Next(0))],
+        };
+        foreach (var (id, where) in clicks) await Leads(id, where);
+        if (Row(2) is { } row) await Leads("home.toWatch.row[2]", row);
         await Leads("home.newFiles.banner", new(ShellPageKind.News));
         if (Find("home.newFiles.all") is not null) await Leads("home.newFiles.all", new(ShellPageKind.News));
 
-        await Press("home.course.attendance[0]");
+        if (layout is HomeLayout.Column or HomeLayout.Mosaic) await Press("home.course.attendance[0]");
+        else await Press("home.toWatch.check[0]");
         Expect(Find("home.toast") is FrameworkElement { Visibility: Visibility.Visible }, "«In aula» says what it did");
         await Press("home.toast.button");
         Expect(Find("home.toast") is not FrameworkElement { Visibility: Visibility.Visible }, "the message goes when the lesson is taken back");
 
+        await SwitchAsync();
         foreach (var other in Enum.GetValues<HomeLayout>().Where(other => other != layout).Append(layout))
         {
             Page().SetLayout(other);
-            Expect(Find("home.course.open[3]") is not null, $"{other}: every course is there");
-            Expect(Find("home.course.play[3]") is not null, $"{other}: every course has its next lesson");
-            Expect(Find("home.hero") is not null == (other == HomeLayout.Rows), $"{other}: only the rows have a lesson on top");
-            var card = (FrameworkElement)Find("home.course.open[0]")!;
-            Expect(card.ActualWidth > 100 && card.ActualHeight > 60, $"{other}: a card is {card.ActualWidth:0} × {card.ActualHeight:0}");
+            foreach (string id in other switch
+            {
+                HomeLayout.Week => ["home.week.slot[0]", "home.go"],
+                HomeLayout.Mosaic => ["home.mosaic.tile[3]", "home.course.play[3]"],
+                HomeLayout.Semester => ["home.semester.box[0]", "home.semester.course[3]", "home.go"],
+                _ => new[] { "home.course.open[3]", "home.course.play[3]" },
+            }) Expect(Find(id) is not null, $"{other}: {id} is there");
+            var unnamed = Below(Page()).OfType<ButtonBase>().Where(button => button is not RepeatButton) // of a scroll bar
+                .Where(button => FrameworkElementAutomationPeer.CreatePeerForElement(button).GetName().Length == 0 || !button.IsTabStop).ToArray();
+            Expect(unnamed.Length == 0, $"{other}: a screen reader and the keyboard reach everything, not {string.Join(", ", unnamed.Select(AutomationProperties.GetAutomationId))}");
+            var pane = (FrameworkElement)Find("home.pane[0]")!;
+            foreach (var button in Below(pane).OfType<ButtonBase>().Where(button => button is not RepeatButton && button.ActualWidth > 0))
+            {
+                double start = button.TransformToVisual(pane).TransformPoint(new(0, 0)).X;
+                Expect(start >= 0 && start + button.ActualWidth <= pane.ActualWidth + 1, $"{other}: {AutomationProperties.GetAutomationId(button)} is inside its pane");
+            }
             var home = Page();
             (home.Width, home.Height) = (600, 300); // what a small window at 200 % leaves
             foreach (var (place, id) in new[] { ("home.pane[1]", "home.toWatch"), ("home.pane[2]", "home.newFiles") })
             {
-                var pane = (FrameworkElement)Find(place)!;
-                double left = pane.TransformToVisual(home).TransformPoint(new(0, 0)).X;
-                Expect(left >= 0 && left + pane.ActualWidth <= home.ActualWidth, $"{other}: {id} is inside a small window");
-                Expect(((FrameworkElement)Find($"{id}.row[4]")!).TransformToVisual(pane).TransformPoint(new(0, 0)).Y < pane.ActualHeight, $"{other}: in a small window the page scrolls, not {id}");
+                var part = (FrameworkElement)Find(place)!;
+                double left = part.TransformToVisual(home).TransformPoint(new(0, 0)).X;
+                Expect(left >= 0 && left + part.ActualWidth <= home.ActualWidth, $"{other}: {id} is inside a small window");
+                Expect(Find($"{id}.row[4]") is not FrameworkElement fifth || fifth.TransformToVisual(part).TransformPoint(new(0, 0)).Y < part.ActualHeight, $"{other}: in a small window the page scrolls, not {id}");
             }
             (home.Width, home.Height) = (double.NaN, double.NaN);
         }
 
-        var (first, file) = (Find("home.course.open[0]"), Find("home.newFiles.row[0]"));
+        string course = layout switch { HomeLayout.Week => "home.week.slot", HomeLayout.Mosaic => "home.mosaic.tile", HomeLayout.Semester => "home.semester.course", _ => "home.course.open" };
+        var (first, file) = (Find($"{course}[0]"), Find("home.newFiles.row[0]"));
         session.Published(EngineEventKind.Courses);
-        Expect(ReferenceEquals(first, Find("home.course.open[0]")), "an event without news draws nothing");
+        Expect(ReferenceEquals(first, Find($"{course}[0]")), "an event without news draws nothing");
         ((Control)first!).Focus(FocusState.Keyboard);
         Change(home => home["cards"]![0]!["toWatch"] = 9);
-        Expect(!ReferenceEquals(first, Find("home.course.open[0]")) && ReferenceEquals(file, Find("home.newFiles.row[0]")), "only the pane that changed is drawn again");
-        Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), Find("home.course.open[0]")), "the card keeps the keyboard when it is drawn again");
+        Expect(!ReferenceEquals(first, Find($"{course}[0]")) && ReferenceEquals(file, Find("home.newFiles.row[0]")), "only the pane that changed is drawn again");
+        Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), Find($"{course}[0]")), "the card keeps the keyboard when it is drawn again");
         ((Control)Find("home.newFiles.row[0]")!).Focus(FocusState.Keyboard);
         Change(home =>
         {
@@ -71,27 +92,22 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), Find("home.newFiles.row[1]")), "the keyboard stays on its file when a newer one arrives");
 
         Change(home => home["cards"] = new JsonArray([.. Enumerable.Range(0, 30).Select(i => Course(home["cards"]![i % 4]!.DeepClone(), i))]));
-        Expect(Find("home.course.open[29]") is not null, "thirty courses are all there");
+        Expect(Find($"{course}[29]") is not null, "thirty courses are all there");
         Change(home => (home["cards"], home["lessonRows"], home["fileRows"], home["toResolve"], home["newFilesTotal"]) = (new JsonArray(), new JsonArray(), new JsonArray(), 0, 0));
-        Expect(Find("home.course.open[0]") is null && Find("home.toWatch.row[0]") is null && Find("home.newFiles.banner") is null, "an empty page has no rows");
+        Expect(Find($"{course}[0]") is null && Find("home.toWatch.row[0]") is null && Find("home.newFiles.banner") is null, "an empty page has no rows");
 
         context.Documents[Home] = before;
         session.Published(EngineEventKind.Courses);
-        var times = new List<double>();
-        for (int i = 0; i < 5; i++)
-        {
-            shell.Go(new(ShellPageKind.Settings));
-            view.UpdateLayout();
-            long started = Stopwatch.GetTimestamp();
-            shell.Go(ShellPage.Home);
-            view.UpdateLayout();
-            times.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-        }
-        Console.Error.WriteLine($"Home {layout}: made in {string.Join(", ", times.Select(time => time.ToString("0")))} ms");
+        Measure();
+        var drawn = Find($"{course}[0]");
+        var idle = new TaskCompletionSource();
+        view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, idle.SetResult);
+        await idle.Task;
+        Expect(ReferenceEquals(drawn, Find($"{course}[0]")), "coming to the page draws it once");
         ((Control)Find("home.newFiles.banner")!).Focus(FocusState.Programmatic);
         if (_failures.Count > 0) throw new InvalidOperationException("The page «Home» does not do this:\n" + string.Join('\n', _failures));
 
-        async Task Leads(string id, ShellPage where)
+        async Task Leads(string id, ShellPage? where)
         {
             page = null;
             await Press(id);
@@ -101,6 +117,14 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
 
         async Task Press(string id)
         {
+            if (Find(id) is CheckBox box)
+            {
+                var ticked = new TaskCompletionSource();
+                box.Click += (_, _) => ticked.TrySetResult();
+                ((IToggleProvider)FrameworkElementAutomationPeer.CreatePeerForElement(box).GetPattern(PatternInterface.Toggle)).Toggle();
+                await ticked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                return;
+            }
             if (Find(id) is not Button button) { Expect(false, $"{id} is a button"); return; }
             var clicked = new TaskCompletionSource();
             button.Click += (_, _) => clicked.TrySetResult();
@@ -108,6 +132,85 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
             await clicked.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
     }
+
+    /// <summary>What it takes to come to Home, and from one layout to the next.</summary>
+    public Task MeasureAsync() { Measure(); return Task.CompletedTask; }
+
+    private void Measure()
+    {
+        Report("made", () => { shell.Go(new(ShellPageKind.Settings)); view.UpdateLayout(); }, () => shell.Go(ShellPage.Home));
+        foreach (var other in Enum.GetValues<HomeLayout>().Where(other => other != layout))
+            Report($"to {other}", () => Page().SetLayout(layout), () => Page().SetLayout(other));
+        Page().SetLayout(layout);
+
+        void Report(string what, Action before, Action timed)
+        {
+            var times = new List<double>();
+            for (int i = 0; i < 5; i++)
+            {
+                before();
+                view.UpdateLayout();
+                long started = Stopwatch.GetTimestamp();
+                timed();
+                view.UpdateLayout();
+                times.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            }
+            Console.Error.WriteLine($"Home {layout}: {what} in {string.Join(", ", times.Select(time => time.ToString("0")))} ms");
+        }
+    }
+
+    /// <summary>The four layouts beside the title.</summary>
+    private async Task SwitchAsync()
+    {
+        var all = Enum.GetValues<HomeLayout>().Select(value => (Layout: value, Button: Below(Page()).OfType<ToggleButton>().Single(button => AutomationProperties.GetAutomationId(button) == $"home.layout[{(int)value}]"))).ToArray();
+        Expect(all.All(item => item.Button.ActualWidth > 0 == (item.Layout == layout) && item.Button.IsChecked == (item.Layout == layout)), "at rest only the layout in use is seen");
+        await FocusAsync(all[0].Button, FocusState.Keyboard);
+        Expect(all.All(item => item.Button.ActualWidth == 24), $"the keyboard opens the four layouts, not {string.Join(", ", all.Select(item => item.Button.ActualWidth))} with the focus {all[0].Button.FocusState}");
+        var next = all.First(item => item.Layout != layout);
+        var clicked = new TaskCompletionSource();
+        next.Button.Click += (_, _) => clicked.TrySetResult();
+        ((IToggleProvider)FrameworkElementAutomationPeer.CreatePeerForElement(next.Button).GetPattern(PatternInterface.Toggle)).Toggle();
+        await clicked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        view.UpdateLayout();
+        Expect(session.Layout == next.Layout && next.Button.IsChecked == true, $"the switch leads to {next.Layout}");
+        next.Button.IsChecked = true;
+        ((IToggleProvider)FrameworkElementAutomationPeer.CreatePeerForElement(all.Single(item => item.Layout == layout).Button).GetPattern(PatternInterface.Toggle)).Toggle();
+        while (session.Layout != layout) await Task.Yield();
+        await FocusAsync((Control)Find("home.newFiles.row[0]")!, FocusState.Programmatic);
+        Expect(all.Count(item => item.Button.ActualWidth > 0) == 1, "without the keyboard the switch closes again");
+    }
+
+    /// <summary>The events of the focus come after it has moved.</summary>
+    private async Task FocusAsync(Control control, FocusState state)
+    {
+        var focused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); // the shell hears of it after what is in it
+        RoutedEventHandler heard = (_, e) => { if (ReferenceEquals(e.OriginalSource, control)) focused.TrySetResult(); };
+        view.GotFocus += heard;
+        control.Focus(state);
+        await focused.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        view.GotFocus -= heard;
+        view.UpdateLayout();
+    }
+
+    // ----- What the board says a click opens -----
+
+    private ShellPage Next(int card)
+    {
+        var next = Document["cards"]![card]!;
+        return ShellPage.Lesson((string)next["nextLessonId"]!, (long)next["courseId"]!);
+    }
+
+    private ShellPage? Row(int index) => session.Page?.Lessons is { } rows && rows.Count > index ? ShellPage.Lesson(rows[index].Id, rows[index].CourseId) : null;
+
+    /// <summary>The first lesson of the week, or of the semester.</summary>
+    private ShellPage? First() => session.Page switch
+    {
+        { Week: { } week } => week.Current.Days.SelectMany(day => day.Slots).First() is { Lesson: { } lesson } ? ShellPage.Lesson(lesson.Id, lesson.CourseId) : null,
+        { Semester: { } semester } => semester.Weeks.SelectMany(week => week.Boxes).First() is { LessonId: { } id } box ? ShellPage.Lesson(id, box.CourseId) : null,
+        _ => null,
+    };
+
+    private JsonNode Document => JsonNode.Parse(context.Documents[Home])!;
 
     private static JsonNode Course(JsonNode card, int id)
     {

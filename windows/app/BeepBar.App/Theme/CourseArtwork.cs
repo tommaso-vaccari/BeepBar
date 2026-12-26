@@ -125,17 +125,20 @@ internal static class CourseArtwork
         return bitmap;
     }
 
+    /// <summary>The four colours of the shapes, by <see cref="CoverShape.Tone"/>.</summary>
+    internal static Color[] Tones(Color color, Color neighbour) =>
+    [
+        Look.Mix(color, Microsoft.UI.Colors.White, .30), Look.Mix(color, Microsoft.UI.Colors.Black, .24),
+        Look.Mix(neighbour, Microsoft.UI.Colors.White, .28), Look.Mix(neighbour, Microsoft.UI.Colors.Black, .20),
+    ];
+
     private static byte[] Paint(ArtworkKey key)
     {
         int side = key.Pixels;
         var pixels = new byte[side * side * 4];
         for (int p = 0; p < pixels.Length; p += 4) SetRgb(pixels, p, key.Base);
 
-        var tones = new Color[]
-        {
-            Look.Mix(key.Base, Microsoft.UI.Colors.White, .30), Look.Mix(key.Base, Microsoft.UI.Colors.Black, .24),
-            Look.Mix(key.Neighbour, Microsoft.UI.Colors.White, .28), Look.Mix(key.Neighbour, Microsoft.UI.Colors.Black, .20),
-        };
+        var tones = Tones(key.Base, key.Neighbour);
         foreach (var shape in CourseCoverGeometry.Shapes(key.Seed))
         {
             double cx = shape.X * side, cy = shape.Y * side;

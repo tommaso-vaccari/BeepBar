@@ -349,7 +349,7 @@ internal sealed partial class ShellView : UserControl
     /// <summary>The pages are their own issues (#481 to #486); each replaces its line here.</summary>
     private FrameworkElement Page(ShellPage page) => page.Kind switch
     {
-        ShellPageKind.Home => new HomeView(_homePage, _text, _layout),
+        ShellPageKind.Home => new HomeView(_homePage, _text, _layout, ShowLayout),
         ShellPageKind.Watchlist => new WatchlistView(_watched, _text, AddLesson),
         ShellPageKind.News => new NewsView(_news, _text),
         ShellPageKind.Settings => new SettingsView(_settings, _text, StartTour),
@@ -446,7 +446,7 @@ internal sealed partial class ShellView : UserControl
         ViewMenu.Items.Add(new MenuFlyoutSeparator());
         if (PageHost.Content is HomeView) // as on the Mac: only where it applies
         {
-            Filter("HomeLayout", "course_layout_107b94", _layout, ShowLayout, (HomeLayout.Column, "one_card_per_course_1f62c4"), (HomeLayout.Strip, "HomeLayoutStrip"), (HomeLayout.Rows, "HomeLayoutRows"), (HomeLayout.Grid, "grid_a1b9db"));
+            Filter("HomeLayout", "course_layout_107b94", _layout, ShowLayout, [.. HomeLayoutSwitch.Names]);
             ViewMenu.Items.Add(new MenuFlyoutSeparator());
         }
         Header("ShellGoTo");

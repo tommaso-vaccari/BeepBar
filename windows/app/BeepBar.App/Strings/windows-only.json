@@ -219,16 +219,6 @@
     "en": "Use system setting",
     "comment": "View menu"
   },
-  "HomeLayoutStrip": {
-    "it": "Striscia",
-    "en": "Strip",
-    "comment": "View menu, layout of the courses on Home: a row of covers"
-  },
-  "HomeLayoutRows": {
-    "it": "Righe",
-    "en": "Rows",
-    "comment": "View menu, layout of the courses on Home: the lesson to resume and a list"
-  },
   "ShellGoTo": {
     "it": "Vai a",
     "en": "Go to",
@@ -828,5 +818,10 @@
     "it": "Resta su questo PC e viene cancellata con l'accesso al Politecnico.",
     "en": "It stays on this PC and is deleted with the Polimi sign-in.",
     "comment": "The Mac says «on this Mac»"
+  },
+  "HomeWeeksOfLectures": {
+    "it": "circa {0} settimane di lezioni",
+    "en": "about {0} weeks of lectures",
+    "comment": "{0=weeks} Home, mosaic layout; the Mac pair is interpolated and cannot be converted"
   }
 }

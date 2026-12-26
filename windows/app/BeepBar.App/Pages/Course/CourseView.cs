@@ -89,7 +89,7 @@ internal sealed partial class CourseView : UserControl
 
         _lessonList = new CourseList("course.lessons.list", text("lessons_fd7e5a"), row => Lesson((CourseLessonRow)row));
         _fileList = new CourseList("course.materials.list", text("materials_c1d7e8"), row => row is Excluded title ? Title(title.Title, title.Note)
-            : ShowsIcons ? FileTile((CourseFileRow)row) : File((CourseFileRow)row)) { SelectionMode = ListViewSelectionMode.Single, Menu = Menu };
+            : ShowsIcons ? FileTile((CourseFileRow)row) : File((CourseFileRow)row)) { SelectionMode = ListViewSelectionMode.Single, Menu = Menu, KeysNeedSelection = true };
         // As in Explorer: a click selects a file, a double click or Enter opens it. A folder opens and closes with one click.
         _fileList.Clicked += row => { if (row is CourseFileRow { Id: null } folder && !ShowsIcons) _session.Fold(folder); };
         _fileList.DoubleClicked += row =>

@@ -51,6 +51,8 @@ internal sealed partial class CourseList : ListView
 
     /// <summary>A key on a row; true when it did something. A key that is held down counts once.</summary>
     public Func<object, VirtualKey, VirtualKeyModifiers, bool>? Press { get; set; }
+    /// <summary>A key acts on the selected row only: the keyboard can be on another, that nothing shows as chosen, after a folder opened or a sync took the selected one away.</summary>
+    public bool KeysNeedSelection { get; init; }
     /// <summary>Whether a row can be dragged now. Without it nothing can.</summary>
     public Func<object, bool>? Drags
     {
@@ -135,9 +137,8 @@ internal sealed partial class CourseList : ListView
         };
     }
 
-    /// <summary>A key that acts on a tile acts on the selected one: the keyboard can be on another, that nothing shows, after a folder opened or a sync took a file away.</summary>
     private bool Pressed(Line line, VirtualKey key, VirtualKeyModifiers modifiers) =>
-        (!_tiles || ReferenceEquals(line, SelectedItem)) && Press?.Invoke(line.Row.Data, key, modifiers) == true;
+        (!KeysNeedSelection || ReferenceEquals(line, SelectedItem)) && Press?.Invoke(line.Row.Data, key, modifiers) == true;
 
     /// <summary>What a key does on the row that has the keyboard, for the checks.</summary>
     internal bool PressFocused(VirtualKey key) => Under(FocusManager.GetFocusedElement(XamlRoot)) is { } line && Pressed(line, key, VirtualKeyModifiers.None);

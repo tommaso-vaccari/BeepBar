@@ -234,6 +234,16 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
             files.PressFocused(VirtualKey.Delete);
             Expect(Focused() is ListViewItem && sent.Contains("FileTrash") == does, $"{when}, Canc {(does ? "trashes the selected file" : "trashes nothing")}, not {string.Join(", ", sent)}");
         }
+        void TakeAway(string id) => Change(course => course["files"]!.AsArray().Remove(course["files"]!.AsArray().First(file => (string)file!["id"]! == id)));
+
+        string full = context.Documents[Course];
+        files.Go("file l22", focus: true);
+        Trashes(true, "in the list, on the selected file");
+        TakeAway("l22");
+        Expect(files.SelectedItem is null, "in the list too a file that a sync took away leaves nothing selected");
+        Trashes(false, "in the list, after a sync took the selected file away");
+        context.Documents[Course] = full;
+        session.Published(EngineEventKind.Courses);
 
         Change(course =>
         {
@@ -252,7 +262,7 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         session.ShowFileFolder("Slide");
         files.Go("file l22", focus: true);
         Trashes(true, "on the selected file");
-        Change(course => course["files"]!.AsArray().Remove(course["files"]!.AsArray().First(file => (string)file!["id"]! == "l22")));
+        TakeAway("l22");
         Expect(files.SelectedItem is null, "a file that a sync took away leaves nothing selected");
         Trashes(false, "after a sync took the selected file away");
 

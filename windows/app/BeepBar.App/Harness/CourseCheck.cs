@@ -327,16 +327,17 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         Expect(Name(path) == "Cartella del corso", $"the path has a name, not «{Name(path)}»");
         session.ShowFileFolder(deep);
         await Later();
-        view.UpdateLayout();
+        ShowInWindow(path);
         var more = Below(path).OfType<BreadcrumbBarItem>().First(item => item.ActualWidth > 0);
         more.Focus(FocusState.Keyboard);
         ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(more).GetPattern(PatternInterface.Invoke)).Invoke();
         BreadcrumbBarItem? hidden = null;
         await Until(() => (hidden = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).SelectMany(popup => Below(popup.Child)).OfType<BreadcrumbBarItem>()
             .FirstOrDefault(item => Below(item).OfType<TextBlock>().Any(text => text.Text == "Corso"))) is not null);
-        if (hidden is null) Expect(false, $"the menu of «…» has the folders that do not fit: {VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Count} open, the keyboard on {Focused()}, the first of the path «{string.Concat(Below(more).OfType<TextBlock>().Select(text => text.Text))}»");
+        if (hidden is null) Expect(false, $"the menu of «…» has the folders that do not fit: the keyboard on {Focused()}, the window {view.XamlRoot.Size}, open: {string.Join(" | ", VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => $"at {popup.HorizontalOffset:0},{popup.VerticalOffset:0} " + string.Join(", ", Below(popup.Child).Prepend(popup.Child).OfType<FrameworkElement>().Select(part => $"{part.GetType().Name} {part.ActualWidth:0}x{part.ActualHeight:0} {(part as TextBlock)?.Text}"))))}");
         else await Press(hidden, "Slide");
         Expect(Open().Length == 0, $"a folder of that menu opens, not {Open()}");
+        view.Margin = default;
 
         var order = (DropDownButton)Find("course.materials.sort")!;
         order.Focus(FocusState.Keyboard);

@@ -436,10 +436,10 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
 
         sent.Clear();
         Column(1).PressFocused(VirtualKey.F2);
-        await Later();
+        await Until(() => Focused() is TextBox);
         Expect(Focused() is TextBox, $"F2 opens the name in its row, not on {Focused()}");
         session.CancelRename();
-        await Later();
+        await Until(() => Focused() is ListViewItem);
         Expect(Keys().StartsWith(second, StringComparison.Ordinal), $"Esc leaves the keyboard on the file, not on {Keys()}");
         Column(1).PressFocused(VirtualKey.Delete);
         Expect(sent.SequenceEqual(["FileTrash"]), $"Canc trashes the selected file, not {string.Join(", ", sent)}");
@@ -497,10 +497,10 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         await Later();
         Expect(Large() == rows[1].Name && files.Selected.OfType<CourseFileRow>().Single().Id == rows[1].Id, $"Right shows the next file, not {Large()}");
         files.PressFocused(VirtualKey.F2);
-        await Later();
+        await Until(() => Focused() is TextBox);
         Expect(Focused() is TextBox field && ReferenceEquals(field, Find("course.materials.rename")) && Below(Stage()).Contains(field), $"F2 opens the name under the file, not on {Focused()}");
         session.CancelRename();
-        await Later();
+        await Until(() => Focused() is ListViewItem);
         Expect(Focused() is ListViewItem tile && Name(tile).StartsWith(rows[1].Name, StringComparison.Ordinal), $"Esc gives the keyboard back to the strip, not to {Focused()}");
         session.ShowFileFolder("");
         files.Go("folder Slide", focus: true);
@@ -526,6 +526,7 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
             Expect(HasPicture(files), "the icons have the pictures too");
             read = page.Pictures.Read;
             Change(course => course["files"]!.AsArray().First(file => (string)file!["id"]! == "l15")!["bytes"] = 7);
+            await Until(() => page.Pictures.Read > read);
             await DrawnAsync();
             Expect(page.Pictures.Read == read + 1, $"a file that changed is read once more, not {page.Pictures.Read - read} times");
         } // deletes the files: none is held open
@@ -594,6 +595,17 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         }
         context.Documents[(Model.Settings, 0)] = settings;
         session.Published(EngineEventKind.Settings);
+    }
+
+    /// <summary>What WinUI does some frames later, on a slow machine many. A check that follows says what is missing.</summary>
+    private async Task Until(Func<bool> holds)
+    {
+        long started = Stopwatch.GetTimestamp();
+        while (!holds() && Stopwatch.GetElapsedTime(started).TotalSeconds < 5)
+        {
+            await Later();
+            view.UpdateLayout();
+        }
     }
 
     private Task Later()

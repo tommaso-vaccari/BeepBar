@@ -997,6 +997,12 @@ public sealed class SettingsSessionTests : IDisposable
         status = Status.Busy;
         Assert.False(session.ChooseSite("polimi"));
         Assert.Equal("another_operation_is_running_on_the_folder_try_a_8fbae6", Shown.Account!.Detail); // why it went back
+        session.Published(EngineEventKind.Courses); // the folder change has ended
+        Assert.Equal("no_account_connected_2b935b", Shown.Account!.Detail);
+        Assert.False(session.ChooseSite("polimi"));
+        session.Close();
+        session.Open(_drawn.Add);
+        Assert.Equal("no_account_connected_2b935b", Shown.Account!.Detail);
         status = Status.Ok;
         Assert.True(session.ChooseSite("polimi"));
         Assert.Equal("no_account_connected_2b935b", Shown.Account!.Detail);

@@ -233,6 +233,9 @@ public sealed class OnboardingSessionTests : IDisposable
         _status = Status.State;
         Assert.False(_session.ChooseSite("unibas"));
         Assert.Equal(("polimi", "beepbar_can_t_save_or_read_the_local_credential_3d29dd", 0), (Shown.Site!.Id, Shown.SiteProblem, _left));
+        _session.Published(EngineEventKind.Account); // a sign-in that was still open has ended
+        Assert.Null(Shown.SiteProblem);
+        Assert.False(_session.ChooseSite("unibas"));
         _status = Status.Ok;
         Assert.True(_session.ChooseSite("unibas"));
         Assert.Null(Shown.SiteProblem);

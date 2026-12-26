@@ -120,7 +120,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
 
     public void Open(Action<SettingsPage> draw)
     {
-        (_draw, _shown, _loginFailed, _signOutHeld) = (draw, null, false, false); // a sign-in may have failed before the page was there
+        (_draw, _shown, _loginFailed, _signOutHeld, _siteRefused) = (draw, null, false, false, Status.Ok); // a sign-in may have failed before the page was there
         ForgetPick();
         ForgetDraft();
         _unconfirmed = false;
@@ -165,7 +165,11 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         if (kind == EngineEventKind.RunEnded) _signOutHeld = false;
         if (kind is EngineEventKind.RunEnded or EngineEventKind.PendingChoices && _notTaken == FolderBusy) _notTaken = null;
         if (kind == EngineEventKind.Account) (_signInFailed, _siteRefused) = (false, Status.Ok);
-        if (kind is EngineEventKind.Courses or EngineEventKind.RunEnded) _refreshHeld = false;
+        if (kind is EngineEventKind.Courses or EngineEventKind.RunEnded)
+        {
+            _refreshHeld = false;
+            if (_siteRefused == Status.Busy) _siteRefused = Status.Ok;
+        }
         ReadRoot();
         Refresh();
     }

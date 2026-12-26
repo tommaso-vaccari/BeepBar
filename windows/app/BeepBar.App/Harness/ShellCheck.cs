@@ -1,0 +1,135 @@
+using System.Text.Json.Nodes;
+using BeepBar.Core.Interop;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+
+namespace BeepBar.App;
+
+/// <summary>
+/// Clicks through the real main window and changes the engine under it, like <see cref="PanelCheck"/> does for the
+/// panel. Runs before the capture of the WinShortcuts board with --check-preview and leaves the window as it was.
+/// </summary>
+internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionary<(int Model, long Argument), string> documents)
+{
+    private readonly List<string> _failures = [];
+
+    private string[] Menu() => Menu(view);
+
+    /// <summary>What the view menu offers now; a star is on what is chosen.</summary>
+    internal static string[] Menu(ShellView view)
+    {
+        view.FillViewMenu();
+        return [.. view.VisibleMenu.Items.OfType<MenuFlyoutItem>().Select(item => item.Text + (item is RadioMenuFlyoutItem { IsChecked: true } or ToggleMenuFlyoutItem { IsChecked: true } ? " *" : ""))];
+    }
+
+    internal static async Task ChooseAsync(ShellView view, string text)
+    {
+        view.FillViewMenu();
+        var item = view.VisibleMenu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == text);
+        var clicked = new TaskCompletionSource();
+        item.Click += (_, _) => clicked.SetResult(); // after what the menu does with it
+        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(item);
+        if (peer.GetPattern(PatternInterface.Toggle) is IToggleProvider toggle) toggle.Toggle();
+        else if (peer.GetPattern(PatternInterface.SelectionItem) is ISelectionItemProvider choice) choice.Select();
+        else ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
+        await clicked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    public async Task RunAsync()
+    {
+        var before = new Dictionary<(int Model, long Argument), string>(documents);
+        string home = Title();
+
+        var course = Find("nav.item[3]");
+        await Click("nav.item[3]");
+        Expect(Title() != home && course is NavigationViewItem { IsSelected: true }, "a click on a course opens and marks it");
+        await Click("nav.account.settings");
+        Expect(Navigation().SelectedItem is null, "no row is marked while the settings are open");
+
+        Change(Model.Tray, tray => tray["courses"]![0]!["newCount"] = 42);
+        session.Published(EngineEventKind.News);
+        Expect(ReferenceEquals(course, Find("nav.item[3]")), "a new count leaves the rows alone, or a click on one is lost");
+        Expect(Rows().Any(row => row.InfoBadge is { Value: 42, Visibility: Visibility.Visible }), "the new count is in the row");
+
+        Change(Model.Courses, courses => courses["courses"]!.AsArray().RemoveAt(0));
+        int rows = Rows().Count();
+        session.Published(EngineEventKind.Courses);
+        Expect(Rows().Count() == rows - 1, "a course that is gone has no row");
+
+        documents.Clear();
+        foreach (var (key, json) in before) documents.Add(key, json);
+        session.Published(EngineEventKind.Courses);
+        Expect(Rows().Count() == rows, "a course that is back has its row");
+        var dialog = new ContentDialog { XamlRoot = view.XamlRoot };
+        var opened = new TaskCompletionSource();
+        dialog.Opened += (_, _) => opened.SetResult();
+        var closed = dialog.ShowAsync();
+        await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Expect(view.IsDialogOpen, "a dialog from elsewhere is seen, or the shortcuts on top of it end the app");
+        dialog.Hide();
+        await closed;
+        Expect(!view.IsDialogOpen, "a closed dialog is not in the way");
+
+        await ChooseAsync(view, "Palette e colori…");
+        Expect(Look.Below(view).OfType<SelectorBar>().First().SelectedItem?.Text == "Aspetto", "the palettes open in their tab");
+
+        await Click("nav.item[0]");
+        Expect(Title() == home, "Home opens again");
+        Expect(Menu() is var menu && menu.Contains("Disposizione dei corsi") && !menu.Contains("Materiali"), $"the view menu of Home: {string.Join(", ", Menu())}");
+        while (((TitleBar)view.FindName("Bar")).IsBackButtonEnabled) session.Back();
+        if (_failures.Count > 0) throw new InvalidOperationException("The main window does not do this:\n" + string.Join('\n', _failures));
+    }
+
+    private void Expect(bool holds, string what)
+    {
+        if (!holds) _failures.Add(what);
+    }
+
+    private void Change(int model, Action<JsonNode> change)
+    {
+        var document = JsonNode.Parse(documents[(model, 0)])!;
+        change(document);
+        documents[(model, 0)] = document.ToJsonString();
+    }
+
+    /// <summary>As Narrator does it. XAML delivers the click later, so this waits for the drawing that follows.</summary>
+    private async Task Click(string id)
+    {
+        if (Find(id) is not Control control) { _failures.Add($"there is no {id}"); return; }
+        var drawn = new TaskCompletionSource();
+        void Drawn(ShellContent content) => drawn.TrySetResult();
+        session.Changed += Drawn;
+        try
+        {
+            var peer = FrameworkElementAutomationPeer.CreatePeerForElement(control);
+            if (peer.GetPattern(PatternInterface.Invoke) is IInvokeProvider click) click.Invoke();
+            else ((ISelectionItemProvider)peer.GetPattern(PatternInterface.SelectionItem)).Select();
+            await drawn.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally { session.Changed -= Drawn; }
+    }
+
+    private string Title() => ((TextBlock)view.FindName("PageTitle")).Text;
+    private NavigationView Navigation() => (NavigationView)view.FindName("Navigation");
+    private IEnumerable<NavigationViewItem> Rows() => Navigation().MenuItems.OfType<NavigationViewItem>();
+
+    private DependencyObject? Find(string id)
+    {
+        view.UpdateLayout();
+        return Below(view).FirstOrDefault(element => AutomationProperties.GetAutomationId(element) == id);
+    }
+
+    private static IEnumerable<DependencyObject> Below(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            yield return child;
+            foreach (var inside in Below(child)) yield return inside;
+        }
+    }
+}

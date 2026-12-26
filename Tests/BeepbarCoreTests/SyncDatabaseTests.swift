@@ -33,6 +33,27 @@ struct SyncDatabaseTests {
         #expect(try await database.weekStarts(rootID: rootID) == ["new": "2025-10-06"])
     }
 
+    /// A change of university turns the courses off and leaves the exclusions with the folder.
+    @Test func disablingScopesKeepsExclusionsAndOtherRoots() async throws {
+        let folder = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = try SyncDatabase(url: folder.appendingPathComponent("state.sqlite"))
+        let roots = [UUID(), UUID()]
+        for (index, root) in roots.enumerated() {
+            try await database.registerRoot(id: root, canonicalPath: folder.path + "/root-\(index)")
+            try await database.upsertScope(SyncScope(rootID: root, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
+            try await database.beginExclusion(rootID: root, ExcludedItem(remoteID: "excluded", courseID: 1, moduleID: 10,
+                relativePath: try RelativePath("Course/file.pdf"), baseSHA256: "base", remoteRevision: "v1", placement: nil,
+                userPlacement: nil, localSHA256: "base", isLocallyModified: false, identity: DirectoryIdentity(device: 1, inode: 2),
+                trashLocation: nil, latestRemoteRevision: "v1", remoteUpdatedAt: nil, notifiedRevision: nil, excludedAt: Date(), phase: .trashing))
+            try await database.completeExclusion(rootID: root, remoteID: "excluded", at: nil, trashLocation: nil)
+        }
+        try await database.disableScopes(rootID: roots[0])
+        #expect(try await database.scope(rootID: roots[0], courseID: 1)?.enabled == false)
+        #expect(try await database.scope(rootID: roots[1], courseID: 1)?.enabled == true)
+        #expect(try await database.excludedItems(rootID: roots[0]).map(\.remoteID) == ["excluded"])
+    }
+
     /// Account retirement forgets exclusions for all roots (including a pending Trash), while
     /// retaining registered roots, scopes, unrelated baselines and bytes for later adoption.
     @Test func forgetAllExclusionsRetiresEveryRootOnly() async throws {
@@ -148,7 +169,7 @@ struct SyncDatabaseTests {
         #expect(try await reopened.detachedPaths(rootID: rootID).isEmpty)
     }
 
-    /// Sync rules §3.1: a file's week, once stored, never changes. Both writers of `week_start`
+    /// sync-behavior §5.1: a file's week, once stored, never changes. Both writers of `week_start`
     /// fill it only when it is empty: `recordWeekStarts` (weeks given by a sync) and
     /// `commitLayoutMove` (weeks given by Organize, here with a different week for a file that has
     /// one, and a week for a file that has none). The callers already pass only new weeks, so
@@ -304,6 +325,16 @@ struct SyncDatabaseTests {
         // The raw connection must be committed and closed before `defer` removes the folder.
         #expect(try await lock.next() == nil)
         #expect(try await database.baselines(rootID: rootID) == ["file": baseline])
+    }
+
+    /// The unflushed mode is for test suites only; whatever is not asked for it stays durable.
+    @Test func storesAreDurableUnlessBuiltOtherwise() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "state.sqlite")
+        #expect(try await SyncDatabase(url: url).durabilitySettings().synchronous == 2)
+        #expect(try await SyncDatabase(url: url, durability: .unflushed).durabilitySettings().synchronous == 0)
+        #expect(await CourseListSnapshotStore { root }.durability == .durable)
     }
 
     /// The journal row of a sync step must be on disk before the rename it describes, so every

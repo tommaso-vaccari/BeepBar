@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "playback": {
+    "streamId": 3,
+    "lessonId": "2026:058167:b",
+    "courseId": 101,
+    "title": "Gradient descent",
+    "phase": "opening",
+    "streamUrl": null,
+    "startAt": null,
+    "duration": null,
+    "browserUrl": null,
+    "problem": null,
+    "keepsPlace": false,
+    "audio": "original",
+    "fileIds": []
+  },
+  "link": {
+    "lessonId": "2026:058167:a",
+    "url": null,
+    "problem": null
+  }
+}

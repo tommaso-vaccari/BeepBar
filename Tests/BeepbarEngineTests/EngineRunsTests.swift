@@ -9,11 +9,17 @@ final class TapLog: @unchecked Sendable {
     private var items: [(event: EngineEvent, generation: UInt64, phase: EngineSyncState)] = []
 
     func add(_ event: EngineEvent, _ generation: UInt64, _ snapshot: EngineSnapshot) {
-        lock.withLock { items.append((event, generation, snapshot.sync.phase)) }
+        lock.withLock {
+            items.append((event, generation, snapshot.sync.phase))
+            if let rejection = snapshot.lastRejection { rejected.append(rejection) }
+        }
     }
 
+    private var rejected: [EngineStatus] = []
+
+    /// Every rejection a published snapshot carried, also those a later publish replaced.
+    var rejections: [EngineStatus] { lock.withLock { rejected } }
     var all: [(event: EngineEvent, generation: UInt64, phase: EngineSyncState)] { lock.withLock { items } }
-    func count(_ event: EngineEvent) -> Int { lock.withLock { items.filter { $0.event == event }.count } }
 }
 
 func courseCount(_ id: Int64, folder: String, added: Int = 0, failed: [FailedSyncItem] = []) -> CourseSyncCount {
@@ -35,7 +41,10 @@ struct RunHarness {
     static func make(
         token: String? = RunHarness.token, bothEnabled: Bool = false, confirm: Bool = true, withAccess: Bool = false, seed: Bool = true,
         prepare: ((EngineCoursesTests.Install) async throws -> Void)? = nil,
-        realRunner: ((EngineCoursesTests.Install) -> any SyncRunner)? = nil
+        realRunner: ((EngineCoursesTests.Install) -> any SyncRunner)? = nil,
+        materials: ((EngineCoursesTests.Install) -> any MaterialsStore)? = nil,
+        folders: ((EngineCoursesTests.Install) -> any CourseFolderStore)? = nil,
+        watchesNetwork: Bool = true, dropsListingsAfterRun: Bool = true
     ) async throws -> RunHarness {
         let install = try await EngineCoursesTests.Install.make(token: token, seed: seed)
         if bothEnabled {
@@ -46,8 +55,12 @@ struct RunHarness {
         try await prepare?(install)
         let runner = FakeSyncRunner()
         var platform = install.platform(withAccess: withAccess)
+        platform.watchesNetworkForSchedule = watchesNetwork
+        platform.dropsListingsAfterRun = dropsListingsAfterRun
         let used: any SyncRunner = realRunner?(install) ?? runner
         platform.syncRunner = { _ in used }
+        platform.materials = materials?(install)
+        if let store = folders?(install) { platform.courseFolders = { _ in store } }
         let tap = TapLog()
         let engine = BeepbarEngine(config: EngineConfig(), platform: platform, eventTap: { tap.add($0, $1, $2) })
         let harness = RunHarness(install: install, runner: runner, engine: engine, tap: tap)
@@ -78,8 +91,23 @@ struct RunHarness {
         }
     }
 
+    /// Returns once the actor has refused a command with `status`, also when a later publish (a run's progress)
+    /// already replaced the refusal: `until { $0.lastRejection == … }` would then wait for ever.
+    func untilRefused(_ status: EngineStatus) async {
+        await until { $0.lastRejection == status || tap.rejections.contains(status) }
+    }
+
     var snapshot: EngineSnapshot { engine.snapshot() }
     var phase: EngineSyncState { snapshot.sync.phase }
+
+    /// What was announced so far. A snapshot is visible an instant before its events are recorded:
+    /// the hop to the engine's actor waits for the publish that `until` may have just seen.
+    func events() async -> [(event: EngineEvent, generation: UInt64, phase: EngineSyncState)] {
+        _ = await engine.state.generation
+        return tap.all
+    }
+
+    func eventCount(_ event: EngineEvent) async -> Int { await events().filter { $0.event == event }.count }
 
     /// Submits a command and returns once the actor has published for it.
     @discardableResult
@@ -145,11 +173,11 @@ struct EngineRunsTests {
         let h = try await RunHarness.make()
         defer { h.remove() }
         await h.runToEnd(ends: 1)
-        let queued = h.tap.all
+        let queued = await h.events()
         let ended = try #require(queued.last(where: { $0.event == .runEnded }))
         #expect(h.snapshot.sync.recentRuns.last?.generation == ended.generation)
         #expect(h.snapshot.generation == ended.generation, "the run's end is the last publish")
-        #expect(h.tap.count(.runEnded) == 1)
+        #expect(await h.eventCount(.runEnded) == 1)
         #expect(queued.first(where: { $0.event == .syncStatus })?.phase == .checking, "the start was not announced first")
     }
 
@@ -161,7 +189,7 @@ struct EngineRunsTests {
         await h.runToEnd(ends: 2)
         let runs = h.snapshot.sync.recentRuns
         #expect(runs.count == 2 && runs[0].operationID != runs[1].operationID && runs[0].generation < runs[1].generation)
-        #expect(h.tap.count(.runEnded) == 2)
+        #expect(await h.eventCount(.runEnded) == 2)
     }
 
     @Test func aRunWithNothingNewWritesOnlyTheLastSyncTime() async throws {
@@ -233,6 +261,7 @@ struct EngineRunsTests {
             install.api.answer(RunHarness.token, .failure(WeBeepAPIError.network(.offline)))
         }
         defer { h.remove() }
+        await EngineCoursesTests().askForSavedCourses(h.engine, h.recorder)
         guard case .saved = h.snapshot.courses.freshness else {
             Issue.record("the saved list was not shown: \(h.snapshot.courses.freshness)")
             return
@@ -252,6 +281,17 @@ struct EngineRunsTests {
         await h.runToEnd(ends: 1)
         #expect(h.install.api.fetchCount == 1)
         #expect(h.snapshot.courses.freshness == .current)
+        #expect(h.runner.requests.first?.targets == [SyncTarget(courseID: 1, localFolder: "Analisi I")])
+    }
+
+    /// Only the courses that are both ticked and still in Moodle's list are targets (was
+    /// `automaticSyncOnlyTargetsCoursesStillEnrolled` in the app tests).
+    @Test func aTickedCourseMoodleNoLongerListsIsNotSynced() async throws {
+        let h = try await RunHarness.make(bothEnabled: true, confirm: false, prepare: {
+            $0.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi"), remoteCourse(3, "Chimica")]))
+        })
+        defer { h.remove() }
+        await h.runToEnd(ends: 1)
         #expect(h.runner.requests.first?.targets == [SyncTarget(courseID: 1, localFolder: "Analisi I")])
     }
 
@@ -346,7 +386,7 @@ struct EngineRunsTests {
 
         #expect(h.engine.submit(.cancelSync) == .ok)
         await h.until { $0.sync.recentRuns.count == 1 }
-        #expect(h.tap.all.contains { $0.phase == .cancelling }, "the cancellation was never shown")
+        #expect(await h.events().contains { $0.phase == .cancelling }, "the cancellation was never shown")
         #expect(h.phase == .readyUnchecked && !h.snapshot.sync.isActive && h.snapshot.sync.progress == nil)
         #expect(h.snapshot.sync.recentRuns[0].outcome == .cancelled && h.snapshot.sync.recentRuns[0].summary == nil)
         #expect(h.install.fakes.settings.value(h.summaryKey) == nil && h.install.fakes.settings.value(h.timeKey) == nil, "a cancelled run saved a result")
@@ -390,7 +430,7 @@ struct EngineRunsTests {
         await h.run(.cancelSync)
         let snapshot = h.snapshot
         #expect(snapshot.sync.phase == .loginRequired && snapshot.sync.recentRuns.isEmpty && snapshot.sync.progress == nil)
-        #expect(h.tap.count(.runEnded) == 0, "a superseded run announced its end")
+        #expect(await h.eventCount(.runEnded) == 0, "a superseded run announced its end")
         #expect(h.install.fakes.settings.value(h.summaryKey) == nil)
     }
 
@@ -440,11 +480,12 @@ struct EngineRunsTests {
 
     @Test func aSavedResultIsShownAtLaunchWithItsLaterTime() async throws {
         let saved = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 100), added: 3, updated: 0, unchanged: 7, preservedLocal: 0, conflicts: 0, failures: 0)
-        let h = try await RunHarness.make(confirm: false) { install in
+        let h = try await RunHarness.make { install in
             EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: install.fakes.settings, root: install.rootID)
             EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 200), in: install.fakes.settings, root: install.rootID)
         }
         defer { h.remove() }
+        await h.until { $0.sync.summary != nil }
         #expect(h.phase == .synced(saved.withCompletionTime(atLeast: Date(timeIntervalSince1970: 200))))
         #expect(h.snapshot.sync.summary?.completedAt == Date(timeIntervalSince1970: 200))
     }
@@ -458,8 +499,19 @@ struct EngineRunsTests {
         runner.setPending(.success(PendingChoiceCounts(conflicts: 2, remoteChanges: 1)))
         var platform = install.platform()
         platform.syncRunner = { _ in runner }
+        install.api.answer("A", .success([remoteCourse(1, "Analisi")]))
         let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
         await engine.settleLaunch()
+        // Nothing is read from the folder before its owner is validated (#581).
+        #expect(engine.snapshot().sync.phase != .conflicts(2, saved))
+        _ = engine.submit(.refreshCourses)
+        while true {
+            let current = engine.snapshot()
+            if current.sync.phase == .conflicts(2, saved) || Task.isCancelled { break }
+            await recorder.waitForGeneration(current.generation + 1)
+        }
         #expect(engine.snapshot().sync.phase == .conflicts(2, saved))
     }
 }

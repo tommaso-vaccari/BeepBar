@@ -35,6 +35,9 @@ final class FakeCourseAPI: CourseListAPI, @unchecked Sendable {
         lock.withLock { gates[token] }?.open()
     }
 
+    /// The gate the fetches started so far wait on; a later `answer(hold: true)` gives the next ones another.
+    func gate(_ token: String) -> RunGate? { lock.withLock { gates[token] } }
+
     func validateToken(_ token: String) async throws -> WeBeepSiteInfo {
         let user = lock.withLock { () -> Int? in validations += 1; return users[token] }
         guard let user else { throw WeBeepAPIError.invalidToken }
@@ -59,6 +62,7 @@ final class FakeRootAccess: RootAccess, @unchecked Sendable {
     private var map: [String: AccessibleRoot] = [:]
     private var picked: [String] = []
     private var held: Set<String> = []
+    private var refused: [String: RootRefusal] = [:]
     private var released: Set<String> = []
     private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
     /// Holds `resolve` for `path` until `release(path)`.
@@ -72,6 +76,7 @@ final class FakeRootAccess: RootAccess, @unchecked Sendable {
     }
     var pickedPaths: [String] { lock.withLock { picked } }
     func map(_ path: String, to root: AccessibleRoot) { lock.withLock { map[path] = root } }
+    func refuse(_ path: String, as refusal: RootRefusal) { lock.withLock { refused[path] = refusal } }
     func resolve(pickedPath: String) async throws -> AccessibleRoot {
         lock.withLock { picked.append(pickedPath) }
         if lock.withLock({ held.contains(pickedPath) }) {
@@ -84,6 +89,7 @@ final class FakeRootAccess: RootAccess, @unchecked Sendable {
                 if already { continuation.resume() }
             }
         }
+        if let refusal = lock.withLock({ refused[pickedPath] }) { throw refusal }
         return lock.withLock { map[pickedPath] ?? AccessibleRoot(path: pickedPath) }
     }
 }
@@ -95,8 +101,19 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     private let inner: any CourseScopeStore
     private let lock = NSLock()
     private var holdScopes = false
+    private var recoveryGate: PlainGate?
+    private var recoveryFails = false
+    private var recoveryUnresolved = false
+    private var ownerGate: PlainGate?
+    private var nextScopesGate: PlainGate?
+    private var adopted: (@Sendable () async -> Void)?
     private var holdUpserts = 0
+    private var renameGate: PlainGate?
+    private var disableGate: PlainGate?
+    private var failingDisable = false
     private var failScopes: (any Error)?
+    private var failOwnership = false
+    private var ownerWrite: (@Sendable () async -> Void)?
     private var events: [String] = []
     private var scopesWaiter: CheckedContinuation<Void, Never>?
     private var upsertWaiters: [CheckedContinuation<Void, Never>] = []
@@ -110,12 +127,46 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
         (started, startedContinuation) = AsyncStream.makeStream(of: String.self)
     }
 
+    func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot { try await inner.canonicalRoot(for: root) }
+    func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
+        if lock.withLock({ failOwnership }) { throw Injected() }
+        return try await inner.classifyRoot(root, owner: owner)
+    }
+    /// The database cannot answer who a folder belongs to, for as long as `failing`.
+    func failOwnershipReads(_ failing: Bool) { lock.withLock { failOwnership = failing } }
+    func rootID(rootPath: String) async throws -> UUID? { try await inner.rootID(rootPath: rootPath) }
+    func rootOwner(rootID: UUID) async throws -> SyncRootOwner? {
+        if lock.withLock({ failOwnership }) { throw Injected() }
+        if let gate = lock.withLock({ ownerGate }) {
+            startedContinuation.yield("owner")
+            await gate.wait()
+        }
+        return try await inner.rootOwner(rootID: rootID)
+    }
+    func createOwnedRoot(
+        _ root: AccessibleRoot, owner: SyncRootOwner, requireEmpty: Bool, stillValid: @Sendable () async -> Bool
+    ) async throws -> UUID? {
+        await takeOwnerWriteHook()?()
+        return try await inner.createOwnedRoot(root, owner: owner, requireEmpty: requireEmpty, stillValid: stillValid)
+    }
+    func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess? {
+        await takeOwnerWriteHook()?()
+        return try await inner.bindRoot(id: id, owner: owner, stillValid: stillValid)
+    }
+
     /// "scopes", "upsert:<id>:<enabled>" and "upsert-done:<id>" in call order.
     var log: [String] { lock.withLock { events } }
     func holdScopeReads() { lock.withLock { holdScopes = true } }
-    func failScopeReads(with error: any Error = Injected()) { lock.withLock { failScopes = error } }
+    /// Holds every owner read until the gate opens.
+    func holdOwnerReads(_ gate: PlainGate) { lock.withLock { ownerGate = gate } }
+    /// Holds only the next read until the gate opens.
+    func holdNextScopeRead(_ gate: PlainGate) { lock.withLock { nextScopesGate = gate } }
+    func failScopeReads(with error: (any Error)? = Injected()) { lock.withLock { failScopes = error } }
     /// Holds the next `count` upserts until `releaseUpsert`.
     func holdNextUpserts(_ count: Int) { lock.withLock { holdUpserts = count } }
+
+    /// Holds the next rename, before the store does it, until `gate` opens.
+    func holdNextRename(_ gate: PlainGate) { lock.withLock { renameGate = gate } }
 
     func releaseScopeReads() {
         let waiter = lock.withLock { () -> CheckedContinuation<Void, Never>? in
@@ -134,12 +185,45 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
         waiter?.resume()
     }
 
-    func adoptRoot(_ root: AccessibleRoot) async throws -> UUID { try await inner.adoptRoot(root) }
+    /// Runs once, after the engine decided to record an owner and before the store does.
+    func beforeOwnerWrite(_ hook: @escaping @Sendable () async -> Void) { lock.withLock { ownerWrite = hook } }
+    private func takeOwnerWriteHook() -> (@Sendable () async -> Void)? {
+        lock.withLock {
+            defer { ownerWrite = nil }
+            return ownerWrite
+        }
+    }
+
+    /// Runs once the folder is registered, before the engine hears of it.
+    func afterAdopting(_ hook: @escaping @Sendable () async -> Void) { lock.withLock { adopted = hook } }
+    func adoptRoot(_ root: AccessibleRoot) async throws -> UUID {
+        let id = try await inner.adoptRoot(root)
+        await lock.withLock { adopted }?()
+        return id
+    }
+
+    func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool {
+        lock.withLock { events.append("recover") }
+        startedContinuation.yield("recover")
+        await lock.withLock { recoveryGate }?.wait()
+        if lock.withLock({ recoveryFails }) { throw Injected() }
+        if lock.withLock({ recoveryUnresolved }) { return false }
+        return try await inner.recoverRoot(rootID: rootID, rootPath: rootPath)
+    }
+    /// Holds every recovery until the gate opens.
+    func holdRecovery(_ gate: PlainGate) { lock.withLock { recoveryGate = gate } }
+    func failRecovery(_ failing: Bool) { lock.withLock { recoveryFails = failing } }
+    /// Recovery runs and leaves work it cannot finish: the folder opens blocked.
+    func leaveRecoveryUnresolved() { lock.withLock { recoveryUnresolved = true } }
 
     func scopes(rootID: UUID) async throws -> [SyncScope] {
         let (hold, fail) = lock.withLock { () -> (Bool, (any Error)?) in events.append("scopes"); return (holdScopes, failScopes) }
         startedContinuation.yield("scopes")
         if let fail { throw fail }
+        await lock.withLock { () -> PlainGate? in
+            defer { nextScopesGate = nil }
+            return nextScopesGate
+        }?.wait()
         if hold {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 let already = lock.withLock { () -> Bool in
@@ -151,6 +235,21 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
             }
         }
         return try await inner.scopes(rootID: rootID)
+    }
+
+    /// Holds `disableScopes` until the gate opens; `failingDisable` makes it throw.
+    func holdNextDisable(_ gate: PlainGate) { lock.withLock { disableGate = gate } }
+    func failNextDisable() { lock.withLock { failingDisable = true } }
+    func disableScopes(rootID: UUID) async throws {
+        let (gate, fail) = lock.withLock { () -> (PlainGate?, Bool) in
+            events.append("disable")
+            defer { disableGate = nil; failingDisable = false }
+            return (disableGate, failingDisable)
+        }
+        startedContinuation.yield("disable")
+        await gate?.wait()
+        if fail { throw Injected() }
+        try await inner.disableScopes(rootID: rootID)
     }
 
     func upsertScope(_ scope: SyncScope) async throws {
@@ -175,16 +274,18 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     }
 
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
-        lock.withLock { events.append("rename") }
+        let gate = lock.withLock { () -> PlainGate? in
+            events.append("rename")
+            defer { renameGate = nil }
+            return renameGate
+        }
+        startedContinuation.yield("rename")
+        await gate?.wait()
         try await inner.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
     }
 
     func hasPendingFolderRename(rootID: UUID) async -> Bool { await inner.hasPendingFolderRename(rootID: rootID) }
-
-    func disableAllScopes(rootID: UUID) async throws {
-        lock.withLock { events.append("disableAll") }
-        try await inner.disableAllScopes(rootID: rootID)
-    }
+    func hasPendingRecovery(rootID: UUID) async throws -> Bool { try await inner.hasPendingRecovery(rootID: rootID) }
 }
 
 extension FakePlatform {

@@ -1,0 +1,16 @@
+<!-- WiX is pinned to 5.0.2: the last line under plain MS-RL. From WiX 6 the binaries carry the Open Source
+     Maintenance Fee EULA. Do not bump without a maintainer's yes (#474). -->
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <PropertyGroup>
+    <Platforms>x64;ARM64</Platforms>
+    <OutputName>BeepBar-$(ProductVersion)-windows-$(Platform.ToLowerInvariant())</OutputName>
+    <DefineConstants>ProductVersion=$(ProductVersion);AppDir=$(AppDir);WebView2Setup=$(WebView2Setup)</DefineConstants>
+    <!-- ICE38, ICE64 and ICE91 ask for per-component HKCU key paths and RemoveFolder rows because the files are under the
+         user profile. They guard packages that can also install for all users; this one cannot, and the smoke test checks
+         that uninstall leaves no folder. ICE61 is AllowSameVersionUpgrades. -->
+    <SuppressIces>ICE38;ICE61;ICE64;ICE91</SuppressIces>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+  </ItemGroup>
+</Project>

@@ -8,6 +8,8 @@
   },
   "dataSaver": true,
   "notificationsEnabled": false,
+  "agentAccess": false,
+  "agentDownloadsDir": "D:\\Agent",
   "moodleSite": "polimi",
   "rootPath": "C:\\Users\\student\\BeepBar",
   "onboardingCompleted": true,
@@ -16,5 +18,16 @@
     101,
     102,
     103
-  ]
+  ],
+  "recordings": {
+    "isEnabled": false,
+    "access": "off",
+    "signInProblem": null,
+    "enhancedAudio": null,
+    "email": null,
+    "sessionExpiresAt": null,
+    "canForgetStudyData": false,
+    "studyDeletionFailed": false,
+    "sessionDeletionFailed": false
+  }
 }

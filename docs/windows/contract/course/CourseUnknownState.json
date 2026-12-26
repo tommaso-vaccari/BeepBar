@@ -40,6 +40,7 @@
       "checkboxVisible": true,
       "checkboxEnabled": true,
       "inWatchlist": false,
+      "isAdded": false,
       "fraction": 0.0
     },
     {
@@ -56,6 +57,7 @@
       "checkboxVisible": false,
       "checkboxEnabled": false,
       "inWatchlist": false,
+      "isAdded": false,
       "fraction": 0.0
     }
   ],
@@ -70,7 +72,27 @@
       "modified": "2026-12-18T10:20:00Z",
       "bytes": 120000,
       "state": "new",
-      "updatedOnMoodle": true
+      "updatedOnMoodle": true,
+      "isLocallyModified": false
     }
-  ]
+  ],
+  "materials": {
+    "isLoaded": true,
+    "isLoading": false,
+    "isBusy": false,
+    "problem": null,
+    "undo": null
+  },
+  "recordings": {
+    "isEnabled": false,
+    "access": "off",
+    "hasArchive": false,
+    "isListed": false,
+    "isLoading": false,
+    "problem": null,
+    "updatedAt": null,
+    "canAddLessons": false,
+    "canMarkAll": false,
+    "allDone": false
+  }
 }

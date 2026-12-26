@@ -95,6 +95,70 @@ struct ReadModelContractTests {
         #expect(ReadModelJSON.string("a\"b\\c\n\u{1}é").compact() == "\"a\\\"b\\\\c\\n\\u0001é\"")
     }
 
+    @Test func syncStatusCarriesTheLastEightRunsNewestLast() throws {
+        let ids = (0..<10).map { _ in UUID() }
+        let snapshot = Fx.snapshot { s in
+            s.sync.recentRuns = ids.map {
+                RunEnd(operationID: $0, trigger: .manual, outcome: .cancelled, generation: 7, summary: nil, pendingChoiceCount: nil)
+            }
+        }
+        let json = try #require(ReadModels.build(.syncStatus, arg: 0, snapshot: snapshot)).compact()
+        let document = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let runs = try #require(document["recentRuns"] as? [[String: String]])
+        #expect(runs.map { $0["operationId"] } == ids.suffix(8).map(\.uuidString))
+        #expect(runs.first?["trigger"] == "manual" && runs.first?["outcome"] == "cancelled")
+    }
+
+    @Test func homeCardsCarryEveryLessonInHistogramOrder() throws {
+        func cards(_ snapshot: EngineSnapshot, _ inputs: PresentationInputs) throws -> [[String: Any]] {
+            let json = try #require(ReadModels.build(.home, snapshot: snapshot, inputs: inputs)).compact()
+            let document = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            return try #require(document["cards"] as? [[String: Any]])
+        }
+        var inputs = Fx.homeInputs
+        inputs.lessons.reverse()  // The card sorts them itself.
+        let card = try #require(try cards(Fx.snapshot(), inputs).first { $0["courseId"] as? Int == 101 })
+        let lessons = try #require(card["lessons"] as? [[String: Any]])
+        let histogram = try #require(card["histogram"] as? [[String: Any]])
+        #expect(lessons.map { $0["id"] as? String } == ["l101-1", "l101-2", "l101-3"])
+        #expect(lessons.map { $0["isDone"] as? Bool } == [true, false, false])
+        #expect(lessons.map { $0["fraction"] as? Double } == [0, 0.4, 0])
+        // A done lesson's bar is full whatever its fraction.
+        #expect(histogram.map { $0["watched"] as? Double } == [1, 0.4, 0])
+        #expect(lessons.map { $0["minutes"] as? Int } == [90, 90, 90])
+        #expect(lessons.map { $0["date"] as? String } == [400.0, 300, 100].map { ReadModelJSON.iso8601(Fx.ago($0)) })
+
+        // Archives that could not be read, as the engine fills them: no lessons and no bars.
+        let failed = Fx.recordings { r in
+            for key in r.listings.keys {
+                r.listings[key]?.recordings = nil
+                r.listings[key]?.problem = .unavailable
+            }
+        }
+        let pending = try cards(failed, PresentationInputs(failed)).filter { $0["isPending"] as? Bool == true }
+        #expect(!pending.isEmpty)
+        for card in pending {
+            #expect((card["lessons"] as? [Any])?.isEmpty == true)
+            #expect((card["histogram"] as? [Any])?.isEmpty == true)
+        }
+    }
+
+    @Test func theOrganizeTreesCountEveryFileOnce() throws {
+        func plan(_ preview: CourseLayoutPreview) throws -> [String: Any] {
+            let json = ReadModels.build(.organize, snapshot: Fx.organize { $0.step = .preview; $0.plan = preview; $0.planID = 1 })!.compact()
+            let document = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            return try #require((document["sheet"] as? [String: Any])?["plan"] as? [String: Any])
+        }
+        func rows(_ plan: [String: Any], _ tree: String) throws -> [[String: Any]] { try #require(plan[tree] as? [[String: Any]]) }
+        let some = try plan(Fx.organizePlan())
+        #expect(try rows(some, "before").map { "\($0["name"]!) \($0["count"]!)" } == ["Esercizi 2", "NAML 1", "Settimana 01 1", "Slides 4"])
+        let after = try rows(some, "after")
+        #expect(after.map { "\($0["name"]!) \($0["count"]!) +\($0["more"]!)" } == ["Esercizi 1 +0", "NAML 1 +0", "Settimana 01 5 +2", "Settimana 10 1 +0"])
+        #expect(try #require(after[2]["files"] as? [[String: Any]]).allSatisfy { $0["isMoved"] as? Bool == true }, "a file that stays came before a moved one")
+        let none = try plan(Fx.organizePlan(moves: [], unmoved: ["a.pdf"]))
+        #expect(none["summary"] as? String == "Nessuno dei 1 file cambia cartella. I file restano tutti sincronizzati.")
+    }
+
     @Test func unknownCourseHasNoDocument() {
         #expect(ReadModels.build(.course, arg: 999, snapshot: Fx.snapshot()) == nil)
     }
@@ -142,14 +206,6 @@ struct ReadModelContractTests {
         #expect(tray(.synced(Fx.summary()), active: true).contains("\"pause\":null"))
         let raw = Fx.snapshot(phase: .partial(Fx.summary())) { $0.sync.schedule.pause = .dataSaver(.hotspot) }
         #expect(!ReadModels.build(.syncStatus, snapshot: raw)!.compact().contains("\"pause\":null"))
-    }
-
-    @Test func aHueOutsideTheTenIsIgnored() {
-        var inputs = PresentationInputs()
-        inputs.chosenHues[102] = 10
-        #expect(ReadModels.hueIndex(102, Fx.snapshot(), inputs) == 1)
-        inputs.chosenHues[102] = -1
-        #expect(ReadModels.hueIndex(102, Fx.snapshot(), inputs) == 1)
     }
 
     @Test func datesOutsideYears1To9999AreClamped() {
@@ -231,15 +287,13 @@ struct ReadModelContractTests {
             return items.count
         }
         var inputs = Fx.homeInputs
-        inputs.materials = [:]
+        inputs.newFiles = [:]
         inputs.recentFiles = [101: (0..<8).map { Fx.material("r\($0)", "a/f\($0).pdf", ageHours: Double($0)) }]
-        let none = ReadModels.build(.home, snapshot: Fx.snapshot(), inputs: inputs)!
+        let none = ReadModels.build(.home, snapshot: Fx.snapshot { $0.materials.files = [:] }, inputs: inputs)!
         #expect(rows(none, "fileRows") == 6 && rows(none, "otherFileRows") == 0)
-        inputs.pendingChoices = Fx.choices
-        #expect(rows(ReadModels.build(.home, snapshot: Fx.snapshot(), inputs: inputs)!, "fileRows") == 5)
+        #expect(rows(ReadModels.build(.home, snapshot: Fx.snapshot { $0.materials.files = [:]; $0.choices.items = Fx.choices }, inputs: inputs)!, "fileRows") == 5)
         // With one new file, the list tops up to 5 with recent files that are not new.
-        inputs.pendingChoices = []
-        inputs.materials = [101: [Fx.material("r0", "a/f0.pdf", .new, ageHours: 1)]]
+        inputs.newFiles = [101: NewFiles(count: 1, first: [Fx.material("r0", "a/f0.pdf", .new, ageHours: 1)])]
         let some = ReadModels.build(.home, snapshot: Fx.snapshot(), inputs: inputs)!
         #expect(rows(some, "fileRows") == 1 && rows(some, "otherFileRows") == 4)
         #expect(!some.compact().contains("\"otherFileRows\":[{\"courseId\":101,\"file\":{\"id\":\"r0\""))
@@ -264,6 +318,14 @@ struct ReadModelContractTests {
         #expect(progress(.cancelling).contains("\"progress\":null"))
     }
 
+    /// The engine's tour is the one of Windows.
+    @Test func tourDoesNotSpeakOfTheMac() {
+        for language in [AppLanguage.italian, .english] {
+            let json = ReadModels.build(.tour, snapshot: Fx.snapshot(language: language))!.compact()
+            for word in ["Mac", "⌘", "Quick Look", "Trash", "Finder", "menu bar", "barra dei menu"] { #expect(!json.contains(word), "\(word)") }
+        }
+    }
+
     @Test func tourCarriesSemanticTargetsAndNoGeometry() {
         let json = ReadModels.build(.tour, snapshot: Fx.snapshot())!.compact()
         #expect(json.contains("\"phases\":[{\"target\":\"tray.icon\"") && json.contains("\"target\":\"sidebar.courses\""))
@@ -272,13 +334,11 @@ struct ReadModelContractTests {
         #expect(Set(targets).count == targets.count && targets.allSatisfy { !$0.isEmpty })
     }
 
-    @Test func aChosenHueWinsOverTheAutomaticOne() {
-        let s = Fx.snapshot()
-        var inputs = PresentationInputs()
-        #expect(ReadModels.hueIndex(102, s, inputs) == 1)
-        inputs.chosenHues[102] = 7
-        #expect(ReadModels.hueIndex(102, s, inputs) == 7)
-        #expect(ReadModels.build(.courses, snapshot: s, inputs: inputs)!.compact().contains("\"hueIndex\":7"))
+    @Test func everyModelCarriesTheCourseHueOfTheSnapshot() {
+        let s = Fx.snapshot { $0.courses.courses[1].hueIndex = 7 }
+        for model in [ReadModelID.courses, .home, .tray] {
+            #expect(ReadModels.build(model, snapshot: s, inputs: Fx.homeInputs)!.compact().contains("\"hueIndex\":7"), "\(model)")
+        }
     }
 
     @Test func shellStateResolvesLikeTheMac() {

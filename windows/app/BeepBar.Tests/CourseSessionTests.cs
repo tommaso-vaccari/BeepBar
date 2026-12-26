@@ -1,0 +1,546 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
+using BeepBar.App;
+using BeepBar.Core.Interop;
+
+namespace BeepBar.Tests;
+
+/// <summary>The page of a course: what each part says, with the Mac's words, and where a click goes.</summary>
+public sealed class CourseSessionTests : IDisposable
+{
+    private readonly Dictionary<(int Model, long Argument), string> _documents = Documents();
+    private readonly List<CoursePage?> _drawn = [];
+    private readonly List<ShellPage> _went = [];
+    private readonly List<(string Path, bool Open)> _files = [];
+    private readonly Engine _engine;
+    private int _reads;
+    private bool _running;
+    private int _listing = Status.Ok;
+    private int _answer = Status.Ok;
+    /// <summary>What the engine was asked to do with the lessons.</summary>
+    private readonly List<string> _asked = [];
+
+    public CourseSessionTests() => _engine = Engine.Create(new FixtureNative(_documents)
+    {
+        Folders = (name, arguments) =>
+        {
+            if (!name.StartsWith("Recordings", StringComparison.Ordinal)) return _listing;
+            _asked.Add($"{name} {string.Join(' ', arguments)}".TrimEnd());
+            return _answer;
+        },
+    }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+    public void Dispose() => _engine.Dispose();
+
+    private static Dictionary<(int, long), string> Documents()
+    {
+        using var json = typeof(CourseSessionTests).Assembly.GetManifestResourceStream("BeepBar.Harness.Fixtures.json")!;
+        return new ParityFixtures(json).Documents("WinCourse");
+    }
+
+    private CourseSession Session(string language = "it", long course = 101, bool running = true)
+    {
+        _running = running;
+        var texts = XDocument.Load(Path.Combine(AppContext.BaseDirectory, $"Resources.{language}.resw")).Root!.Elements("data")
+            .ToDictionary(data => (string)data.Attribute("name")!, data => data.Element("value")!.Value);
+        var builder = new CourseBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()), @"C:\Users\studente");
+        var session = new CourseSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)));
+        session.Open(course, _drawn.Add);
+        return session;
+    }
+
+    private CoursePage Shown => _drawn[^1]!;
+    private IEnumerable<string> Lines => Shown.Files.Select(row => $"{new string(' ', row.Depth)}{row.Name}|{row.Badge}|{row.Time}|{row.Size}");
+
+    private void Change(int model, Action<JsonObject> change)
+    {
+        var key = (model, model == Model.Course ? 101L : 0L);
+        var document = JsonNode.Parse(_documents[key])!.AsObject();
+        change(document);
+        _documents[key] = document.ToJsonString();
+    }
+
+    [Fact]
+    public void The_cover_is_the_boards()
+    {
+        Session();
+        var cover = Shown.Cover;
+        Assert.Equal(("Numerical Analysis for Machine Learning", "Un po' indietro", "Riprendi la lezione 15", "Seguita in aula: segna «Graph neural networks» come fatta"),
+            (cover.Title, cover.StatusText, cover.Play, cover.Mark));
+        Assert.Equal(["10 da guardare · ~15 h", "14 di 24 fatte", @"Documenti\Polimi\NAML"], cover.Meta);
+    }
+
+    [Fact]
+    public void Lessons_to_do_go_by_week_from_the_oldest()
+    {
+        Session();
+        Assert.Equal("24 lezioni · 14 fatte", Shown.LessonsNote);
+        Assert.Equal(
+        [
+            "Settimana del 26 ott||1 da fare", "15 · Gradient descent and momentum|gio 29 ott|36 min rimasti",
+            "Settimana del 2 nov||2 da fare", "16 · Adam and adaptive methods|mar 3 nov|1 h 37", "17 · Stochastic gradient descent|gio 5 nov|1 h 38",
+        ], Shown.Lessons.Take(5).Select(row => $"{row.Title}|{row.Detail}|{row.Amount}"));
+        Assert.Equal("Nuova · mar 1 dic", Shown.Lessons[^1].Detail);
+        Assert.Equal(10, Shown.Lessons.Count(row => row.Id is not null));
+    }
+
+    [Fact]
+    public void All_the_lessons_go_from_the_newest()
+    {
+        var session = Session();
+        session.Show(LessonFilter.All);
+        Assert.Equal(24, Shown.Lessons.Count(row => row.Id is not null));
+        Assert.Equal("24 · Graph neural networks", Shown.Lessons[1].Title);
+        Assert.Equal(("fatte", true), (Shown.Lessons.Last(row => row.Id is null).Amount, Shown.Lessons[^1].IsDone));
+    }
+
+    [Fact]
+    public void A_lesson_whose_state_is_not_known_is_neither_done_nor_counted()
+    {
+        Change(Model.Course, course =>
+        {
+            foreach (var lesson in course["lessons"]!.AsArray()) lesson!["checkboxVisible"] = false;
+            (course["counts"]!["countsKnown"], course["counts"]!["done"], course["counts"]!["toWatch"], course["counts"]!["hoursLeft"], course["counts"]!["status"]) = (false, null, null, null, null);
+        });
+        Session();
+        Assert.Equal(("24 lezioni", null), (Shown.LessonsNote, Shown.Cover.StatusText));
+        Assert.Equal([@"Documenti\Polimi\NAML"], Shown.Cover.Meta);
+        Assert.Equal(24, Shown.Lessons.Count(row => row.Id is not null));
+        Assert.All(Shown.Lessons, row => Assert.True(row is { IsDone: false } && row.Amount is not "fatte"));
+    }
+
+    [Theory]
+    [InlineData("ready", true, true, false, null, "Ancora nessuna registrazione")]
+    [InlineData("ready", false, false, false, null, "Numerical Analysis for Machine Learning")] // no code in the name of the course: no archive to ask
+    [InlineData("ready", true, false, false, "Rete assente", "Elenco non disponibile")]
+    [InlineData("needsSignIn", true, false, false, null, "Accedi con Polimi per vedere le lezioni")]
+    [InlineData("signingIn", true, false, false, null, "Accedi con Polimi per vedere le lezioni")]
+    [InlineData("ready", true, false, true, null, null)]
+    [InlineData("ready", true, false, false, null, null)] // about to be read
+    public void Without_lessons_the_pane_says_why(string access, bool archive, bool listed, bool loading, string? problem, string? title)
+    {
+        Change(Model.Course, course => course["lessons"] = new JsonArray());
+        Recordings(r => (r["access"], r["hasArchive"], r["isListed"], r["isLoading"], r["problem"]) = (access, archive, listed, loading, problem));
+        Session();
+        Assert.Equal((title, title is null, access == "needsSignIn"), (Shown.LessonsEmpty?.Title, Shown.LessonsLoading, Shown.NeedsSignIn));
+    }
+
+    [Fact]
+    public void With_the_recordings_off_there_is_no_pane_for_them()
+    {
+        Change(Model.Course, course => course["lessons"] = new JsonArray());
+        Recordings(r => (r["isEnabled"], r["access"]) = (false, "off"));
+        Session();
+        Assert.False(Shown.ShowsLessons);
+    }
+
+    [Theory]
+    [InlineData("needsSignIn", "Accedi con Polimi per riprodurre e aggiornare le lezioni.", "Accedi con Polimi per riprodurre")]
+    [InlineData("signingIn", "Accedi con Polimi per riprodurre e aggiornare le lezioni.", null)]
+    [InlineData("ready", null, "Riprendi la lezione 15")]
+    public void Lessons_of_before_the_sign_in_stay_with_a_notice(string access, string? notice, string? play)
+    {
+        Recordings(r => r["access"] = access);
+        Session();
+        Assert.Equal((notice, play, access == "ready"), (Shown.LessonsNotice, Shown.Cover.Play, Lesson("l101-15").CanPlay));
+    }
+
+    [Fact]
+    public void Playing_opens_the_page_of_the_lesson()
+    {
+        var session = Session();
+        session.Play(Lesson("l101-15"));
+        session.PlayNext();
+        Assert.Equal([ShellPage.Lesson("l101-15", 101), ShellPage.Lesson("l101-15", 101)], _went);
+
+        Recordings(r => r["access"] = "needsSignIn");
+        session.Published(EngineEventKind.Recordings);
+        _asked.Clear();
+        session.Play(Lesson("l101-15"));
+        session.PlayNext();
+        Assert.Equal((2, "RecordingsSignIn"), (_went.Count, Assert.Single(_asked)));
+    }
+
+    [Fact]
+    public void A_lesson_ticked_here_stays_where_it_is_until_the_page_closes()
+    {
+        var session = Session();
+        _asked.Clear();
+        session.Tick(Lesson("l101-15"));
+        Assert.Equal("RecordingsSetDone l101-15 True False", Assert.Single(_asked));
+        Save("l101-15", true);
+        session.Published(EngineEventKind.Recordings);
+        Assert.True(Lesson("l101-15").IsDone);
+
+        session.Tick(Lesson("l101-15"));
+        Assert.Equal("RecordingsSetDone l101-15 False False", _asked[^1]);
+        session.Close();
+        session.Open(101, _drawn.Add);
+        Assert.DoesNotContain(Shown.Lessons, row => row.Id == "l101-15");
+    }
+
+    [Fact]
+    public void A_tick_that_cannot_be_saved_says_so()
+    {
+        var session = Session();
+        _answer = Status.State;
+        session.Tick(Lesson("l101-15"));
+        Assert.Equal("Impossibile salvare lo stato della lezione. Riprova.", Shown.LessonsProblem);
+        _answer = Status.Ok;
+        session.Tick(Lesson("l101-15"));
+        Assert.Null(Shown.LessonsProblem);
+
+        Change(Model.Course, course => course["lessons"]!.AsArray().First(lesson => (string)lesson!["id"]! == "l101-15")!["checkboxEnabled"] = false);
+        session.Published(EngineEventKind.Recordings);
+        _asked.Clear();
+        session.Tick(Lesson("l101-15"));
+        Assert.Empty(_asked);
+    }
+
+    [Fact]
+    public void Several_lessons_are_marked_and_listed_together()
+    {
+        var session = Session();
+        session.Show(LessonFilter.All);
+        var three = Shown.Lessons.Where(row => row.Id is "l101-15" or "l101-16" or "l101-14").ToArray();
+        Assert.Equal([false, false, true], three.OrderByDescending(row => row.Id != "l101-14").Select(row => row.IsDone));
+        _asked.Clear();
+        session.MarkDone(three);
+        Assert.Equal(["RecordingsSetDone l101-15 True False", "RecordingsSetDone l101-16 True False"], _asked.Order());
+
+        _asked.Clear();
+        bool listed = three.Single(row => row.Id == "l101-15").InWatchlist;
+        session.AddToWatchlist(three);
+        Assert.Equal(three.Count(row => !row.InWatchlist), _asked.Count);
+        session.Watch(Lesson("l101-15"));
+        Assert.Equal($"RecordingsSetWatchlisted l101-15 101 {!listed}", _asked[^1]);
+    }
+
+    [Fact]
+    public void Attended_in_class_marks_the_latest_lesson()
+    {
+        var session = Session();
+        _asked.Clear();
+        session.Attend();
+        Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
+    }
+
+    [Fact]
+    public void Opening_the_page_reads_the_lessons_and_leaving_it_makes_the_new_ones_seen()
+    {
+        var session = Session();
+        Assert.Equal("RecordingsRefresh 101 False", Assert.Single(_asked));
+        session.Published(EngineEventKind.Recordings);
+        Assert.Single(_asked);
+        session.Close();
+        Assert.Equal("RecordingsMarkSeen 101", _asked[^1]);
+
+        Change(Model.Course, course => { foreach (var lesson in course["lessons"]!.AsArray()) lesson!["isNew"] = false; });
+        _asked.Clear();
+        session.Open(101, _drawn.Add);
+        session.Close();
+        Assert.Equal("RecordingsRefresh 101 False", Assert.Single(_asked));
+    }
+
+    [Fact]
+    public void The_order_by_date_is_the_users()
+    {
+        var session = Session();
+        string first = Shown.Lessons.First(row => row.Id is not null).Id!;
+        session.SortLessons(oldestFirst: false);
+        Assert.NotEqual(first, Shown.Lessons.First(row => row.Id is not null).Id);
+        session.Show(LessonFilter.All);
+        Assert.Equal((false, "l101-24"), (Shown.OldestFirst, Shown.Lessons.First(row => row.Id is not null).Id));
+        session.SortLessons(oldestFirst: true);
+        Assert.Equal((true, "l101-1"), (Shown.OldestFirst, Shown.Lessons.First(row => row.Id is not null).Id));
+    }
+
+    private CourseLessonRow Lesson(string id) => Shown.Lessons.First(row => row.Id == id);
+    private void Recordings(Action<JsonObject> change) => Change(Model.Course, course => change(course["recordings"]!.AsObject()));
+    private void Save(string id, bool done) => Change(Model.Course, course => course["lessons"]!.AsArray().First(lesson => (string)lesson!["id"]! == id)!["isDone"] = done);
+
+    [Fact]
+    public void Done_lessons_are_not_no_lessons()
+    {
+        Change(Model.Course, course => { foreach (var lesson in course["lessons"]!.AsArray()) lesson!["isDone"] = true; });
+        Session();
+        Assert.Equal("Nessuna lezione da fare", Shown.LessonsEmpty?.Title);
+    }
+
+    [Fact]
+    public void The_files_are_the_boards()
+    {
+        Session();
+        Assert.Equal(("14 file", "14 file · sincronizzati alle 10:42 · 2 esclusi", "2 esclusi"), (Shown.FilesNote, Shown.Footer, Shown.ExcludedLink));
+        Assert.Equal(
+        [
+            "Slide||6 file|", " Lecture 05 - Principal component analysis.pdf||6 ott|1,8 MB", " Lecture 15 - Gradient descent.pdf|Modificato da te|29 ott|3,1 MB",
+            " Lecture 16 - Adam.pdf||3 nov|2,2 MB", " Lecture 22 - Convolutional networks.pdf||24 nov|4,0 MB", " Lecture 23 - Training in practice.pdf||26 nov|2,7 MB",
+            " Lecture 24 - Graph neural networks.pdf|Nuovo|oggi 09:58|3,3 MB", "Esercitazioni||2 file|", " Lab 06 - Gradient descent.ipynb||30 ott|420 KB",
+            " Lab 07 - Autodiff.ipynb|Nuovo|ieri 18:20|380 KB",
+        ], Lines.Take(10));
+        Assert.False(Shown.Files.Single(row => row.Name == "Esami").IsOpen);
+    }
+
+    [Fact]
+    public void A_filter_shows_what_it_finds_in_every_folder()
+    {
+        Change(Model.Course, course => course["files"]!.AsArray().First(file => (string)file!["id"]! == "exam")!["state"] = "new");
+        var session = Session();
+        session.Show(FileFilter.New);
+        Assert.Equal(["Slide", "Lecture 24 - Graph neural networks.pdf", "Esercitazioni", "Lab 07 - Autodiff.ipynb", "Problem set", "Problem set 9.pdf", "Esami", "Exam 2025-06-16.pdf"], Shown.Files.Select(row => row.Name));
+        session.Show(FileFilter.Mine);
+        Assert.Equal(["Modificato da te", "Tuo"], Shown.Files.Where(row => row.Id is not null).Select(row => row.Badge));
+    }
+
+    [Fact]
+    public void Folders_open_and_close_at_any_depth()
+    {
+        Change(Model.Course, course =>
+        {
+            foreach (var file in course["files"]!.AsArray()) file!["path"] = "A/" + (string)file["path"]!;
+        });
+        var session = Session();
+        Assert.Equal([0, 1, 2], Shown.Files.Take(3).Select(row => row.Depth));
+        session.Fold(Shown.Files[1]);
+        Assert.Equal(("A/Slide", false, "Esercitazioni"), (Shown.Files[1].Path, Shown.Files[1].IsOpen, Shown.Files[2].Name));
+        session.Fold(Shown.Files[0]);
+        Assert.Single(Shown.Files);
+        session.Fold(Shown.Files[0]);
+        Assert.Equal("Esercitazioni", Shown.Files[2].Name);
+    }
+
+    [Fact]
+    public void Files_sort_inside_their_folder_and_the_same_column_turns_the_order_round()
+    {
+        Change(Model.Course, course =>
+        {
+            var files = course["files"]!.AsArray();
+            (files[0]!["path"], files[0]!["name"], files[2]!["path"], files[2]!["name"]) = ("Slide/Lab 10.pdf", "Lab 10.pdf", "Slide/lab 2.pdf", "lab 2.pdf");
+        });
+        var session = Session();
+        Assert.Equal(["Slide", "lab 2.pdf", "Lab 10.pdf"], Shown.Files.Take(3).Select(row => row.Name));
+        session.Sort(FileSort.Size);
+        Assert.Equal("1,8 MB", Shown.Files[1].Size);
+        session.Sort(FileSort.Size);
+        Assert.Equal(("4,0 MB", true), (Shown.Files[1].Size, Shown.Choices.Descending));
+        session.Sort(FileSort.Date);
+        Assert.Equal(("6 ott", false), (Shown.Files[1].Time, Shown.Choices.Descending));
+    }
+
+    [Fact]
+    public void A_folder_is_loading_only_while_the_engine_reads_it_and_an_empty_one_says_so()
+    {
+        Change(Model.Course, course => (course["files"], course["materials"]!["isLoaded"], course["materials"]!["isLoading"]) = (new JsonArray(), false, true));
+        Session();
+        Assert.Equal((true, "", null), (Shown.FilesLoading, Shown.Footer, Shown.FilesEmpty));
+        // The engine does not read it: a page that waits would wait for ever.
+        _listing = Status.State;
+        Change(Model.Course, course => course["materials"]!["isLoading"] = false);
+        var session = Session();
+        Assert.Equal((false, "L’elenco dei file non è ancora disponibile qui.", true, "", ""), (Shown.FilesLoading, Shown.FilesEmpty, Shown.OffersFolder, Shown.FilesNote, Shown.Footer));
+        session.OpenFolder();
+        Assert.Equal([(@"C:\Users\studente\Documenti\Polimi\NAML", false)], _files);
+        Change(Model.Course, course => course["materials"]!["isLoaded"] = true);
+        Session();
+        Assert.Equal((false, "Nessun materiale in questo corso.", false), (Shown.FilesLoading, Shown.FilesEmpty, Shown.OffersFolder));
+    }
+
+    [Fact]
+    public void Excluded_files_are_listed_on_request_and_do_not_open()
+    {
+        var session = Session();
+        Assert.Empty(Shown.Excluded);
+        session.ToggleExcluded();
+        Assert.Equal(["Lecture 01 - Introduction.pdf", "Problem set 7.pdf"], Shown.Excluded.Select(file => file.Name));
+        session.OpenFile(Shown.Excluded[0]);
+        Assert.Empty(_files);
+    }
+
+    [Fact]
+    public void The_settings_show_them_whatever_was_chosen_before()
+    {
+        var session = Session();
+        session.Show(FileFilter.New);
+        session.ShowExcluded(session.Id);
+        session.ShowExcluded(session.Id);
+        Assert.Equal((2, FileFilter.All), (Shown.Excluded.Count, Shown.Choices.Files));
+    }
+
+    [Fact]
+    public void They_can_be_asked_for_before_the_page_opens()
+    {
+        var session = Session();
+        long id = session.Id;
+        void Open() => session.Open(id, page => { });
+        session.Close();
+        session.ShowExcluded(id);
+        Open();
+        Assert.Equal(2, session.Shown!.Excluded.Count);
+        session.Close();
+        Open();
+        Assert.Empty(session.Shown!.Excluded); // asked for once
+        session.Close();
+        session.ShowExcluded(id + 1);
+        Open();
+        session.Close();
+        Assert.False(session.Shown?.Choices.Excluded ?? false);
+    }
+
+    [Fact]
+    public void An_excluded_file_has_no_date_or_size_and_says_where_the_edits_went()
+    {
+        Change(Model.Course, course =>
+        {
+            var file = course["files"]!.AsArray().First(file => (string)file!["id"]! == "excluded7")!;
+            (file["isLocallyModified"], file["updatedOnMoodle"]) = (true, true);
+        });
+        Session().ToggleExcluded();
+        Assert.All(Shown.Excluded, file => Assert.Equal(("", ""), (file.Time, file.Size)));
+        Assert.Equal(("Modifiche tue nel Cestino", "Aggiornato su WeBeep"), (Shown.Excluded[1].Badge, Shown.Excluded[1].Note));
+    }
+
+    [Fact]
+    public void A_file_whose_time_is_not_known_has_a_dash()
+    {
+        Change(Model.Course, course => course["files"]!.AsArray().First(file => (string)file!["id"]! == "l5")!["modified"] = "0001-01-01T00:00:00Z");
+        Session();
+        Assert.Equal("—", Shown.Files.Single(row => row.Id == "l5").Time);
+    }
+
+    [Theory]
+    [InlineData("Slide/Thumbs.db")]
+    [InlineData("Slide/DESKTOP.INI")]
+    [InlineData("Slide/._Lecture.pdf")]
+    [InlineData("__MACOSX/Lecture.pdf")]
+    public void What_the_system_leaves_in_a_folder_is_not_a_file_of_the_course(string path)
+    {
+        Change(Model.Course, course => course["files"]!.AsArray().First(file => (string)file!["id"]! == "l5")!["path"] = path);
+        Session();
+        Assert.Equal("13 file", Shown.FilesNote);
+        Assert.DoesNotContain(Shown.Files, row => row.Id == "l5" || row.Name == "__MACOSX");
+    }
+
+    [Fact]
+    public void Signing_in_is_offered_also_while_the_app_says_something_else()
+    {
+        Change(Model.Course, course => course["lessons"] = new JsonArray());
+        Recordings(r => (r["access"], r["isListed"]) = ("needsSignIn", false));
+        Change(Model.Tray, tray => tray["shellState"] = "syncing");
+        Session();
+        Assert.Equal((true, "Accedi con Polimi per vedere le lezioni"), (Shown.NeedsSignIn, Shown.LessonsEmpty?.Title));
+    }
+
+    [Theory]
+    [InlineData("2026-12-01T17:20:00Z", "sincronizzati ieri 18:20")]
+    [InlineData("2026-12-02T09:42:00Z", "sincronizzati alle 10:42")]
+    public void The_footer_says_when_the_files_were_synced(string at, string expected)
+    {
+        Change(Model.Tray, tray => tray["lastSyncAt"] = at);
+        Session();
+        Assert.Equal($"14 file · {expected} · 2 esclusi", Shown.Footer);
+    }
+
+    [Fact]
+    public void A_week_starts_on_monday_here_and_not_in_Greenwich()
+    {
+        Change(Model.Course, course => course["lessons"]!.AsArray().First(lesson => (string)lesson!["id"]! == "l101-15")!["date"] = "2026-11-01T23:30:00Z");
+        Session();
+        Assert.Equal(("Settimana del 2 nov", "3 da fare"), (Shown.Lessons[0].Title, Shown.Lessons[0].Amount));
+    }
+
+    [Theory]
+    [InlineData("it", "Laboratorio", "gio 29 ott · Laboratorio")]
+    [InlineData("en", "Laboratorio", "Thu 29 Oct · Lab")]
+    [InlineData("en", "Esercitazione", "Thu 29 Oct · Exercise")]
+    [InlineData("en", "Lecture", "Thu 29 Oct")]
+    [InlineData("en", "Seminar", "Thu 29 Oct · Seminar")]
+    public void The_kind_of_a_lesson_is_in_the_language_of_the_app(string language, string kind, string expected)
+    {
+        Change(Model.Course, course => course["lessons"]!.AsArray().First(lesson => (string)lesson!["id"]! == "l101-15")!["kind"] = kind);
+        Session(language);
+        Assert.Equal(expected, Shown.Lessons[1].Detail);
+    }
+
+    [Fact]
+    public void A_page_opened_before_the_engine_fills_when_it_starts()
+    {
+        var session = Session(running: false);
+        Assert.Null(Assert.Single(_drawn));
+        _running = true;
+        session.EngineStarted();
+        Assert.Equal("Numerical Analysis for Machine Learning", Shown.Cover.Title);
+    }
+
+    [Fact]
+    public void A_file_opens_only_from_the_folder_of_the_course_and_only_when_it_cannot_run()
+    {
+        Change(Model.Course, course =>
+        {
+            var files = course["files"]!.AsArray();
+            (files[1]!["path"], files[2]!["path"]) = ("Slide/../../../segreto.pdf", "Slide/setup.exe");
+        });
+        var session = Session();
+        foreach (string id in new[] { "l5", "l15", "l16" }) session.OpenFile(Shown.Files.Single(row => row.Id == id));
+        Assert.Equal([(@"C:\Users\studente\Documenti\Polimi\NAML\Slide\Lecture 05 - Principal component analysis.pdf", true), (@"C:\Users\studente\Documenti\Polimi\NAML\Slide\setup.exe", false)], _files);
+    }
+
+    [Fact]
+    public void Another_course_starts_with_its_own_filters_and_an_event_keeps_them()
+    {
+        var session = Session();
+        session.Show(LessonFilter.All);
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal(LessonFilter.All, Shown.Choices.Lessons);
+        session.Open(102, _drawn.Add);
+        Assert.Equal((LessonFilter.ToDo, "Advanced Methods for Scientific Computing"), (Shown.Choices.Lessons, Shown.Cover.Title));
+    }
+
+    [Fact]
+    public void An_unknown_course_has_no_page()
+    {
+        Session(course: 999);
+        Assert.Null(Assert.Single(_drawn));
+    }
+
+    [Fact]
+    public void The_progress_of_a_sync_reads_the_tray_alone_and_a_closed_page_nothing()
+    {
+        var session = Session();
+        (_reads, int drawn) = (0, _drawn.Count);
+        session.Published(EngineEventKind.SyncStatus);
+        session.Published(EngineEventKind.Notification);
+        Assert.Equal((1, drawn), (_reads, _drawn.Count));
+        session.Close();
+        _reads = 0;
+        foreach (int kind in Enumerable.Range(1, 9)) session.Published(kind);
+        session.EngineStarted();
+        Assert.Equal((0, drawn), (_reads, _drawn.Count));
+    }
+
+    [Fact]
+    public void In_English_too()
+    {
+        Session("en");
+        Assert.Equal(("Resume lesson 15", "24 lessons · 14 done", "Week of 26 Oct"), (Shown.Cover.Play, Shown.LessonsNote, Shown.Lessons[0].Title));
+        Assert.Equal("1.8 MB", Shown.Files[1].Size);
+    }
+
+    [Fact]
+    public void Only_a_lesson_that_came_with_a_link_can_be_deleted()
+    {
+        var session = Session();
+        Change(Model.Course, course => course["lessons"]![23]!["isAdded"] = true);
+        session.Published(EngineEventKind.Recordings);
+        var added = Assert.Single(Shown.Lessons, lesson => lesson.IsAdded);
+        _asked.Clear();
+        session.Delete(Shown.Lessons.First(lesson => lesson is { Id: not null, IsAdded: false }));
+        Assert.Empty(_asked);
+        session.Delete(added);
+        Assert.Equal($"RecordingsDeleteLesson {added.Id}", Assert.Single(_asked));
+        Assert.Null(Shown.LessonsProblem);
+        _answer = Status.State;
+        session.Delete(added);
+        Assert.Equal("Non è stato possibile salvare la lezione. Riprova.", Shown.LessonsProblem);
+    }
+}

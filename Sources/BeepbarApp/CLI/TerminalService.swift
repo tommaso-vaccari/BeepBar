@@ -1,0 +1,269 @@
+import BeepbarCore
+import BeepbarEngine
+import Foundation
+
+struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
+
+/// What the Terminal commands read of the app, and the one command they send.
+@MainActor protocol TerminalHost: AnyObject {
+    var accountState: AccountState { get }
+    var hasStoredCredential: Bool { get }
+    var courses: [RemoteCourseSummary] { get }
+    var courseListFreshness: CourseListFreshness { get }
+    var courseFolders: [Int64: String] { get }
+    var enabledCourseIDs: Set<Int64> { get }
+    var lastRunCourses: [RemoteCourseSummary] { get }
+    var rootURL: URL? { get }
+    var rootID: UUID? { get }
+    var selectedSite: MoodleSite { get }
+    var syncState: AppSyncState { get }
+    var dataSaverPause: DataSaverPause? { get }
+    var activeOperationID: UUID? { get }
+    var progressStore: SyncProgressStore { get }
+    var automaticSyncEnabled: Bool { get }
+    var lastSyncSummary: SyncCompletionSummary? { get }
+    var conflicts: [ConflictRecord] { get }
+    var remoteChanges: [RemoteChange] { get }
+    var recoveryBlocked: Bool { get }
+    var isLoadingCourses: Bool { get }
+    var menuQuitDrained: Bool { get }
+    var database: SyncDatabase? { get }
+    var lastRunEndGeneration: UInt64 { get }
+    var engineHost: EngineHost { get }
+    var recordingsIfCreated: RecordingsController? { get }
+    var recordings: RecordingsController { get }
+    func folder(for course: RemoteCourseSummary) -> String
+    func waitForBootstrap() async
+    func readSavedCourseList(site: MoodleSite, rootID: UUID) async -> SavedCourseListRead?
+    func startTerminalSync()
+}
+
+/// Answers the Terminal commands of the running app. It keeps the runs of this app session, which
+/// belong to one account and folder.
+@MainActor final class TerminalService {
+    unowned let host: any TerminalHost
+    private var terminalRuns: [TerminalRun] = []
+    private var terminalIdentityGeneration = 0
+
+    init(host: any TerminalHost) {
+        self.host = host
+    }
+
+    /// The account or the folder changed: its runs and any answer under way go.
+    func forgetRuns() {
+        terminalIdentityGeneration += 1
+        terminalRuns.removeAll()
+    }
+
+    func record(_ run: TerminalRun) {
+        terminalRuns.append(run)
+        if terminalRuns.count > 32 { terminalRuns.removeFirst() }
+    }
+
+    /// The app is the only process allowed to observe or start an operation. Bootstrap and all
+    /// admission checks run before the manual entry point claims the operation on the main actor.
+    func response(_ arguments: [String]) async -> TerminalResponse {
+        let owner = host
+        defer { withExtendedLifetime(owner) {} }
+        guard let command = TerminalCommand(arguments) else {
+            // What the commands above refuse may be an agent command; they keep what they accept.
+            if AgentCLI.isAgentOnly(arguments) { return await agentResponse(arguments) }
+            return TerminalOutput.success(["error": ["code": "invalid_arguments", "message": tr("Usa uno dei comandi documentati.", "Use one of the documented commands.")],
+                                           "commands": TerminalCommand.syntax], exitCode: 2)
+        }
+        if command.name == "capabilities" {
+            return TerminalOutput.success([
+                "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
+                "commands": TerminalCommand.syntax, "defaultLimit": 50, "maximumLimit": 200
+            ])
+        }
+        await host.waitForBootstrap()
+        if command.name == "status" { return TerminalOutput.success(terminalStatus()) }
+        if command.name == "doctor" {
+            var fields = terminalStatus()
+            if let blocker = terminalSyncBlocker() {
+                fields["ready"] = false
+                fields["blocker"] = blocker.code
+                fields["nextAction"] = blocker.message
+            } else {
+                fields["ready"] = true
+            }
+            return TerminalOutput.success(fields)
+        }
+        if command.name == "sync" { return await terminalSync(wait: command.wait) }
+        guard host.accountState == .connected, host.hasStoredCredential else {
+            return TerminalOutput.error("sign_in_required", tr("Collega il tuo account in BeepBar per leggere i dati.", "Connect your account in BeepBar to read its data."))
+        }
+        if command.name == "runs" {
+            let runs = terminalRuns.reversed().filter { command.id == nil || $0.id.uuidString == command.id }
+            if command.id != nil, runs.isEmpty {
+                return TerminalOutput.error("run_not_found", tr("Questa sincronizzazione non è nella cronologia disponibile per questo account e questa cartella.", "This run is outside the retained history for this account and folder."))
+            }
+            return TerminalOutput.page(runs.map(\.fields), command: command, fields: ["retention": "app_session"])
+        }
+        if command.name == "changes" {
+            guard let anchor = terminalRuns.firstIndex(where: { $0.id.uuidString == command.id }) else {
+                return TerminalOutput.error("run_not_found", tr("Questa sincronizzazione non è nella cronologia disponibile per questo account e questa cartella.", "This run is outside the retained history for this account and folder."))
+            }
+            let range = command.includeRun ? anchor..<(anchor + 1) : (anchor + 1)..<terminalRuns.count
+            return TerminalRun.changes(Array(terminalRuns[range]), command: command)
+        }
+        let generation = terminalIdentityGeneration
+        let response = await terminalCatalog(command)
+        guard generation == terminalIdentityGeneration, host.accountState == .connected, host.hasStoredCredential else {
+            return TerminalOutput.error("identity_changed", tr("L’account o la cartella dei materiali è cambiata. Riprova.", "The account or materials folder changed. Retry the query."))
+        }
+        return response
+    }
+
+    /// The engine parses, gates ("Allow agents") and answers these itself (#601).
+    private func agentResponse(_ arguments: [String]) async -> TerminalResponse {
+        // A quit under way has already stopped the engine, which would answer as if agents were off.
+        guard !host.menuQuitDrained else {
+            return TerminalOutput.error("shutting_down", tr("Attendi la chiusura di BeepBar e riprova.", "Wait for BeepBar to quit and retry."))
+        }
+        await host.waitForBootstrap()
+        host.engineHost.agentPlayer = agentPlayer
+        guard let cli = await host.engineHost.agentCLI() else {
+            return TerminalOutput.error("database_unavailable", tr("Riapri BeepBar per riprovare a preparare lo stato locale.", "Reopen BeepBar to retry preparing local storage."))
+        }
+        let response = await cli.execute(arguments)
+        return TerminalResponse(exitCode: response.exitCode, json: response.json)
+    }
+
+    /// The engine plays; creating the controller is what draws its playback, then the window comes forward.
+    private var agentPlayer: AgentCLIPlayer {
+        host.engineHost.engine.agentPlayer { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // The controller must know of the lecture the engine just started.
+                await self.host.engineHost.settle()
+                self.host.engineHost.applyCurrent()
+                self.host.recordings.showAgentPlayback()
+            }
+        }
+    }
+
+    private func terminalSync(wait: Bool) async -> TerminalResponse {
+        if let blocker = terminalSyncBlocker() {
+            if blocker.code == "already_running", let activeOperationID = host.activeOperationID {
+                return TerminalOutput.success(["outcome": "already_running", "runId": activeOperationID.uuidString], exitCode: 1)
+            }
+            return TerminalOutput.error(blocker.code, blocker.message)
+        }
+        let floor = host.lastRunEndGeneration
+        host.startTerminalSync()
+        await host.engineHost.settle()
+        let sync = host.engineHost.engine.snapshot().sync
+        guard let operationID = sync.activeOperationID
+                ?? sync.recentRuns.last(where: { $0.generation > floor && $0.trigger == .manual })?.operationID else {
+            return TerminalOutput.error("unavailable", tr("BeepBar non ha potuto avviare la sincronizzazione.", "BeepBar could not start a sync."))
+        }
+        if !wait { return TerminalOutput.success(["outcome": "started", "runId": operationID.uuidString]) }
+        let generation = terminalIdentityGeneration
+        await host.engineHost.finishRun(operationID)
+        let run = (generation == terminalIdentityGeneration ? terminalRuns.first { $0.id == operationID } : nil)
+            ?? TerminalRun(id: operationID, end: .superseded, summary: nil)
+        return TerminalOutput.success(run.fields, exitCode: run.exitCode)
+    }
+
+    private func terminalSyncBlocker() -> (code: String, message: String)? {
+        guard !host.menuQuitDrained else { return ("shutting_down", tr("Attendi la chiusura di BeepBar e riprova.", "Wait for BeepBar to quit and retry.")) }
+        guard host.accountState != .expired else { return ("sign_in_expired", tr("Accedi di nuovo in BeepBar.", "Sign in again in BeepBar.")) }
+        guard host.accountState == .connected, host.hasStoredCredential else { return ("sign_in_required", tr("Collega il tuo account in BeepBar.", "Connect your account in BeepBar.")) }
+        guard !host.recoveryBlocked else { return ("recovery_required", tr("Apri BeepBar per riprovare il recupero locale.", "Open BeepBar to retry local recovery.")) }
+        guard host.rootURL != nil, host.rootID != nil else { return ("folder_required", tr("Scegli una cartella dei materiali in BeepBar.", "Choose a materials folder in BeepBar.")) }
+        guard host.database != nil else { return ("database_unavailable", tr("Riapri BeepBar per riprovare a preparare lo stato locale.", "Reopen BeepBar to retry preparing local storage.")) }
+        guard host.activeOperationID == nil else { return ("already_running", tr("Attendi il termine della sincronizzazione in corso.", "Wait for the active sync.")) }
+        guard !host.isLoadingCourses else { return ("courses_loading", tr("Attendi che BeepBar finisca di caricare i corsi.", "Wait for BeepBar to finish loading courses.")) }
+        guard !host.enabledCourseIDs.isEmpty,
+              host.courseListFreshness != .current || host.courses.contains(where: { host.enabledCourseIDs.contains($0.id) }) else {
+            return ("no_selected_courses", tr("Attiva un corso in BeepBar.", "Enable a course in BeepBar."))
+        }
+        return nil
+    }
+
+    private func terminalStatus() -> [String: Any] {
+        let state: String
+        switch host.syncState {
+        case .starting: state = "starting"
+        case .loginRequired: state = "signed_out"
+        case .needsFolder: state = "folder_required"
+        case .readyUnchecked: state = "idle"
+        case .checking: state = "checking"
+        case .syncing: state = "syncing"
+        case .cancelling: state = "cancelling"
+        case .synced: state = "idle"
+        case .conflicts: state = "conflicts"
+        case .partial: state = "partial"
+        case .failed: state = "failed"
+        case .recoveryBlocked: state = "recovery_required"
+        }
+        var fields: [String: Any] = ["state": host.dataSaverPause == nil ? state : "paused", "message": host.syncState.detail,
+                                      "account": host.accountState == .connected ? "connected" : host.accountState == .expired ? "expired" : "signed_out",
+                                      "folderConfigured": host.rootURL != nil, "automaticSyncEnabled": host.automaticSyncEnabled]
+        if let pause = host.dataSaverPause { fields["pauseReason"] = TerminalRun.pauseReason(pause) }
+        if let activeOperationID = host.activeOperationID {
+            fields["activeRunId"] = activeOperationID.uuidString
+            if state != "syncing", state != "cancelling" { fields["state"] = "checking" }
+        }
+        if host.syncState == .syncing || host.syncState == .cancelling {
+            let progress = host.progressStore.progress
+            fields["progress"] = ["completed": progress.completed, "total": progress.total,
+                                  "installed": progress.installed, "conflicts": progress.conflicts, "failures": progress.failures]
+        }
+        if case .failed(let failure) = host.syncState {
+            fields["failureReason"] = switch failure {
+            case .authenticationExpired: "sign_in_expired"
+            case .connectivity: "offline"
+            case .serviceUnavailable: "service_unavailable"
+            case .incompatibleResponse: "incompatible_response"
+            case .credentialUnavailable: "credential_unavailable"
+            case .partialSync: "partial_sync"
+            case .local: "local_failure"
+            }
+        }
+        if host.accountState == .connected {
+            if let run = terminalRuns.last { fields["lastRun"] = run.fields }
+            else if let summary = host.lastSyncSummary {
+                fields["lastRun"] = ["finishedAt": TerminalOutput.date(summary.completedAt),
+                                     "outcome": summary.failures > 0 || summary.conflicts > 0 ? "completed_with_issues" : "completed",
+                                     "counts": TerminalRun.counts(summary)] as [String: Any]
+            }
+            fields["pendingChoiceCount"] = host.conflicts.count + host.remoteChanges.count
+        }
+        return fields
+    }
+
+    func terminalPendingChoices() async throws -> (conflicts: [ConflictRecord], changes: [RemoteChange]) {
+        guard host.accountState == .connected, host.hasStoredCredential, !host.recoveryBlocked else { throw SyncDatabaseError.open }
+        let generation = terminalIdentityGeneration
+        guard let database = host.database, let rootID = host.rootID else { throw SyncDatabaseError.open }
+        let result = try await PendingChoiceRecords.read(database, rootID: rootID)
+        guard generation == terminalIdentityGeneration, host.accountState == .connected,
+              host.hasStoredCredential, !host.recoveryBlocked else { throw SyncDatabaseError.open }
+        return result
+    }
+
+    func terminalCourseSnapshot() async -> (courses: [RemoteCourseSummary], freshness: CourseListFreshness, folders: [Int64: String]) {
+        let unavailable: ([RemoteCourseSummary], CourseListFreshness, [Int64: String]) = ([], .unknown, [:])
+        guard host.accountState == .connected, host.hasStoredCredential else { return unavailable }
+        if host.courseListFreshness != .unknown { return (host.courses, host.courseListFreshness, host.courseFolders) }
+        if !host.lastRunCourses.isEmpty { return (host.lastRunCourses, .current, host.courseFolders) }
+        guard let rootID = host.rootID, let database = host.database else { return unavailable }
+        let generation = terminalIdentityGeneration
+        let site = host.selectedSite
+        guard let read = await host.readSavedCourseList(site: site, rootID: rootID) else { return unavailable }
+        let snapshot = read.snapshot
+        let scopes = try? await database.scopes(rootID: rootID)
+        guard terminalIdentityGeneration == generation, host.selectedSite == site, host.rootID == rootID,
+              host.accountState == .connected, host.hasStoredCredential else { return unavailable }
+        if host.courseListFreshness != .unknown { return (host.courses, host.courseListFreshness, host.courseFolders) }
+        if !host.lastRunCourses.isEmpty { return (host.lastRunCourses, .current, host.courseFolders) }
+        guard let snapshot, let scopes else { return unavailable }
+        let savedFolders = Dictionary(scopes.filter { !$0.localFolder.isEmpty }.map { ($0.courseID, $0.localFolder) },
+                                      uniquingKeysWith: { first, _ in first })
+        let folders = CourseFolders.defaultFolders(for: snapshot.summaries, saved: savedFolders).merging(savedFolders) { _, saved in saved }
+        return (snapshot.summaries, .saved(snapshot.savedAt), folders)
+    }
+}

@@ -77,6 +77,17 @@ package struct FileStoreCounters: Sendable, Equatable, Codable {
 }
 
 #if !os(Windows)
+extension FileStore {
+    /// Which directory `path` names, however it is spelled (case, trailing separators, aliases).
+    /// Symlinks are followed: validate a new folder with `FileStore(root:)` first. `nil` when it
+    /// cannot be examined.
+    public static func directoryIdentity(atPath path: String) -> DirectoryIdentity? {
+        var metadata = stat()
+        guard stat(path, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFDIR else { return nil }
+        return DirectoryIdentity(device: Int64(metadata.st_dev), inode: UInt64(metadata.st_ino))
+    }
+}
+
 public actor FileStore {
     private let rootFD: Int32
     private let rootURL: URL
@@ -127,7 +138,7 @@ public actor FileStore {
 
     /// `trash` moves a file to the Trash; tests replace it so they never touch the user's Trash.
     /// Without it, the system Trash is used and the place it put the file is known (Undo of
-    /// «Sposta nel Cestino», sync rules §2.3); a replaced one leaves that place unknown.
+    /// «Sposta nel Cestino», sync-behavior §2.2); a replaced one leaves that place unknown.
     public init(root: URL, trash: (@Sendable (URL) throws -> Void)? = nil) throws {
         try self.init(root: root, beforeMove: nil, trash: trash)
     }
@@ -369,7 +380,7 @@ public actor FileStore {
               Int64(current.st_dev) == expected.device, UInt64(current.st_ino) == expected.inode else { throw FileStoreError.localChanged }
         if renameatx_np(sourceParent, sourceName, destinationParent, destinationName, UInt32(RENAME_EXCL)) != 0 {
             guard errno == EEXIST else { throw fileStoreError() }
-            // Only the letter case changes (`slide.pdf` → `Slide.pdf`, sync rules §1.1): on a
+            // Only the letter case changes (`slide.pdf` → `Slide.pdf`, sync-behavior §2.1): on a
             // case-insensitive volume the destination name already resolves to this very file,
             // so the exclusive rename refuses it. Renaming over it then replaces nothing: it is
             // the file being renamed, checked by identity right here. Any other file at the
@@ -430,7 +441,7 @@ public actor FileStore {
     /// meanwhile leaves that path in place. This final read cannot be cancelled once Trash acts.
     /// Answers where the Trash put the file, `nil` when that is unknown. With `restorable`, the
     /// user's own path goes to the Trash (after the same checks, as `trashWithoutHardLink`), so
-    /// Finder's «Put Back» returns the file to its place (sync rules §2.2): pinning it with a
+    /// Finder's «Put Back» returns the file to its place (sync-behavior §2.2): pinning it with a
     /// hard link would trash the link from a temporary folder instead.
     @discardableResult
     public func trashRegularFile(_ path: RelativePath, expected: FileSnapshot, restorable: Bool = false) throws -> URL? {
@@ -501,7 +512,7 @@ public actor FileStore {
     }
 
     /// Puts a file this store moved to the Trash back at `destination` (Undo of «Sposta nel
-    /// Cestino», sync rules §2.3), creating missing parent folders. Only the item still at
+    /// Cestino», sync-behavior §2.2), creating missing parent folders. Only the item still at
     /// `location` with `identity` moves, with an exclusive rename: something else there, or
     /// nothing, throws `localChanged`; a file at `destination` throws `destinationExists`; a
     /// Trash on another volume (a rename cannot cross it) throws `unsupported`. Nothing changes
@@ -660,7 +671,7 @@ public actor FileStore {
     /// (one resolution per parent directory, no symbolic link followed). Absent paths are left out.
     ///
     /// A sync reads this instead of `existingRegularFiles` for tracked files, so recognizing a
-    /// file the user renames later (sync rules §1.2) costs no extra system call.
+    /// file the user renames later (sync-behavior §2.1) costs no extra system call.
     public func regularFileIdentities(_ paths: [RelativePath]) throws -> [RelativePath: DirectoryIdentity] {
         var identities: [RelativePath: DirectoryIdentity] = [:]
         var namesByParent: [[String]: [(path: RelativePath, name: String)]] = [:]
@@ -698,7 +709,7 @@ public actor FileStore {
     }
 
     /// Every regular file under `folder`, with its identity and size, for recognizing tracked
-    /// files the user renamed or moved in Finder (sync rules §1.2). Reads no contents.
+    /// files the user renamed or moved in Finder (sync-behavior §2.1). Reads no contents.
     ///
     /// Directories are opened from the pinned root with `O_NOFOLLOW` and entries are looked at
     /// with `AT_SYMLINK_NOFOLLOW`, so a symbolic link is never followed out of the folder. The
@@ -706,7 +717,9 @@ public actor FileStore {
     /// than failing the whole walk: a file in it is simply not recognized, and recognition only
     /// ever avoids a download. At most `limit` files are returned; past it the walk stops, so a
     /// course folder holding someone's whole photo library cannot make a sync unbounded.
-    public func regularFiles(under folder: RelativePath, limit: Int = 50_000) throws -> [LocalFileEntry] {
+    ///
+    /// With `recursive` false only the files directly in `folder`: no subfolder is opened.
+    public func regularFiles(under folder: RelativePath, recursive: Bool = true, limit: Int = 50_000) throws -> [LocalFileEntry] {
         try requireMovablePath(folder)
         func hiddenFlag(_ metadata: stat) -> Bool {
             #if canImport(Darwin)
@@ -731,7 +744,7 @@ public actor FileStore {
                 guard fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
                 switch metadata.st_mode & S_IFMT {
                 case S_IFDIR:
-                    if components.count < 64 { pending.append((components + [name], directoryHidden || name.hasPrefix(".") || hiddenFlag(metadata))) }
+                    if recursive, components.count < 64 { pending.append((components + [name], directoryHidden || name.hasPrefix(".") || hiddenFlag(metadata))) }
                 case S_IFREG:
                     guard let path = try? RelativePath((components + [name]).joined(separator: "/")) else { continue }
                     found.append(LocalFileEntry(
@@ -1326,7 +1339,7 @@ extension FileStore {
 #if canImport(Darwin)
         var resulting: NSURL?
         do { try FileManager.default.trashItem(at: $0, resultingItemURL: &resulting) }
-        // A volume without Trash: the item is left where it is (sync rules §2.1).
+        // A volume without Trash: the item is left where it is (sync-behavior §2.2).
         catch CocoaError.featureUnsupported { throw FileStoreError.unsupported }
         return resulting as URL?
 #else

@@ -29,6 +29,14 @@ struct FileCredentialStoreTests {
         }
     }
 
+    /// The first launch: not even the data folder's parent is there (on Windows ERROR_PATH_NOT_FOUND,
+    /// not ERROR_FILE_NOT_FOUND). That is absent, never "unreadable".
+    @Test func aMissingParentFolderIsSignedOut() throws {
+        let store = FileCredentialStore(directory: makeDirectory().appendingPathComponent("Beepbar", isDirectory: true))
+        #expect(try store.load() == nil)
+        try store.delete()
+    }
+
     @Test func saveThenLoadRoundTrips() throws {
         try with { _, store in
             try store.save("a-token")
@@ -96,6 +104,15 @@ struct FileCredentialStoreTests {
         }
     }
 
+    /// A path that cannot be examined is not a missing token: signed out would clear the saved results.
+    @Test func aPathThatCannotBeExaminedIsNotSignedOut() throws {
+        try with { directory, _ in
+            let store = FileCredentialStore(directory: directory, examine: { _ in throw CocoaError(.fileReadNoPermission) })
+            #expect(throws: CredentialStoreError.write) { try store.load() }
+            #expect(throws: (any Error).self) { try store.delete() }
+        }
+    }
+
     @Test func emptyFileContentsAreCorrupt() throws {
         try with { directory, store in
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -146,13 +163,14 @@ struct FileCredentialStoreTests {
     @Test func tokenAndExistingTokenAreExcludedFromBackups() throws {
         try with { directory, store in
             try store.save("synthetic-token")
-            var url = directory.appendingPathComponent("credential.token")
-            #expect(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = false
-            try url.setResourceValues(values)
+            let url = directory.appendingPathComponent("credential.token")
+            // The attribute on disk, cleared with the system call: resource values can be stale, and a removal
+            // made through them can reach the disk late and undo what the store sets (macOS 27, under load).
+            let attribute = "com.apple.metadata:com_apple_backup_excludeItem"
+            #expect(getxattr(url.path, attribute, nil, 0, 0, 0) >= 0)
+            #expect(removexattr(url.path, attribute, 0) == 0)
             #expect(try store.load() == "synthetic-token")
-            #expect(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+            #expect(getxattr(url.path, attribute, nil, 0, 0, 0) >= 0)
         }
     }
     #endif

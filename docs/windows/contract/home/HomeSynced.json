@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "cards": [
+    {
+      "courseId": 101,
+      "shortName": "NAML",
+      "name": "Numerical Analysis for Machine Learning",
+      "hueIndex": 0,
+      "total": 0,
+      "toWatch": 0,
+      "hoursLeft": 0,
+      "newLessons": 0,
+      "newFiles": 1,
+      "status": "caughtUp",
+      "nextLessonId": null,
+      "markTargetLessonId": null,
+      "hasLessons": false,
+      "lastFileName": "lezione-1.pdf",
+      "lessonsState": "loaded",
+      "isPending": false,
+      "needsPlaySignIn": false,
+      "playAction": null,
+      "histogram": [],
+      "lessons": []
+    },
+    {
+      "courseId": 102,
+      "shortName": "AMSC",
+      "name": "Advanced Methods for Scientific Computing",
+      "hueIndex": 1,
+      "total": 0,
+      "toWatch": 0,
+      "hoursLeft": 0,
+      "newLessons": 0,
+      "newFiles": 1,
+      "status": "caughtUp",
+      "nextLessonId": null,
+      "markTargetLessonId": null,
+      "hasLessons": false,
+      "lastFileName": "notes.pdf",
+      "lessonsState": "loaded",
+      "isPending": false,
+      "needsPlaySignIn": false,
+      "playAction": null,
+      "histogram": [],
+      "lessons": []
+    },
+    {
+      "courseId": 103,
+      "shortName": "PC",
+      "name": "Parallel Computing",
+      "hueIndex": 2,
+      "total": 0,
+      "toWatch": 0,
+      "hoursLeft": 0,
+      "newLessons": 0,
+      "newFiles": 0,
+      "status": "caughtUp",
+      "nextLessonId": null,
+      "markTargetLessonId": null,
+      "hasLessons": false,
+      "lastFileName": null,
+      "lessonsState": "loaded",
+      "isPending": false,
+      "needsPlaySignIn": false,
+      "playAction": null,
+      "histogram": [],
+      "lessons": []
+    }
+  ],
+  "toWatchTotal": 0,
+  "hoursTotal": 0,
+  "lessonRows": [],
+  "moreLessons": 0,
+  "fileRows": [
+    {
+      "courseId": 101,
+      "file": {
+        "id": "f1",
+        "path": "Slide/lezione-1.pdf",
+        "name": "lezione-1.pdf",
+        "folder": "Slide",
+        "extension": "pdf",
+        "iconKey": "pdf",
+        "modified": "2026-12-18T11:20:00Z",
+        "bytes": 120000,
+        "state": "new",
+        "updatedOnMoodle": true,
+        "isLocallyModified": false
+      }
+    },
+    {
+      "courseId": 102,
+      "file": {
+        "id": "f8",
+        "path": "notes.pdf",
+        "name": "notes.pdf",
+        "folder": "",
+        "extension": "pdf",
+        "iconKey": "pdf",
+        "modified": "2026-12-18T11:20:00Z",
+        "bytes": 0,
+        "state": "new",
+        "updatedOnMoodle": false,
+        "isLocallyModified": false
+      }
+    }
+  ],
+  "otherFileRows": [
+    {
+      "courseId": 103,
+      "file": {
+        "id": "f5",
+        "path": "Lab/main.cpp",
+        "name": "main.cpp",
+        "folder": "Lab",
+        "extension": "cpp",
+        "iconKey": "doc",
+        "modified": "2026-12-17T07:20:00Z",
+        "bytes": 120000,
+        "state": "personal",
+        "updatedOnMoodle": false,
+        "isLocallyModified": false
+      }
+    },
+    {
+      "courseId": 101,
+      "file": {
+        "id": "f3",
+        "path": "Esercizi/es1.zip",
+        "name": "es1.zip",
+        "folder": "Esercizi",
+        "extension": "zip",
+        "iconKey": "zip",
+        "modified": "2026-12-17T07:20:00Z",
+        "bytes": 120000,
+        "state": "synced",
+        "updatedOnMoodle": false,
+        "isLocallyModified": false
+      }
+    },
+    {
+      "courseId": 101,
+      "file": {
+        "id": "f2",
+        "path": "Slide/lezione-2.pdf",
+        "name": "lezione-2.pdf",
+        "folder": "Slide",
+        "extension": "pdf",
+        "iconKey": "pdf",
+        "modified": "2026-12-17T07:20:00Z",
+        "bytes": 120000,
+        "state": "synced",
+        "updatedOnMoodle": false,
+        "isLocallyModified": false
+      }
+    }
+  ],
+  "newFilesTotal": 2,
+  "toResolve": 0,
+  "completedLessonIds": []
+}

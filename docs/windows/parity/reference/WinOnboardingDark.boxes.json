@@ -1,0 +1,12 @@
+{"board":"WinOnboardingDark","width":1440,"height":900,"elements":[
+{"name":"window","selector":".obw","x":380,"y":150,"w":680,"h":600},
+{"name":"desktop.taskbar","selector":".taskbar","x":0,"y":852,"w":1440,"h":48},
+{"name":"onboarding","selector":".obw","x":380,"y":150,"w":680,"h":600},
+{"name":"onboarding.titlebar","selector":".obw .obt","x":380,"y":150,"w":680,"h":40},
+{"name":"onboarding.body","selector":".obw .obb","x":380,"y":190,"w":680,"h":495},
+{"name":"onboarding.title","selector":".obw .obb h1","x":554.5,"y":304,"w":331,"h":42},
+{"name":"onboarding.choice[0]","selector":".obw .choice","x":444,"y":418,"w":552,"h":70.5},
+{"name":"onboarding.choice[1]","selector":".obw .choice","x":444,"y":496.5,"w":552,"h":70.5},
+{"name":"onboarding.footer","selector":".obw .obf","x":380,"y":685,"w":680,"h":65},
+{"name":"onboarding.button[0]","selector":".obw .obf .btn","x":951,"y":702,"w":85,"h":32}
+]}

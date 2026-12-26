@@ -179,7 +179,7 @@ public struct SyncProgress: Sendable, Equatable {
     public let perCourse: [CourseSyncCount]
     public let transfer: SyncTransferProgress?
     /// Excluded files Moodle updated since the last notification about them: one notification
-    /// each (sync rules §2.2, decision D6). Nothing was downloaded for them.
+    /// each (sync-behavior §2.2). Nothing was downloaded for them.
     public let excludedUpdates: [ExcludedUpdate]
 
     public var installed: Int { added + updated }

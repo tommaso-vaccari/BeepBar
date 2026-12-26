@@ -127,7 +127,7 @@ struct OracleScenario: Decodable {
         let to: String
     }
 
-    /// «Organizza» a course's layout (sync rules §3.2).
+    /// «Organizza» a course's layout (sync-behavior §5.1).
     struct OrganizeLayout: Decodable {
         let course: Int64
         let layout: String
@@ -162,11 +162,11 @@ struct OracleScenario: Decodable {
         let fileAction: FileAction?
         /// ⌘Z of the last `fileAction`.
         let undo: Bool?
-        /// «Sposta nel Cestino» of this path (sync rules §2.1).
+        /// «Sposta nel Cestino» of this path (sync-behavior §2.2).
         let trash: String?
         /// ⌘Z of the last `trash`.
         let undoTrash: Bool?
-        /// «Scarica di nuovo» of the file excluded from this path (§2.4).
+        /// «Scarica di nuovo» of the file excluded from this path (sync-behavior §2.2).
         let downloadAgain: String?
         let organizeLayout: OrganizeLayout?
     }
@@ -502,7 +502,7 @@ private final class OracleRun: @unchecked Sendable {
                 "waiting": .int(preview.waitingForAChoice.count), "keptEdited": .int(preview.keptEdited.count), "datesDoNotSeparateWeeks": .bool(preview.datesDoNotSeparateWeeks)]
     }
 
-    /// A week folder's name ends in the app's language (§3.1), which differs between machines:
+    /// A week folder's name ends in the app's language (sync-behavior §5.1), which differs between machines:
     /// the oracle keeps only its date.
     private static func neutral(_ path: String) -> String {
         path.split(separator: "/", omittingEmptySubsequences: false).map { component -> String in

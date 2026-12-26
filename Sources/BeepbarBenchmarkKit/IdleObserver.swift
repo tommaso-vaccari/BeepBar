@@ -30,7 +30,7 @@ package struct IdleObservation: Sendable, Codable {
     package var wakeupsPerSecond: Double { durationSeconds > 0 ? Double(total.interruptWakeups) / durationSeconds : 0 }
 
     /// The lines `beepbar-bench idle` prints, against the idle budget in AGENTS.md. Network bytes
-    /// aren't in `proc_pid_rusage`; `scripts/measure-idle.sh` adds them from `nettop`.
+    /// aren't in `proc_pid_rusage`; `scripts/perf/measure-idle.sh` adds them from `nettop`.
     package func summary() -> String {
         [
             String(format: "pid %d · %.0f s%@", pid, durationSeconds, completed ? "" : " · process exited early"),

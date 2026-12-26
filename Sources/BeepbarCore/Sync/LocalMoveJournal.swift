@@ -1,7 +1,7 @@
 import Foundation
 
 /// A tracked file found at another place in its course folder, after the user renamed or moved
-/// it in Finder or Explorer (sync rules §1.2). Committing it writes nothing on disk.
+/// it in Finder or Explorer (sync-behavior §2.1). Committing it writes nothing on disk.
 public struct DetectedLocalMove: Sendable, Equatable {
     public let remoteID: String
     public let from: RelativePath
@@ -34,7 +34,7 @@ public struct ModuleFolderChange: Sendable, Equatable {
     }
 }
 
-/// A rename or move made from BeepBar, journaled before the file is renamed (§1.4).
+/// A rename or move made from BeepBar, journaled before the file is renamed.
 ///
 /// The journal records the file's identity rather than its contents: a rename never changes
 /// contents, and the file may well be edited ("Modifiche tue"), so only identity tells it apart.
@@ -64,7 +64,7 @@ public struct PendingLocalMove: Sendable, Equatable {
     }
 }
 
-/// Settles renames and moves made from BeepBar that a crash interrupted (§1.5), from what is on
+/// Settles renames and moves made from BeepBar that a crash interrupted (sync-behavior §2.1), from what is on
 /// disk, writing no file:
 /// - the file (same identity) is still at `from`: the rename did not happen, the row goes;
 /// - it is at `to`: the baseline goes there, edited or not;

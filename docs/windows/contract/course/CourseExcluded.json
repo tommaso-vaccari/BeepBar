@@ -40,6 +40,7 @@
       "checkboxVisible": true,
       "checkboxEnabled": true,
       "inWatchlist": false,
+      "isAdded": false,
       "fraction": 0.0
     },
     {
@@ -56,6 +57,7 @@
       "checkboxVisible": true,
       "checkboxEnabled": true,
       "inWatchlist": true,
+      "isAdded": false,
       "fraction": 0.4
     },
     {
@@ -72,6 +74,7 @@
       "checkboxVisible": true,
       "checkboxEnabled": true,
       "inWatchlist": false,
+      "isAdded": false,
       "fraction": 0.0
     }
   ],
@@ -86,7 +89,8 @@
       "modified": "2026-12-17T07:20:00Z",
       "bytes": 120000,
       "state": "excluded",
-      "updatedOnMoodle": false
+      "updatedOnMoodle": false,
+      "isLocallyModified": true
     },
     {
       "id": "f2",
@@ -98,7 +102,8 @@
       "modified": "2026-12-17T07:20:00Z",
       "bytes": 120000,
       "state": "trashed",
-      "updatedOnMoodle": false
+      "updatedOnMoodle": false,
+      "isLocallyModified": false
     },
     {
       "id": "f3",
@@ -110,7 +115,30 @@
       "modified": "2026-12-17T07:20:00Z",
       "bytes": 120000,
       "state": "synced",
-      "updatedOnMoodle": false
+      "updatedOnMoodle": false,
+      "isLocallyModified": false
     }
-  ]
+  ],
+  "materials": {
+    "isLoaded": true,
+    "isLoading": false,
+    "isBusy": false,
+    "problem": null,
+    "undo": {
+      "text": "«lezione-1.pdf» nel Cestino · non verrà più scaricato",
+      "depth": 2
+    }
+  },
+  "recordings": {
+    "isEnabled": false,
+    "access": "off",
+    "hasArchive": false,
+    "isListed": false,
+    "isLoading": false,
+    "problem": null,
+    "updatedAt": null,
+    "canAddLessons": false,
+    "canMarkAll": false,
+    "allDone": false
+  }
 }

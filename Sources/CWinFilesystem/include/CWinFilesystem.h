@@ -56,6 +56,11 @@ enum {
 /* The root and each opened ancestor deny delete sharing while borrowed. */
 void *beepbar_ntfs_open_root(const uint16_t *path);
 void beepbar_ntfs_close(void *handle);
+
+/* Whether the materials can live in the folder at `path`, links followed. */
+enum { BEEPBAR_ROOT_SUPPORTED = 0, BEEPBAR_ROOT_NOT_NTFS = 1, BEEPBAR_ROOT_CLOUD = 2, BEEPBAR_ROOT_UNKNOWN = 3 };
+int32_t beepbar_root_support(const uint16_t *path);
+int32_t beepbar_ntfs_handle_identity(void *handle, beepbar_ntfs_identity *identity);
 int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t length,
                                int32_t mode,
                                void **child, beepbar_ntfs_identity *identity);
@@ -89,6 +94,12 @@ int32_t beepbar_private_replace(const uint16_t *source, const uint16_t *destinat
    inherited from a private folder. */
 int32_t beepbar_private_is_user_only(const uint16_t *path);
 int64_t beepbar_ntfs_size(void *handle);
+/* When the contents and the metadata last changed, in nanoseconds since 1970.
+   Returns 0, or BEEPBAR_NTFS_IO when the volume does not keep them or they are out of range. */
+int32_t beepbar_ntfs_times(void *handle, int64_t *modified, int64_t *changed);
+/* Writes the mark of the web (Zone.Identifier, internet zone, no URL) on the file at `path`.
+   BEEPBAR_NTFS_IO where the volume has no alternate data streams. */
+int32_t beepbar_mark_downloaded(const uint16_t *path);
 
 int32_t beepbar_ntfs_rename_new(void *source, void *parent, const uint16_t *name, uint16_t length);
 

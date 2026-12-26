@@ -20,9 +20,9 @@ extern "C" {
 
 /* major << 16 | minor. Minor adds functions or states; major breaks existing ones.
    Major 0 is the preview and promises no stability between minors.
-   Stays 0.1 until the first 0.2 symbol is exported: this value and
-   @_cdecl("beepbar_abi_version") in Headless.swift change together, in that same PR. */
-#define BEEPBAR_ABI_VERSION ((0u << 16) | 1u)
+   0.2 since #463 slice 1: this value and @_cdecl("beepbar_abi_version") in Headless.swift
+   change together, in the same PR as the first 0.2 export. 0.3 adds the agent CLI (#595). */
+#define BEEPBAR_ABI_VERSION ((0u << 16) | 3u)
 uint32_t beepbar_abi_version(void);
 
 typedef void *beepbar_sync_t;
@@ -53,10 +53,9 @@ void beepbar_sync_set_observer(beepbar_sync_t handle, beepbar_observer_t callbac
 /* Clears the observer, requests cancellation and invalidates the handle. */
 void beepbar_sync_destroy(beepbar_sync_t handle);
 
-/* ===== 0.2 engine contract (#462): DECLARED, NOT YET EXPORTED ==========================
-   Nothing below is implemented or exported by this DLL yet. Do not call or link against
-   these symbols until beepbar_abi_version() reports 0.2. Rules: docs/windows-c-api.md,
-   "0.2 engine contract". Names approved by the owner on PR #521. */
+/* ===== 0.2 engine contract (#462), exported since #463 slice 1 =========================
+   Every symbol below is exported by the 0.2 DLL and reaches the engine. Rules:
+   docs/windows-c-api.md, "0.2 engine contract". Names approved by the owner on PR #521. */
 
 /* Status codes (ARCHITECTURE §5.3, EngineStatus). Append-only; an unknown negative code is
    treated as BEEPBAR_E_INTERNAL. */
@@ -82,9 +81,14 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_MODEL_PENDING_CHOICES  9
 #define BEEPBAR_MODEL_TOUR            10
 #define BEEPBAR_MODEL_NOTIFICATIONS   11  /* pending items, ascending id */
+#define BEEPBAR_MODEL_ORGANIZE        12  /* the open organize sheet, or null */
+#define BEEPBAR_MODEL_MODULE_FOLDERS  13  /* the open module folders sheet, or null */
+#define BEEPBAR_MODEL_ROOT            14  /* what the sync folder needs from the user */
+#define BEEPBAR_MODEL_WATCHLIST       15
+#define BEEPBAR_MODEL_PLAYBACK        16  /* holds a signed address: never log or save it */
 
 /* Event ids passed to the observer. Append-only; a host ignores ids it does not know.
-   Coalesced per kind, except RUN_ENDED (one per run). */
+   Coalesced per kind, except RUN_ENDED (one per run) and PLAYER_ASKED (one per command). */
 #define BEEPBAR_EVENT_SYNC_STATUS      1
 #define BEEPBAR_EVENT_COURSES          2
 #define BEEPBAR_EVENT_NEWS             3
@@ -94,10 +98,17 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_EVENT_PENDING_CHOICES  7
 #define BEEPBAR_EVENT_RUN_ENDED        8
 #define BEEPBAR_EVENT_SHUTDOWN_READY   9
+#define BEEPBAR_EVENT_RECORDINGS      10  /* COURSE, HOME, TRAY, WATCHLIST, PLAYBACK and SETTINGS may have changed */
+#define BEEPBAR_EVENT_PLAYER_ASKED    11  /* an agent started the lecture in PLAYBACK: show it, in front, playing */
 
 /* beepbar_engine_sync_start scope values. */
 #define BEEPBAR_SCOPE_ALL     0
 #define BEEPBAR_SCOPE_COURSE  1
+
+/* beepbar_organize_preview layout values. */
+#define BEEPBAR_LAYOUT_WEBEEP  0
+#define BEEPBAR_LAYOUT_MODULE  1
+#define BEEPBAR_LAYOUT_WEEK    2
 
 typedef void *beepbar_engine_t;
 
@@ -107,7 +118,9 @@ typedef void *beepbar_engine_t;
    Directories absolute; unknown keys ignored. Returns NULL on error and sets *status
    (if status is not NULL): malformed JSON, missing key or bad value E_INVALID_ARGUMENT;
    schemaVersion other than 1 E_UNSUPPORTED; a directory that cannot be created E_IO.
-   *status = OK on success. Opens nothing on the network; loads the settings file. */
+   *status = OK on success. Opens nothing on the network; loads the settings file.
+   One live engine per process: E_BUSY while one exists, and for a moment after destroy
+   until the old engine is released; retry. */
 beepbar_engine_t beepbar_engine_create(const char *config_json, int32_t *status);
 
 /* cb(context, event, generation). No payload: read the model again. Serial Core context,
@@ -130,7 +143,8 @@ void beepbar_string_free(void *buffer);
 
 /* Async: OK = accepted; BEEPBAR_EVENT_SHUTDOWN_READY is the last event. Afterwards commands
    and a second request_shutdown return E_STATE; read and set_observer keep working; destroy
-   is still required. */
+   is still required. It waits for a page or enrolment callback (`changed`, `open_page`) that is
+   running, so that callback must not wait for the calling thread. */
 int32_t beepbar_engine_request_shutdown(beepbar_engine_t engine);
 /* Clears the observer first (may wait for an in-flight callback to return, never for engine
    work), cancels work and does not wait for it. NULL, or a call from inside the observer, is
@@ -140,19 +154,104 @@ void beepbar_engine_destroy(beepbar_engine_t engine);
 /* Commands. Each returns a status code; asynchronous ones return OK meaning "accepted" and
    report the outcome through read models. Any int32_t function called from inside the
    observer returns E_STATE and changes nothing. */
+/* callback_url: the URL the sign-in page redirected to (moodlemobile://token=...). Not a URL:
+   E_INVALID_ARGUMENT. A URL without a usable token is accepted and reported in ACCOUNT.feedback. */
 int32_t beepbar_account_complete_login(beepbar_engine_t engine, const char *callback_url);
+/* E_BUSY while a sync runs. With no account: OK, and nothing changes. */
 int32_t beepbar_account_sign_out(beepbar_engine_t engine);
+/* Async: SETTINGS.rootPath shows the adopted folder, COURSES.rootError why one was refused.
+   A folder whose ownership the user must confirm (such as a non-empty one with no recorded owner) is not
+   adopted: rootPath does not change, rootError stays empty and ROOT has the question.
+   Until the change shows in SETTINGS, COURSES or ROOT, sync_start, choice_resolve and the recovery commands
+   return E_BUSY. */
 int32_t beepbar_root_set(beepbar_engine_t engine, const char *absolute_path);
+/* The user says that the folder of the question in ROOT is theirs. confirmation_id is ROOT.prompt.confirmationId:
+   E_STATE when it is no longer the current one, so an answer to an older question does nothing;
+   E_INVALID_ARGUMENT below 1. Async, like root_set. */
+int32_t beepbar_root_confirm(beepbar_engine_t engine, int64_t confirmation_id);
+/* Asks the platform for the enrolled courses; COURSES shows the progress and the outcome. */
+int32_t beepbar_course_refresh(beepbar_engine_t engine);
+/* enabled: 0 or 1. Takes effect only on a list confirmed in this session (COURSES.freshness "current"). */
 int32_t beepbar_course_set_enabled(beepbar_engine_t engine, int64_t course_id, int32_t enabled);
 /* name: one relative component; no separators, not "." or "..", not a reserved Windows name. */
 int32_t beepbar_course_rename_folder(beepbar_engine_t engine, int64_t course_id, const char *name);
+/* visible: 0 or 1. While the list is on screen the engine refreshes an old or failed one by itself. */
+int32_t beepbar_course_set_list_visible(beepbar_engine_t engine, int32_t visible);
+/* Both colour commands are allowed during a sync. They change nothing, and send no event, while Moodle has not
+   said whose account it is (at launch, offline) or if the saved colours cannot be read: show the hueIndex of
+   COURSES, not the one asked for. */
+/* hue_index: 0 to 9, the hueIndex of the read models. */
+int32_t beepbar_course_set_color(beepbar_engine_t engine, int64_t course_id, int32_t hue_index);
+/* The courses that are synced go back to their automatic colour; the others keep theirs. */
+int32_t beepbar_course_reset_colors(beepbar_engine_t engine);
+
+/* The files of a course. All async: COURSE(id) has the files, and in "materials" the running action, why the
+   last one failed and what can be undone. E_NOT_SIGNED_IN, or E_STATE without a usable sync folder. */
+/* The page of this course is on screen: its files are read now and after every sync. 0: no page is. Changing
+   page drops an action that is still waiting for a sync to end: nothing is changed and nothing is reported. */
+int32_t beepbar_course_show_files(beepbar_engine_t engine, int64_t course_id);
+/* 0.3. visible: 0 or 1, sent when Home appears and when it leaves. While it is on screen the engine reads the
+   files of the synced courses in the background, so the files of HOME have their full path; again after a sync.
+   COURSES is sent once they are read. */
+int32_t beepbar_home_show(beepbar_engine_t engine, int32_t visible);
+/* file_id: an id of COURSE.files. An action waits for a sync to end; E_BUSY while another one runs. */
+/* A name that changes the extension gives materials.problem.kind "confirmExtension": ask, then send it again
+   with extension_confirmed 1. A name that cannot be used is reported there too. */
+int32_t beepbar_file_rename(beepbar_engine_t engine, int64_t course_id, const char *file_id, const char *name, int32_t extension_confirmed);
+/* folder: relative to the course, "/" separated; "" is the course folder itself. */
+int32_t beepbar_file_move(beepbar_engine_t engine, int64_t course_id, const char *file_id, const char *folder);
+/* To the Recycle Bin. A synced file is then left out of the next syncs. On Windows its undo always fails
+   (Windows does not say where the file went): offer download_again instead. */
+int32_t beepbar_file_trash(beepbar_engine_t engine, int64_t course_id, const char *file_id);
+/* A file left out ("excluded") comes back with the next sync; E_STATE for any other. */
+int32_t beepbar_file_download_again(beepbar_engine_t engine, int64_t course_id, const char *file_id);
+/* Takes back the last action of this session; E_STATE when there is none. */
+int32_t beepbar_file_undo(beepbar_engine_t engine);
+
+/* Organize the folders of a course. All async: ORGANIZE has the sheet, one at a time. Nothing moves before
+   beepbar_organize_apply. While its step is "moving" every call here is E_BUSY: hide the sheet, do not
+   close it. */
+/* restore 1: straight to the plan back to Moodle's layout, if the course has another one. Opening a course
+   replaces the sheet of another. */
+int32_t beepbar_organize_open(beepbar_engine_t engine, int64_t course_id, int32_t restore);
+/* Plans a layout other than the current one (E_STATE for that one, and while no choice is enabled: the
+   course is still being read, or could not be); a newer request replaces the older. After a move, preview the
+   sheet's "previous" layout to undo it. */
+int32_t beepbar_organize_preview(beepbar_engine_t engine, int32_t layout, int32_t move_edited_files);
+/* From the plan back to the choice; E_STATE from any other step. */
+int32_t beepbar_organize_back(beepbar_engine_t engine);
+/* plan_id: plan.id of the plan the student confirmed; E_STATE if it is no longer the one in the sheet. */
+int32_t beepbar_organize_apply(beepbar_engine_t engine, int64_t plan_id);
+int32_t beepbar_organize_close(beepbar_engine_t engine);
+
+/* The folder of each module of a course. All async: MODULE_FOLDERS has the sheet, one at a time. Nothing
+   moves before beepbar_module_folders_apply. _preview, _apply and _delete_rule are E_BUSY while the sheet
+   is loading or working, and E_NOT_FOUND once the course is gone from the list. */
+int32_t beepbar_module_folders_open(beepbar_engine_t engine, int64_t course_id);
+/* Plans a folder, relative to the course's; NULL goes back to Moodle's layout. */
+int32_t beepbar_module_folders_preview(beepbar_engine_t engine, int64_t module_id, const char *folder);
+/* plan_id: plan.id of the plan the student confirmed; E_STATE if it is no longer the one in the sheet. */
+int32_t beepbar_module_folders_apply(beepbar_engine_t engine, const char *plan_id);
+/* Only for a module with isAvailable false (E_NOT_FOUND otherwise). Files stay where they are. */
+int32_t beepbar_module_folders_delete_rule(beepbar_engine_t engine, int64_t module_id);
+/* A change that has begun goes on after this. */
+int32_t beepbar_module_folders_close(beepbar_engine_t engine);
 /* Spec name beepbar_sync_start/cancel collides with 0.1 beepbar_sync_start/cancel(beepbar_sync_t):
    C has no overloading. Decided names (owner, PR #521); the 0.1 sync exports retire after
    the remaining 0.1 consumers migrate. */
+/* Async: SYNC_STATUS shows the run; a run that records an end also sends BEEPBAR_EVENT_RUN_ENDED.
+   ALL takes course_id 0, COURSE a course_id > 0. E_STATE without a sync folder. */
 int32_t beepbar_engine_sync_start(beepbar_engine_t engine, int32_t scope, int64_t course_id);
+/* With no run: OK, and nothing changes. */
 int32_t beepbar_engine_sync_cancel(beepbar_engine_t engine);
-/* option: index into that choice's options array in PENDING_CHOICES. */
+/* option: index into that choice's options array in PENDING_CHOICES. Async: PENDING_CHOICES.resolvingId
+   while it runs, then feedback when there is something to say. E_STATE while recovery is blocked. */
 int32_t beepbar_choice_resolve(beepbar_engine_t engine, const char *choice_id, int32_t option);
+/* The ways out of SYNC_STATUS.phase "recoveryBlocked" and of a folder that could not be opened (ROOT.state
+   "unavailable", retry only); E_STATE when there is nothing to recover, E_BUSY while other work holds the
+   folder. abandon_moves also needs PENDING_CHOICES.hasPendingModuleMoves. Async: PENDING_CHOICES.isRecovering. */
+int32_t beepbar_recovery_retry(beepbar_engine_t engine);
+int32_t beepbar_recovery_abandon_moves(beepbar_engine_t engine);
 /* Async: OK = accepted. Acknowledges every pending notification with id <= up_to_id; idempotent.
    Notification ids are stable and strictly increasing per engine data directory, starting at 1;
    0 is a no-op, a negative id or one above the highest id ever published in NOTIFICATIONS gives
@@ -161,21 +260,155 @@ int32_t beepbar_choice_resolve(beepbar_engine_t engine, const char *choice_id, i
 int32_t beepbar_engine_notifications_ack(beepbar_engine_t engine, int64_t up_to_id);
 
 /* Engine settings (#454). Per-UI visual settings are not in the ABI. Booleans are int32_t 0/1;
-   other values return E_INVALID_ARGUMENT. Root path: beepbar_root_set. */
+   other values return E_INVALID_ARGUMENT. Root path: beepbar_root_set.
+   Async: SETTINGS shows the new value, and BEEPBAR_EVENT_SETTINGS is sent only if it changed.
+   The two auto sync setters are E_BUSY while a sync runs. */
 int32_t beepbar_settings_set_language(beepbar_engine_t engine, const char *language); /* "it" | "en" */
 int32_t beepbar_settings_set_auto_sync_enabled(beepbar_engine_t engine, int32_t enabled);
 /* 30, 60, 120, 240 or 480 (stored as seconds, as 4.0.x). */
 int32_t beepbar_settings_set_auto_sync_interval(beepbar_engine_t engine, int32_t minutes);
 int32_t beepbar_settings_set_data_saver(beepbar_engine_t engine, int32_t enabled);
 int32_t beepbar_settings_set_notifications_enabled(beepbar_engine_t engine, int32_t enabled);
-/* MoodleSite.id ("polimi", "unipd-stem", ...); E_STATE while an account is stored. */
+/* MoodleSite.id ("polimi", "unipd-stem", ...). E_STATE while an account is stored; E_BUSY while a sync
+   runs or a root change is pending. */
 int32_t beepbar_settings_set_moodle_site(beepbar_engine_t engine, const char *site);
 int32_t beepbar_settings_set_onboarding_completed(beepbar_engine_t engine, int32_t completed);
+/* 0.3. "Allow agents", off by default. Only this changes it; no agent CLI command does. */
+int32_t beepbar_settings_set_agent_access(beepbar_engine_t engine, int32_t enabled);
+/* 0.3. Where agent downloads go: an absolute path, or NULL for the default. Only this changes it; no agent CLI command does. */
+int32_t beepbar_settings_set_agent_downloads(beepbar_engine_t engine, const char *path);
+
+/* 0.3. Agent CLI (#595): runs one command. argv_json is a JSON array of strings, the arguments after
+   the program name. OK means accepted: callback is then called exactly once, on a Core thread, with
+   the process exit code and the JSON document to print. The string is valid only during the callback.
+   At most 16 commands are in flight; the ones above answer "busy". A command still in flight at
+   request_shutdown or destroy answers "cancelled", and destroy returns only after every callback has.
+   The callback must not call any beepbar_* function and must not wait for the shell's thread.
+   E_INVALID_ARGUMENT (NULL or malformed UTF-8) and E_STATE (after shutdown, inside a callback) call
+   nothing. Confirming an operation is not possible through this function. */
+typedef void (*beepbar_cli_callback_t)(void *context, int32_t exit_code, const char *json);
+int32_t beepbar_cli_execute(beepbar_engine_t engine, const char *argv_json, beepbar_cli_callback_t callback,
+                            void *context);
+
+/* 0.3. The enrolment an agent asked for (#602): the shell asks the user and brings the answer. Without a
+   shell that can (both callbacks), `courses enrol` and `courses leave` answer enrolment_unavailable.
+   Both callbacks run one at a time on a Core thread and call no beepbar_* function. */
+/* The confirmation to show now, or NULL when there is none (answered, expired, account/site/switch changed). */
+typedef void (*beepbar_enrolment_callback_t)(void *context, const char *json);
+/* Opens a page of the site in the user's browser; nonzero when it was opened. */
+typedef int32_t (*beepbar_open_page_callback_t)(void *context, const char *url);
+/* Either callback NULL: the shell cannot ask any more. Returns once no callback is running or still to come. */
+int32_t beepbar_host_set_enrolment(beepbar_engine_t engine, beepbar_enrolment_callback_t changed,
+                                   beepbar_open_page_callback_t open_page, void *context);
+/* Only for a press of the user on the confirmation of `id`. The first answer counts; one for a request that
+   is not the one shown does nothing. key (or NULL, at most 1024 bytes) is used for this request and kept nowhere. */
+int32_t beepbar_enrolment_answer(beepbar_engine_t engine, const char *id, int32_t confirmed, const char *key);
 
 /* Host: the engine owns scheduling policy; the host owns the timer and the OS signals. */
+/* The host's timer fired. E_STATE when no automatic schedule is wanted. A tick that finds an automatic
+ * run going returns OK and does nothing. */
 int32_t beepbar_host_tick(beepbar_engine_t engine);
+/* What the host sees, in place when the call returns: send the first network report before the first
+ * tick. Each argument is 0 or 1. Before a report the network is reachable and unmetered and low-power
+ * mode is off. A network report can start a run that was waiting for it. */
 int32_t beepbar_host_set_network(beepbar_engine_t engine, int32_t reachable, int32_t metered);
 int32_t beepbar_host_set_power(beepbar_engine_t engine, int32_t low_power);
+
+/* 0.3. The lecture recordings (#488), only for Polimi. They need the host's browser (below). `lesson_id` is the
+   `id` of a lesson in COURSE, HOME or WATCHLIST; `course_id` 0 means no course. Results are in those models
+   and in SETTINGS, with BEEPBAR_EVENT_RECORDINGS. */
+/* On also starts the sign-in. Off forgets the Polimi session, the lists and the progress, never the Watchlist. */
+int32_t beepbar_recordings_set_enabled(beepbar_engine_t engine, int32_t enabled);
+int32_t beepbar_recordings_sign_in(beepbar_engine_t engine);
+/* Reads lists that are old again, with `force` also the fresh ones. course_id 0: of every selected course. */
+int32_t beepbar_recordings_refresh(beepbar_engine_t engine, int64_t course_id, int32_t force);
+/* The course's lessons have been on screen: none of them is new any more. */
+int32_t beepbar_recordings_mark_seen(beepbar_engine_t engine, int64_t course_id);
+/* leaves_watchlist = 1 for the tick of the Watchlist page: done also takes the lesson off it. */
+int32_t beepbar_recordings_set_done(beepbar_engine_t engine, const char *lesson_id, int32_t done, int32_t leaves_watchlist);
+int32_t beepbar_recordings_set_all_done(beepbar_engine_t engine, int64_t course_id, int32_t done);
+int32_t beepbar_recordings_set_watchlisted(beepbar_engine_t engine, const char *lesson_id, int64_t course_id, int32_t on);
+/* `title` may be NULL. BUSY: the link is already there. */
+int32_t beepbar_recordings_add_lesson(beepbar_engine_t engine, const char *link, const char *title, int64_t course_id);
+/* Only a lesson that was added, with its progress. Not undoable: the host asks first. */
+int32_t beepbar_recordings_delete_lesson(beepbar_engine_t engine, const char *lesson_id);
+/* The lesson's page on Webex, to open it in the browser or to copy it: PLAYBACK's `link`, once it is found. */
+int32_t beepbar_recordings_find_link(beepbar_engine_t engine, const char *lesson_id);
+/* The page with SETTINGS' `recordings.email` and `recordings.sessionExpiresAt` has appeared: they are read, and an
+   address nobody has given is asked of WeBeep, once. */
+int32_t beepbar_recordings_show_account(beepbar_engine_t engine);
+/* The Polimi address for the Webex sign-in. NULL or blank removes it, until the user signs out or
+   switches the recordings off. INVALID_ARGUMENT: not name@mail.polimi.it or name@polimi.it. Personal data: never log it. */
+int32_t beepbar_recordings_set_email(beepbar_engine_t engine, const char *email);
+/* What this account has seen, its progress and places, the Watchlist and the added lessons. The files, the Polimi
+   session and the address stay. Also with the recordings off. Not undoable: the host asks first. */
+int32_t beepbar_recordings_forget_study_data(beepbar_engine_t engine);
+/* What SETTINGS' `recordings.studyDeletionFailed` or `recordings.sessionDeletionFailed` says is still on disk is
+   deleted again. Also with nobody signed in. The second is STATE while the recordings are on. */
+int32_t beepbar_recordings_retry_study_deletion(beepbar_engine_t engine);
+int32_t beepbar_recordings_retry_session_deletion(beepbar_engine_t engine);
+
+/* 0.3. Playing a lesson (#488). The engine finds the stream (PLAYBACK) and keeps the place; the host plays it.
+   While `phase` is `opening` or `recovering` the player waits; `browser` means that only `browserUrl`, in the
+   default browser, can play it. `playback` null: the player closes. */
+#define BEEPBAR_PLAYBACK_PLAYING 0  /* every few seconds: in memory only, no event */
+#define BEEPBAR_PLAYBACK_PAUSED  1
+#define BEEPBAR_PLAYBACK_CLOSED  2  /* the student is done with it. Not when the app quits: the engine saves the place itself */
+#define BEEPBAR_PLAYBACK_CAUSE_UNKNOWN     0
+#define BEEPBAR_PLAYBACK_CAUSE_RECOVERABLE 1  /* the network, HTTP 401, 403, 404, 410, 5xx */
+#define BEEPBAR_PLAYBACK_CAUSE_PERMANENT   2  /* the address cannot be played at all */
+#define BEEPBAR_PLAYBACK_CAUSE_STALE       3  /* Play after 10 minutes of pause or a sleep */
+int32_t beepbar_playback_open(beepbar_engine_t engine, const char *lesson_id, int64_t course_id);
+/* `stream_id` is the one in PLAYBACK; what is said of an earlier one is ignored, but CLOSED counts for every stream of
+   the lesson. Seconds. position < 0: not known, as until the player has reached `startAt`; duration <= 0: not known. */
+int32_t beepbar_playback_report(beepbar_engine_t engine, int64_t stream_id, int32_t kind, double position, double duration);
+/* The player gave up. position < 0: it never started. */
+int32_t beepbar_playback_failed(beepbar_engine_t engine, int64_t stream_id, int32_t cause, double position);
+/* Enhanced audio, for the lesson in the player and the next ones. UNSUPPORTED: not one of SETTINGS' `enhancedAudio.kinds`. */
+#define BEEPBAR_AUDIO_OFF      0
+#define BEEPBAR_AUDIO_LEVELLED 1
+#define BEEPBAR_AUDIO_ISOLATED 2
+int32_t beepbar_playback_set_audio(beepbar_engine_t engine, int32_t kind);
+
+/* 0.3. The host's browser for the recordings (#489). The engine says what to do; the host owns the
+   browser and its thread, and reports back. Every command has a number, ascending; `text` is what it
+   needs (or NULL), valid only during the callback. The callback must return at once: it hands the
+   command to the browser's thread, in order, and calls no beepbar_* function. */
+#define BEEPBAR_PAGE_OPEN           1  /* a new, empty browser without saved data */
+#define BEEPBAR_PAGE_LOAD           2  /* text = address */
+#define BEEPBAR_PAGE_STOP           3
+#define BEEPBAR_PAGE_RUN            4  /* text = a JavaScript expression; answer = the string it gives, or NULL */
+#define BEEPBAR_PAGE_COOKIES        5  /* answer = JSON array of cookies */
+#define BEEPBAR_PAGE_SET_COOKIES    6  /* text = JSON array of cookies; answer when done */
+#define BEEPBAR_PAGE_DELETE_COOKIE  7  /* text = one cookie; answer when done */
+#define BEEPBAR_PAGE_SHOW           8  /* to the user, in a window */
+#define BEEPBAR_PAGE_HIDE           9
+#define BEEPBAR_PAGE_CLOSE         10  /* discards the browser and its data */
+typedef void (*beepbar_page_callback_t)(void *context, int32_t command, uint64_t number, const char *text);
+/* NULL when the host has no browser any more. Returns once no callback is running or still to come. */
+int32_t beepbar_host_set_page(beepbar_engine_t engine, beepbar_page_callback_t callback, void *context);
+/* In the calls below `command` is the number of the last command the browser had carried out, and `url`
+   (or NULL) and `is_loading` are the browser's at that moment. What belongs to a load that has been
+   replaced is dropped: a load is reported under the command it started with. `navigation` numbers the browser's main-frame loads. */
+#define BEEPBAR_PAGE_LOAD_STARTED     1
+#define BEEPBAR_PAGE_LOAD_REDIRECTED  2
+#define BEEPBAR_PAGE_LOAD_FINISHED    3
+#define BEEPBAR_PAGE_LOAD_FAILED      4  /* the network failed; not a load stopped or refused */
+#define BEEPBAR_PAGE_PROCESS_ENDED    5
+#define BEEPBAR_PAGE_COOKIES_CHANGED  6
+#define BEEPBAR_PAGE_WINDOW_CLOSED    7  /* by the user */
+int32_t beepbar_host_page_event(beepbar_engine_t engine, int32_t event, uint64_t command, uint64_t navigation,
+                                const char *url, int32_t is_loading);
+/* `request` is the number of the command answered. The first answer counts. */
+int32_t beepbar_host_page_answer(beepbar_engine_t engine, uint64_t request, const char *text, const char *url,
+                                 int32_t is_loading);
+/* Whether the browser goes on: 1 yes, 0 no, negative status when it could not be asked (no). The only
+   page call that waits for the engine, never for long; call it from the browser's thread. */
+#define BEEPBAR_PAGE_ASK_NAVIGATION    1  /* value = 1 for the main frame */
+#define BEEPBAR_PAGE_ASK_SERVER_ERROR  2  /* value = HTTP status of a main-frame response, 500 and above */
+#define BEEPBAR_PAGE_ASK_NEW_WINDOW    3  /* value = 1 when the page named a frame; yes = load it here */
+int32_t beepbar_host_page_decide(beepbar_engine_t engine, int32_t question, uint64_t command, const char *url,
+                                 int32_t value);
 #ifdef __cplusplus
 }
 #endif

@@ -7,15 +7,18 @@
 
 .EXAMPLE
   ./scripts/ci-local.ps1                 # = "Windows Core x64" on this machine
-  ./scripts/ci-local.ps1 -Arch arm64     # = "Windows Core arm64" (serial tests)
+  ./scripts/ci-local.ps1 -Arch arm64     # = "Windows Core arm64"
   ./scripts/ci-local.ps1 -Fast           # build + Core tests only, no DLL / C ABI / tray smokes
+
+  ./scripts/ci-local.ps1 -BuildOnly      # compile tests and DLL, run nothing (CI cache on push to dev)
 
   See docs/ci.md.
 #>
 #Requires -Version 7.4
 param(
     [ValidateSet('x64', 'arm64')] [string] $Arch = 'x64',
-    [switch] $Fast
+    [switch] $Fast,
+    [switch] $BuildOnly
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
@@ -30,7 +33,7 @@ function Invoke-Step([string] $Name, [scriptblock] $Block) {
 # --- Text checks, before any toolchain work ---------------------------------------------------
 # Git's own bash (from `git --exec-path`), not whatever `bash` is first on PATH (WSL's in System32).
 $gitBash = Join-Path (git --exec-path) '..\..\..\bin\bash.exe'
-Invoke-Step 'Engine stays headless (scripts/check-engine-imports.sh)' { & $gitBash scripts/check-engine-imports.sh }
+Invoke-Step 'Engine stays headless (scripts/checks/check-engine-imports.sh)' { & $gitBash scripts/checks/check-engine-imports.sh }
 
 # --- Environment and prerequisites (the scripts developers run, issue #450) -------------------
 # env.ps1: MSVC developer shell for $Arch (VS 2022 on x64) and SQLite from vcpkg, in this process.
@@ -42,18 +45,16 @@ Write-Host "::group::Windows environment ($Arch): scripts/windows/env.ps1"
 Write-Host '::endgroup::'
 
 # --- Tests and smokes -------------------------------------------------------------------------
-if ($Arch -eq 'arm64') {
-    # One test at a time: in parallel, the 4-core arm64 runner starved tests whose 10-second
-    # "never reached" timeout then fired first (BoundedScriptCallTests, every test ~41 s). No
-    # arm64 image has VS 2022, so the STL version gate is lifted for the C++ sources of
-    # swift-crypto (BoringSSL), which use almost no STL.
-    Invoke-Step 'Run the Core tests (arm64)' {
-        swift test --no-parallel -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
-    }
+# Parallel and serial passes: scripts/windows/test.ps1. No arm64 image has VS 2022, so there the STL
+# version gate is lifted for the C++ sources of swift-crypto (BoringSSL), which use almost no STL.
+$testFlags = @(if ($Arch -eq 'arm64') { '-Xcxx', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH', '-Xcc', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' })
+if ($BuildOnly) {
+    Invoke-Step 'Build the Core tests' { swift build --build-tests @testFlags }
+    Invoke-Step 'Build the DLL' { swift build --product BeepbarCore @testFlags }
     return
 }
-Invoke-Step 'Build and run supported Core tests' { swift test }
-if ($Fast) { return }
+Invoke-Step "Build and run the Core tests ($Arch)" { & (Join-Path $PSScriptRoot 'windows/test.ps1') @testFlags }
+if ($Fast -or $Arch -eq 'arm64') { return }
 Invoke-Step 'Build the DLL' { swift build --product BeepbarCore }
 Invoke-Step 'Verify C ABI cancellation' { python windows/headless-smoke/run.py }
 Invoke-Step 'Verify the Win32 tray lifecycle and sample idle usage' { python windows/tray-spike/run.py }

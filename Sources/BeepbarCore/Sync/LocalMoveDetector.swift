@@ -14,7 +14,7 @@ struct RejectedContentCandidate: Hashable, Sendable {
     let modified: Int64
     let changed: Int64
 
-    /// `nil` when the listing has no timestamps (Windows): without them an edit that keeps the
+    /// `nil` when the listing has no timestamps (the volume does not keep them): without them an edit that keeps the
     /// size could not be told apart, so nothing is remembered.
     init?(rootID: UUID, baseline: Baseline, entry: LocalFileEntry) {
         guard let modified = entry.modified, let changed = entry.changed else { return nil }
@@ -35,7 +35,7 @@ struct RejectedContentCandidate: Hashable, Sendable {
 /// stays missing (its download keeps failing) would otherwise re-read every same-size file of
 /// its course folder at every sync (principle 3, review of #362). A file whose state changes,
 /// or a baseline whose contents change, is compared again, so a file renamed later is still
-/// recognized. Only files whose listing carries timestamps are remembered (not on Windows).
+/// recognized. Only files whose listing carries timestamps are remembered.
 ///
 /// In memory for the process, keyed by root (the app creates a `SyncCoordinator` per run), and
 /// bounded: past `limit` entries it starts over, which costs one more comparison per file. A
@@ -60,7 +60,7 @@ final class RejectedContentCandidates: @unchecked Sendable {
     }
 }
 
-/// Recognizes tracked files the user renamed or moved in Finder or Explorer (sync rules §1.2),
+/// Recognizes tracked files the user renamed or moved in Finder or Explorer (sync-behavior §2.1),
 /// so they keep being synced instead of being downloaded again.
 ///
 /// What it promises:
@@ -166,7 +166,7 @@ enum LocalMoveDetector {
     }
 
     /// Week folders of a course organized «Per settimana» that the user renamed in Finder or
-    /// Explorer (sync rules §3.1): every tracked file under the old name was found at the same
+    /// Explorer (sync-behavior §5.1): every tracked file under the old name was found at the same
     /// place under one new name directly in the course folder. The
     /// week is found by its week, so it keeps its files and gets the new name.
     static func weekFolderRenames(_ found: [(missing: Missing, entry: LocalFileEntry)], courseID: Int64, weekFolders: [String: String], baselines: [String: Baseline], goneFolders: Set<String>) -> [(weekStart: String, name: String, remoteIDs: Set<String>)] {

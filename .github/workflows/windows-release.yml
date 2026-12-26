@@ -1,81 +1,149 @@
 name: Windows Release
 
-# Builds the Windows Core (BeepbarCore.dll, its import library, the C header and every runtime
-# DLL it needs) for x64 and arm64, signs each archive with the Sparkle EdDSA key and writes the
-# WinSparkle appcast. See windows/release/README.md for the release procedure and the secret.
+# Builds the per-user MSI (BeepBar, its Core and runtimes), signs it with the Sparkle EdDSA key and writes
+# the WinSparkle appcast. See windows/release/README.md. Two channels (#475):
 #
-# - Pull requests that touch the release tooling run everything except publication, signing
-#   with an ephemeral key: the real key never reaches unmerged code.
-# - A manual run (workflow_dispatch) builds and signs with the real key; it publishes only when
-#   `publish` is ticked.
-# - Pushing a `windows-v<MAJOR.MINOR.PATCH>` tag builds, signs and publishes.
-# - Publishing, like a macOS release, is the user's decision alone, and only a commit already on
-#   `main` (released code) can be published; `dev` never publishes (AGENTS.md). The version must
-#   be higher than every earlier `windows-v*` tag.
+# - `stable`: a `windows-v<MAJOR.MINOR.PATCH>` tag, or a manual run with `channel: stable`, x64 and arm64.
+#   Publishing, like a macOS release, is the user's decision alone, and only a commit already on `main`.
+# - `dev`: test builds. A push to `dev` that changes what goes into the package builds and publishes by
+#   itself (x64 only), and so does a manual run with `channel: dev` from `dev` (arm64 on request). Versions
+#   are 0.x, below every stable one; tags are `windows-dev-v*`; the app reads the `windows-dev-feed` release.
+# - Pull requests that touch the release tooling run everything except publication, signing with an
+#   ephemeral key: x64 as a dev build and arm64 as a stable one, so both kinds of package are proven.
+# - The real key is used only on `dev`, on `main` or to publish: never for unmerged code.
 #
-# A Windows release is never marked "latest": the macOS app's feed (SUFeedURL in App/Info.plist)
-# is `releases/latest/download/appcast.xml`, so a Windows release marked latest would cut every
-# Mac off from updates. The `windows-v` prefix also keeps these tags out of the `v*` lookup that
-# numbers macOS releases (ci.yml).
+# Installed apps read `appcast-windows.xml` from a fixed release, `windows-feed` or `windows-dev-feed`
+# (#440 D4). A stable release updates both, so testers move to stable by themselves. No Windows release is
+# ever marked "latest": the macOS app's feed (SUFeedURL in App/Info.plist) is
+# `releases/latest/download/appcast.xml`, so a Windows release marked latest would cut every Mac off from
+# updates. The `windows-` prefixes also keep these tags out of the `v*` lookup that numbers macOS releases.
 
 on:
   push:
     tags: ['windows-v*']
+    branches: [dev]
+    # Ignored for tags. What goes into the package: at least the push paths of windows-installer.yml
+    # (scripts/test_windows_release.py checks it).
+    paths:
+      - 'windows/installer/**'
+      - 'scripts/windows/build-msi.ps1'
+      - 'scripts/windows/env.ps1'
+      - 'scripts/windows/check-release-app.ps1'
+      - 'scripts/windows/smoke-msi.ps1'
+      - 'scripts/windows/msi-common.ps1'
+      - 'scripts/windows/smoke-update.ps1'
+      - 'scripts/windows_release.py'
+      - '.github/workflows/windows-release.yml'
+      - '.github/workflows/windows-installer.yml'
+      - '.github/workflows/windows-ffmpeg.yml'
+      - 'scripts/build-ffmpeg.*'
+      - 'windows/ffmpeg/**'
+      - 'windows/app/**'
+      - 'Package.swift'
+      - 'Package.resolved'
+      - 'Sources/BeepbarCore/**'
+      - 'Sources/BeepbarEngine/**'
+      - 'Sources/BeepbarHeadless/**'
+      - 'Sources/BeepbarHeadlessSwift/**'
+      - 'Sources/CSQLite/**'
+      - 'Sources/CWinFilesystem/**'
+      - 'Sources/CWinHTTP/**'
+      - '!**/*.md'
   workflow_dispatch:
     inputs:
+      channel:
+        description: 'stable (from main) or dev (test build from dev)'
+        type: choice
+        options: [stable, dev]
+        default: stable
       version:
-        description: 'Version, MAJOR.MINOR.PATCH (tag windows-v<version>)'
-        required: true
+        description: 'Stable only: version, MAJOR.MINOR.PATCH (tag windows-v<version>). Leave empty for dev.'
       publish:
         description: 'Publish the GitHub release (otherwise artifacts only)'
         type: boolean
         default: false
+      arm64:
+        description: 'Dev only: also build arm64 (stable always does)'
+        type: boolean
+        default: false
   pull_request:
-    branches: [dev, main]
+    branches: [dev, windows, main]
     paths:
       - '.github/workflows/windows-release.yml'
       - 'scripts/windows_release.py'
       - 'scripts/test_windows_release.py'
       - 'windows/release/**'
+      - 'scripts/windows/check-release-app.ps1'
+      - '!**/*.md'
 
 permissions:
   contents: read
 
+# A newer push to dev replaces the queued run, never the running one: runs do not pile up and a
+# publication is never cut in half. Manual runs queue apart, so one never takes the place of a push's.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   prepare:
     name: Version
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.base_ref == 'dev' || github.head_ref == 'dev'
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev' || github.base_ref == 'windows' || github.head_ref == 'dev'
     outputs:
+      run: ${{ steps.version.outputs.run }}
+      channel: ${{ steps.version.outputs.channel }}
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
       publish: ${{ steps.version.outputs.publish }}
+      real_key: ${{ steps.version.outputs.real_key }}
+      dev_feed: ${{ steps.version.outputs.dev_feed }}
+      matrix: ${{ steps.version.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: version
         env:
+          INPUT_CHANNEL: ${{ inputs.channel }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_ARM64: ${{ inputs.arm64 }}
         run: |
           case "$GITHUB_EVENT_NAME" in
-            push) VERSION=${GITHUB_REF_NAME#windows-v}; PUBLISH=true ;;
-            workflow_dispatch) VERSION=$INPUT_VERSION; PUBLISH=$INPUT_PUBLISH ;;
-            *) VERSION=0.0.0; PUBLISH=false ;;
+            push)
+              if [ "$GITHUB_REF_TYPE" = tag ]; then CHANNEL=stable; else CHANNEL=dev; fi
+              VERSION=${GITHUB_REF_NAME#windows-v}; PUBLISH=true ;;
+            workflow_dispatch) CHANNEL=$INPUT_CHANNEL; VERSION=$INPUT_VERSION; PUBLISH=$INPUT_PUBLISH ;;
+            *) CHANNEL=dev; VERSION=; PUBLISH=false ;;
           esac
-          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "Invalid version '$VERSION': expected MAJOR.MINOR.PATCH" >&2; exit 1
+          if [ "$CHANNEL" = dev ]; then
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ -n "$VERSION" ]; then
+              echo "A dev build numbers itself: leave the version empty" >&2; exit 1
+            fi
+            VERSION=$(python3 scripts/windows_release.py dev-version --run-number "$GITHUB_RUN_NUMBER")
+            TAG=windows-dev-v$VERSION
+          else
+            if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "Invalid version '$VERSION': expected MAJOR.MINOR.PATCH" >&2; exit 1
+            fi
+            TAG=windows-v$VERSION
           fi
-          TAG=windows-v$VERSION
-          if [ "$PUBLISH" = true ]; then
+          # Until the app reaches dev there is nothing to package.
+          RUN=true
+          if [ ! -f windows/app/BeepBar.sln ]; then RUN=false; PUBLISH=false; fi
+          if [ "$PUBLISH" = true ] && [ "$CHANNEL" = dev ]; then
+            if [ "$GITHUB_REF" != refs/heads/dev ]; then
+              echo "Test builds are published from dev only, not $GITHUB_REF" >&2; exit 1
+            fi
+          elif [ "$PUBLISH" = true ]; then
             git fetch --quiet --force --tags origin main
             if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
               echo "$GITHUB_SHA is not on main: only released code is published" >&2; exit 1
+            fi
+            # Dev builds are 0.x and must stay below every stable version.
+            if [ "${VERSION%%.*}" -eq 0 ]; then
+              echo "Stable versions start at 1.0.0: 0.x belongs to dev builds" >&2; exit 1
             fi
             # A manual publish creates the tag; refuse one that already exists rather than
             # attach new binaries to a version users may already have.
@@ -88,86 +156,119 @@ jobs:
               echo "Version $VERSION is not above the last Windows release $PREVIOUS" >&2; exit 1
             fi
           fi
-          echo "Version $VERSION, tag $TAG, publish $PUBLISH"
-          { echo "version=$VERSION"; echo "tag=$TAG"; echo "publish=$PUBLISH"; } >> "$GITHUB_OUTPUT"
+          REAL_KEY=false
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            case "$PUBLISH $GITHUB_REF" in true\ *|*\ refs/heads/dev|*\ refs/heads/main) REAL_KEY=true ;; esac
+          fi
+          # x64 on windows-2022 and arm64 on windows-11-arm, as in windows-installer.yml. A dev build is
+          # x64 unless asked: arm64 takes twice as long and the testers' PCs are x64.
+          X64_CHANNEL=$CHANNEL; ARM64_CHANNEL=$CHANNEL; ARM64=false
+          if [ "$CHANNEL" = stable ] || [ "$INPUT_ARM64" = true ]; then ARM64=true; fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then ARM64=true; ARM64_CHANNEL=stable; fi
+          MATRIX='{"arch":"x64","runner":"windows-2022","swift_arch":"amd64","channel":"'$X64_CHANNEL'"}'
+          if [ "$ARM64" = true ]; then
+            MATRIX="$MATRIX,"'{"arch":"arm64","runner":"windows-11-arm","swift_arch":"arm64","channel":"'$ARM64_CHANNEL'"}'
+          fi
+          DEV_FEED=$(python3 scripts/windows_release.py feed-url --repository "$GITHUB_REPOSITORY" --channel dev)
+          echo "Channel $CHANNEL, version $VERSION, tag $TAG, publish $PUBLISH, real key $REAL_KEY, run $RUN"
+          { echo "run=$RUN"; echo "channel=$CHANNEL"; echo "version=$VERSION"; echo "tag=$TAG"; echo "publish=$PUBLISH"
+            echo "real_key=$REAL_KEY"; echo "dev_feed=$DEV_FEED"; echo "matrix={\"include\":[$MATRIX]}"; } >> "$GITHUB_OUTPUT"
+
+  ffmpeg:
+    name: FFmpeg
+    needs: prepare
+    if: needs.prepare.outputs.run == 'true'
+    uses: ./.github/workflows/windows-ffmpeg.yml
 
   build:
     name: Build ${{ matrix.arch }}
-    needs: prepare
+    needs: [prepare, ffmpeg]
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # Swift 6.2.1's Clang (19) predates the minimum required by the VS 2026 STL (Clang 22),
-          # so x64 builds on windows-2022 (VS 2022), like windows-core.yml. No arm64 image has
-          # VS 2022: there the STL's version gate is lifted for the C++ sources of swift-crypto
-          # (BoringSSL), which use almost no STL; the bare-PATH smoke test then exercises the DLL.
-          - { arch: x64, runner: windows-2022, swift_arch: amd64, msvc: amd64, vc_component: x86.x64, vc_bin: 'Hostx64\x64', triplet: x64-windows, swift_flags: '' }
-          - { arch: arm64, runner: windows-11-arm, swift_arch: arm64, msvc: arm64, vc_component: ARM64, vc_bin: 'Hostarm64\arm64', triplet: arm64-windows, swift_flags: '-Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' }
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    env:
-      ARCHIVE: BeepbarCore-${{ needs.prepare.outputs.version }}-windows-${{ matrix.arch }}.zip
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v6
-      - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
         with:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE
           build_arch: ${{ matrix.swift_arch }}
-      - name: Configure MSVC and SQLite
-        shell: pwsh
-        run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $visualStudio = & $vswhere -latest -products '*' -requires 'Microsoft.VisualStudio.Component.VC.Tools.${{ matrix.vc_component }}' -property installationPath
-          if (!$visualStudio) { throw 'Visual Studio C++ ${{ matrix.arch }} tools not found' }
-          & (Join-Path $visualStudio 'Common7\Tools\Launch-VsDevShell.ps1') -Arch ${{ matrix.msvc }} -HostArch ${{ matrix.msvc }} -SkipAutomaticLocation
-          vcpkg install sqlite3:${{ matrix.triplet }}
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $sqlite = "$env:VCPKG_INSTALLATION_ROOT\installed\${{ matrix.triplet }}"
-          $redist = Get-ChildItem (Join-Path $env:VCToolsRedistDir '${{ matrix.arch }}') -Directory -Filter 'Microsoft.VC*.CRT' | Select-Object -First 1
-          if (!$redist) { throw "MSVC runtime redist folder not found under $env:VCToolsRedistDir" }
-          (Join-Path $env:VCToolsInstallDir 'bin\${{ matrix.vc_bin }}') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          "$sqlite\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          "INCLUDE=$sqlite\include;$env:INCLUDE" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "LIB=$sqlite\lib;$env:LIB" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "LIBPATH=$env:LIBPATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "SQLITE_BIN=$sqlite\bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "VC_REDIST=$($redist.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      # windows-core.yml runs the Core suite on x64 only. On arm64 the STL gate is lifted (see the
-      # matrix), so the suite runs here with the same flags: code that compiles against the
-      # newer STL but misbehaves must fail before it is packaged.
-      # One test at a time: in parallel, the 4-core arm64 runner starved tests whose 10-second
-      # "never reached" timeout then fired first (BoundedScriptCallTests, every test ~41 s).
+      # windows-core.yml runs the Core suite on x64 only. On arm64 the STL gate is lifted (no VS 2022
+      # image), so the suite runs here with the same flags: code that compiles against the newer STL
+      # but misbehaves must fail before it is packaged.
       - name: Run the Core tests (arm64)
         if: matrix.arch == 'arm64'
-        run: swift test --no-parallel ${{ matrix.swift_flags }}
-      - name: Build the release DLL
-        run: swift build -c release --product BeepbarCore ${{ matrix.swift_flags }}
-      - name: Package
         shell: pwsh
         run: |
-          $bin = swift build -c release --show-bin-path ${{ matrix.swift_flags }}
-          $runtime = Split-Path (where.exe swiftCore.dll | Select-Object -First 1)
-          if (!$runtime) { throw 'Swift runtime (swiftCore.dll) not found on PATH' }
-          python scripts/windows_release.py package --arch ${{ matrix.arch }} --build-dir $bin `
-            --search $runtime --search $env:SQLITE_BIN --vc-redist $env:VC_REDIST --output "dist\$env:ARCHIVE"
+          ./scripts/windows/env.ps1 -Arch arm64
+          ./scripts/windows/test.ps1 -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      # Runs the consumer from the unpacked bin folder with only Windows on PATH: any runtime
-      # DLL the package forgot fails to load here.
-      - name: Load the packaged DLL on a bare PATH
+      - uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-windows-${{ matrix.arch }}
+          path: out/ffmpeg
+      # The release Core build is most of the job (about 6.5 of 13 minutes on x64), and BoringSSL alone is
+      # 2 of them. windows-core.yml's cache holds a debug build, which a release build cannot reuse, so x64
+      # dev builds keep their own, with its scheme. Stable releases are always built clean.
+      - name: Build cache key
+        id: cache-key
+        if: matrix.arch == 'x64' && matrix.channel == 'dev'
         shell: pwsh
         run: |
-          Expand-Archive "dist\$env:ARCHIVE" -DestinationPath smoke
-          $root = "smoke\BeepbarCore-windows-${{ matrix.arch }}"
-          clang -I "$root\include" windows\release\smoke.c "$root\lib\BeepbarCore.lib" -o "$root\bin\smoke.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          & "$root\bin\smoke.exe"
-          if ($LASTEXITCODE -ne 0) { throw "smoke test failed with $LASTEXITCODE" }
+          $prefix = "winbuild-v1-release-x64-swift6.2.1-$env:ImageOS-$env:ImageVersion-${{ hashFiles('Package.swift', 'Package.resolved', 'scripts/windows/build-msi.ps1', 'scripts/windows/env.ps1', '.github/workflows/windows-release.yml') }}-"
+          "prefix=$prefix", "key=$prefix$env:GITHUB_SHA" >> $env:GITHUB_OUTPUT
+      - name: Restore the latest release build products
+        id: restore
+        if: steps.cache-key.outcome == 'success'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            .build
+            ~/AppData/Local/vcpkg/archives
+          key: ${{ steps.cache-key.outputs.key }}
+          restore-keys: ${{ steps.cache-key.outputs.prefix }}
+      # As in windows-core.yml: only unchanged inputs get their old mtime back, the rest is recompiled.
+      - name: Restore and save Swift input timestamps
+        if: steps.cache-key.outcome == 'success'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (-not '${{ steps.restore.outputs.cache-matched-key }}' -and (Test-Path .build)) { Remove-Item .build -Recurse -Force }
+          python scripts/checks/ci-swift-inputs.py restore --allow-added-swift
+          python scripts/checks/ci-swift-inputs.py save
+      - name: Build the MSI
+        shell: pwsh
+        # 0.0.1 is the same payload under a lower version, only for the upgrade check below.
+        run: |
+          $property = @()
+          if ('${{ matrix.channel }}' -eq 'dev') { $property = @('BeepBarUpdateFeed=${{ needs.prepare.outputs.dev_feed }}') }
+          ./scripts/windows/build-msi.ps1 -Arch ${{ matrix.arch }} -Version "${{ needs.prepare.outputs.version }}",0.0.1 -FFmpeg out/ffmpeg -OutputDir "$env:RUNNER_TEMP\msi" -Property $property
+      # Only dev saves: the repository's 10 GB of cache are shared with the PR builds.
+      - name: Save the release build products
+        if: steps.cache-key.outcome == 'success' && github.ref == 'refs/heads/dev' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .build
+            ~/AppData/Local/vcpkg/archives
+          key: ${{ steps.cache-key.outputs.key }}
+      - name: Check the update feed and key of the built app
+        shell: pwsh
+        run: ./scripts/windows/check-release-app.ps1 -AppDir "$env:RUNNER_TEMP\msi\app" -Channel ${{ matrix.channel }}
+      - name: Install, launch, upgrade, downgrade, uninstall
+        shell: pwsh
+        run: |
+          $m = "$env:RUNNER_TEMP\msi"
+          ./scripts/windows/smoke-msi.ps1 -Msi "$m\BeepBar-${{ needs.prepare.outputs.version }}-windows-${{ matrix.arch }}.msi" -LowerMsi "$m\BeepBar-0.0.1-windows-${{ matrix.arch }}.msi" -Payload "$m\app"
       - uses: actions/upload-artifact@v7
         with:
           name: windows-${{ matrix.arch }}
-          path: dist/${{ env.ARCHIVE }}
+          path: ${{ runner.temp }}/msi/BeepBar-${{ needs.prepare.outputs.version }}-windows-${{ matrix.arch }}.msi
           if-no-files-found: error
           retention-days: 14
 
@@ -176,30 +277,44 @@ jobs:
     needs: [prepare, build]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Test release tooling
         run: |
           python -m pip install --disable-pip-version-check cryptography==46.0.1
           python scripts/test_windows_release.py
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
+          pattern: windows-*
           path: dist
           merge-multiple: true
+      # The LGPL asks for the source next to the program. The same archive for both architectures.
+      - uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-windows-x64
+          path: ffmpeg
+      - run: cp ffmpeg/ffmpeg-source.tar.gz dist/
       - name: Sign and write the appcast
         env:
-          SPARKLE_PRIVATE_KEY: ${{ github.event_name != 'pull_request' && secrets.SPARKLE_PRIVATE_KEY || '' }}
+          SPARKLE_PRIVATE_KEY: ${{ needs.prepare.outputs.real_key == 'true' && github.event_name != 'pull_request' && secrets.SPARKLE_PRIVATE_KEY || '' }}
+          REAL_KEY: ${{ needs.prepare.outputs.real_key }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
           VERSION: ${{ needs.prepare.outputs.version }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          KEY=()
-          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then KEY=(--key-env SPARKLE_PRIVATE_KEY); fi
+          EXTRA=()
+          if [ "$REAL_KEY" = true ]; then EXTRA=(--key-env SPARKLE_PRIVATE_KEY); fi
+          # CHANGELOG-windows.md on main may not have a test build's changes: link its release instead.
+          if [ "$CHANNEL" = dev ]; then EXTRA+=(--notes-url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"); fi
+          for msi in dist/BeepBar-"$VERSION"-windows-*.msi; do
+            arch=${msi##*-windows-}
+            EXTRA+=(--archive "${arch%.msi}=$msi")
+          done
           python scripts/windows_release.py appcast --version "$VERSION" --tag "$TAG" \
-            --repository "$GITHUB_REPOSITORY" "${KEY[@]}" --output dist/appcast-windows.xml \
-            --archive "x64=dist/BeepbarCore-$VERSION-windows-x64.zip" \
-            --archive "arm64=dist/BeepbarCore-$VERSION-windows-arm64.zip"
+            --repository "$GITHUB_REPOSITORY" --output dist/appcast-windows.xml \
+            --installer-arguments /passive "${EXTRA[@]}"
           cat dist/appcast-windows.xml
       - uses: actions/upload-artifact@v7
         with:
@@ -215,36 +330,97 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # One publication at a time: both channels write the dev feed. A queued one is never cancelled by
+    # this group unless a third arrives, and pushes to dev queue as whole runs (top of the jobs), not here.
     concurrency:
       group: windows-release-publish
       cancel-in-progress: false
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: windows-release
           path: dist
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
           VERSION: ${{ needs.prepare.outputs.version }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          cat > notes.md <<EOF
-          BeepBar Core for Windows $VERSION (x64 and arm64): \`BeepbarCore.dll\`, its import library, the C header and the runtime DLLs it needs. Not code-signed. Built from commit [\`$GITHUB_SHA\`](https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA).
+          set -o pipefail
+          latest() { gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName; }
+          releases() { gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | {id, tag_name, draft}'; }
+          MAC_LATEST=$(latest)
+          # GitHub refuses GITHUB_TOKEN (it can never hold the `workflows` permission) a new tag on a commit
+          # whose workflow files differ from the default branch's, which a commit of dev usually is (403/404
+          # from "Create a release"). Dev releases are therefore tagged on main; their notes link the commit
+          # that was built. A stable release is built from main and tagged where it was built.
+          TARGET=$GITHUB_SHA
+          if [ "$CHANNEL" = dev ]; then TARGET=main; fi
+          COMMIT="commit [\`$GITHUB_SHA\`](https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA)"
+          if [ "$CHANNEL" = dev ]; then
+            TITLE="BeepBar for Windows $VERSION (test build from dev)"
+            cat > notes.md <<EOF
+          **Test build** of BeepBar for Windows from the \`dev\` branch: per-user installer for Windows 11. Not code-signed, and it may have bugs. Built from $COMMIT.
 
-          \`appcast-windows.xml\` is the EdDSA-signed WinSparkle feed for this version. See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/main/CHANGELOG.md).
+          Found a bug, or something that looks wrong or unlike the Mac app? [Open an issue](https://github.com/$GITHUB_REPOSITORY/issues/new) with this version number and the steps.
+
+          Once installed it updates itself to newer test builds, and moves to the first stable release on its own.
+          EOF
+          else
+            TITLE="BeepBar for Windows $VERSION"
+            cat > notes.md <<EOF
+          BeepBar for Windows $VERSION: per-user installer for Windows 11 (x64 and arm64). Not code-signed. Built from $COMMIT. See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/main/CHANGELOG-windows.md).
+          EOF
+          fi
+          cat >> notes.md <<EOF
+
+          Includes [FFmpeg](https://ffmpeg.org/) under the LGPL 2.1 or later: its source and build scripts are in \`ffmpeg-source.tar.gz\`.
+
+          Uninstalling removes your sign-in from this PC and keeps your settings and your files.
           EOF
           # Created as a draft, so nobody sees it until every asset is attached. A draft left by a
           # failed earlier attempt has no tag yet and the same name: delete it first, so the edit
           # below cannot publish an incomplete one.
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" |
+          releases | jq -r --arg tag "$TAG" 'select(.draft and .tag_name == $tag) | .id' |
             while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
-            --title "BeepBar for Windows $VERSION" --notes-file notes.md --prerelease --latest=false \
-            dist/BeepbarCore-*.zip dist/appcast-windows.xml
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --draft \
+            --title "$TITLE" --notes-file notes.md --prerelease --latest=false \
+            dist/BeepBar-*.msi dist/appcast-windows.xml dist/ffmpeg-source.tar.gz
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
-          # Never let this release become "latest" (see the top of this file).
-          if [ "$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)" = "$TAG" ]; then
-            echo "::error::$TAG became the latest release; mark the newest v* release as latest again" >&2; exit 1
+          # The feeds move only now that the files they point at are public, and never to an older version
+          # (scripts/windows_release.py). A feed that cannot be read stops the job rather than count as absent.
+          releases > releases.jsonl
+          CURRENT=()
+          for feed in windows-feed windows-dev-feed; do
+            if jq -e --arg tag "$feed" -s 'any(.[]; .tag_name == $tag)' releases.jsonl >/dev/null; then
+              assets=$(gh release view "$feed" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+              if grep -qx appcast-windows.xml <<< "$assets"; then
+                gh release download "$feed" --repo "$GITHUB_REPOSITORY" --pattern appcast-windows.xml --output "current-$feed.xml"
+                CURRENT+=(--current "$feed=current-$feed.xml")
+              fi
+            fi
+          done
+          TARGETS=$(python3 scripts/windows_release.py feed-targets --channel "$CHANNEL" --version "$VERSION" "${CURRENT[@]}")
+          if [ -z "$TARGETS" ]; then echo "::warning::the feeds already offer $VERSION or newer: left as they are"; fi
+          for feed in $TARGETS; do
+            if ! jq -e --arg tag "$feed" -s 'any(.[]; .tag_name == $tag)' releases.jsonl >/dev/null; then
+              gh release create "$feed" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --prerelease --latest=false \
+                --title "Windows update feed ($feed)" --notes "Read by BeepBar for Windows to find updates. Download the app from the newest release of its channel."
+            fi
+            gh release upload "$feed" --repo "$GITHUB_REPOSITORY" --clobber dist/appcast-windows.xml
+          done
+          # Only the newest few test builds are kept; `prune` returns windows-dev-v releases and nothing else.
+          if [ "$CHANNEL" = dev ]; then
+            python3 scripts/windows_release.py prune --releases releases.jsonl --version "$VERSION" > prune.txt
+            while read -r id tag state; do
+              echo "Deleting $state release $tag"
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+              if [ "$state" = published ]; then gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag"; fi
+            done < prune.txt
+          fi
+          # No Windows release may become "latest" (see the top of this file).
+          if [ "$(latest)" != "$MAC_LATEST" ]; then
+            echo "::error::the latest release changed from $MAC_LATEST: mark the newest v* release as latest again" >&2; exit 1
           fi

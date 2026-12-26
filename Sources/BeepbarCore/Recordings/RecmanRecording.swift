@@ -3,7 +3,7 @@ import Foundation
 // Recman is Polimi's archive of lecture recordings ("Archivio registrazioni didattica"). It has no
 // API: BeepBar reads its HTML table through a web view (`RecmanWebSession` in the app) and turns
 // each row into a `RecmanRecording` here. Everything in this folder depends on Foundation only, so
-// `scripts/recman-probe` can compile it on its own for the live check against the real archive.
+// `scripts/probes/recman-probe` can compile it on its own for the live check against the real archive.
 
 /// Which Recman search a WeBeep course corresponds to: Recman files recordings by the six-digit
 /// course code and the academic year it starts in (2026 for "2026 / 27").

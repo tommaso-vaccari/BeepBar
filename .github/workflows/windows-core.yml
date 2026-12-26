@@ -3,18 +3,21 @@ name: Windows Core
 # Job-level path filter (`changes`), not `on.paths`: a workflow skipped by `on.paths` never reports
 # its checks, so the required `Windows Core x64` check of the `windows` ruleset would stay pending
 # on a PR that touches no Windows path; a job skipped by `if` counts as passed.
-# Push runs only on the integration branches; a branch with a PR runs on the PR.
+# Push runs only on the integration branches; a branch with a PR runs on the PR. A push to dev runs
+# no tests: it compiles everything and saves the build cache that PRs into dev start from.
 # The steps live in scripts/ci-local.ps1 (run it on a Windows machine to replicate this job).
 on:
   pull_request:
     branches: [dev, main, feature/new-ui, windows]
   push:
-    branches: [windows, feature/new-ui]
+    branches: [dev, windows, feature/new-ui]
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+  # A cache build on dev is not cancelled by the next merge: with merges closer together than one
+  # build, no cache would ever be saved (GitHub still replaces the queued run with the newest).
+  cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
 
 permissions:
   contents: read
@@ -26,10 +29,11 @@ jobs:
     outputs:
       windows: ${{ steps.filter.outputs.windows }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
         id: filter
         with:
+          predicate-quantifier: some-with-excludes # a pattern with `!` excludes
           filters: |
             windows:
               - 'Sources/BeepbarCore/**'
@@ -40,7 +44,7 @@ jobs:
               - 'Sources/BeepbarHeadlessSwift/**'
               - 'Sources/BeepbarEngine/**'
               - 'Tests/BeepbarEngineTests/**'
-              - 'scripts/check-engine-imports.sh'
+              - 'scripts/checks/check-engine-imports.sh'
               - 'Tests/BeepbarCoreTests/**'
               - 'Tests/SyncOracle/**'
               - 'windows/**'
@@ -49,38 +53,94 @@ jobs:
               - 'Package.swift'
               - 'Package.resolved'
               - '.github/workflows/windows-core.yml'
+              - '!**/*.md'
 
   windows-core:
-    name: Windows Core x64
+    # A push to dev takes another name, so a build without tests never reports the required check.
+    name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'Windows build cache' || 'Windows Core x64' }}
     needs: [changes]
     if: (github.event_name != 'pull_request' || github.base_ref == 'dev' || github.head_ref == 'dev' || github.base_ref == 'feature/new-ui' || github.base_ref == 'windows') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true')
-    timeout-minutes: 20
+    timeout-minutes: 45
     # Swift 6.2.1's Clang predates the minimum required by the VS 2026 STL.
     runs-on: windows-2022
+    env:
+      # One value for the installed toolchain and the cache key: a bump cannot reuse an old .build.
+      SWIFT_VERSION: '6.2.1'
     steps:
-      - uses: actions/checkout@v6
-      - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
+      - uses: actions/checkout@v7
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
         with:
-          swift-version: swift-6.2.1-release
-          swift-build: 6.2.1-RELEASE
+          swift-version: swift-${{ env.SWIFT_VERSION }}-release
+          swift-build: ${{ env.SWIFT_VERSION }}-RELEASE
+      # .build, plus the two things a fresh runner otherwise rebuilds before Swift compiles anything:
+      # - vcpkg's installed tree (SQLite): env.ps1 skips `vcpkg install` when it is there.
+      # - clang's default module cache: Package.swift manifests that `import Foundation` build
+      #   Foundation and WinSDK from scratch (~25 s). Clang rebuilds a module whose headers changed.
+      # The image version stands for MSVC, the Windows SDK and vcpkg. Of the scripts and the workflow,
+      # only those that set compiler flags or the environment are hashed: keep anything that changes
+      # how .build is compiled in them or in the prefix. Every other source change is left to
+      # SwiftPM's incremental build (see the next step).
+      - name: Build cache key
+        id: cache-key
+        shell: pwsh
+        run: |
+          $prefix = "winbuild-v2-x64-swift$env:SWIFT_VERSION-$env:ImageOS-$env:ImageVersion-${{ hashFiles('Package.swift', 'Package.resolved', 'scripts/ci-local.ps1', 'scripts/windows/env.ps1') }}-"
+          "prefix=$prefix", "key=$prefix$env:GITHUB_SHA" >> $env:GITHUB_OUTPUT
+      - name: Restore the latest build products
+        id: restore
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            .build
+            C:/vcpkg/installed
+            ~/AppData/Local/clang/ModuleCache
+          key: ${{ steps.cache-key.outputs.key }}
+          restore-keys: ${{ steps.cache-key.outputs.prefix }}
+      # SwiftPM compares mtimes, and a checkout makes every file new. Only a tracked input with the
+      # content and mode it had in the cached build gets its old mtime back; any other keeps the
+      # checkout's, so it is recompiled. Added Swift files are allowed (they are compiled like any
+      # new input); after a removed or renamed input, or another kind of added one, nothing is
+      # restored.
+      # Nothing restored (a miss, or a download or extraction that failed, which only warns) means a
+      # clean build, with nothing half-extracted left in the way.
+      - name: Restore and save Swift input timestamps
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (-not '${{ steps.restore.outputs.cache-matched-key }}') {
+            '.build', 'C:/vcpkg/installed', "$env:LOCALAPPDATA/clang/ModuleCache" | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force
+          }
+          python scripts/checks/test_ci_swift_inputs.py
+          python scripts/checks/ci-swift-inputs.py restore --allow-added-swift
+          python scripts/checks/ci-swift-inputs.py save
       - name: Windows Core x64 (scripts/ci-local.ps1)
         shell: pwsh
-        run: ./scripts/ci-local.ps1 -Arch x64
+        run: ./scripts/ci-local.ps1 -Arch x64 -BuildOnly:$${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
+      # Pull requests only read: their caches would be visible to that PR alone and would push the
+      # shared ones out of the repository's 10 GB.
+      - name: Save the build products
+        if: github.event_name != 'pull_request' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .build
+            C:/vcpkg/installed
+            ~/AppData/Local/clang/ModuleCache
+          key: ${{ steps.cache-key.outputs.key }}
 
-  # arm64 is informational and runs the tests one at a time (~10 min of the slower arm64 runner):
-  # not on every PR. It runs on push to windows / feature/new-ui (after the merge), on the
+  # arm64 is informational, on the slower arm64 runner: not on every PR. It runs on push to windows / feature/new-ui (after the merge), on the
   # dev -> main release PR, and by hand (workflow_dispatch). x64 is the PR gate.
   windows-core-arm64:
     name: Windows Core arm64
     needs: [changes]
-    if: (github.event_name != 'pull_request' || github.head_ref == 'dev') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true')
-    timeout-minutes: 20
+    if: (github.event_name != 'pull_request' || github.head_ref == 'dev') && !(github.event_name == 'push' && github.ref == 'refs/heads/dev') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true')
+    timeout-minutes: 45
     # Same job as "Run the Core tests (arm64)" in windows-release.yml, minus packaging, signing
     # and publishing.
     runs-on: windows-11-arm
     steps:
-      - uses: actions/checkout@v6
-      - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
+      - uses: actions/checkout@v7
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
         with:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE

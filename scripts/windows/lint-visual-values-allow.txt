@@ -1,0 +1,15 @@
+# Exceptions for scripts/windows/lint-visual-values.py. One per line, a reason is required:
+#   windows/app/BeepBar.App/Views/Foo.xaml:12   # why this literal is not a theme resource
+#   windows/app/BeepBar.App/Views/Foo.xaml      # whole file
+windows/app/BeepBar.App/Pages/Lecture/LecturePreview.cs:18  # win.css .pfull uses a fixed video matte in all app palettes.
+windows/app/BeepBar.App/Harness/SelfTestPage.cs  # parity.py checks the capture against these exact colours.
+windows/app/BeepBar.App/Pages/Settings/PaletteEditor.cs:211 # turns the colours that the user chooses into those of WinUI
+windows/app/BeepBar.App/Harness/ParityHarness.cs:147 # the user's palette on the board
+windows/app/BeepBar.App/Harness/ParityHarness.cs:148 # the user's palette on the board
+windows/app/BeepBar.App/Harness/ParityHarness.cs:146 # the user's palette on the board
+windows/app/BeepBar.App/Harness/ParityHarness.cs:160 # the user's palette on the board
+windows/app/BeepBar.App/Harness/ParityHarness.cs:169 # the user's palette on the board
+windows/app/BeepBar.App/Harness/SettingsCheck.cs:57 # a colour that the editor must refuse
+windows/app/BeepBar.Tests/CustomPaletteTests.cs # the design's own numbers
+windows/app/BeepBar.Tests/PreferenceTests.cs:53 # a colour that the user saved
+windows/app/BeepBar.App/Pages/Lecture/LectureStage.cs:21 # win.css .pfull and .vctl are the same in all palettes

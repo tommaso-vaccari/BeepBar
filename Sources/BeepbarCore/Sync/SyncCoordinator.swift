@@ -155,15 +155,15 @@ public actor SyncCoordinator {
         /// Tracked paths already looked at this run (true: a regular file is there), so
         /// reconciliation does not look at them a second time.
         let checkedPaths: [RelativePath: Bool]
-        /// Excluded files Moodle updated, not yet notified (sync rules §2.2).
+        /// Excluded files Moodle updated, not yet notified (sync-behavior §2.2).
         let excludedUpdates: [ExcludedUpdate]
-        /// Weeks given this run to files of courses organized «Per settimana» (§3.1).
+        /// Weeks given this run to files of courses organized «Per settimana» (sync-behavior §5.1).
         let newWeekStarts: [String: String]
     }
 
     /// The week folder of every listed file of the courses organized «Per settimana»: the week
     /// stored for the file, or the one its date gives now; each week's folder name decided once
-    /// (§3.1). Returns the folders by remote id, and the weeks not stored yet.
+    /// (sync-behavior §5.1). Returns the folders by remote id, and the weeks not stored yet.
     private func weekFolders(fetched: [(Int, [RemoteFileCandidate])], targets: [SyncTarget]) async throws -> (byID: [String: String], newWeeks: [String: String]) {
         let weekCourses = Set(try await database.scopes(rootID: rootID).filter { $0.layout == .week }.map(\.courseID))
         guard !weekCourses.isEmpty else { return ([:], [:]) }
@@ -199,7 +199,7 @@ public actor SyncCoordinator {
         return prepared.excludedUpdates
     }
 
-    /// What the files moved to the Trash from BeepBar mean for this run (sync rules §2.2), before
+    /// What the files moved to the Trash from BeepBar mean for this run (sync-behavior §2.2), before
     /// anything else is planned:
     /// - a baseline for the same file wins (an older version downloaded it again): the exclusion goes;
     /// - the file put back at its place by hand (same identity): tracked again with its baseline,
@@ -482,13 +482,13 @@ public actor SyncCoordinator {
                         let preferred = try LocalPathPolicy.destination(courseFolder: targets[index].localFolder, file: file, moduleFolderOverride: override, weekFolder: weekFolder)
                         let reupload = vanished.reuploads[file.id]
                         // In «Per settimana» a re-upload stays where the user's copy is, even if
-                        // the new copy's date falls in another week (§3.3).
+                        // the new copy's date falls in another week (sync-behavior §5.1).
                         if let reupload, preferred.comparisonKey == reupload.ghost.relativePath.comparisonKey || reupload.ghost.userPlacement != nil || weekFolder != nil {
                             // Uploaded again in the very same place: the file already there is it,
                             // edited or not, so it just changes identity. Downloading the new copy
                             // onto an edited one would open a conflict about contents that did not
                             // change on Moodle. A file the user renamed or moved stays where the
-                            // user's copy is, wherever the new copy belongs (sync rules §1.3, §3.3).
+                            // user's copy is, wherever the new copy belongs (sync-behavior §2.1, §5.1).
                             destination = reupload.ghost.relativePath
                             if let adopted = try await adoptReupload(file, ghost: reupload.ghost, snapshot: nil, at: destination, weekStart: weeks.newWeeks[file.id]) {
                                 currentBaselines.removeValue(forKey: reupload.ghost.remoteID)

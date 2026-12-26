@@ -26,10 +26,10 @@ struct EngineRunHardeningTests {
         }.value
     }
 
-    private func expectNothingRecorded(_ h: RunHarness) {
+    private func expectNothingRecorded(_ h: RunHarness) async {
         #expect(h.install.fakes.settings.value(h.summaryKey) == nil && h.install.fakes.settings.value(h.timeKey) == nil, "a result was saved")
         #expect(h.snapshot.sync.recentRuns.isEmpty && h.snapshot.sync.summary == nil)
-        #expect(h.tap.count(.runEnded) == 0, "a run announced its end")
+        #expect(await h.eventCount(.runEnded) == 0, "a run announced its end")
     }
 
     // MARK: M1 sign-out and superseded runs
@@ -78,7 +78,7 @@ struct EngineRunHardeningTests {
         await h.waitForRunnerToStart()
         #expect(h.engine.submit(.credentialStorageFailed(.absent, epoch: h.snapshot.account.accountEpoch)) == .ok)
         await h.until { !$0.sync.isActive }
-        expectNothingRecorded(h)
+        await expectNothingRecorded(h)
         if throughTheCommand { #expect(h.engine.submit(.shutdown) == .ok) } else { h.engine.requestShutdown() }
         for await _ in seam.stream { break }  // shutdown is at its wait for the retired run
         #expect(!h.snapshot.isShutDown, "shutdown finished while the superseded run still held the folder")
@@ -87,7 +87,7 @@ struct EngineRunHardeningTests {
         await h.until { $0.isShutDown }
         await h.recorder.waitForGeneration(h.snapshot.generation)
         #expect(order.get == ["old unwound", "retired joined", "shutdownReady"])
-        #expect(h.tap.count(.runEnded) == 0)
+        #expect(await h.eventCount(.runEnded) == 0)
     }
 
     /// The run after a superseded one waits for it to unwind, so it never meets its lease ("folder busy"):
@@ -118,8 +118,8 @@ struct EngineRunHardeningTests {
         #expect(h.engine.submit(.credentialStorageFailed(.absent, epoch: h.snapshot.account.accountEpoch)) == .ok)
         await h.until { !$0.sync.isActive && $0.account.state == .notConnected }
 
-        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 7)))
-        h.install.api.answer("NEW", userID: 7, .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 1)))
+        h.install.api.answer("NEW", userID: 1, .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
         #expect(h.engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: [])) == .ok)
         await h.until { $0.account.state == .connected }
         await h.until { !$0.courses.isLoading }
@@ -180,7 +180,7 @@ struct EngineRunHardeningTests {
         #expect(h.engine.submit(.startSync(.all)) == .ok)
         await h.until { !$0.sync.isActive && $0.account.state == .notConnected }
         await h.run(.cancelSync)
-        expectNothingRecorded(h)
+        await expectNothingRecorded(h)
         #expect(h.install.fakes.settings.value(EngineSettings.Key.savedResultRoots) == nil)
     }
 
@@ -210,7 +210,7 @@ struct EngineRunHardeningTests {
         await h.until { !$0.sync.isActive }
         held.open()
         await h.run(.cancelSync)
-        expectNothingRecorded(h)
+        await expectNothingRecorded(h)
     }
 
     @Test func aRunCancelledWhileItsPendingChoicesAreReadEndsCancelled() async throws {
@@ -226,6 +226,7 @@ struct EngineRunHardeningTests {
         await h.until { $0.sync.recentRuns.count == 1 && !$0.sync.isActive }
         #expect(h.snapshot.sync.recentRuns[0].outcome == .cancelled)
         #expect(h.install.fakes.settings.value(h.summaryKey) == nil && h.install.fakes.settings.value(h.timeKey) == nil)
+        #expect(h.snapshot.notifications.items.isEmpty)
     }
 
     // MARK: L1, L2 excluded updates
@@ -342,15 +343,17 @@ struct EngineRunHardeningTests {
         #expect(h.install.fakes.settings.value(EngineSettings.Key.savedResultRoots) == nil)
     }
 
-    /// Results saved before the index existed (4.0.x) join it when the folder is restored at launch;
-    /// and with no index at all, the current folder is still cleared and nothing else is.
+    /// In a store that cannot list keys, results saved before the index existed (4.0.x) join it when
+    /// the folder is restored at launch; and with no index at all, the current folder is still cleared and nothing else is.
     @Test func resultsOfEarlierVersionsJoinTheIndexAndAFolderWithoutOneIsStillCleared() async throws {
         let saved = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 100), added: 3, updated: 0, unchanged: 7, preservedLocal: 0, conflicts: 0, failures: 0)
-        let h = try await RunHarness.make(confirm: false) { install in
+        let h = try await RunHarness.make { install in
+            install.fakes.settings.listsKeys = false
             EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: install.fakes.settings, root: install.rootID)
             EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 100), in: install.fakes.settings, root: install.rootID)
         }
         defer { h.remove() }
+        await h.until { $0.sync.summary != nil }  // the restore can still be decoding off the engine
         let settings = h.install.fakes.settings
         #expect(settings.value(EngineSettings.Key.savedResultRoots) == .strings([h.install.rootID.uuidString]), "the restored folder did not join the index")
 
@@ -371,6 +374,7 @@ struct EngineRunHardeningTests {
 
     @Test func withoutAnIndexOnlyTheCurrentFolderIsCleared() async throws {
         let h = try await RunHarness.make(confirm: false) { install in
+            install.fakes.settings.listsKeys = false
             EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 100), in: install.fakes.settings, root: install.rootID)
         }
         defer { h.remove() }
@@ -382,5 +386,211 @@ struct EngineRunHardeningTests {
         await h.until { $0.account.state == .notConnected }
         #expect(settings.value(h.timeKey) == nil)
         #expect(EngineSettings.lastSuccessfulReconciliation(in: settings, root: stranger) != nil)
+    }
+
+    /// A store that lists its keys reaches the results nobody indexed (4.0.x wrote no index), and
+    /// removes nothing else.
+    @Test func signOutRemovesEveryFoldersResultAndNothingElse() async throws {
+        let saved = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 100), added: 3, updated: 0, unchanged: 7, preservedLocal: 0, conflicts: 0, failures: 0)
+        let h = try await RunHarness.make { install in
+            EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: install.fakes.settings, root: install.rootID)
+        }
+        defer { h.remove() }
+        let settings = h.install.fakes.settings
+        #expect(settings.value(EngineSettings.Key.savedResultRoots) == nil, "a restore needs no index where keys are listed")
+        let stranger = UUID()
+        EngineSettings.setLastSuccessfulSummary(Data([1]), in: settings, root: stranger)
+        EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 6), in: settings, root: stranger)
+        let unrelated = ["io.github.tvaccari.beepbar.last-successful-other.v1." + stranger.uuidString, "other." + h.summaryKey]
+        for key in unrelated { settings.set(.bool(true), for: key) }
+
+        #expect(h.engine.submit(.signOut) == .ok)
+        await h.until { $0.account.state == .notConnected }
+
+        for prefix in [EngineSettings.Key.lastSuccessfulSummaryPrefix, EngineSettings.Key.lastSuccessfulReconciliationPrefix] {
+            #expect(settings.keys(withPrefix: prefix) == [])
+        }
+        for key in unrelated { #expect(settings.value(key) == .bool(true), "\(key)") }
+    }
+
+    /// A timestamp-only 4.0.x install gets its summary written by the first restore, and never again.
+    @Test func aTimestampOnlyResultIsConvertedOnce() async throws {
+        let h = try await RunHarness.make { install in
+            EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 100), in: install.fakes.settings, root: install.rootID)
+        }
+        defer { h.remove() }
+        await h.until { $0.sync.summary != nil }  // the restore can end after the course list
+        let settings = h.install.fakes.settings
+        #expect(h.savedSummary?.completedAt == Date(timeIntervalSince1970: 100))
+        await h.engine.restoreSyncResult()
+        #expect(settings.writes.filter { $0 == h.summaryKey }.count == 1)
+        #expect(settings.writes.filter { $0 == h.timeKey }.count == 1, "only the seed wrote the time")
+    }
+
+    // MARK: A new sign-in and the last result (#464)
+
+    /// One run saved for user 1, whose session then expires.
+    private func expiredAfterARun() async throws -> RunHarness {
+        let h = try await RunHarness.make()
+        h.runner.script { _, _ in FakeSyncRunner.progress(added: 2) }
+        await h.runToEnd(ends: 1)
+        await h.run(.expireCredential(epoch: h.snapshot.account.accountEpoch))
+        #expect(h.snapshot.account.state == .expired)
+        return h
+    }
+
+    private func signIn(_ h: RunHarness, token: String, user: Int) async {
+        h.install.fakes.validator.answer(token, .success(FakeAccountValidator.info(userID: user)))
+        let epoch = h.snapshot.account.accountEpoch
+        #expect(h.engine.submit(.completeLogin(callbackURL: callback(token), cookies: [])) == .ok)
+        await h.until { $0.account.accountEpoch > epoch && $0.account.state == .connected }
+        await h.engine.courseRuntime.rootTask?.value
+    }
+
+    @Test func signingInAgainToTheSameAccountKeepsAndShowsTheLastResult() async throws {
+        let h = try await expiredAfterARun()
+        defer { h.remove() }
+        let saved = try #require(h.savedSummary)
+        await signIn(h, token: "NEW", user: 1)
+        try #require(h.savedSummary == saved, "the same account's result was cleared")
+        #expect(h.install.fakes.settings.value(h.timeKey) != nil)
+        await h.until { $0.sync.phase == .synced(saved) }
+        // And once more while connected: it is shown again once the folder is this account's again.
+        await signIn(h, token: "NEWER", user: 1)
+        await h.until { $0.sync.phase == .synced(saved) }
+        #expect(h.savedSummary == saved)
+    }
+
+    @Test func signingInAsAnotherUserNeverKeepsOrShowsTheLastResult() async throws {
+        let h = try await expiredAfterARun()
+        defer { h.remove() }
+        await signIn(h, token: "B", user: 2)
+        #expect(h.savedSummary == nil && h.install.fakes.settings.value(h.timeKey) == nil)
+        #expect(h.snapshot.sync.phase.summary == nil)
+    }
+
+    @Test func aFailedSignInLeavesTheLastResultToItsAccount() async throws {
+        let h = try await expiredAfterARun()
+        defer { h.remove() }
+        let saved = try #require(h.savedSummary)
+        h.install.fakes.validator.answer("BAD", .failure(WeBeepAPIError.invalidToken))
+        await h.run(.completeLogin(callbackURL: callback("BAD"), cookies: []))
+        await h.until { !$0.account.isAuthenticating && $0.account.feedback != nil }
+        await signIn(h, token: "NEW", user: 1)
+        #expect(h.savedSummary == saved)
+    }
+
+    /// The token was replaced behind the engine and validated as B after A had signed in: the sign-in's id
+    /// still says A, so A signing in again is not taken for the same account.
+    @Test func aTokenReplacedBehindTheEngineMakesTheNextSignInClearTheResult() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        h.runner.script { _, _ in FakeSyncRunner.progress(added: 2) }
+        h.install.api.answer("NEW", userID: 1, .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+        await signIn(h, token: "NEW", user: 1)
+        await h.runToEnd(ends: 1)
+        #expect(h.savedSummary != nil)
+        try h.install.fakes.credentials.save("B")
+        h.install.api.answer("B", userID: 2, .success([remoteCourse(3, "Chimica")]))
+        await h.run(.refreshCourses)
+        await h.until { !$0.courses.isLoading }
+        await signIn(h, token: "A-AGAIN", user: 1)
+        #expect(h.savedSummary == nil && h.install.fakes.settings.value(h.timeKey) == nil)
+    }
+
+    /// With no sign-in in this launch, a token replaced behind the engine leaves every id saying B, so B's
+    /// sign-in passes for the same account and keeps the saved keys. A's result must still leave the
+    /// screen, and the keys are shown only to the folder's owner.
+    @Test func aResultKeptPastAReplacedTokenIsShownOnlyToTheFolderOwner() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        h.runner.script { _, _ in FakeSyncRunner.progress(added: 2) }
+        await h.runToEnd(ends: 1)
+        let saved = try #require(h.savedSummary)
+        try h.install.fakes.credentials.save("B")
+        h.install.api.answer("B", userID: 2, .success([remoteCourse(3, "Chimica")]))
+        await h.run(.refreshCourses)
+        await h.until { !$0.courses.isLoading }
+        await signIn(h, token: "B", user: 2)
+        await h.until { $0.root.state == .differentOwner }
+        // Commands run in order: the sign-in's folder work has nothing left to publish.
+        await h.run(.wait(until: .distantPast))
+        #expect(h.snapshot.sync.phase.summary == nil, "B sees A's result")
+        #expect(h.savedSummary == saved)
+
+        // The next launches over the same folder.
+        let asB = try await launchAndRefresh(h)
+        #expect(asB.root.state == .differentOwner && asB.sync.phase.summary == nil)
+        try h.install.fakes.credentials.save(RunHarness.token)
+        let asA = try await launchAndRefresh(h)
+        #expect(asA.root.state == .authorized && asA.sync.phase == .synced(saved))
+    }
+
+    /// Another engine over the same installation, once it has refreshed and everything that follows ran.
+    private func launchAndRefresh(_ h: RunHarness) async throws -> EngineSnapshot {
+        var platform = h.install.platform()
+        let runner = h.runner
+        platform.syncRunner = { _ in runner }
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        await engine.settleLaunch()
+        _ = engine.submit(.refreshCourses)
+        await EngineCoursesTests().until(engine, recorder) { $0.courses.freshness == .current }
+        await engine.courseRuntime.refreshTask?.value
+        await engine.settleCourseListIO()
+        return engine.snapshot()
+    }
+
+    /// A run that left a conflict, on screen as `.conflicts` with its item.
+    private func ranWithAConflict() async throws -> RunHarness {
+        let h = try await RunHarness.make()
+        h.runner.setChoices([EngineChoicesTests.conflict(EngineChoicesTests.conflictA)])
+        h.runner.script { _, _ in FakeSyncRunner.progress(conflicts: 1) }
+        await h.runToEnd(ends: 1)
+        guard case .conflicts(1, _) = h.phase else {
+            Issue.record("no conflict on screen: \(h.phase)")
+            return h
+        }
+        return h
+    }
+
+    private func showsConflicts(_ phase: EngineSyncState) -> Bool {
+        if case .conflicts = phase { true } else { false }
+    }
+
+    @Test func aSameAccountSignInShowsNoConflictCountBeforeItsItemsAreRead() async throws {
+        let h = try await ranWithAConflict()
+        defer { h.remove() }
+        let gate = PlainGate()
+        h.runner.holdPendingChoices(gate)
+        await signIn(h, token: "NEW", user: 1)
+        for await _ in h.runner.pendingHeld { break }  // the sign-in's read is waiting
+        #expect(h.snapshot.choices.items.isEmpty)
+        #expect(!showsConflicts(h.phase), "a count with no items: \(h.phase)")
+        gate.open()
+        await h.until { showsConflicts($0.sync.phase) && $0.choices.items.count == 1 }
+    }
+
+    @Test func aSameAccountSignInThatCannotOpenTheFolderShowsNoConflictCount() async throws {
+        let h = try await ranWithAConflict()
+        defer { h.remove() }
+        h.install.scopes.failScopeReads()
+        await signIn(h, token: "NEW", user: 1)
+        await h.until { $0.root.state.isUnavailable }
+        await h.run(.wait(until: .distantPast))
+        #expect(h.snapshot.choices.items.isEmpty)
+        #expect(!showsConflicts(h.phase), "a count with no items: \(h.phase)")
+    }
+
+    /// Nothing validated in this session before the sign-in: unknown counts as another account (4.0.x).
+    @Test func aSignInWithNoKnownPreviousAccountClearsTheSavedResult() async throws {
+        let h = try await RunHarness.make(confirm: false) { install in
+            install.fakes.settings.set(.bool(true), for: EngineSettings.Key.credentialExpired)
+            EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 100), in: install.fakes.settings, root: install.rootID)
+        }
+        defer { h.remove() }
+        await signIn(h, token: "NEW", user: 1)
+        #expect(h.install.fakes.settings.value(h.timeKey) == nil)
     }
 }

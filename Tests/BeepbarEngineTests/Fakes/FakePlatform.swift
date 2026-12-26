@@ -5,6 +5,17 @@ final class FakeSettingsStore: SettingsStore, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: SettingValue] = [:]
     private var log: [String] = []
+    private var listing = true
+
+    /// `false`: the store cannot list its keys.
+    var listsKeys: Bool {
+        get { lock.withLock { listing } }
+        set { lock.withLock { listing = newValue } }
+    }
+
+    func keys(withPrefix prefix: String) -> [String]? {
+        lock.withLock { listing ? values.keys.filter { $0.hasPrefix(prefix) } : nil }
+    }
 
     /// Keys written, in order.
     var writes: [String] { lock.withLock { log } }
@@ -68,10 +79,10 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
     /// What a `changes()` stream's consumer reads from: counts each request for the next value, and tells
     /// the fake when the stream is gone (consumer cancelled, finished or released).
     private final class Source: @unchecked Sendable {
-        var iterator: AsyncStream<Void>.Iterator
+        var iterator: AsyncStream<NetworkSnapshot>.Iterator
         let onPull: @Sendable () -> Void
         let onRelease: @Sendable () -> Void
-        init(_ iterator: AsyncStream<Void>.Iterator, onPull: @escaping @Sendable () -> Void, onRelease: @escaping @Sendable () -> Void) {
+        init(_ iterator: AsyncStream<NetworkSnapshot>.Iterator, onPull: @escaping @Sendable () -> Void, onRelease: @escaping @Sendable () -> Void) {
             self.iterator = iterator
             self.onPull = onPull
             self.onRelease = onRelease
@@ -88,12 +99,17 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
     private var reachable = true
     private var metered = false
     private var constraintOverride: NetworkConstraint?
-    private var continuations: [Int: AsyncStream<Void>.Continuation] = [:]
+    private var continuations: [Int: AsyncStream<NetworkSnapshot>.Continuation] = [:]
     private var nextID = 0
     private var subscriptions = 0
     private var pulls = 0
     private var waiters: [Int: Waiter] = [:]
     private var cancelledEarly: Set<Int> = []
+    private var initialYields = 0
+    private var endsAfterInitial = false
+    private var pendingChange: (reachable: Bool, constraint: NetworkConstraint)?
+    private var reads = 0
+    private var heldRead: (gate: RunGate, ignoresCancellation: Bool)?
 
     /// Streams handed out by `changes()` that nobody has stopped listening to: an engine at rest holds none (B2).
     var watcherCount: Int { lock.withLock { continuations.count } }
@@ -154,16 +170,72 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
         ready.forEach { $0.resume() }
     }
 
-    var isReachable: Bool { lock.withLock { reachable } }
-    var isMetered: Bool { lock.withLock { metered } }
-    var constraint: NetworkConstraint { lock.withLock { constraintOverride ?? (metered ? .metered : .none) } }
+    // Caller holds the lock.
+    private var snapshot: NetworkSnapshot {
+        NetworkSnapshot(isReachable: reachable, constraint: constraintOverride ?? (metered ? .metered : .none))
+    }
 
-    func changes() -> AsyncStream<Void> {
-        let (inner, continuation) = AsyncStream.makeStream(of: Void.self)
+    /// How many times `current()` was called.
+    var currentCount: Int { lock.withLock { reads } }
+
+    /// Returns once `current()` was called `count` times in all.
+    func waitForReads(_ count: Int) async { await wait { [unowned self] in reads >= count } }
+
+    /// The next `current()` waits for the returned gate. It answers when cancelled, unless
+    /// `ignoringCancellation`: an adapter that only answers within its bound.
+    func holdNextRead(ignoringCancellation: Bool = false) -> RunGate {
+        let gate = RunGate()
+        lock.withLock { heldRead = (gate, ignoringCancellation) }
+        return gate
+    }
+
+    func current() async -> NetworkSnapshot {
+        let (held, ready) = lock.withLock { () -> ((gate: RunGate, ignoresCancellation: Bool)?, [CheckedContinuation<Void, Never>]) in
+            reads += 1
+            let held = heldRead
+            heldRead = nil
+            return (held, takeSatisfied())
+        }
+        ready.forEach { $0.resume() }
+        if let held {
+            if held.ignoresCancellation {
+                await Task { try? await held.gate.wait() }.value
+            } else {
+                try? await held.gate.wait()
+            }
+        }
+        return lock.withLock { snapshot }
+    }
+
+    /// Makes the next `count` streams start with the current path, as `NWPathMonitor` does on every
+    /// subscription. Bounded, so an engine that re-subscribes forever still lets the test end.
+    func yieldCurrentPathOnSubscribe(times count: Int) { lock.withLock { initialYields = count } }
+
+    /// A stream that reports the current path and then ends by itself, as a monitor that stopped.
+    func endStreamsAfterInitialYield(_ ends: Bool) { lock.withLock { endsAfterInitial = ends } }
+
+    /// Changes the path just as the next stream is subscribed: after the reader's last read, before it listens.
+    func changeBeforeNextSubscribe(reachable: Bool, constraint: NetworkConstraint) {
+        lock.withLock { pendingChange = (reachable, constraint) }
+    }
+
+    func changes() -> AsyncStream<NetworkSnapshot> {
+        let (inner, continuation) = AsyncStream.makeStream(of: NetworkSnapshot.self)
         let (id, ready) = lock.withLock { () -> (Int, [CheckedContinuation<Void, Never>]) in
             nextID += 1
             subscriptions += 1
             continuations[nextID] = continuation
+            if let change = pendingChange {
+                pendingChange = nil
+                reachable = change.reachable
+                metered = change.constraint == .metered
+                constraintOverride = change.constraint
+            }
+            if initialYields > 0 {
+                initialYields -= 1
+                continuation.yield(snapshot)
+                if endsAfterInitial { continuation.finish() }
+            }
             return (nextID, takeSatisfied())
         }
         ready.forEach { $0.resume() }
@@ -177,16 +249,25 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
         })
     }
 
+    /// The path changes and no stream hears of it yet: only `current()` shows it.
+    func changeSilently(reachable: Bool, constraint: NetworkConstraint) {
+        lock.withLock {
+            self.reachable = reachable
+            metered = constraint == .metered
+            constraintOverride = constraint
+        }
+    }
+
     func update(reachable: Bool, constraint: NetworkConstraint) { update(reachable: reachable, metered: constraint == .metered, constraint: constraint) }
 
     func update(reachable: Bool, metered: Bool, constraint: NetworkConstraint? = nil) {
-        let targets = lock.withLock { () -> [AsyncStream<Void>.Continuation] in
+        let (targets, snapshot) = lock.withLock { () -> ([AsyncStream<NetworkSnapshot>.Continuation], NetworkSnapshot) in
             self.reachable = reachable
             self.metered = metered
             constraintOverride = constraint
-            return Array(continuations.values)
+            return (Array(continuations.values), self.snapshot)
         }
-        targets.forEach { $0.yield() }
+        targets.forEach { $0.yield(snapshot) }
     }
 }
 

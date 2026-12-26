@@ -8,10 +8,11 @@ import Foundation
 // OWNS THE TIMER and sends `.hostTick` when it fires.
 //
 // B2 (#440): the engine never polls. There is no timer and no task waiting on a clock: `nextAutomaticRun`
-// is a date computed from `EngineClock.now()`, and the only task this file ever starts is the
-// network-return watch, which exists only while an automatic run is deferred for a network reason, waits
-// on `NetworkStatus.changes()` (an event stream) and is gone when the retry starts, the schedule is
-// rebuilt or the engine shuts down.
+// is a date computed from `EngineClock.now()`, and the only tasks this file ever starts are the two
+// network-return watches. Each exists only while something waits for the network, holds one
+// `NetworkStatus.changes()` subscription for the whole failure episode, and is gone on success, on
+// another kind of failure, on a user command, on a rebuilt schedule (the schedule's watch), on a new
+// account or folder, and at shutdown.
 //
 // DUPLICATION (#464): `ScheduleConfiguration` is the app's `BackgroundScheduleConfiguration`; the pause
 // texts are the app's `DataSaverPause` extension (same `tr` pairs). The Mac switch deletes the app's.
@@ -42,10 +43,19 @@ public enum SchedulePause: Sendable, Equatable {
     case metered
 }
 
-/// The words of a Data Saver pause. The title and the two `DataSaverPause` causes are the app's
-/// `DataSaverPause` extension, same pairs (DUPLICATION for #464); the metered texts are new and neutral.
+/// The words of a pause, and when it shows. The metered texts are neutral.
 public enum SchedulePauseCopy {
     public static let title = BilingualText("In pausa per Risparmio dati", "Paused by Data Saver")
+
+    /// The pause only stands in for states that describe an earlier run and that the next automatic
+    /// run would replace anyway. Anything that asks the user to act, an incomplete sync, other
+    /// failures and a running sync stay in front: hiding them would hide the real problem.
+    public static func stands(in phase: EngineSyncState, isActive: Bool) -> Bool {
+        switch phase {
+        case .readyUnchecked, .synced, .failed(.connectivity): !isActive
+        default: false
+        }
+    }
 
     public static func compactDetail(_ pause: SchedulePause) -> BilingualText {
         switch pause {
@@ -84,13 +94,57 @@ struct ScheduleConfiguration: Equatable {
     var recoveryBlocked: Bool
 }
 
+/// One failure episode's subscription to the network (`startNetworkWatch`, `startCourseWatch`).
+struct NetworkWatch {
+    var id: UInt64
+    var task: Task<Void, Never>
+    /// The folder at the start of the episode; only the schedule's watch ends with it.
+    var rootID: UUID?
+    /// A retry is queued and has not started: it will see whatever the network does until then.
+    var retryQueued = false
+    /// The last network reported while the retried request was in flight, judged when it ends.
+    var missed: NetworkSnapshot?
+}
+
+/// What a watch retries.
+enum NetworkRetry: Sendable { case schedule, courses }
+
+struct PendingTick {
+    var id: UInt64
+    var task: Task<Void, Never>
+    /// What the decision was asked under.
+    var generation: UInt64
+    var selectionSerial: UInt64
+    var stamp: CourseStamp
+    var rootID: UUID?
+}
+
+/// The network's answer to a pending tick, on its way through the command stream.
+struct TickAnswer: Sendable {
+    var id: UInt64
+    var network: NetworkSnapshot
+}
+
 /// Engine-private schedule bookkeeping; none of it is published.
 struct ScheduleRuntime {
     var configuration: ScheduleConfiguration?
     /// Bumped whenever the schedule is rebuilt (4.0.x `schedulerGeneration`): a run that started under
     /// an older one does not touch the new schedule's dates when it ends.
     var generation: UInt64 = 0
-    var watch: Task<Void, Never>?
+    var watch: NetworkWatch?
+    /// The pause `watch` waits to see change; nil while it waits after a connection failure.
+    var watchPause: SchedulePause?
+    var lastWatchID: UInt64 = 0
+    /// A tick waiting for `NetworkStatus.current()`.
+    var pendingTick: PendingTick?
+    var lastTickID: UInt64 = 0
+    /// `.wait` barriers held until the pending tick is decided.
+    var heldBarriers = 0
+    var isReadingNetwork: Bool { pendingTick != nil }
+    /// The selection and account last seen; a change of either ends a Data Saver pause (4.0.x).
+    var selection: Set<Int64> = []
+    var accountEpoch: UInt64 = 0
+    var selectionSerial: UInt64 = 0
     /// The folder a pause was recorded for; a pause outlives neither a folder change nor Data Saver being turned off.
     var pauseRootID: UUID?
 }
@@ -98,10 +152,12 @@ struct ScheduleRuntime {
 extension BeepbarEngine {
     // MARK: Configuration
 
-    static func scheduleConfiguration(settings: EngineSettings, account: AccountState, recoveryBlocked: Bool) -> ScheduleConfiguration {
+    static func scheduleConfiguration(
+        settings: EngineSettings, account: AccountState, recoveryBlocked: Bool, rootAllowed: Bool
+    ) -> ScheduleConfiguration {
         ScheduleConfiguration(
             enabled: settings.autoSync, interval: settings.autoSyncInterval, connected: account == .connected,
-            rootConfigured: settings.rootPath != nil, hasEnabledCourses: !settings.enabledCourses.isEmpty, recoveryBlocked: recoveryBlocked)
+            rootConfigured: rootAllowed && settings.rootPath != nil, hasEnabledCourses: !settings.enabledCourses.isEmpty, recoveryBlocked: recoveryBlocked)
     }
 
     static func apply(_ configuration: ScheduleConfiguration, to sync: inout SyncStatusSnapshot, now: Date) {
@@ -119,17 +175,38 @@ extension BeepbarEngine {
         let scheduleBefore = state.sync.schedule
         let nextBefore = state.sync.nextAutomaticRun
         let settings = state.settings
+        // 4.0.x clears the pause when the selection or the account changes, even with the schedule
+        // unchanged, so the next date stays.
+        if settings.enabledCourses != scheduleRuntime.selection || state.account.accountEpoch != scheduleRuntime.accountEpoch {
+            if settings.enabledCourses != scheduleRuntime.selection { scheduleRuntime.selectionSerial += 1 }
+            scheduleRuntime.selection = settings.enabledCourses
+            scheduleRuntime.accountEpoch = state.account.accountEpoch
+            state.sync.schedule.pause = nil
+        }
         // 4.0.x clears the pause when Data Saver is turned off or the folder changes.
         if state.sync.schedule.pause != nil, !settings.dataSaver || scheduleRuntime.pauseRootID != settings.rootID {
             state.sync.schedule.pause = nil
         }
-        let configuration = Self.scheduleConfiguration(settings: settings, account: state.account.state, recoveryBlocked: state.courses.recoveryBlocked)
+        // A pause's watch goes with it, also when a manual run already took the pause off the screen.
+        if scheduleRuntime.watchPause != nil, !settings.dataSaver || scheduleRuntime.pauseRootID != settings.rootID {
+            stopNetworkWatch()
+        }
+        let configuration = Self.scheduleConfiguration(
+            settings: settings, account: state.account.state, recoveryBlocked: state.courses.recoveryBlocked,
+            rootAllowed: rootAllowsSchedule)
         if configuration != scheduleRuntime.configuration {
+            // A run that finds its own folder blocked (recovery waits for the confirmed account) ends
+            // itself as unconfigured; it is not cancelled.
+            let blocksNow = configuration.recoveryBlocked && scheduleRuntime.configuration?.recoveryBlocked == false
+            // Same for an expired sign-in, which an automatic run finds in its own course refresh: cancelled
+            // here, it would end as `.cancelled`, queue no notification and, with the schedule off, never be
+            // retried. Only the publish that expires it: a later change while expired still drops the run.
+            let expiresNow = state.account.state == .expired && scheduleRuntime.configuration?.connected == true
             scheduleRuntime.configuration = configuration
             scheduleRuntime.generation += 1
             stopNetworkWatch()
             // The rebuilt schedule drops a running automatic run (#188); a manual run is never its business.
-            if state.sync.activeOperationID != nil, runtime.trigger == .automatic { runtime.task?.cancel() }
+            if state.sync.activeOperationID != nil, runtime.trigger == .automatic, !blocksNow, !expiresNow { runtime.task?.cancel() }
             Self.apply(configuration, to: &state.sync, now: platform.clock.now())
         }
         return scheduleBefore != state.sync.schedule || nextBefore != state.sync.nextAutomaticRun
@@ -137,38 +214,81 @@ extension BeepbarEngine {
 
     // MARK: The tick
 
-    /// The seam's constraint as 4.0.x reads the network (`NetworkPathConditions`).
-    var networkConditions: NetworkPathConditions {
-        let constraint = platform.network.constraint
-        return NetworkPathConditions(isSatisfied: platform.network.isReachable, isExpensive: constraint == .hotspot, isConstrained: constraint == .lowDataMode)
-    }
-
-    /// Why Data Saver would hold a run back on the network as it is now (4.0.x `dataSaverPause(for:)`: hotspot
+    /// Why Data Saver would hold a run back on this network (4.0.x `dataSaverPause(for:)`: hotspot
     /// before Low Data Mode, an unusable network never pauses), or the Windows metered connection.
-    var currentPause: SchedulePause? {
-        if let pause = AutomaticSyncPolicy.dataSaverPause(for: networkConditions) { return .dataSaver(pause) }
-        return platform.network.isReachable && platform.network.constraint == .metered ? .metered : nil
+    static func pause(on network: NetworkSnapshot) -> SchedulePause? {
+        let conditions = NetworkPathConditions(
+            isSatisfied: network.isReachable, isExpensive: network.constraint == .hotspot, isConstrained: network.constraint == .lowDataMode)
+        if let pause = AutomaticSyncPolicy.dataSaverPause(for: conditions) { return .dataSaver(pause) }
+        return network.isReachable && network.constraint == .metered ? .metered : nil
     }
 
-    /// `.hostTick`: 4.0.x `runAutomaticSync`. The inputs are read synchronously on the actor (the seams
-    /// are synchronous), so nothing can change between the decision and the start of the run.
-    func beginHostTick() -> CourseOutcome {
+    /// `.hostTick`: 4.0.x `runAutomaticSync`. Only Data Saver looks at the network, and only when a run
+    /// would start. The command does not wait for that read: it starts it and returns, so what the user
+    /// asks meanwhile (a setting, the selection, the folder, the account, a cancel) runs at once and
+    /// wins. The answer comes back through the command stream, behind everything already queued, and
+    /// `resumeHostTick` decides from the state as it is then. There is still one command in flight at a
+    /// time, and at most one tick pending. While one is, `.wait` barriers are held until it is decided,
+    /// so a host that settles after `.hostTick` sees the run it started. `nil` means pending.
+    func beginHostTick() -> CourseOutcome? {
         guard state.sync.schedule.isWanted, !state.isShutDown else { return .rejected(.state) }
-        // A second tick (the host's timer and a network return can both fire) while an automatic run goes.
-        if state.sync.activeOperationID != nil, runtime.trigger == .automatic { return .rejected(.busy) }
-        stopNetworkWatch()
+        // A second tick (the host's timer and a network return can both fire) while one is going.
+        if isAutomaticRunActive || scheduleRuntime.pendingTick != nil { return .rejected(.busy) }
+        guard state.settings.dataSaver, automaticDecision() == .run else { return decideTick(network: nil) }
+        scheduleRuntime.lastTickID += 1
+        let id = scheduleRuntime.lastTickID
+        let network = platform.network
+        // Counted until its answer is queued: a host that is quitting waits for it.
+        intake.beginWork()
+        let read = Task { [intake] in
+            defer { intake.endWork() }
+            let snapshot = await network.current()
+            _ = intake.enqueue(.hostTick, answer: TickAnswer(id: id, network: snapshot))
+        }
+        tickBox.set(read)
+        scheduleRuntime.pendingTick = PendingTick(
+            id: id, task: read, generation: scheduleRuntime.generation, selectionSerial: scheduleRuntime.selectionSerial,
+            stamp: courseStamp, rootID: state.settings.rootID)
+        return nil
+    }
+
+    /// The network answered. `nil`: for a tick already withdrawn, nothing to do.
+    func resumeHostTick(_ answer: TickAnswer) -> CourseOutcome? {
+        guard let tick = scheduleRuntime.pendingTick, tick.id == answer.id else { return nil }
+        scheduleRuntime.pendingTick = nil
+        tickBox.set(nil)
+        guard !intake.isShuttingDown, !state.isShutDown else { return .rejected(.state) }
+        // A rebuilt schedule has its own dates and, if it wants a run, its own tick to come.
+        guard tick.generation == scheduleRuntime.generation, state.sync.schedule.isWanted else { return .rejected(.state) }
+        // Another selection: 4.0.x drops the callback and keeps its timer.
+        guard tick.selectionSerial == scheduleRuntime.selectionSerial else {
+            finishSchedule(generation: tick.generation, deferred: false, watchNetwork: false)
+            return .rejected(.state)
+        }
+        // Another account or folder, or its permission changed: decided again by the next tick. No
+        // watch for it: `retryPending` and the host's timer are what bring that tick.
+        guard tick.stamp == courseStamp, tick.rootID == state.settings.rootID else {
+            finishSchedule(generation: tick.generation, deferred: true, watchNetwork: false)
+            return .rejected(.state)
+        }
+        return decideTick(network: answer.network)
+    }
+
+    /// `.cancelSync`, `.cancelHostTick` and shutdown: the pending tick starts nothing and pauses nothing.
+    func withdrawPendingTick() {
+        guard let tick = scheduleRuntime.pendingTick else { return }
+        scheduleRuntime.pendingTick = nil
+        tick.task.cancel()
+        tickBox.set(nil)
+        finishSchedule(generation: tick.generation, deferred: false, watchNetwork: false)
+    }
+
+    private func decideTick(network: NetworkSnapshot?) -> CourseOutcome {
         let generation = scheduleRuntime.generation
         // 4.0.x: the callback started, so the estimate is gone until it ends.
         state.sync.nextAutomaticRun = nil
         state.sync.schedule.retryPending = false
-        let settings = state.settings
-        let busy = state.sync.activeOperationID != nil || state.courses.isLoading || courseRuntime.adoptingRoot || state.courses.renamingCourseID != nil
-        let configured = settings.rootID != nil && settings.rootPath != nil && platform.syncRunner != nil
-            && state.account.state == .connected && !state.courses.recoveryBlocked
-        let decision = AutomaticSyncPolicy.decision(
-            lowPowerMode: platform.power.isLowPower, busy: busy, configured: configured, dataSaverEnabled: settings.dataSaver,
-            network: settings.dataSaver ? networkConditions : nil)
-        switch decision {
+        switch automaticDecision(network: network) {
         case .deferForLowPowerMode:
             platform.log.log(.info, "automatic sync deferred reason=low-power")
             finishSchedule(generation: generation, deferred: true, watchNetwork: false)
@@ -182,7 +302,7 @@ extension BeepbarEngine {
             finishSchedule(generation: generation, deferred: false, watchNetwork: false)
         case .pause(let pause):
             deferForDataSaver(.dataSaver(pause), generation: generation)
-        case .run where settings.dataSaver && currentPause == .metered:
+        case .run where state.settings.dataSaver && network.flatMap(Self.pause(on:)) == .metered:
             deferForDataSaver(.metered, generation: generation)
         case .run:
             let outcome = beginRun(.all, trigger: .automatic)
@@ -190,6 +310,22 @@ extension BeepbarEngine {
             return CourseOutcome(extra: outcome.extra)
         }
         return CourseOutcome()
+    }
+
+    private var isAutomaticRunActive: Bool { state.sync.activeOperationID != nil && runtime.trigger == .automatic }
+
+    private func automaticDecision(network: NetworkSnapshot? = nil) -> AutomaticSyncDecision {
+        let settings = state.settings
+        let busy = state.sync.activeOperationID != nil || state.courses.isLoading || courseRuntime.adoptingRoot
+            || state.courses.renamingCourseID != nil || choiceRuntime.task != nil || rootChange.isPending
+        let configured = settings.rootID != nil && rootAllowsSchedule && platform.syncRunner != nil
+            && state.account.state == .connected && !state.courses.recoveryBlocked
+        let conditions = network.map {
+            NetworkPathConditions(isSatisfied: $0.isReachable, isExpensive: $0.constraint == .hotspot, isConstrained: $0.constraint == .lowDataMode)
+        }
+        return AutomaticSyncPolicy.decision(
+            lowPowerMode: platform.power.isLowPower, busy: busy, configured: configured, dataSaverEnabled: settings.dataSaver,
+            network: conditions)
     }
 
     /// Nothing is started and the state on screen is left alone: the pause is shown on top of it.
@@ -209,7 +345,10 @@ extension BeepbarEngine {
             state.sync.nextAutomaticRun = nil
             state.sync.schedule.retryPending = true
             if watchNetwork { startNetworkWatch() }
+            replayMissedChange(.schedule)
         } else {
+            // Success, or a failure a network change cannot end.
+            stopNetworkWatch()
             state.sync.schedule.retryPending = false
             state.sync.nextAutomaticRun = platform.clock.now().addingTimeInterval(TimeInterval(state.sync.schedule.intervalSeconds))
         }
@@ -228,50 +367,108 @@ extension BeepbarEngine {
     // MARK: Network return
 
     /// While a run is deferred for a network reason the engine waits for the network to change, so the
-    /// retry does not wait for the host's timer. An event stream, never a poll; one watch per deferral.
-    /// The watch ends itself at the first change that leaves the network reachable, after sending the
-    /// tick, so two quick changes cannot send two ticks.
+    /// retry does not wait for the host's timer. An event stream, never a poll, and one subscription per
+    /// failure episode: a retry that fails again keeps it, so there is at most one immediate retry (the
+    /// network at subscription) and then one per change (#168). That first element retries even when it
+    /// equals the network at the failure: 4.0.x does, and a down and up again looks the same. After a
+    /// connection failure that is any element with the network reachable; during a Data Saver pause, one
+    /// where the pause's cause changed or is gone (#464).
     func startNetworkWatch() {
-        guard scheduleRuntime.watch == nil, !state.isShutDown else { return }
-        let task = watchTask { $0.submit(.hostTick) }
-        scheduleRuntime.watch = task
-        watchBox.set(task)
+        guard platform.watchesNetworkForSchedule, !state.isShutDown, !intake.isShuttingDown else { return }
+        scheduleRuntime.watchPause = state.sync.schedule.pause
+        guard scheduleRuntime.watch == nil else { return }
+        let watch = makeWatch(.schedule)
+        scheduleRuntime.watch = watch
+        watchBox.set(watch.task)
     }
 
     func stopNetworkWatch() {
-        scheduleRuntime.watch?.cancel()
+        scheduleRuntime.watch?.task.cancel()
         scheduleRuntime.watch = nil
+        scheduleRuntime.watchPause = nil
         watchBox.set(nil)
     }
 
     /// 4.0.x `watchForNetworkReturn` (#168): a course list that failed for the connection is asked for
-    /// again once when the network comes back. The 4.0.x "window is open" condition has no engine
-    /// counterpart: the engine asks, the host decides whether to show it.
+    /// again when the network comes back, only while the list is visible (`.setCourseListVisible`).
     func startCourseWatch() {
-        guard courseRuntime.watch == nil, !state.isShutDown, state.account.state == .connected else { return }
-        let task = watchTask { $0.submit(.refreshCourses) }
-        courseRuntime.watch = task
-        courseWatchBox.set(task)
+        guard listVisibility.visible, courseRuntime.watch == nil, !state.isShutDown, !intake.isShuttingDown, state.account.state == .connected else { return }
+        let watch = makeWatch(.courses)
+        courseRuntime.watch = watch
+        courseWatchBox.set(watch.task)
     }
 
     func stopCourseWatch() {
-        courseRuntime.watch?.cancel()
+        courseRuntime.watch?.task.cancel()
         courseRuntime.watch = nil
         courseWatchBox.set(nil)
     }
 
-    /// Waits on `changes()`; at the first change that leaves the network reachable it sends `command`
-    /// through the command stream (so the decision is the engine's, serialised like any other) and
-    /// ends. Holds the engine weakly: an engine nobody references ends the watch.
-    private func watchTask(_ command: @escaping @Sendable (BeepbarEngine) -> EngineStatus) -> Task<Void, Never> {
+    /// Ends the watches that no longer apply; called by `publish`. The course list belongs to the account,
+    /// not the folder: a new folder keeps its watch (4.0.x). Accounts need no comparison: both places that
+    /// start a new one call `forgetCourses`, which ends the course watch, and leave the folder unchecked,
+    /// so `reconfigureSchedule` ends the schedule's.
+    func reconcileWatches() {
+        if let watch = scheduleRuntime.watch, watch.rootID != state.settings.rootID { stopNetworkWatch() }
+        if state.account.state != .connected { stopCourseWatch() }
+    }
+
+    /// Holds the engine weakly: an engine nobody references ends the watch.
+    private func makeWatch(_ retry: NetworkRetry) -> NetworkWatch {
+        scheduleRuntime.lastWatchID += 1
+        let id = scheduleRuntime.lastWatchID
         let changes = platform.network.changes()
-        return Task { [weak self] in
-            for await _ in changes {
-                guard let self, !Task.isCancelled else { return }
-                guard self.platform.network.isReachable else { continue }
-                _ = command(self)
-                return
+        let task = Task { [weak self] in
+            for await network in changes {
+                guard !Task.isCancelled else { return }
+                await self?.networkChanged(network, watch: id, retry)
             }
+            // A stream that ends by itself (no monitor here) does not end the episode: the watch stays,
+            // with nothing to listen to, so a later failure does not subscribe and retry all over again.
         }
+        return NetworkWatch(id: id, task: task, rootID: state.settings.rootID)
+    }
+
+    private func watch(_ retry: NetworkRetry) -> NetworkWatch? {
+        retry == .schedule ? scheduleRuntime.watch : courseRuntime.watch
+    }
+
+    private func update(_ watch: NetworkWatch, _ retry: NetworkRetry) {
+        if retry == .schedule { scheduleRuntime.watch = watch } else { courseRuntime.watch = watch }
+    }
+
+    /// One element of a watch. The retry goes through the command stream, so the decision is the
+    /// engine's, serialised like any other. Internal for the tests of that window.
+    func networkChanged(_ network: NetworkSnapshot, watch id: UInt64, _ retry: NetworkRetry) {
+        guard var watch = watch(retry), watch.id == id, !watch.retryQueued, !state.isShutDown else { return }
+        // 4.0.x loads no list while recovery is blocked.
+        if retry == .courses, state.courses.recoveryBlocked { return }
+        let inFlight = retry == .schedule ? scheduleRuntime.isReadingNetwork || isAutomaticRunActive : state.courses.isLoading
+        watch.missed = inFlight ? network : nil
+        if !inFlight {
+            guard network.isReachable else { return }
+            // Also covers the network a monitor reports on subscription: an unchanged cause is not a change.
+            if retry == .schedule, let pause = scheduleRuntime.watchPause, Self.pause(on: network) == pause { return }
+            watch.retryQueued = intake.enqueue(retry == .schedule ? .hostTick : .refreshCourses, retryOf: id) == .ok
+        }
+        update(watch, retry)
+    }
+
+    /// Judges the change that arrived while a retried request was in flight, now that it failed again.
+    func replayMissedChange(_ retry: NetworkRetry) {
+        guard var watch = watch(retry), let network = watch.missed else { return }
+        watch.missed = nil
+        update(watch, retry)
+        networkChanged(network, watch: watch.id, retry)
+    }
+
+    /// Whether a queued retry still belongs to its watch; it is then no longer queued.
+    func startQueuedRetry(of id: UInt64, _ command: EngineCommand) -> Bool {
+        let retry: NetworkRetry = command == .hostTick ? .schedule : .courses
+        guard var watch = watch(retry), watch.id == id else { return false }
+        watch.retryQueued = false
+        watch.missed = nil
+        update(watch, retry)
+        return true
     }
 }

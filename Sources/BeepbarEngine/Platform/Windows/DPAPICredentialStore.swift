@@ -16,7 +16,7 @@ public struct DPAPICredentialStore: CredentialStore {
     private var url: URL { directory.appendingPathComponent(Self.fileName) }
 
     public func load() throws -> String? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        do { if try FileCredentialStore.isAbsent(url) { return nil } } catch { throw CredentialStoreError.write }
         guard let blob = try? Data(contentsOf: url) else { throw CredentialStoreError.write }
         guard let plain = Self.unprotect(blob), let token = String(data: plain, encoding: .utf8), !token.isEmpty else {
             throw CredentialStoreError.corrupt
@@ -38,11 +38,11 @@ public struct DPAPICredentialStore: CredentialStore {
         try FileCredentialStore.delete(file: url, in: directory) { try FileManager.default.removeItem(at: $0) }
     }
 
-    private static func protect(_ data: Data) -> Data? {
+    static func protect(_ data: Data) -> Data? {
         run(data, zeroInput: true, zeroOutput: false) { input, output in CryptProtectData(input, nil, nil, nil, nil, uiForbidden, output) }
     }
 
-    private static func unprotect(_ data: Data) -> Data? {
+    static func unprotect(_ data: Data) -> Data? {
         run(data, zeroInput: false, zeroOutput: true) { input, output in CryptUnprotectData(input, nil, nil, nil, nil, uiForbidden, output) }
     }
 

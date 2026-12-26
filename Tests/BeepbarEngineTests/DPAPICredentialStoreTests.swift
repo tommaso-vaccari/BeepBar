@@ -32,6 +32,15 @@ struct DPAPICredentialStoreTests {
         }
     }
 
+    /// The first launch: the path is missing, not only the file (ERROR_PATH_NOT_FOUND).
+    @Test func aMissingParentFolderIsSignedOut() throws {
+        try with { directory, _ in
+            let store = DPAPICredentialStore(directory: directory.appendingPathComponent("Beepbar", isDirectory: true))
+            #expect(try store.load() == nil)
+            try store.delete()
+        }
+    }
+
     @Test func deleteSweepsOrphanedTemporaries() throws {
         try with { directory, store in
             try store.save("a")

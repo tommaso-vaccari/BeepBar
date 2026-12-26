@@ -104,7 +104,7 @@ public struct Baseline: Sendable, Equatable {
     public let remoteRevision: String
     public let courseID: Int64?
     public let moduleID: Int64?
-    /// Set once the user renamed or moved the file (sync rules §1, guarantee 5); `nil` for a file
+    /// Set once the user renamed or moved the file (sync-behavior §2.1, guarantee 5); `nil` for a file
     /// that is where and as the course's rules put it. Only `SyncDatabase` reads and writes it:
     /// `upsertBaseline` never changes it, so a download or an update keeps the user's choice.
     public let userPlacement: UserPlacement?
@@ -126,7 +126,7 @@ public struct Baseline: Sendable, Equatable {
     }
 }
 
-/// What the user did to a tracked file's place (sync rules §1.3, decision D2).
+/// What the user did to a tracked file's place (sync-behavior §2.1).
 ///
 /// - `renamed`: *your name*. The file keeps the name the user gave it, but its folder still
 ///   follows the course's rules: a move on Moodle or a new layout takes it to the new folder.
@@ -149,13 +149,13 @@ public enum UserPlacement: String, Sendable, Equatable, Codable {
     }
 }
 
-/// A regular file found on disk while looking for tracked files the user moved (§1.2).
+/// A regular file found on disk while looking for tracked files the user moved (sync-behavior §2.1).
 public struct LocalFileEntry: Sendable, Equatable {
     public let path: RelativePath
     public let identity: DirectoryIdentity
     public let size: Int64
     /// The modification and status-change times, in nanoseconds, when the platform reports them
-    /// with the listing (`nil` on Windows). They let a file already compared by contents and
+    /// with the listing. They let a file already compared by contents and
     /// rejected be skipped while it stays unchanged (`SyncCoordinator.rejectedContentCandidates`).
     public let modified: Int64?
     public let changed: Int64?
@@ -178,7 +178,7 @@ public struct SyncScope: Sendable, Equatable, Identifiable {
     public let localFolder: String
     public let enabled: Bool
     public let managedDirectory: DirectoryIdentity?
-    /// The course's layout (sync rules §3). Only the organizer changes it: `upsertScope` keeps
+    /// The course's layout (sync-behavior §5.1). Only the organizer changes it: `upsertScope` keeps
     /// the stored one.
     public let layout: CourseLayout
 
@@ -226,6 +226,8 @@ public struct ModulePathOverride: Sendable, Equatable, Identifiable {
 public struct ModulePathRuleRow: Sendable, Equatable, Identifiable {
     public let moduleID: Int64
     public let name: String
+    /// Set when Moodle gave no name: `name` is this text in the process language, which is not the engine's.
+    public let placeholder: BilingualText?
     public let moduleType: String
     public let exposedFileCount: Int
     public let trackedFileCount: Int
@@ -234,9 +236,10 @@ public struct ModulePathRuleRow: Sendable, Equatable, Identifiable {
 
     public var id: Int64 { moduleID }
 
-    public init(moduleID: Int64, name: String, moduleType: String, exposedFileCount: Int, trackedFileCount: Int, localFolder: String?, isAvailable: Bool) {
+    public init(moduleID: Int64, name: String, placeholder: BilingualText? = nil, moduleType: String, exposedFileCount: Int, trackedFileCount: Int, localFolder: String?, isAvailable: Bool) {
         self.moduleID = moduleID
-        self.name = name
+        self.name = name.isEmpty ? placeholder?.text ?? "" : name
+        self.placeholder = name.isEmpty ? placeholder : nil
         self.moduleType = moduleType
         self.exposedFileCount = exposedFileCount
         self.trackedFileCount = trackedFileCount
@@ -332,7 +335,7 @@ public struct ModuleMovePreview: Sendable, Equatable, Identifiable {
     }
 }
 
-/// A change of a course's layout, journaled before any file moves (sync rules §3.2). Files that
+/// A change of a course's layout, journaled before any file moves (sync-behavior §5.1). Files that
 /// keep their place are listed too (`oldPath == newPath`), so the week each file was given is
 /// stored with the commit.
 public struct PendingLayoutMove: Sendable, Equatable, Identifiable {

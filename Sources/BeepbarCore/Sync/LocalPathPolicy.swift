@@ -90,9 +90,9 @@ public enum LocalPathPolicy {
     }
 
     /// `weekFolder`: the course is organized «Per settimana» and the file belongs to this week's
-    /// folder (sync rules §3.1). Its folder then depends on nothing Moodle can move: a single-file
+    /// folder (sync-behavior §5.1). Its folder then depends on nothing Moodle can move: a single-file
     /// resource goes directly in the week, the files of a Moodle folder in a subfolder with the
-    /// module's name. Module folders of «Organizza cartelle» are ignored (D13).
+    /// module's name. Module folders of «Organizza cartelle» are ignored.
     public static func destination(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String? = nil, weekFolder: String? = nil) throws -> RelativePath {
         let course = try courseDirectoryComponent(courseFolder)
         if let weekFolder {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Completes a change of layout from its journal (sync rules §3.2), the same way a module move
+/// Completes a change of layout from its journal (sync-behavior §5.1), the same way a module move
 /// is completed: each file still at its old place, with the identity it had, moves (and must
 /// still have its journaled contents when the edited-file toggle was off); a file
 /// already at its new place is done; anything else stops the move without touching a file.

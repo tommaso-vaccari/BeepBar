@@ -53,10 +53,12 @@ private final class WindowsHTTPTask: HTTPTransportTask, @unchecked Sendable {
             beepbar_http_perform(url.absoluteString, request.httpMethod ?? "GET", headers,
                                  bytes.bindMemory(to: UInt8.self).baseAddress, length, timeout,
                                  cancellation, Unmanaged.passUnretained(self).toOpaque(),
-                                 { context, status, contentType, length in
+                                 { context, status, contentType, location, contentRange, length in
                 let task = Unmanaged<WindowsHTTPTask>.fromOpaque(context!).takeUnretainedValue()
                 var headers: [String: String] = [:]
                 if let contentType { headers["Content-Type"] = String(cString: contentType) }
+                if let location { headers["Location"] = String(cString: location) }
+                if let contentRange { headers["Content-Range"] = String(cString: contentRange) }
                 if length >= 0 { headers["Content-Length"] = String(length) }
                 guard let url = task.request.url,
                       let response = HTTPURLResponse(url: url, statusCode: Int(status), httpVersion: nil, headerFields: headers)
@@ -70,6 +72,83 @@ private final class WindowsHTTPTask: HTTPTransportTask, @unchecked Sendable {
             })
         }
         return WindowsHTTPResult.error(for: result)
+    }
+}
+
+/// The Webex requests on Windows (the Mac's `WebexURLSessionTransport`): no cookie but the ones the request carries, no
+/// cache, no redirect followed, and nothing read past the limit. Each request has its own connection.
+public final class WindowsWebexTransport: WebexHTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var isClosed = false
+
+    public init() {}
+
+    public func send(_ request: URLRequest, limit: Int) async throws -> WebexHTTPResponse {
+        if lock.withLock({ isClosed }) { throw CancellationError() }
+        let receiver = BoundedMetadataResponse(limit: limit, acceptsAnyStatus: true, acceptsContentType: { _ in true })
+        do {
+            // WinHTTP's own limit starts again with every byte: a server that trickles would hold a Play.
+            let body = try await Self.withinLimit { try await receiver.run(request, using: WindowsHTTPTransport(defaultTimeout: 30)) }
+            guard let response = receiver.response else { throw WebexTransportError.notHTTP }
+            return WebexHTTPResponse(status: response.statusCode, location: response.value(forHTTPHeaderField: "Location"), body: body)
+        } catch WeBeepAPIError.responseTooLarge { throw WebexTransportError.tooLarge }
+    }
+
+    static func withinLimit<T: Sendable>(_ limit: Duration = .seconds(30), sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+                                         _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            defer { group.cancelAll() }
+            group.addTask(operation: work)
+            group.addTask {
+                try await sleep(limit)
+                throw URLError(.timedOut)
+            }
+            return try await group.next()!
+        }
+    }
+
+    public func finish() { lock.withLock { isClosed = true } }
+    public func start() { lock.withLock { isClosed = false } }
+}
+
+/// The pieces of a lecture for enhanced audio: https only, also after a redirect, and never more than was asked for.
+public enum WindowsLectureTransport {
+    /// An answer that is not the bytes asked for.
+    public struct Refused: Error { public let status: Int }
+
+    /// The whole of a playlist, or exactly the bytes of `range`; and the address that answered.
+    public static func fetch(_ address: URL, range: AudioEnhancement.ByteRangeLecture.Span?) async throws -> (Data, URL) {
+        try await fetch(address, range: range, using: WindowsHTTPTransport(defaultTimeout: 30))
+    }
+
+    static func fetch(_ address: URL, range: AudioEnhancement.ByteRangeLecture.Span?, using transport: any HTTPTransport) async throws -> (Data, URL) {
+        var url = address
+        for _ in 0..<5 {
+            guard url.scheme == "https" else { throw URLError(.unsupportedURL) }
+            var request = URLRequest(url: url)
+            if let range { request.setValue(range.rangeHeader, forHTTPHeaderField: "Range") }
+            // A 200 to a range would be the whole recording: refused by its length, before it is read.
+            let receiver = BoundedMetadataResponse(limit: range.map { Int($0.length) } ?? 4 << 20, acceptsAnyStatus: true, acceptsContentType: { _ in true })
+            let asked = request
+            var body: Data?
+            do {
+                body = try await WindowsWebexTransport.withinLimit(.seconds(120)) { try await receiver.run(asked, using: transport) }
+            } catch WeBeepAPIError.responseTooLarge {
+                // The page of an error or of a redirect is larger than a small piece: what counts is its status.
+            }
+            guard let response = receiver.response else { throw URLError(.badServerResponse) }
+            if (301...308).contains(response.statusCode), let location = response.value(forHTTPHeaderField: "Location"),
+               let next = URL(string: location, relativeTo: url)?.absoluteURL {
+                url = next
+                continue
+            }
+            guard response.statusCode == (range == nil ? 200 : 206), let body,
+                  // As on the Mac: the bytes asked for, not as many from another place.
+                  range.map({ Int64(body.count) == $0.length && response.value(forHTTPHeaderField: "Content-Range")?.hasPrefix("bytes \($0.offset)-\($0.offset + $0.length - 1)/") == true }) ?? true
+            else { throw Refused(status: response.statusCode) }
+            return (body, url)
+        }
+        throw URLError(.httpTooManyRedirects)
     }
 }
 

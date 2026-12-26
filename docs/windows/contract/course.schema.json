@@ -10,8 +10,10 @@
     "counts",
     "lessons",
     "files",
+    "materials",
     "targetLessonId",
-    "markTargetLessonId"
+    "markTargetLessonId",
+    "recordings"
   ],
   "properties": {
     "schemaVersion": {
@@ -98,6 +100,9 @@
         "$ref": "#/$defs/material"
       }
     },
+    "materials": {
+      "$ref": "#/$defs/materialsStatus"
+    },
     "targetLessonId": {
       "type": [
         "string",
@@ -109,9 +114,135 @@
         "string",
         "null"
       ]
+    },
+    "recordings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "isEnabled",
+        "access",
+        "hasArchive",
+        "isListed",
+        "isLoading",
+        "problem",
+        "updatedAt",
+        "canAddLessons",
+        "canMarkAll",
+        "allDone"
+      ],
+      "properties": {
+        "isEnabled": {
+          "type": "boolean"
+        },
+        "access": {
+          "type": "string",
+          "enum": [
+            "off",
+            "ready",
+            "signingIn",
+            "needsSignIn"
+          ]
+        },
+        "hasArchive": {
+          "type": "boolean"
+        },
+        "isListed": {
+          "type": "boolean"
+        },
+        "isLoading": {
+          "type": "boolean"
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updatedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "canAddLessons": {
+          "type": "boolean"
+        },
+        "canMarkAll": {
+          "type": "boolean"
+        },
+        "allDone": {
+          "type": "boolean"
+        }
+      }
     }
   },
   "$defs": {
+    "materialsStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "isLoaded",
+        "isLoading",
+        "isBusy",
+        "problem",
+        "undo"
+      ],
+      "properties": {
+        "isLoaded": {
+          "type": "boolean"
+        },
+        "isLoading": {
+          "type": "boolean"
+        },
+        "isBusy": {
+          "type": "boolean"
+        },
+        "problem": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "text"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "confirmExtension",
+                "failed"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "undo": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "text",
+            "depth"
+          ],
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
     "courseCard": {
       "type": "object",
       "additionalProperties": false,
@@ -193,6 +324,7 @@
         "checkboxVisible",
         "checkboxEnabled",
         "inWatchlist",
+        "isAdded",
         "progress"
       ],
       "properties": {
@@ -244,6 +376,9 @@
         "inWatchlist": {
           "type": "boolean"
         },
+        "isAdded": {
+          "type": "boolean"
+        },
         "progress": {
           "type": [
             "number",
@@ -267,7 +402,8 @@
         "modified",
         "bytes",
         "state",
-        "updatedOnMoodle"
+        "updatedOnMoodle",
+        "isLocallyModified"
       ],
       "properties": {
         "id": {
@@ -315,6 +451,9 @@
           ]
         },
         "updatedOnMoodle": {
+          "type": "boolean"
+        },
+        "isLocallyModified": {
           "type": "boolean"
         }
       }

@@ -6,6 +6,15 @@ public enum AccountState: Sendable, Equatable {
     case notConnected, connected, expired
 }
 
+/// How the latest `.verifyCredential` of this account is going.
+public enum CredentialCheck: Sendable, Equatable {
+    case running
+    /// Moodle accepted the stored token. `accountEpoch` moved when it turned out to be another user's.
+    case verified
+    /// Moodle did not: `nil` when the failure was not one of its answers.
+    case failed(WeBeepAPIError?)
+}
+
 /// The `ACCOUNT` read model.
 public struct AccountSnapshot: Sendable, Equatable {
     public internal(set) var state: AccountState
@@ -14,9 +23,40 @@ public struct AccountSnapshot: Sendable, Equatable {
     public internal(set) var isAuthenticating: Bool
     /// The Moodle user id of the validated token; `nil` until a sign-in in this launch validates one.
     public internal(set) var userID: Int?
+    /// The Moodle user id the current token was validated as, by a sign-in, a check or a course
+    /// refresh, in this launch or an earlier one; `nil` when the token was never validated. A host
+    /// that needs the account's id without a sign-in in this launch reads this (#464).
+    public internal(set) var validatedUserID: Int? = nil
     /// Bumped when a login succeeds and when the account is signed out or reset. A report about an
     /// account (`.expireCredential`, `.credentialStorageFailed`) carries the epoch it saw.
     public internal(set) var accountEpoch: UInt64
+    /// The name Moodle returned when it validated this account's token (`WeBeepSiteInfo.displayName`),
+    /// kept while that credential is expired. Never stored: after a restart it waits for the next validation.
+    /// Personal data: never log it.
+    public internal(set) var displayName: String? = nil
+    /// The Moodle web service functions of that same answer; empty when `displayName` could not be set either.
+    public internal(set) var availableFunctions: Set<String> = []
+    /// `nil` until a `.verifyCredential`; cleared by a sign-in attempt, a sign-out and an account change.
+    /// Back to `nil` after `.running`, the answer was dropped: the check has no outcome.
+    public internal(set) var credentialCheck: CredentialCheck? = nil
+    /// The launch could not read the stored credential, and nothing has said since what it holds: the
+    /// account reads `.notConnected` and `.verifyCredential` tries again.
+    public internal(set) var credentialUnreadable = false
+}
+
+/// Which `.completeLogin` the account comes from, so a host can keep what it passed with one (the
+/// cookies) until it knows that very attempt succeeded. Attempts are numbered from 1 in the order the
+/// engine runs them, which is the order of the `submit` calls that returned `.ok`. A `submit` that does not
+/// return `.ok` is not numbered; one accepted and then refused by the actor (`lastRejection`) is. So one
+/// place in the host must both submit sign-ins and count them.
+///
+/// Attempt `n` succeeded when `succeeded == n`. It failed, or was superseded by a later one
+/// (`attempts > n`), when `attempts >= n`, `account.isAuthenticating` is false and `succeeded != n`.
+/// While `attempts < n` the engine has not run it yet.
+public struct SignInSnapshot: Sendable, Equatable {
+    public internal(set) var attempts: UInt64 = 0
+    /// The latest attempt that signed in; `nil` once that account is signed out or forgotten.
+    public internal(set) var succeeded: UInt64? = nil
 }
 
 /// A Polimi session cookie handed over at sign-in. The engine keeps it opaque for Recordings (#446).

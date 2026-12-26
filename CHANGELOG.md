@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+## 2026-12-26
+
+### Release highlights
+
+- The materials folder belongs to the account that set it up, and interrupted operations wait for Moodle to confirm the account. After updating, a compatible folder is claimed automatically when your saved sign-in is confirmed; if you were signed out or sign in again after expiry, confirm it or choose another. If the previous account differs, sign in with that account or choose another folder.
+- AI assistants can use the command line to work with courses and sync when you allow agents in Settings.
+- BeepBar uses less processor, graphics and battery while its window is open.
+- Lesson progress, time left and Watchlist completion follow where you stopped.
+- BeepBar for Mac also lets you choose other Italian universities with Moodle, not only Politecnico di Milano and Padova. Sign-in on the new ones has not been tried yet, so some may not work.
+
+### Improved
+
+- BeepBar for Mac connects to the Moodle of more than 50 other Italian universities, besides Politecnico di Milano and Padova. Choose yours at first launch or, when signed out, in Settings › Account; where a university has several Moodles, also choose your area or year. Universities whose Moodle does not allow apps to connect are not listed.
+- The privacy notice now covers BeepBar for Windows and the command line for scripts and agents, and states more precisely how sync and lecture recordings work.
+- On a new installation, automatic sync is now on (every 8 hours) once the first-run setup is completed. If you already use BeepBar, your setting does not change.
+- BeepBar uses far less processor, graphics and battery while its window is open and in front: the coloured background looks and moves the same, but no longer makes the app redraw the window.
+- A lecture that was still loading when the Mac went to sleep is no longer reported as stopped as soon as the Mac wakes.
+- An agent using the command line can ask to enrol you in a course: nothing happens until you confirm in BeepBar. To leave a course, BeepBar only opens the site's page and you click there.
+- The Watchlist shows roughly how much time you still have to watch.
+- With "Allow agents" turned on in Settings (off by default), an AI assistant can use the `beepbar` command to search courses, list and download their material, manage sync and open a lecture in the player.
+- The materials folder now belongs to the account it was set up with. If another account, or a folder BeepBar cannot confirm, is in use, BeepBar says so in the menu bar panel and in Settings, asks what to do and changes nothing until you answer.
+- Every sync checks your course list on Moodle before it starts.
+- An operation interrupted by a quit or a crash is now completed only after Moodle has confirmed your account, also if BeepBar starts offline. Until then BeepBar writes nothing in the materials folder.
+- Offline after a restart, your course files can still be listed, opened, previewed and shown in Finder; changing them waits for Moodle. Unlike 4.0.2, the files are not shown offline at the first launch after updating, before a sign-in has been confirmed, or while an interrupted operation waits to be completed.
+- Lesson progress and time left now follow where you stopped, also after going back. Closing the player at 90% or later can mark a lesson as watched; closing it at 98% or later can remove its bookmark from the Watchlist. You can also mark a lesson as watched with its checkbox.
+- Files you excluded stay excluded in that folder after you sign out, change account or change university.
+- The notice that an excluded file changed on WeBeep is no longer marked as seen while BeepBar is hidden, covered or on another Space.
+
+### Fixed
+
+- While the saved sign-in cannot be read, the university cannot be changed, so it is never sent to another one. A materials folder set up before 4.1.0 is not offered to another university than its own.
+- A recordings sign-in that expires with a lecture open keeps its position and no longer marks it as watched.
+- On Mac, universities other than Politecnico di Milano see “Moodle” instead of “WeBeep”, and their sign-in pages with captcha or consent frames work better.
+- The first-launch screen no longer mentions the Mac's Keychain: the sign-in token is kept in a file on your Mac only.
+- Command line answers strip hidden characters from material names and lecture titles.
+
 ## 2026-12-20
 
 ### Release highlights

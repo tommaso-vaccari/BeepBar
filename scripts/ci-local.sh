@@ -4,7 +4,7 @@
 #
 #   scripts/ci-local.sh fast         changed-target subset, for the pre-push hook (default)
 #   scripts/ci-local.sh full         everything `Test (dev)` runs: build + parallel + serial passes
-#   scripts/ci-local.sh build        toolchain check + `swift build --build-tests` (job `Build tests`)
+#   scripts/ci-local.sh build        toolchain check + `swift build --build-tests` + warnings check (job `Build tests`)
 #   scripts/ci-local.sh test parallel|serial [--skip-build]   one shard of `Test (dev)`
 #   scripts/ci-local.sh release      the dev -> main gate (`Test`): scripts/verify.sh --release
 #
@@ -15,10 +15,20 @@ cd "$(dirname "$0")/.."
 cmd=${1:-fast}
 shift || true
 
+# Compiles everything; any compiler warning fails.
+build_tests() {
+    build_log=$(mktemp)
+    trap 'rm -f "$build_log"' EXIT
+    swift build --build-tests 2>&1 | tee "$build_log"
+    bash scripts/checks/check-warnings.sh "$build_log"
+}
+
 case "$cmd" in
     build)
-        bash scripts/check-toolchain.sh
-        swift build --build-tests
+        bash scripts/checks/check-toolchain.sh
+        bash scripts/checks/test-check-warnings.sh
+        build_tests
+        bash scripts/checks/check-executor-checks.sh "$(swift build --show-bin-path)/Beepbar"
         ;;
     test)
         pass=${1:-}
@@ -42,9 +52,9 @@ case "$cmd" in
             echo "ci-local fast: no macOS-relevant file changed, nothing to run."
             exit 0
         fi
-        bash scripts/check-toolchain.sh
-        bash scripts/check-test-waits.sh
-        swift build --build-tests
+        bash scripts/checks/check-toolchain.sh
+        bash scripts/checks/check-test-waits.sh
+        build_tests
         # Core is pure logic and runs in parallel without a hosted UI: the quick signal. The App
         # suites (AppKit, web views, player) are what `full` is for.
         swift test --skip-build --filter 'BeepbarCoreTests\.' --skip '^BeepbarCoreTests\.MetadataHTTPTests/'

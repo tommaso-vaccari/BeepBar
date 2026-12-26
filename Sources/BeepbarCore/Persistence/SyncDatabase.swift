@@ -9,6 +9,33 @@ public enum SyncDatabaseError: Error, Sendable, Equatable {
     case legacyPendingOperation
 }
 
+/// A validated, stable account identity. Site IDs are the host's canonical Moodle site IDs.
+public struct SyncRootOwner: Sendable, Equatable {
+    public let siteID: String
+    public let userID: Int64
+
+    public init?(siteID: String, userID: Int64) {
+        guard MoodleSite.all.contains(where: { $0.id == siteID }), userID > 0 else { return nil }
+        self.siteID = siteID
+        self.userID = userID
+    }
+}
+
+/// What the database records about a folder, as seen by one caller. A record only: nothing here
+/// restricts any other operation on the root.
+public enum SyncRootAccess: Sendable, Equatable {
+    /// No record under either path. Not evidence that the folder is new or empty.
+    case unregistered
+    /// The caller is the recorded owner.
+    case owned(UUID)
+    /// Registered without an owner: existing data whose account is unknown.
+    case unowned(UUID)
+    /// An owner is recorded and the caller is not it, including a caller with no identity.
+    case differentOwner(UUID)
+    /// The two paths resolve to distinct records; neither can be silently selected.
+    case ambiguous
+}
+
 private final class SQLiteHandle: @unchecked Sendable {
     let pointer: OpaquePointer?
     var statements: [String: OpaquePointer] = [:]
@@ -116,6 +143,10 @@ public actor SyncDatabase {
     private var database: OpaquePointer? { handle.pointer }
 
     public init(url: URL) throws {
+        try self.init(url: url, durability: .durable)
+    }
+
+    package init(url: URL, durability: StoreDurability) throws {
         var database: OpaquePointer?
         guard sqlite3_open_v2(url.path, &database, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK else {
             sqlite3_close(database)
@@ -139,7 +170,7 @@ public actor SyncDatabase {
         // writes on sudden power loss. A run with nothing new writes no WAL frame, and a commit
         // that wrote nothing doesn't sync, so FULL costs it nothing. An explicit `synchronous`
         // holds after switching to WAL, so the order of these two pragmas doesn't matter.
-        try Self.execute(database, "PRAGMA synchronous = FULL")
+        try Self.execute(database, durability == .durable ? "PRAGMA synchronous = FULL" : "PRAGMA synchronous = OFF")
         try Self.migrate(database)
     }
 
@@ -225,6 +256,9 @@ public actor SyncDatabase {
     /// and, under `synchronous = FULL`, waited for an `fsync`. It still commits an empty write
     /// transaction, which costs a lock round trip but no frame and no `fsync`. `IS NOT`, not `!=`:
     /// with `!=`, a bookmark added or removed would compare as NULL and the change would be lost.
+    ///
+    /// This can move a record that has an owner to another path: a caller classifies the folder first
+    /// and passes the id `classifyRoot` returned for that same folder.
     public func registerRoot(id: UUID, canonicalPath: String, securityBookmark: Data? = nil) throws {
         try withStatement("INSERT INTO roots(id, canonical_path, security_bookmark) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET canonical_path = excluded.canonical_path, security_bookmark = excluded.security_bookmark WHERE canonical_path IS NOT excluded.canonical_path OR security_bookmark IS NOT excluded.security_bookmark") { statement in
             try bind(id.uuidString, to: statement, index: 1)
@@ -242,6 +276,109 @@ public actor SyncDatabase {
             guard try stepRow(statement) else { return nil }
             guard let id = uuid(statement, 0) else { throw SyncDatabaseError.execution }
             return id
+        }
+    }
+
+    /// Every registered path, those with an owner first: what a picked folder is compared against
+    /// to find its record under another spelling (`FileStore.directoryIdentity`).
+    public func registeredRootPaths() throws -> [String] {
+        try withStatement("SELECT canonical_path FROM roots LEFT JOIN root_owners ON root_owners.root_id = roots.id ORDER BY root_owners.root_id IS NULL") { statement in
+            var paths: [String] = []
+            while try stepRow(statement) {
+                if let path = text(statement, 0) { paths.append(path) }
+            }
+            return paths
+        }
+    }
+
+    /// Looks a folder up by its canonical and formerly picked paths. Never writes. One statement,
+    /// so both paths and the owner come from the same snapshot. Paths are matched byte for byte, so
+    /// `canonicalPath` must be the canonical on-disk path, or a registered folder reads as unregistered.
+    public func classifyRoot(canonicalPath: String, legacyPath: String? = nil, owner: SyncRootOwner?) throws -> SyncRootAccess {
+        guard Self.absoluteRootPath(canonicalPath), legacyPath.map(Self.absoluteRootPath) ?? true else { throw SyncDatabaseError.invalidPath }
+        return try withStatement("SELECT roots.id, site_id, user_id FROM roots LEFT JOIN root_owners ON root_owners.root_id = roots.id WHERE canonical_path IN (?, ?)") { statement in
+            try bind(canonicalPath, to: statement, index: 1)
+            try bind(legacyPath ?? canonicalPath, to: statement, index: 2)
+            guard try stepRow(statement) else { return .unregistered }
+            guard let id = uuid(statement, 0) else { throw SyncDatabaseError.execution }
+            let site = text(statement, 1)
+            let userID = sqlite3_column_int64(statement, 2)
+            guard try !stepRow(statement) else { return .ambiguous }
+            guard let site else { return .unowned(id) }
+            return owner?.siteID == site && owner?.userID == userID ? .owned(id) : .differentOwner(id)
+        }
+    }
+
+    /// Creates a root and its owner in one transaction. Returns nil, writing nothing, if either
+    /// path is already registered.
+    ///
+    /// The caller must have established that the folder belongs to `owner`: verified empty under
+    /// the root-operation gate, or explicitly confirmed by the user. A missing record is not proof.
+    public func createOwnedRoot(canonicalPath: String, legacyPath: String? = nil, securityBookmark: Data? = nil, owner: SyncRootOwner) throws -> UUID? {
+        try execute("BEGIN IMMEDIATE")
+        var committed = false
+        defer { if !committed { try? execute("ROLLBACK") } }
+        guard try classifyRoot(canonicalPath: canonicalPath, legacyPath: legacyPath, owner: owner) == .unregistered else { return nil }
+        let id = UUID()
+        try registerRoot(id: id, canonicalPath: canonicalPath, securityBookmark: securityBookmark)
+        try insertRootOwner(id: id, owner: owner)
+        try execute("COMMIT")
+        committed = true
+        return id
+    }
+
+    /// Records the owner of a registered root that has none. An owner is never replaced or removed.
+    /// Returns `.owned` when `owner` is now or was already recorded; `.differentOwner` or
+    /// `.unregistered` write nothing. The same evidence duty as `createOwnedRoot` applies.
+    public func bindRoot(id: UUID, owner: SyncRootOwner) throws -> SyncRootAccess {
+        try execute("BEGIN IMMEDIATE")
+        var committed = false
+        defer { if !committed { try? execute("ROLLBACK") } }
+        let registered = try withStatement("SELECT 1 FROM roots WHERE id = ?") { statement in
+            try bind(id.uuidString, to: statement, index: 1)
+            return try stepRow(statement)
+        }
+        guard registered else { return .unregistered }
+        if let recorded = try rootOwner(id: id) { return recorded == owner ? .owned(id) : .differentOwner(id) }
+        try insertRootOwner(id: id, owner: owner)
+        try execute("COMMIT")
+        committed = true
+        return .owned(id)
+    }
+
+    private func insertRootOwner(id: UUID, owner: SyncRootOwner) throws {
+        try withStatement("INSERT INTO root_owners(root_id, site_id, user_id) VALUES (?, ?, ?)") { statement in
+            try bind(id.uuidString, to: statement, index: 1)
+            try bind(owner.siteID, to: statement, index: 2)
+            try bind(owner.userID, to: statement, index: 3)
+            try stepDone(statement)
+        }
+    }
+
+    private static func absoluteRootPath(_ path: String) -> Bool {
+        // A NUL would truncate the text SQLite compares.
+        guard !path.utf8.contains(0) else { return false }
+#if os(Windows)
+        let bytes = Array(path.utf8)
+        if bytes.count >= 3, (65...90).contains(bytes[0]) || (97...122).contains(bytes[0]) {
+            return bytes[1] == 58 && (bytes[2] == 92 || bytes[2] == 47)
+        }
+        // UNC needs both a server and a share.
+        return path.hasPrefix("\\\\") && path.dropFirst(2).split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\\" || $0 == "/" })
+            .prefix(2).filter({ !$0.isEmpty }).count == 2
+#else
+        return path.hasPrefix("/")
+#endif
+    }
+
+    /// The recorded owner, `nil` when none. A stored site this build does not know throws, so the
+    /// root fails closed instead of reading as unowned.
+    public func rootOwner(id: UUID) throws -> SyncRootOwner? {
+        try withStatement("SELECT site_id, user_id FROM root_owners WHERE root_id = ?") { statement in
+            try bind(id.uuidString, to: statement, index: 1)
+            guard try stepRow(statement) else { return nil }
+            guard let site = text(statement, 0), let owner = SyncRootOwner(siteID: site, userID: sqlite3_column_int64(statement, 1)) else { throw SyncDatabaseError.execution }
+            return owner
         }
     }
 
@@ -537,7 +674,7 @@ public actor SyncDatabase {
             try deleteRows("items", rootID: rootID, remoteID: oldRemoteID)
             try deleteRows("remote_changes", rootID: rootID, remoteID: oldRemoteID)
             try upsertBaseline(rootID: rootID, baseline: baseline)
-            // The week too: a re-upload stays in its copy's week (§3.3).
+            // The week too: a re-upload stays in its copy's week (sync-behavior §5.1).
             try withStatement("UPDATE items SET placement_section = ?, placement_module = ?, placement_single = ?, local_device = ?, local_inode = ?, user_placement = ?, week_start = ? WHERE root_id = ? AND remote_id = ?") { statement in
                 try bindPlacement(placement, to: statement, from: 1)
                 try bind(carried.0, to: statement, index: 4); try bind(carried.1, to: statement, index: 5); try bind(carried.2, to: statement, index: 6)
@@ -720,7 +857,7 @@ public actor SyncDatabase {
         }
     }
 
-    // MARK: Files the user renamed or moved (wave 5 sync rules §1)
+    // MARK: Files the user renamed or moved (sync-behavior §2.1)
 
     /// The file identity recorded for each tracked file, with the path it was recorded at. A
     /// baseline whose identity was never recorded (tracked by an older version) is absent.
@@ -791,7 +928,7 @@ public actor SyncDatabase {
     }
 
     /// Points baselines at the places where the user moved their files in Finder or Explorer
-    /// (§1.2), and sets the module and week folders those moves imply, in one transaction.
+    /// (sync-behavior §2.1), and sets the module and week folders those moves imply, in one transaction.
     /// Nothing on disk changes. A baseline no longer at the path it was found missing from is
     /// left alone (another step moved it meanwhile); entries under Da risolvere follow the file.
     public func commitDetectedMoves(rootID: UUID, _ moves: [DetectedLocalMove], moduleFolders: [ModuleFolderChange], weekFolders: [(courseID: Int64, weekStart: String, name: String)] = []) throws {
@@ -843,7 +980,7 @@ public actor SyncDatabase {
         }
     }
 
-    /// Journals a rename or move made from BeepBar before the file is renamed (§1.4).
+    /// Journals a rename or move made from BeepBar before the file is renamed.
     public func beginLocalMove(rootID: UUID, _ move: PendingLocalMove) throws {
         try withStatement("INSERT INTO pending_local_moves(root_id, remote_id, from_path, to_path, local_device, local_inode, user_placement, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)") { statement in
             try bind(rootID.uuidString, to: statement, index: 1); try bind(move.remoteID, to: statement, index: 2)
@@ -883,7 +1020,7 @@ public actor SyncDatabase {
         try deleteRows("pending_local_moves", rootID: rootID, remoteID: remoteID)
     }
 
-    // MARK: Files moved to the Trash from BeepBar (wave 5 sync rules §2)
+    // MARK: Files moved to the Trash from BeepBar (sync-behavior §2.2)
 
     private static let excludedColumns = "remote_id, course_id, module_id, relative_path, base_sha256, remote_revision, placement_section, placement_module, placement_single, user_placement, local_sha256, locally_modified, local_device, local_inode, trash_location, latest_remote_revision, remote_updated_at, notified_revision, excluded_at, phase"
 
@@ -911,7 +1048,7 @@ public actor SyncDatabase {
         }
     }
 
-    /// Step 1 of «Sposta nel Cestino»: journals the exclusion before the file moves (§2.5).
+    /// Step 1 of «Sposta nel Cestino»: journals the exclusion before the file moves.
     /// A stale exclusion of the same file (an older version downloaded it again, and the baseline
     /// wins) is replaced.
     public func beginExclusion(rootID: UUID, _ item: ExcludedItem) throws {
@@ -1021,15 +1158,13 @@ public actor SyncDatabase {
         } catch { try? execute("ROLLBACK"); throw error }
     }
 
-    /// Sign-out, university or account change: the exclusions go with the rest of that
-    /// account's data (§2.2).
+    /// Forgets the root's exclusions (sync-behavior §2.2). The app keeps them with their folder and no longer calls
+    /// this; `disableAllScopes` does.
     ///
     /// Only effective exclusions (`excluded`) go. A `trashing` row is the journal of a move to
-    /// the Trash: this runs without the root's lease (`disableAllScopes` from the app), so that
-    /// move may be in flight, and deleting its row would make its final step fail with the file
-    /// already in the Trash and its baseline kept. The row is settled by its own action or by
-    /// `ExclusionJournal` recovery; the account retirement that goes with a change of university
-    /// (`forgetAllExclusions`, run under the lease) then removes what it left (review of #362).
+    /// the Trash: this takes no lease on the root, so that move may be in flight, and deleting its
+    /// row would make its final step fail with the file already in the Trash and its baseline kept.
+    /// The row is settled by its own action or by `ExclusionJournal` recovery (review of #362).
     public func forgetExclusions(rootID: UUID) throws {
         try withStatement("DELETE FROM excluded_items WHERE root_id = ? AND phase = 'excluded'") { statement in
             try bind(rootID.uuidString, to: statement, index: 1)
@@ -1037,7 +1172,7 @@ public actor SyncDatabase {
         }
     }
 
-    // MARK: «Per settimana» (wave 5 sync rules §3)
+    // MARK: «Per settimana» (sync-behavior §5.1)
 
     /// First sightings in this root, independent of when a file is downloaded or organized (#370).
     public func firstSeenDates(rootID: UUID) throws -> [String: Date] {
@@ -1111,7 +1246,7 @@ public actor SyncDatabase {
     }
 
     /// Fixes the week of tracked files that have none yet, in one transaction; a week already
-    /// stored never changes (§3.1).
+    /// stored never changes (sync-behavior §5.1).
     public func recordWeekStarts(rootID: UUID, _ weeks: [String: String]) throws {
         guard !weeks.isEmpty else { return }
         try execute("BEGIN IMMEDIATE")
@@ -1162,7 +1297,7 @@ public actor SyncDatabase {
     }
 
     /// A week folder the user renamed in Finder or Explorer: the week is found by its week, so
-    /// its new files go to the new name (§3.1, §1.2).
+    /// its new files go to the new name (sync-behavior §5.1, §2.1).
     public func renameWeekFolder(rootID: UUID, courseID: Int64, weekStart: String, to name: String) throws {
         try withStatement("UPDATE week_folders SET folder_name = ? WHERE root_id = ? AND course_id = ? AND week_start = ?") { statement in
             try bind(name, to: statement, index: 1); try bind(rootID.uuidString, to: statement, index: 2)
@@ -1172,7 +1307,7 @@ public actor SyncDatabase {
         }
     }
 
-    /// Journals a change of layout before any file moves (§3.2).
+    /// Journals a change of layout before any file moves (sync-behavior §5.1).
     public func beginLayoutMove(_ move: PendingLayoutMove) throws {
         try execute("BEGIN IMMEDIATE")
         do {
@@ -1280,9 +1415,11 @@ public actor SyncDatabase {
     /// Retire an account across every registered root, including folders no longer selected.
     /// A single statement is atomic; baselines, user files and other recovery journals are untouched.
     ///
+    /// The app keeps exclusions with their folder and no longer calls this.
+    ///
     /// Unlike `forgetExclusions`, `trashing` rows go too. The caller must hold the root's lease
-    /// (the app runs it inside `RootOperationGate.withLeaseWhenFree`), so no move to the Trash is
-    /// in flight and such a row is a crash's leftover. Dropping it keeps its baseline: the file
+    /// (`RootOperationGate.withLeaseWhenFree`), so no move to the Trash is in flight and such a row
+    /// is a crash's leftover. Dropping it keeps its baseline: the file
     /// is downloaded again if it went to the Trash, and nothing is lost; keeping it would let
     /// recovery complete the retired account's exclusion for whoever signs in next.
     public func forgetAllExclusions() throws {
@@ -1318,6 +1455,22 @@ public actor SyncDatabase {
             }
             try execute("COMMIT")
         } catch { try? execute("ROLLBACK"); throw error }
+    }
+
+    /// Whether any journal of `rootID` still holds a row: the launch recovery would have something to do.
+    /// Reads only.
+    public func hasPendingRecovery(rootID: UUID) throws -> Bool {
+        let journals = [
+            "pending_operations WHERE", "pending_scope_moves WHERE", "pending_local_moves WHERE",
+            "pending_layout_moves WHERE", "pending_module_moves WHERE", "pending_remote_moves WHERE",
+            "excluded_items WHERE phase = 'trashing' AND",
+        ]
+        let checks = journals.map { "EXISTS(SELECT 1 FROM \($0) root_id = ?1)" }.joined(separator: " OR ")
+        return try withStatement("SELECT \(checks)") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1)
+            guard try stepRow(statement) else { throw SyncDatabaseError.execution }
+            return sqlite3_column_int(statement, 0) != 0
+        }
     }
 
     public func pendingModuleMoves(rootID: UUID? = nil) throws -> [PendingModuleMove] {
@@ -1441,18 +1594,21 @@ public actor SyncDatabase {
         }
     }
 
-    /// Turns every course of the root off, keeping folders and directory identities. Used when the
-    /// account moves to another Moodle site: course ids are only unique within one site, so the old
-    /// site's selection must never be read as a selection of the new site's courses. The files
-    /// moved to the Trash go with that site's data too (sync rules §2.2): their ids are the old
-    /// site's.
+    /// Turns every course of the root off, keeping folders, directory identities and exclusions. Used
+    /// when the account moves to another Moodle site: course ids are only unique within one site, so
+    /// the old site's selection must never be read as a selection of the new site's courses.
+    public func disableScopes(rootID: UUID) throws {
+        try withStatement("UPDATE sync_scopes SET enabled = 0 WHERE root_id = ?") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1)
+            try stepDone(statement)
+        }
+    }
+
+    /// `disableScopes` that forgets the root's exclusions too. The app keeps them and no longer calls this.
     public func disableAllScopes(rootID: UUID) throws {
         try execute("BEGIN IMMEDIATE")
         do {
-            try withStatement("UPDATE sync_scopes SET enabled = 0 WHERE root_id = ?") { statement in
-                try bind(rootID.uuidString, to: statement, index: 1)
-                try stepDone(statement)
-            }
+            try disableScopes(rootID: rootID)
             try forgetExclusions(rootID: rootID)
             try execute("COMMIT")
         } catch { try? execute("ROLLBACK"); throw error }
@@ -1568,6 +1724,23 @@ public actor SyncDatabase {
         let baseline = Baseline(remoteID: conflict.remoteID, relativePath: conflict.relativePath, sha256: conflict.remoteSHA256, remoteRevision: conflict.remoteRevision)
         try resolveConflict(id: id, resolution: .keepLocal, baseline: baseline)
         return conflict
+    }
+
+    /// Accepts Moodle's revision for several open conflicts and closes them all, or none. The
+    /// baseline keeps the last one's revision. Throws if any of them is no longer open.
+    public func acceptRemoteAndResolve(ids: [UUID]) throws {
+        try execute("BEGIN IMMEDIATE")
+        do {
+            for id in ids {
+                guard let conflict = try conflict(id: id) else { throw SyncDatabaseError.execution }
+                try upsertBaseline(rootID: conflict.rootID, baseline: Baseline(remoteID: conflict.remoteID, relativePath: conflict.relativePath, sha256: conflict.remoteSHA256, remoteRevision: conflict.remoteRevision))
+                try markResolved(id: id)
+            }
+            try execute("COMMIT")
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
     }
 
     public func markResolved(id: UUID) throws {
@@ -1793,6 +1966,7 @@ public actor SyncDatabase {
         defer { if !committed { try? execute(database, "ROLLBACK") } }
         try execute(database, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)")
         try execute(database, "CREATE TABLE IF NOT EXISTS roots (id TEXT PRIMARY KEY, canonical_path TEXT NOT NULL UNIQUE, security_bookmark BLOB, settings_json TEXT NOT NULL DEFAULT '{}')")
+        try execute(database, "CREATE TABLE IF NOT EXISTS root_owners (root_id TEXT PRIMARY KEY REFERENCES roots(id) ON DELETE CASCADE, site_id TEXT NOT NULL CHECK(length(site_id) > 0), user_id INTEGER NOT NULL CHECK(user_id > 0))")
         try execute(database, "CREATE TABLE IF NOT EXISTS sync_scopes (root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, course_id INTEGER NOT NULL, display_name TEXT NOT NULL, local_folder TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL CHECK(enabled IN (0, 1)), auto_sync INTEGER NOT NULL DEFAULT 0 CHECK(auto_sync IN (0, 1)), managed_directory INTEGER NOT NULL DEFAULT 0 CHECK(managed_directory IN (0, 1)), directory_device INTEGER, directory_inode INTEGER, PRIMARY KEY(root_id, course_id), UNIQUE(root_id, local_folder))")
         // `auto_sync` is unused: automatic sync is one app-wide setting, not per course. The
         // column stays because installed databases already have it and dropping a column means
@@ -1809,7 +1983,7 @@ public actor SyncDatabase {
         if try !columnExists(database, table: "items", column: "placement_section") { try execute(database, "ALTER TABLE items ADD COLUMN placement_section TEXT") }
         if try !columnExists(database, table: "items", column: "placement_module") { try execute(database, "ALTER TABLE items ADD COLUMN placement_module TEXT") }
         if try !columnExists(database, table: "items", column: "placement_single") { try execute(database, "ALTER TABLE items ADD COLUMN placement_single INTEGER") }
-        // Wave 5 sync rules §1.4: where the tracked file is on disk (its file identity, so a rename
+        // Wave 5: where the tracked file is on disk (its file identity, so a rename
         // or move made in Finder or Explorer is recognized), and whether the user renamed or moved
         // it (`UserPlacement`). Older rows start empty: identity is filled at the next sync that
         // sees the file, placement stays `NULL` (today's behaviour). An older version ignores them.
@@ -1819,10 +1993,10 @@ public actor SyncDatabase {
         // Renames and moves made from BeepBar, journaled before the file is renamed (see
         // `LocalMoveJournal`).
         try execute(database, "CREATE TABLE IF NOT EXISTS pending_local_moves (root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, remote_id TEXT NOT NULL, from_path TEXT NOT NULL, to_path TEXT NOT NULL, local_device INTEGER NOT NULL, local_inode INTEGER NOT NULL, user_placement TEXT CHECK(user_placement IS NULL OR user_placement IN ('renamed', 'placed')), origin TEXT NOT NULL CHECK(origin IN ('app', 'undo')), PRIMARY KEY(root_id, remote_id))")
-        // Wave 5 sync rules §2.5: Moodle files the user moved to the Trash from BeepBar. A row
+        // Wave 5: Moodle files the user moved to the Trash from BeepBar. A row
         // with `phase = 'trashing'` is the journal of a move to the Trash in progress
         // (`ExclusionJournal`). An older version ignores the table and downloads those files again.
-        // Wave 5 sync rules §3: the «Per settimana» layout. A course's layout, each file's week
+        // sync-behavior §5.1: the «Per settimana» layout. A course's layout, each file's week
         // (fixed once), each week's folder name (decided once), and the journal of a change of
         // layout, recovered like a module move. An older version ignores all of it and keeps
         // tracking the files at their places (guarantee 4).

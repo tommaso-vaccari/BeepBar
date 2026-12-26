@@ -1,0 +1,9 @@
+# BeepBar for Windows changelog
+
+Kept apart from CHANGELOG.md, which the macOS release reads and which starts a macOS release when it changes on `main`.
+
+## Unreleased
+
+- On a new installation, automatic sync is now on (every 8 hours) once the first-run setup is completed.
+- Enhanced audio for recorded lectures: “Levelled voice”, in the player and in Settings, evens out the teacher's voice. The lecture starts at once and the better audio takes over by itself.
+- BeepBar updates itself: it checks for a new version every 8 hours, installs it when you say so and starts again. A sync that is running is stopped first.

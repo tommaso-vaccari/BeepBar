@@ -2,10 +2,6 @@
 
 ## Unreleased
 
-### Improved
-
-- BeepBar for Mac connects to the Moodle of more than 50 other Italian universities, besides Politecnico di Milano and Padova. Choose yours at first launch or, when signed out, in Settings › Account; where a university has several Moodles, also choose your area or year. Universities whose Moodle does not allow apps to connect are not listed.
-
 ## 2026-12-26
 
 ### Release highlights
@@ -14,9 +10,11 @@
 - AI assistants can use the command line to work with courses and sync when you allow agents in Settings.
 - BeepBar uses less processor, graphics and battery while its window is open.
 - Lesson progress, time left and Watchlist completion follow where you stopped.
+- BeepBar for Mac also lets you choose other Italian universities with Moodle, not only Politecnico di Milano and Padova. Sign-in on the new ones has not been tried yet, so some may not work.
 
 ### Improved
 
+- BeepBar for Mac connects to the Moodle of more than 50 other Italian universities, besides Politecnico di Milano and Padova. Choose yours at first launch or, when signed out, in Settings › Account; where a university has several Moodles, also choose your area or year. Universities whose Moodle does not allow apps to connect are not listed.
 - The privacy notice now covers BeepBar for Windows and the command line for scripts and agents, and states more precisely how sync and lecture recordings work.
 - On a new installation, automatic sync is now on (every 8 hours) once the first-run setup is completed. If you already use BeepBar, your setting does not change.
 - BeepBar uses far less processor, graphics and battery while its window is open and in front: the coloured background looks and moves the same, but no longer makes the app redraw the window.

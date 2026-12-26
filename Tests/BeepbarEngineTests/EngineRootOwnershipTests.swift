@@ -831,9 +831,7 @@ struct EngineRootOwnershipTests {
         install.scopes.beforeOwnerWrite {
             let epoch = engine.snapshot().account.accountEpoch
             _ = engine.submit(.completeLogin(callbackURL: callback("B"), cookies: []))
-            while engine.snapshot().account.accountEpoch == epoch, !Task.isCancelled {
-                await recorder.waitForGeneration(engine.snapshot().generation + 1)
-            }
+            await EngineCoursesTests().until(engine, recorder) { $0.account.accountEpoch != epoch }
         }
         if emptyFolder {
             await app.refresh()

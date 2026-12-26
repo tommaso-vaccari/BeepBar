@@ -87,6 +87,12 @@ struct BeepbarApp: App {
         // Once per launch, before anything else: clears the preferences the removed telemetry left
         // behind (#239). A no-op, with no write, once they are gone.
         if !PreviewMode.isActive { LegacyTelemetryCleanup.removeLeftovers(from: .standard) }
+        // Enhanced audio's pieces that a quit or a crash left (#823). Only the bundled app: nothing else
+        // has business in the folder it shares. A lecture playing elsewhere holds its folder's lock.
+        if !PreviewMode.isActive, Bundle.main.bundleURL.pathExtension == "app" {
+            let pieces = LiveAudioSession.defaultParent
+            Task.detached(priority: .utility) { LiveAudioFolders.removeLeftovers(in: pieces) }
+        }
         // Once per install: on by default, never re-applied after the user turns it off.
         Task {
             await LaunchAtLoginController.shared.applyDefaultOnLaunch()

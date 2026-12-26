@@ -397,3 +397,34 @@ struct LiveAudioSessionTests {
         await #expect(throws: (any Error).self) { _ = try await get(session.playlistURL) }
     }
 }
+
+/// The folder every BeepBar process of the user shares (#823). No ffmpeg needed.
+struct LiveAudioFoldersTests {
+    private let parent = FileManager.default.temporaryDirectory.appendingPathComponent("live-audio-folders-\(UUID().uuidString)", isDirectory: true)
+
+    private func folder(_ name: String) throws -> URL {
+        let url = parent.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: parent.appendingPathComponent(name).path) }
+
+    @Test func leftoversGoAndTheFoldersInUseStay() throws {
+        defer { try? FileManager.default.removeItem(at: parent) }
+        // A session of a process that ended, one that is alive, and one of 4.0.x, which locks nothing.
+        close(try #require(LiveAudioFolders.lock(try folder("ended"))))
+        let held = try #require(LiveAudioFolders.lock(try folder("playing")))
+        defer { close(held) }
+        _ = try folder("unlocked")
+
+        LiveAudioFolders.removeLeftovers(in: parent)
+        #expect(!exists("ended"))
+        #expect(exists("playing"))
+        #expect(exists("unlocked"))
+
+        LiveAudioFolders.removeLeftovers(in: parent, now: Date(timeIntervalSinceNow: 2 * LiveAudioFolders.unlockedAge))
+        #expect(exists("playing"))
+        #expect(!exists("unlocked"))
+    }
+}

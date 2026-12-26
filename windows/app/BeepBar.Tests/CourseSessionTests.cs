@@ -105,6 +105,69 @@ public sealed class CourseSessionTests : IDisposable
     }
 
     [Fact]
+    public void The_gallery_shows_one_folder_as_the_icons_do()
+    {
+        var session = Session();
+        session.ShowFilesAs(CourseFileLayout.Icons);
+        var icons = Shown.Files;
+        session.ShowFilesAs(CourseFileLayout.Gallery);
+        Assert.Equal(icons, Shown.Files);
+        Assert.Empty(Shown.Columns);
+        string folder = Shown.Files.First(row => row.Id is null).Path;
+        session.ShowFileFolder(folder);
+        Assert.All(Shown.Files, row => Assert.Equal(folder, CourseFiles.Folder(row.Path)));
+    }
+
+    [Fact]
+    public void The_columns_are_the_folders_on_the_way_to_the_open_one()
+    {
+        Change(Model.Course, course =>
+        {
+            var deep = course["files"]![0]!.DeepClone();
+            (deep["id"], deep["folder"], deep["path"]) = ("deep", "Slide/Modulo 2/Aula", $"Slide/Modulo 2/Aula/{deep["name"]}");
+            course["files"]!.AsArray().Add(deep);
+        });
+        var session = Session();
+        Assert.Empty(Shown.Columns); // the list has none
+        session.ShowFilesAs(CourseFileLayout.Columns);
+        Assert.Equal([""], Shown.Columns.Select(column => column.Folder));
+        session.ShowFileFolder("Slide/Modulo 2");
+        Assert.Equal(["", "Slide", "Slide/Modulo 2"], Shown.Columns.Select(column => column.Folder));
+        Assert.All(Shown.Columns, column => Assert.All(column.Files, row => Assert.Equal(column.Folder, CourseFiles.Folder(row.Path))));
+        Assert.Equal(Shown.Files, Shown.Columns[^1].Files); // the preview goes through these
+        // The folders on the way are marked, and no other row is.
+        Assert.Equal(["Slide", "Slide/Modulo 2"], Shown.Columns.SelectMany(column => column.Files).Where(row => row.IsOpen).Select(row => row.Path));
+        Assert.Contains(Shown.Columns[^1].Files, row => row.Path == "Slide/Modulo 2/Aula");
+
+        Change(Model.Course, course => course["files"]!.AsArray().RemoveAt(course["files"]!.AsArray().Count - 1));
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal([""], Shown.Columns.Select(column => column.Folder));
+    }
+
+    [Fact]
+    public void A_filter_holds_in_every_column()
+    {
+        var session = Session();
+        session.ShowFilesAs(CourseFileLayout.Columns);
+        var file = Shown.Columns[0].Files.First(row => row.Id is null);
+        session.ShowFileFolder(file.Path);
+        session.Show(FileFilter.New);
+        Assert.All(Shown.Columns.SelectMany(column => column.Files).Where(row => row.Id is not null), row => Assert.Equal(CourseMaterialState.New, row.State));
+    }
+
+    /// <summary>A picture of a file is of one state of it.</summary>
+    [Fact]
+    public void A_file_that_changed_has_another_version()
+    {
+        Session();
+        var before = Shown.Files.First(row => row.Id == "l15").Version;
+        Change(Model.Course, course => course["files"]!.AsArray().Single(file => (string?)file!["id"] == "l15")!["bytes"] = 7);
+        _drawn.Clear();
+        Session();
+        Assert.Equal((before.Modified, 7L), Shown.Files.First(row => row.Id == "l15").Version);
+    }
+
+    [Fact]
     public void Excluded_files_use_the_list_and_keep_the_icons_preference()
     {
         var session = Session();

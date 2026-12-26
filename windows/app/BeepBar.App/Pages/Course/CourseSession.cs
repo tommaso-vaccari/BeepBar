@@ -142,7 +142,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
 
     public void ShowFileFolder(string folder)
     {
-        if (_choices.ShownLayout != CourseFileLayout.Icons || folder == _choices.FileFolder) return;
+        if (_choices.ShownLayout == CourseFileLayout.List || folder == _choices.FileFolder) return;
         _edits = _edits with { Renaming = null };
         Choose(_choices with { FileFolder = folder });
     }
@@ -161,7 +161,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     /// <summary>Opens the folders that a file is in, so that it has a row.</summary>
     public void Unfold(CourseFileRow file)
     {
-        if (_choices.ShownLayout == CourseFileLayout.Icons)
+        if (_choices.ShownLayout != CourseFileLayout.List)
         {
             ShowFileFolder(CourseFiles.Folder(file.Path));
             return;

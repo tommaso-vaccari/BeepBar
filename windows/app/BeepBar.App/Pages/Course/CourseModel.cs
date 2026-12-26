@@ -7,7 +7,8 @@ namespace BeepBar.App;
 internal enum LessonFilter { ToDo, All }
 internal enum FileFilter { All, New, Mine }
 internal enum FileSort { Name, Date, Size }
-internal enum CourseFileLayout { List, Icons }
+/// <remarks>The numbers are in the file of the preferences.</remarks>
+internal enum CourseFileLayout { List, Icons, Columns, Gallery }
 
 /// <summary>What the user chose on the page. It lasts as long as the page is open, as on the Mac.</summary>
 /// <param name="Folded">The folders that are closed, by their path.</param>
@@ -65,8 +66,13 @@ internal sealed record CourseFileRow(string? Id, string Path, string Name, int D
     public bool IsRenaming { get; init; }
     /// <summary>Under the name of an excluded file.</summary>
     public string Detail { get; init; } = "";
+    /// <summary>A picture of the file is of one state of it.</summary>
+    public (DateTimeOffset Modified, long Bytes) Version { get; init; }
     public bool IsAway => State is CourseMaterialState.Excluded or CourseMaterialState.Trashed;
 }
+
+/// <summary>A folder of the view in columns, with what is directly in it.</summary>
+internal sealed record CourseColumn(string Folder, Values<CourseFileRow> Files);
 
 /// <param name="Sentence">What to do, under what is missing.</param>
 internal sealed record CourseEmpty(string Title, string? Sentence);
@@ -80,6 +86,8 @@ internal sealed record CoursePage(CourseChoices Choices, CourseCover Cover,
     /// <summary>The engine takes an action on a file: one at a time.</summary>
     public bool CanEdit { get; init; }
     public CourseToast? Toast { get; init; }
+    /// <summary>From the course to the open folder, whose rows are <see cref="Files"/> too. Empty in every other view.</summary>
+    public Values<CourseColumn> Columns { get; init; } = new([]);
     /// <summary>Over the lessons that are there: what the archive waits for.</summary>
     public string? LessonsNotice { get; init; }
     public string? LessonsProblem { get; init; }
@@ -115,7 +123,8 @@ internal sealed class CourseBuilder(EngineText text, string home)
             FileFilter.Mine => file.State is CourseMaterialState.Modified or CourseMaterialState.Personal,
             _ => true,
         }).ToArray();
-        string prefix = choices.ShownLayout == CourseFileLayout.Icons && choices.FileFolder.Length > 0 ? choices.FileFolder + "/" : "";
+        var found = shown;
+        string prefix = choices.ShownLayout != CourseFileLayout.List && choices.FileFolder.Length > 0 ? choices.FileFolder + "/" : "";
         if (prefix.Length > 0)
         {
             var inside = shown.Where(file => file.Path.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
@@ -126,6 +135,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
                 prefix = "";
             }
         }
+        var rows = new Values<CourseFileRow>(Rows(shown, choices, edits.Renaming, prefix));
         // An engine that has not read the folder has no files: nothing to count.
         bool unread = all.Length == 0 && !model.Materials.IsLoaded, loading = unread && (model.Materials.IsLoading || edits.IsListing && (model.Materials.Problem is null || model.Materials.Problem == edits.Old));
         string? link = excluded.Length switch { 0 => null, 1 => text["1_excluded_46086b"], _ => text.Format("excluded_ef977a", excluded.Length) };
@@ -133,7 +143,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
         return new CoursePage(choices, Cover(model, source, signedOut),
             archive.IsEnabled || model.Lessons.Length > 0, LessonCount(model.Counts),
             model.Lessons.Length == 0 && reading, new(lessons), lessons.Count > 0 ? null : NoLessons(model, reading), signedOut,
-            unread ? "" : count, loading, new(Rows(shown, choices, edits.Renaming, prefix)),
+            unread ? "" : count, loading, rows,
             loading || shown.Length > 0 ? null : unread ? text["CourseFilesUnread"] : text[choices.Files switch
             {
                 FileFilter.New => "no_new_files_94188f",
@@ -143,6 +153,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
             unread ? "" : EngineText.Join(count, source.Tray?.LastSyncAt is { } at ? text.IsToday(at) ? text.Format("synced_at_e1b3f4", text.Clock(at)) : text.Format("CourseSynced", text.When(at)) : null, link), link,
             new(choices.Excluded ? Sorted(excluded, choices).Select(file => File(file, 0)) : []), Problem(model.Materials.Problem, edits))
         {
+            Columns = choices.ShownLayout == CourseFileLayout.Columns ? Columns(found, choices, edits.Renaming, rows) : new([]),
             CanEdit = model.Materials is { IsLoaded: true, IsBusy: false },
             LessonsNotice = model.Lessons.Length == 0 ? null : signedOut || signingIn ? text["sign_in_with_polimi_to_play_and_refresh_lessons_f5028c"]
                 : !archive.HasArchive && archive.IsEnabled ? text["the_course_s_name_on_webeep_doesn_t_carry_its_co_5efa54"] : null,
@@ -275,6 +286,21 @@ internal sealed class CourseBuilder(EngineText text, string home)
         foreach (var file in Sorted(files.Where(file => file.Path.IndexOf('/', folder.Length) <= folder.Length), choices)) yield return File(file, depth) with { IsRenaming = file.Id == renaming };
     }
 
+    private Values<CourseColumn> Columns(CourseMaterial[] files, CourseChoices choices, string? renaming, Values<CourseFileRow> last)
+    {
+        var columns = new List<CourseColumn>();
+        string folder = "";
+        while (folder != choices.FileFolder)
+        {
+            string next = CourseFiles.Child(choices.FileFolder, folder), prefix = folder.Length == 0 ? "" : folder + "/";
+            var inside = prefix.Length == 0 ? files : [.. files.Where(file => file.Path.StartsWith(prefix, StringComparison.Ordinal))];
+            columns.Add(new(folder, new(Rows(inside, choices, renaming, prefix).Select(row => row.Id is null && row.Path == next ? row with { IsOpen = true } : row))));
+            folder = next;
+        }
+        columns.Add(new(folder, last));
+        return new(columns);
+    }
+
     /// <summary>«Lab 2» comes before «Lab 10».</summary>
     private static readonly IComparer<string> Names = CultureInfo.CurrentCulture.CompareInfo.GetStringComparer(CompareOptions.NumericOrdering | CompareOptions.IgnoreCase);
 
@@ -303,7 +329,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
         // The engine has no size for a file that is gone, and the time is when it was excluded. A time that the disk does not tell is year 1.
         IsExcluded(file) ? "" : file.Modified.Year == 1 ? "—" : text.File(file.Modified), IsExcluded(file) ? "" : text.Size(file.Bytes), file.UpdatedOnMoodle ? text["updated_on_webeep_c5704a"] : "")
     {
-        IconKey = file.IconKey,
+        IconKey = file.IconKey, Version = (file.Modified, file.Bytes),
         Detail = IsExcluded(file) ? text["excluded_returns_at_the_next_sync_with_download_83b8ac"] : "",
     };
 }

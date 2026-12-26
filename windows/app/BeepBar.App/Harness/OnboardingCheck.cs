@@ -153,43 +153,51 @@ internal sealed class OnboardingCheck(ParityContext context, AppText strings)
         if (_failures.Count > 0) throw new InvalidOperationException("Onboarding: " + string.Join("; ", _failures));
         Console.WriteLine($"Onboarding: a step in {took} ms");
 
-        // From one university of the list to another: the list stays, and so does the keyboard.
+        // From one university of the list to another the keyboard stays on the list, which is made again.
         async Task ListAsync()
         {
             string? refused = null;
             context.SetSite = site =>
             {
-                if (site == refused) return Status.State;
+                if (site == refused) return Status.Busy;
                 Move(session, site);
                 return Status.Ok;
             };
-            var (list, areas) = (Find<ComboBox>("onboarding.university"), Find<ComboBox>("onboarding.area"));
-            var names = (string[])list.ItemsSource;
+            ComboBox List() => Find<ComboBox>("onboarding.university");
+            ComboBox Areas() => Find<ComboBox>("onboarding.area");
+            var names = (string[])List().ItemsSource;
             string Site() => session.Universities.With((string?)JsonNode.Parse(context.Documents[(Model.Settings, 0)])!["moodleSite"])!.Id;
             string Said() => AutomationProperties.GetHelpText(Find<RadioButton>("onboarding.university[1]"));
             string padova = Said();
-            Expect(names.Length == session.Universities.Count - 1 && !names.Contains("Politecnico di Milano") && (string)list.SelectedItem == "Università di Padova", "the list has every university but the one above it");
-            Expect(FrameworkElementAutomationPeer.CreatePeerForElement(list).GetName() is { Length: > 0 } university && FrameworkElementAutomationPeer.CreatePeerForElement(areas).GetName() is { Length: > 0 } area && university != area, "both lists have a name");
-            Expect(list.Focus(FocusState.Keyboard), "the list takes the keyboard");
-            list.SelectedIndex = Array.IndexOf(names, "Università di Torino");
+            Expect(names.Length == session.Universities.Count - 1 && !names.Contains("Politecnico di Milano") && (string)List().SelectedItem == "Università di Padova", "the list has every university but the one above it");
+            Expect(FrameworkElementAutomationPeer.CreatePeerForElement(List()).GetName() is { Length: > 0 } university && FrameworkElementAutomationPeer.CreatePeerForElement(Areas()).GetName() is { Length: > 0 } area && university != area, "both lists have a name");
+            Expect(List().Focus(FocusState.Keyboard), "the list takes the keyboard");
+            List().SelectedIndex = Array.IndexOf(names, "Università di Torino");
             await Later();
-            Expect(Site().StartsWith("unito-", StringComparison.Ordinal) && areas is { Visibility: Visibility.Visible, SelectedIndex: 0 } && Said() != padova, $"another university starts from its first area, not {Site()}");
-            Expect(ReferenceEquals(Find<ComboBox>("onboarding.university"), list) && ReferenceEquals(Focused(), list), $"the list is the same, with the keyboard, not {Focused()}");
-            areas.SelectedIndex = 3;
+            Expect(Site().StartsWith("unito-", StringComparison.Ordinal) && Areas() is { Visibility: Visibility.Visible, SelectedIndex: 0 } && Said() != padova, $"another university starts from its first area, not {Site()}");
+            Expect(ReferenceEquals(Focused(), List()), $"the keyboard stays on the list, not on {Focused()}");
+            string turin = Site();
+            await Keyboard.PressAsync(view, Windows.System.VirtualKey.Down);
+            await Later();
+            Expect(List().IsDropDownOpen && Site() == turin, $"an arrow on the closed list opens it and chooses nothing, not {Site()}");
+            List().IsDropDownOpen = false;
+            await Later();
+            Areas().SelectedIndex = 3;
             await Later();
             string chosen = Site();
             Expect(chosen == session.Universities.First(each => each.Name == "Università di Torino").Sites[3].Id, "the area is chosen below");
             Tell(session);
-            Expect(Site() == chosen && areas.SelectedIndex == 3, "and stays");
+            Expect(Site() == chosen && Areas().SelectedIndex == 3, "and stays");
             refused = "unibas";
             int basilicata = Array.IndexOf(names, session.Universities.First(each => each.Id == "unibas").Name);
-            list.SelectedIndex = basilicata;
+            List().SelectedIndex = basilicata;
             await Later();
-            Expect(Site() == chosen && (string)list.SelectedItem == "Università di Torino" && areas.SelectedIndex == 3, "a choice that the engine refuses goes back");
+            Expect(Site() == chosen && (string)List().SelectedItem == "Università di Torino" && Areas().SelectedIndex == 3, "a choice that the engine refuses goes back");
+            Expect(Has("onboarding.problem"), "and the page says why");
             refused = null;
-            list.SelectedIndex = basilicata;
+            List().SelectedIndex = basilicata;
             await Later();
-            Expect(Site() == "unibas" && areas.Visibility == Visibility.Collapsed, "a university with one Moodle has no areas");
+            Expect(Site() == "unibas" && Areas().Visibility == Visibility.Collapsed, "a university with one Moodle has no areas");
         }
 
         T Find<T>(string id) where T : FrameworkElement => All<T>(id).First();

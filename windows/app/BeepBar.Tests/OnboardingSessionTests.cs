@@ -215,6 +215,29 @@ public sealed class OnboardingSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_choice_that_comes_while_the_folder_is_in_use_says_why_it_went_back()
+    {
+        Open();
+        _status = Status.Busy;
+        Assert.False(_session.ChooseSite("unibas"));
+        Assert.Equal(("polimi", "another_operation_is_running_on_the_folder_try_a_8fbae6", 0), (Shown.Site!.Id, Shown.SiteProblem, _left));
+        _status = Status.Ok;
+        Assert.True(_session.ChooseSite("unibas"));
+        Assert.Null(Shown.SiteProblem);
+    }
+
+    [Fact]
+    public void Settings_that_cannot_be_read_are_not_a_choice_of_the_first_university()
+    {
+        Settings(settings => settings["rootPath"] = @"D:\Corsi");
+        Open(3);
+        _documents[(Model.Settings, 0)] = "{";
+        _session.SignIn();
+        Assert.Empty(_signIns);
+        Assert.Null(Shown.Site);
+    }
+
+    [Fact]
     public void A_site_that_this_version_does_not_know_is_no_other_one()
     {
         Settings(settings => (settings["moodleSite"], settings["rootPath"]) = ("a-university-of-tomorrow", @"D:\Corsi"));

@@ -30,9 +30,6 @@ internal sealed partial class OnboardingView : UserControl
     private Look _look;
     private OnboardingPage? _shown;
     private Button? _next;
-    private SitePicker? _sites;
-    /// <summary>The choice that has the list below it.</summary>
-    private (RadioButton Radio, TextBlock Detail)? _others;
 
     /// <summary>For a capture, which would catch a step on its way in.</summary>
     internal bool Slides { get; set; } = true;
@@ -88,10 +85,9 @@ internal sealed partial class OnboardingView : UserControl
 
     private void Draw(OnboardingPage page)
     {
-        if (Follow(page)) return;
         int before = _shown?.Step ?? page.Step;
         string? problem = Problem(page), old = _shown is { } was ? Problem(was) : null;
-        bool isNews = _shown is { } last && (problem, page.Folder, page.AccountDetail) != (Problem(last), last.Folder, last.AccountDetail) && page.Step == last.Step && page.Step > 1;
+        bool isNews = _shown is { } last && (problem, page.Folder, page.AccountDetail) != (Problem(last), last.Folder, last.AccountDetail) && page.Step == last.Step && (page.Step > 1 || problem is not null);
         // The control in use is made again: the keyboard stays on it.
         var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as Control;
         bool isNext = focused is not null && focused == _next;
@@ -168,7 +164,7 @@ internal sealed partial class OnboardingView : UserControl
         _language.SelectedItem = _language.Items.FirstOrDefault(item => Equals(item.Tag, _shown?.Language));
     }
 
-    private static string? Problem(OnboardingPage page) => page.Step switch { 1 => null, 2 => page.FolderProblem, _ => page.AccountProblem ?? page.FolderProblem };
+    private static string? Problem(OnboardingPage page) => page.Step switch { 1 => page.SiteProblem, 2 => page.FolderProblem, _ => page.AccountProblem ?? page.FolderProblem };
 
     private void Say(string words) => (FrameworkElementAutomationPeer.FromElement(this) ?? FrameworkElementAutomationPeer.CreatePeerForElement(this))
         ?.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, words, "onboarding");
@@ -209,17 +205,17 @@ internal sealed partial class OnboardingView : UserControl
         bool isPolimi = page.Site?.IsPolimi == true, isOther = page.Site is not null && !isPolimi;
         University(0, "politecnico_di_milano_dc14ad", "webeep_plus_recorded_lectures_e304f9", isPolimi, universities.FirstOrDefault());
         // The first one, until the user chooses another below.
-        _others = University(1, "another_university_with_moodle_698081", OthersDetail(page.Site), isOther, universities.Skip(1).FirstOrDefault());
+        University(1, "another_university_with_moodle_698081", OthersDetail(page.Site), isOther, universities.Skip(1).FirstOrDefault());
         if (!isOther) return;
-        _sites = new SitePicker(_text, [.. universities.Skip(1)], "onboarding", true, Choose);
-        _sites.Show(page.Site, page.CanChooseSite);
-        choices.Children.Add(_sites);
+        var sites = new SitePicker(_text, [.. universities.Skip(1)], "onboarding", true, Choose);
+        sites.Show(page.Site, page.CanChooseSite);
+        choices.Children.Add(sites);
 
         bool Choose(string site) => _session.ChooseSite(site);
 
-        (RadioButton, TextBlock) University(int index, string name, string detail, bool isChosen, MoodleUniversity? university)
+        void University(int index, string name, string detail, bool isChosen, MoodleUniversity? university)
         {
-            var (words, about) = Words(_text(name), _text(detail));
+            var words = Words(_text(name), _text(detail));
             words.Margin = new Thickness(12, 0, 0, 0);
             var radio = new RadioButton { Content = words, IsChecked = isChosen, IsEnabled = page.CanChooseSite && university is not null, GroupName = "onboarding.university", MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0) };
             AutomationProperties.SetName(radio, _text(name));
@@ -228,29 +224,17 @@ internal sealed partial class OnboardingView : UserControl
             // A refusal puts the choice back where it was.
             radio.Checked += (_, _) => { if (!isChosen && !Choose(university!.Sites[0].Id) && _shown is { } now) Draw(now); };
             choices.Children.Add(Card(radio, index, isChosen));
-            return (radio, about);
         }
     }
 
     private static string OthersDetail(MoodleSite? site) =>
         site?.University.Id == "unipd" ? "universita_di_padova_choose_your_moodle_area_433bdd" : "choose_your_university_from_the_list_9b54db";
 
-    /// <summary>From one entry of the list to another only the words around it change: see <see cref="SitePicker"/>.</summary>
-    private bool Follow(OnboardingPage page)
-    {
-        if (_shown is not { Step: 1, Site.IsPolimi: false } last || page.Site is not { IsPolimi: false } site || site == last.Site || page != last with { Site = site } || _others is not { } others) return false;
-        _shown = page;
-        others.Detail.Text = _text(OthersDetail(site));
-        AutomationProperties.SetHelpText(others.Radio, others.Detail.Text);
-        _sites!.Show(site, page.CanChooseSite);
-        return true;
-    }
-
     private void Folder(StackPanel choices, OnboardingPage page)
     {
         var choose = Action(page.Folder is null ? "choose_21091c" : "change_1a6c2e", "onboarding.folder.choose", _session.ChooseFolder);
         AutomationProperties.SetHelpText(choose, page.Folder ?? "");
-        choices.Children.Add(Card(Look.Row(12, FolderIcon(BadgeSize), Words(page.Folder ?? _text("choose_the_materials_folder_4ae53c"), _text("you_can_change_it_later_in_settings_2d5054")).Panel, choose), 0, page.Folder is not null));
+        choices.Children.Add(Card(Look.Row(12, FolderIcon(BadgeSize), Words(page.Folder ?? _text("choose_the_materials_folder_4ae53c"), _text("you_can_change_it_later_in_settings_2d5054")), choose), 0, page.Folder is not null));
     }
 
     private void Account(StackPanel choices, OnboardingPage page)
@@ -266,22 +250,22 @@ internal sealed partial class OnboardingView : UserControl
             if (isPolimi && !page.IsSigningIn) signIn.Content = string.Format(_text("sign_in_to_815ec5"), page.Site!.Platform);
             signIn.IsEnabled = !page.IsSigningIn && page.Site is not null;
         }
-        choices.Children.Add(Card(Look.Row(12, badge, Words(name, page.AccountDetail).Panel, signIn), 0, page.IsConnected));
+        choices.Children.Add(Card(Look.Row(12, badge, Words(name, page.AccountDetail), signIn), 0, page.IsConnected));
         if (page.Recordings is not { } recordings) return;
         var state = recordings.IsReady ? Look.Dot(BadgeSize, _look.Brush("Ok"), Look.Check(BadgeSize / 2, _look.OnFill))
             : Look.Dot(BadgeSize, _look.Brush("Fill"), Look.Icon("\uE714", BadgeSize / 2, _look.Brush("Secondary")));
         var polimi = recordings.IsReady ? null : Action("sign_in_with_polimi_569c1c", "onboarding.recordings.signIn", _session.SignInToRecordings);
         if (polimi is not null) polimi.IsEnabled = recordings.CanSignIn;
-        choices.Children.Add(Card(Look.Row(12, state, Words(_text("lecture_recordings_c74540"), recordings.Detail).Panel, polimi), 1, recordings.IsReady));
+        choices.Children.Add(Card(Look.Row(12, state, Words(_text("lecture_recordings_c74540"), recordings.Detail), polimi), 1, recordings.IsReady));
     }
 
     // ----- Parts -----
 
-    private (StackPanel Panel, TextBlock Detail) Words(string title, string detail)
+    private StackPanel Words(string title, string detail)
     {
         var (name, about) = (_look.Text(title, "BodyStrong"), _look.Text(detail, "Caption", "Secondary"));
         name.TextWrapping = about.TextWrapping = TextWrapping.Wrap;
-        return (new StackPanel { Spacing = 2, Children = { name, about } }, about);
+        return new StackPanel { Spacing = 2, Children = { name, about } };
     }
 
     private Border Card(FrameworkElement content, int index, bool isChosen)

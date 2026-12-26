@@ -991,7 +991,36 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.Equal(("unito-medicina", "Medicina"), (Shown.Account!.Site!.Id, Shown.Account.Name));
         status = Status.State;
         Assert.False(session.ChooseSite("polimi"));
-        Assert.Equal(1, _left);
+        Assert.Equal((1, "no_account_connected_2b935b"), (_left, Shown.Account!.Detail));
+        status = Status.Busy;
+        Assert.False(session.ChooseSite("polimi"));
+        Assert.Equal("another_operation_is_running_on_the_folder_try_a_8fbae6", Shown.Account!.Detail); // why it went back
+        status = Status.Ok;
+        Assert.True(session.ChooseSite("polimi"));
+        Assert.Equal("no_account_connected_2b935b", Shown.Account!.Detail);
+    }
+
+    [Fact]
+    public void Settings_that_cannot_be_read_are_not_a_choice_of_the_first_university()
+    {
+        Account("notConnected");
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        _documents[(Model.Settings, 0)] = "{";
+        session.SignIn();
+        Assert.Empty(_signIns);
+        Assert.Null(Shown.Account!.Site);
+    }
+
+    [Fact]
+    public void A_token_is_for_the_site_that_the_engine_has_now()
+    {
+        var sites = MoodleSites.Of(_engine);
+        Assert.True(MoodleSites.IsChosen(_engine, sites.With("polimi")!));
+        Change(Model.Settings, "moodleSite", "unito-medicina"); // before any page has heard of it
+        Assert.False(MoodleSites.IsChosen(_engine, sites.With("polimi")!));
+        Assert.True(MoodleSites.IsChosen(_engine, sites.With("unito-medicina")!));
+        Assert.False(MoodleSites.IsChosen(null, sites.With("polimi")!));
     }
 
     [Fact]

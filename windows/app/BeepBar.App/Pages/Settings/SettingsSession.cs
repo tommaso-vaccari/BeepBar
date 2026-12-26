@@ -101,7 +101,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     /// <summary>The last folder the user picked, what its command answered if not OK, and the reason of the engine that was already seen.</summary>
     private string? _picked, _notTaken, _seen;
     private MoodleSite? _site;
-    private bool _loginFailed, _signOutHeld, _signInFailed, _picking, _blocked, _refreshHeld;
+    private bool _loginFailed, _signOutHeld, _signInFailed, _siteBusy, _picking, _blocked, _refreshHeld;
     private SyncStatusPhase? _phase;
     /// <summary>The engine's address as last seen, and what the field holds.</summary>
     private string _email = "", _draft = "";
@@ -162,7 +162,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         if (kind is not (EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.PendingChoices or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
         if (kind == EngineEventKind.RunEnded) _signOutHeld = false;
         if (kind is EngineEventKind.RunEnded or EngineEventKind.PendingChoices && _notTaken == FolderBusy) _notTaken = null;
-        if (kind == EngineEventKind.Account) _signInFailed = false;
+        if (kind == EngineEventKind.Account) _signInFailed = _siteBusy = false;
         if (kind is EngineEventKind.Courses or EngineEventKind.RunEnded) _refreshHeld = false;
         ReadRoot();
         Refresh();
@@ -180,7 +180,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
 
     public void Show(SettingsTab tab)
     {
-        (Tab, _loginFailed, _signOutHeld, _signInFailed, _refreshHeld) = (tab, false, false, false, false);
+        (Tab, _loginFailed, _signOutHeld, _signInFailed, _siteBusy, _refreshHeld) = (tab, false, false, false, false, false);
         ForgetPick();
         ForgetDraft();
         _unconfirmed = false;
@@ -244,7 +244,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     /// <summary>From the panel too, before the page has read anything.</summary>
     public void SignIn()
     {
-        _signInFailed = false;
+        _signInFailed = _siteBusy = false;
         ReadRoot();
         Refresh();
         if (_site is { } site) host.SignIn(site);
@@ -257,8 +257,10 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     public bool ChooseSite(string id)
     {
         if (_site?.Id == id) return true;
-        if (engine()?.SetMoodleSite(id) != Status.Ok) return false;
-        _signInFailed = false;
+        int status = engine()?.SetMoodleSite(id) ?? Status.State;
+        (_signInFailed, _siteBusy) = (false, status == Status.Busy);
+        Refresh();
+        if (status != Status.Ok) return false;
         host.LeaveSignIn();
         return true;
     }
@@ -547,6 +549,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         bool busy = account?.IsAuthenticating == true;
         string detail = busy ? Text("signing_in_d218b2")
             : _signOutHeld ? Text("wait_for_sync_to_finish_before_signing_out_b8e75b")
+            : _siteBusy ? Text("another_operation_is_running_on_the_folder_try_a_8fbae6")
             : _signInFailed ? Text("SettingsSignInFailed")
             : account?.Feedback is { Length: > 0 } feedback ? feedback // always something that went wrong, a sign-out included
             : Text(state switch { AccountState.Connected => "connected_726f71", AccountState.Expired => "sign_in_expired_dd5e20", _ => "no_account_connected_2b935b" });
@@ -564,7 +567,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         CoursesModel? courses = null;
         try { engine()?.Read(0, out model); engine()?.Read(0, out courses); }
         catch (JsonException error) { Debug.WriteLine(error); }
-        (_root, _rootError, _site) = (model?.RootPath, courses?.RootError, Universities.With(model?.MoodleSite));
+        (_root, _rootError, _site) = (model?.RootPath, courses?.RootError, MoodleSites.Chosen(engine(), model));
         if (_rootError != _seen) _seen = null;
     }
 }

@@ -32,7 +32,6 @@ internal sealed partial class SignInWindow : Window
     private readonly DispatcherQueueTimer _retry;
     private bool _closed, _focused;
     /// <summary>The last time the sign-in page was asked for.</summary>
-    private int _start;
 
     /// <summary>For the check, which answers for the site.</summary>
     public Action<CoreWebView2>? Prepare { get; init; }
@@ -170,7 +169,6 @@ internal sealed partial class SignInWindow : Window
     private void Load()
     {
         if (_closed || _web.CoreWebView2 is not { } core) return;
-        _start++;
         _retry.Stop();
         Wait();
         core.Navigate(_site.LoginUri);
@@ -181,12 +179,16 @@ internal sealed partial class SignInWindow : Window
     {
         if (!_site.NeedsNewSession) { Load(); return; }
         if (_closed || _web.CoreWebView2 is not { } core) return;
-        int start = ++_start;
         _retry.Stop();
         Wait();
         try { await core.Profile.ClearBrowsingDataAsync(); }
-        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or ObjectDisposedException or InvalidOperationException) { Debug.WriteLine(error); } // the browser is going
-        if (start == _start && _flow.IsSigningIn) Load();
+        catch (Exception error) // the browser is going, or the old session is still in it: this site must not start from that
+        {
+            Debug.WriteLine(error);
+            Fail();
+            return;
+        }
+        if (_flow.IsSigningIn) Load();
     }
 
     private void Wait()
@@ -203,7 +205,7 @@ internal sealed partial class SignInWindow : Window
         {
             case SignInStep.Allow: return true;
             // Not inside the event that refuses the old address.
-            case SignInStep.Launch: DispatcherQueue.TryEnqueue(() => { if (!_closed) _web.CoreWebView2?.Navigate(_site.LaunchUri(Guid.NewGuid().ToString())); }); return false;
+            case SignInStep.Launch: DispatcherQueue.TryEnqueue(() => { if (!_closed && !_flow.IsSigningIn) _web.CoreWebView2?.Navigate(_site.LaunchUri(Guid.NewGuid().ToString())); }); return false;
             case SignInStep.Done: DispatcherQueue.TryEnqueue(() => { if (_closed) return; _done(address); if (!_closed) Close(); }); return false; // closed: the university may have changed
             default: return false;
         }

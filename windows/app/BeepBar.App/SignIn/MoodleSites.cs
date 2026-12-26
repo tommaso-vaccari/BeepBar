@@ -68,6 +68,18 @@ internal static class MoodleSites
 
     public static IReadOnlyList<MoodleUniversity> From(SitesModel model) => Array.ConvertAll(model.Universities, university => new MoodleUniversity(university));
 
+    /// <summary>The site of the settings, null when they could not be read: that is no choice of the first one.</summary>
+    public static MoodleSite? Chosen(Engine? engine, SettingsModel? settings) => settings is null ? null : Of(engine).With(settings.MoodleSite);
+
+    /// <summary>Whether the engine still has this site. It tells the pages that it changed a moment after it did.</summary>
+    public static bool IsChosen(Engine? engine, MoodleSite site)
+    {
+        SettingsModel? settings = null;
+        try { engine?.Read(0, out settings); }
+        catch (JsonException error) { Debug.WriteLine(error); }
+        return Chosen(engine, settings)?.Id == site.Id;
+    }
+
     /// <param name="id">Null before a choice, which is the first one. Null comes back for a site that this version does not know: the token of a university must never be asked of another.</param>
     public static MoodleSite? With(this IReadOnlyList<MoodleUniversity> universities, string? id)
     {

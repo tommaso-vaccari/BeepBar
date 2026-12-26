@@ -1,12 +1,14 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
 
 namespace BeepBar.App;
 
 /// <summary>
-/// The university and, where it has more than one Moodle, the area. Its page keeps it while the user goes from one to
-/// another: a list that is made again forgets the letters typed so far.
+/// The university and, where it has more than one Moodle, the area. Only a click or Enter in an open list chooses: the engine
+/// forgets the courses that were chosen on the site it leaves.
 /// </summary>
 internal sealed partial class SitePicker : StackPanel
 {
@@ -36,7 +38,7 @@ internal sealed partial class SitePicker : StackPanel
 
         ComboBox Box(string key, string name, bool isTitled)
         {
-            var box = new ComboBox { Header = isTitled ? text(key) : null, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var box = new Choice { Header = isTitled ? text(key) : null, HorizontalAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetName(box, text(key));
             AutomationProperties.SetAutomationId(box, $"{id}.{name}");
             Children.Add(box);
@@ -44,6 +46,27 @@ internal sealed partial class SitePicker : StackPanel
         }
 
         void Ask(MoodleSite site) { if (!choose(site.Id)) Show(_shown, _canChoose); }
+    }
+
+    /// <summary>A closed list of Windows takes the next entry at every arrow, letter or turn of the wheel. This one opens, or stays as it is.</summary>
+    private sealed partial class Choice : ComboBox
+    {
+        protected override void OnKeyDown(KeyRoutedEventArgs e)
+        {
+            if (!IsDropDownOpen && e.Key is VirtualKey.Up or VirtualKey.Down or VirtualKey.Left or VirtualKey.Right or VirtualKey.Home or VirtualKey.End or VirtualKey.PageUp or VirtualKey.PageDown) IsDropDownOpen = e.Handled = true;
+            else base.OnKeyDown(e);
+        }
+
+        protected override void OnCharacterReceived(CharacterReceivedRoutedEventArgs e)
+        {
+            if (!IsDropDownOpen && char.IsLetterOrDigit(e.Character)) IsDropDownOpen = true;
+            base.OnCharacterReceived(e);
+        }
+
+        protected override void OnPointerWheelChanged(PointerRoutedEventArgs e)
+        {
+            if (IsDropDownOpen) base.OnPointerWheelChanged(e);
+        }
     }
 
     public void Show(MoodleSite? site, bool canChoose)

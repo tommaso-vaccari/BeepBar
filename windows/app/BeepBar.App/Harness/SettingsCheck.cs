@@ -344,11 +344,15 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         List().SelectedItem = "Università di Padova";
         await Later();
         Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), List()) && (string)List().SelectedItem == "Università di Padova", "another one is chosen, and the keyboard stays on the list");
-        var list = List();
-        list.SelectedItem = "Università di Torino";
+        await Keyboard.PressAsync(view, Windows.System.VirtualKey.Down);
+        await Later();
+        Expect(List().IsDropDownOpen && (string)List().SelectedItem == "Università di Padova", "an arrow on the closed list opens it: a choice would forget the courses");
+        List().IsDropDownOpen = false;
+        await Later();
+        List().SelectedItem = "Università di Torino";
         await Later();
         var areas = (ComboBox)Find("settings.site.area")!;
-        Expect(ReferenceEquals(List(), list) && areas is { Visibility: Visibility.Visible, SelectedIndex: 0 }, "from there on the list stays, and the areas follow it");
+        Expect(areas is { Visibility: Visibility.Visible, SelectedIndex: 0 }, "the areas follow the university");
         areas.SelectedIndex = 1;
         await Later();
         Expect(session.Shown!.Account!.Site!.University.Id == "unito" && Look.Below(view).OfType<TextBlock>().Any(text => text.Text == session.Shown.Account.Name), $"the area is the name of the account, not {session.Shown.Account.Name}");

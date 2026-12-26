@@ -11,6 +11,7 @@
 - When the Polimi sign-in for recordings runs out with a lecture open, the lecture keeps its position and is no longer marked as watched or removed from the Watchlist.
 - Command line answers about materials and played lectures strip hidden and text-reordering characters from names.
 - The first-launch screen no longer says that the sign-in is kept in the Mac's Keychain: the sign-in token stays on the Mac, in a file only you can read.
+- On Mac, students of universities other than Politecnico di Milano now read “Moodle” instead of “WeBeep”.
 
 ## 2026-12-26
 

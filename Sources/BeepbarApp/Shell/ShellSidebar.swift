@@ -91,7 +91,8 @@ import BeepbarCore
             lastSync: lastSync ?? (override != nil ? "10:42" : nil),
             newFiles: summary?.added ?? 0,
             pendingChoices: pendingChoices(authentication),
-            folder: authentication.rootURL.map(CoursesTableModel.displayPath(of:))
+            folder: authentication.rootURL.map(CoursesTableModel.displayPath(of:)),
+            platform: authentication.selectedSite.platformName
         ))
         // Owner decision (5 Dec 2026): files waiting for a choice keep the dot amber, unlike the
         // prototype's green `ok && resolveLeft`, so pending choices stay visible at a glance.

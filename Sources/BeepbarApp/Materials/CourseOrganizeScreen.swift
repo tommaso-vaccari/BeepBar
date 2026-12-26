@@ -19,6 +19,10 @@ enum CourseOrganizeScreen {
     }
 
     /// `~/…` for a folder in the home directory, as the unsync alert names it.
+    nonisolated static func openOnSiteTitle(_ platform: String) -> String {
+        platform == "WeBeep" ? tr("Apri su WeBeep", "Open on WeBeep") : tr("Apri su \(platform)", "Open on \(platform)")
+    }
+
     nonisolated static func displayPath(_ url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String {
         let path = url.standardizedFileURL.path
         let homePath = home.standardizedFileURL.path
@@ -49,7 +53,7 @@ enum CourseOrganizeScreen {
             }
         }
         item(tr("Sincronizza solo questo corso", "Sync Only This Course"), enabled: authentication.canSynchronizeCourse(course.id)) { authentication.synchronizeCourse(course.id) }
-        item(tr("Apri su WeBeep", "Open on WeBeep")) {
+        item(openOnSiteTitle(authentication.selectedSite.platformName)) {
             NSWorkspace.shared.open(webURL(base: authentication.selectedSite.baseURL, courseID: course.id))
         }
         menu.addItem(.separator())
@@ -81,7 +85,7 @@ enum CourseOrganizeScreen {
             open(.course(course.id))
         }
         .disabled(!CourseMenuPolicy.canSetSync(authentication, courseID: course.id))
-        Button(tr("Apri su WeBeep", "Open on WeBeep")) {
+        Button(openOnSiteTitle(authentication.selectedSite.platformName)) {
             NSWorkspace.shared.open(webURL(base: authentication.selectedSite.baseURL, courseID: course.id))
         }
     }
@@ -242,19 +246,19 @@ enum CourseOrganizeDecisions {
     }
 
     /// The mode's name after «Anteprima:» and «organizzati».
-    nonisolated static func modeName(_ layout: CourseLayout) -> BilingualText {
+    nonisolated static func modeName(_ layout: CourseLayout, platform: String) -> BilingualText {
         switch layout {
         case .module: BilingualText("per modulo", "by module")
         case .week: BilingualText("per settimana", "by week")
-        case .webeep: BilingualText("come su WeBeep", "as on WeBeep")
+        case .webeep: platform == "WeBeep" ? BilingualText("come su WeBeep", "as on WeBeep") : BilingualText("come su \(platform)", "as on \(platform)")
         }
     }
 
-    nonisolated static func choiceTitle(_ layout: CourseLayout) -> BilingualText {
+    nonisolated static func choiceTitle(_ layout: CourseLayout, platform: String) -> BilingualText {
         switch layout {
         case .module: BilingualText("Per modulo", "By module")
         case .week: BilingualText("Per settimana", "By week")
-        case .webeep: BilingualText("Come su WeBeep", "As on WeBeep")
+        case .webeep: platform == "WeBeep" ? BilingualText("Come su WeBeep", "As on WeBeep") : BilingualText("Come su \(platform)", "As on \(platform)")
         }
     }
 
@@ -284,7 +288,7 @@ enum CourseOrganizeDecisions {
     }
 
     /// What the preview leaves where it is and why, when anything: said, not hidden.
-    nonisolated static func notes(_ plan: OrganizePlan) -> [BilingualText] {
+    nonisolated static func notes(_ plan: OrganizePlan, platform: String) -> [BilingualText] {
         var notes: [BilingualText] = []
         if plan.waitingCount > 0 {
             notes.append(BilingualText("\(plan.waitingCount) file aspettano una tua scelta in «Da risolvere» e restano dove sono.",
@@ -295,8 +299,8 @@ enum CourseOrganizeDecisions {
                                        "\(englishCount(plan.keptEditedCount, "file", "files")) with your notes stay where \(plan.keptEditedCount == 1 ? "it is" : "they are")."))
         }
         if plan.datesDoNotSeparateWeeks {
-            notes.append(BilingualText("Le date su WeBeep non distinguono le settimane di questo corso: molti file finiscono nella stessa cartella.",
-                                       "The dates on WeBeep don't tell this course's weeks apart: many files end up in the same folder."))
+            notes.append(BilingualText("Le date su \(platform) non distinguono le settimane di questo corso: molti file finiscono nella stessa cartella.",
+                                       "The dates on \(platform) don't tell this course's weeks apart: many files end up in the same folder."))
         }
         return notes
     }
@@ -310,17 +314,22 @@ enum CourseOrganizeDecisions {
                       "Moving \(englishCount(moving, "file", "files")) of \(abbreviation) into the new folders.")
     }
 
-    nonisolated static func doneTitle(layout: CourseLayout, moved: Int, abbreviation: String) -> BilingualText {
-        if layout == .webeep { return BilingualText("\(abbreviation) segue di nuovo WeBeep", "\(abbreviation) follows WeBeep again") }
+    nonisolated static func doneTitle(layout: CourseLayout, moved: Int, abbreviation: String, platform: String) -> BilingualText {
+        if layout == .webeep {
+            return platform == "WeBeep" ? BilingualText("\(abbreviation) segue di nuovo WeBeep", "\(abbreviation) follows WeBeep again")
+                : BilingualText("\(abbreviation) segue di nuovo \(platform)", "\(abbreviation) follows \(platform) again")
+        }
         let mode = modeName(layout)
         return BilingualText("\(moved) file organizzati \(mode.italian)", "\(englishCount(moved, "file", "files")) organized \(mode.english)")
     }
 
-    nonisolated static func doneText(layout: CourseLayout) -> BilingualText {
+    nonisolated static func doneText(layout: CourseLayout, platform: String) -> BilingualText {
         layout == .webeep
             ? BilingualText("Le cartelle sono di nuovo le sezioni della pagina del corso.", "The folders are the sections of the course page again.")
-            : BilingualText("I file nuovi che arrivano da WeBeep finiscono da soli nella cartella giusta. Puoi tornare indietro quando vuoi da «…» › Ripristina il layout di WeBeep.",
-                            "New files from WeBeep land in the right folder on their own. You can go back whenever you like from “…” › Restore WeBeep Layout.")
+            : platform == "WeBeep" ? BilingualText("I file nuovi che arrivano da WeBeep finiscono da soli nella cartella giusta. Puoi tornare indietro quando vuoi da «…» › Ripristina il layout di WeBeep.",
+                "New files from WeBeep land in the right folder on their own. You can go back whenever you like from “…” › Restore WeBeep Layout.")
+            : BilingualText("I file nuovi che arrivano da \(platform) finiscono da soli nella cartella giusta. Puoi tornare indietro quando vuoi da «…» › Ripristina il layout di \(platform).",
+                "New files from \(platform) land in the right folder on their own. You can go back whenever you like from “…” › Restore \(platform) Layout.")
     }
 
     /// Shown instead of a result computed for another folder, account or course.
@@ -341,10 +350,17 @@ enum CourseOrganizeDecisions {
     @discardableResult func submitFolders(_ command: EngineCommand) -> EngineStatus
     /// Returns once the commands already submitted have run and `organizeSheet` shows their outcome.
     func settleFolders() async
+    /// The site's `platformName`.
+    var platformName: String { get }
+}
+
+extension CourseOrganizeService {
+    var platformName: String { "WeBeep" }
 }
 
 extension WeBeepAuthenticationController: CourseOrganizeService {
     var organizeSheets: AnyPublisher<OrganizeSnapshot?, Never> { $organizeSheet.eraseToAnyPublisher() }
+    var platformName: String { selectedSite.platformName }
 }
 
 /// The «Organizza le cartelle» sheet's state, owned by `ShellRouter` so that «Continua in
@@ -421,6 +437,7 @@ extension WeBeepAuthenticationController: CourseOrganizeService {
     }
 #endif
 
+    var platform: String { service.platformName }
     var hasModules: Bool { !moduleNames.isEmpty }
     var canContinue: Bool { !loading && (loaded || previewOnly) && CourseOrganizeDecisions.canContinue(target: target, current: current) }
     var canApply: Bool { CourseOrganizeDecisions.canApply(step: step, plan: plan, target: target, moveEditedFiles: moveEditedFiles, loading: loading) }
@@ -636,11 +653,13 @@ struct CourseOrganizeOverlay: View {
 
     @ViewBuilder private var choose: some View {
         heading(tr("Come vuoi organizzare le cartelle di \(flow.abbreviation)?", "How do you want to organize \(flow.abbreviation)'s folders?"))
-        paragraph(tr("WeBeep divide i file nelle sezioni della pagina del corso. Puoi tenerli così o riordinarli in un modo che segue lo studio. In ogni caso i file restano sincronizzati: quando arriva un file nuovo finisce nella cartella giusta.",
+        paragraph(flow.platform != "WeBeep" ? tr("\(flow.platform) divide i file nelle sezioni della pagina del corso. Puoi tenerli così o riordinarli in un modo che segue lo studio. In ogni caso i file restano sincronizzati: quando arriva un file nuovo finisce nella cartella giusta.",
+                     "\(flow.platform) splits files into the sections of the course page. You can keep them that way or rearrange them to follow how you study. Either way the files stay synced: a new file lands in the right folder.")
+            : tr("WeBeep divide i file nelle sezioni della pagina del corso. Puoi tenerli così o riordinarli in un modo che segue lo studio. In ogni caso i file restano sincronizzati: quando arriva un file nuovo finisce nella cartella giusta.",
                      "WeBeep splits files into the sections of the course page. You can keep them that way or rearrange them to follow how you study. Either way the files stay synced: a new file lands in the right folder."))
         VStack(spacing: 8) {
             ForEach([CourseLayout.module, .week, .webeep], id: \.self) { layout in
-                ComponentChoice(title: CourseOrganizeDecisions.choiceTitle(layout).text,
+                ComponentChoice(title: CourseOrganizeDecisions.choiceTitle(layout, platform: flow.platform).text,
                                 subtitle: CourseOrganizeDecisions.choiceSubtitle(layout, moduleNames: flow.moduleNames).text,
                                 selected: flow.target == layout,
                                 badges: badges(layout)) { flow.choose(layout) }
@@ -664,12 +683,12 @@ struct CourseOrganizeOverlay: View {
     }
 
     @ViewBuilder private var preview: some View {
-        heading(tr("Anteprima: ", "Preview: ") + CourseOrganizeDecisions.modeName(flow.target).text)
+        heading(tr("Anteprima: ", "Preview: ") + CourseOrganizeDecisions.modeName(flow.target, platform: flow.platform).text)
         if let plan = flow.plan {
             paragraph(CourseOrganizeDecisions.summary(plan).text)
             OrganizeTrees(before: CourseOrganizeDecisions.before(plan, rootName: flow.folderName),
                           after: CourseOrganizeDecisions.after(plan, rootName: flow.folderName))
-            ForEach(CourseOrganizeDecisions.notes(plan), id: \.italian) { paragraph($0.text) }
+            ForEach(CourseOrganizeDecisions.notes(plan, platform: flow.platform), id: \.italian) { paragraph($0.text) }
         } else if flow.loading {
             HStack(spacing: 8) {
                 ComponentSpinner()
@@ -715,8 +734,8 @@ struct CourseOrganizeOverlay: View {
     @ViewBuilder private var done: some View {
         VStack(spacing: 10) {
             OrganizeDoneMark()
-            heading(CourseOrganizeDecisions.doneTitle(layout: flow.current, moved: flow.moved, abbreviation: flow.abbreviation).text)
-            paragraph(CourseOrganizeDecisions.doneText(layout: flow.current).text).frame(maxWidth: 440)
+            heading(CourseOrganizeDecisions.doneTitle(layout: flow.current, moved: flow.moved, abbreviation: flow.abbreviation, platform: flow.platform).text)
+            paragraph(CourseOrganizeDecisions.doneText(layout: flow.current, platform: flow.platform).text).frame(maxWidth: 440)
         }
         .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 12).padding(.bottom, 4)
         HStack(spacing: 8) {

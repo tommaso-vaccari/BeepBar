@@ -98,11 +98,11 @@ import Testing
         let plan = OrganizePlan(layout: .module, moveEditedFiles: true, moves: Array(repeating: .init(from: "a", to: "b"), count: 10),
                                 unmoved: [], trackedCount: 14, waitingCount: 0, keptEditedCount: 0, datesDoNotSeparateWeeks: false)
         #expect(CourseOrganizeDecisions.summary(plan).text == "10 di 14 file cambiano cartella. Nessun file viene riscaricato e restano tutti sincronizzati.")
-        #expect(CourseOrganizeDecisions.doneTitle(layout: .module, moved: 10, abbreviation: "NAML").text == "10 file organizzati per modulo")
-        #expect(CourseOrganizeDecisions.doneTitle(layout: .webeep, moved: 3, abbreviation: "NAML").text == "NAML segue di nuovo WeBeep")
+        #expect(CourseOrganizeDecisions.doneTitle(layout: .module, moved: 10, abbreviation: "NAML", platform: "WeBeep").text == "10 file organizzati per modulo")
+        #expect(CourseOrganizeDecisions.doneTitle(layout: .webeep, moved: 3, abbreviation: "NAML", platform: "WeBeep").text == "NAML segue di nuovo WeBeep")
         #expect(CourseOrganizeDecisions.applyLabel(.webeep).text == "Ripristina")
         #expect(CourseOrganizeDecisions.choiceSubtitle(.module, moduleNames: ["A", "B", "C", "D"]).text == "1 · A, 2 · B, 3 · C, come nel programma del corso")
-        #expect(CourseOrganizeDecisions.notes(plan).isEmpty)
+        #expect(CourseOrganizeDecisions.notes(plan, platform: "WeBeep").isEmpty)
     }
 
     // MARK: Flow with a fake service

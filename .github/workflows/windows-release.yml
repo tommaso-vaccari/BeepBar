@@ -289,7 +289,9 @@ jobs:
           python scripts/test_windows_release.py
       - uses: actions/download-artifact@v8
         with:
-          pattern: windows-*
+          # The two MSI artifacts only: `windows-*` also takes this job's own `windows-release`, left by an earlier
+          # attempt of the run, whose files of the same names would overwrite the new MSIs (#823).
+          pattern: windows-{x64,arm64}
           path: dist
           merge-multiple: true
       # The LGPL asks for the source next to the program. The same archive for both architectures.

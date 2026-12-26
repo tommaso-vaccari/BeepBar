@@ -394,6 +394,14 @@ class DevChannel(unittest.TestCase):
             for step in steps:
                 self.assertIn("overwrite: true", step, f"{workflow}: {step}")
 
+    def test_the_appcast_takes_no_artifact_but_the_msis(self):
+        # On a re-run the run still holds the earlier `windows-release`, with MSIs of the same names (#823).
+        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
+        job = text.split("\n  appcast:\n", 1)[1].split("\n  publish:\n", 1)[0]
+        downloads = [re.findall(r"^ +(name|pattern|artifact-ids): (.+)$", step, re.M)
+                     for step in re.split(r"\n(?=      - )", job) if "actions/download-artifact@" in step]
+        self.assertEqual(downloads, [[("pattern", "windows-{x64,arm64}")], [("name", "ffmpeg-windows-x64")]])
+
     def test_a_push_to_dev_publishes_for_everything_the_installer_packages(self):
         def push_paths(workflow):
             text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")

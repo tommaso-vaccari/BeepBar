@@ -109,8 +109,8 @@ struct TerminalAPITests {
         let store = fixture.courses
         let controller = fixture.controller
         let file = root.appending(path: CourseListSnapshotStore.fileName)
-        let name = "Saved course"
-        let summaries = [RemoteCourseSummary(id: 1, shortName: "LAB", displayName: name, isVisible: true, startDate: nil, endDate: nil)]
+        // A bidi override in the saved name is not answered back (#823).
+        let summaries = [RemoteCourseSummary(id: 1, shortName: "LAB\u{200B}", displayName: "Saved\u{202E}course", isVisible: true, startDate: nil, endDate: nil)]
         let foreign = CourseListSnapshot.Identity(siteID: controller.selectedSite.id, rootID: fixture.rootID, token: "another-user")
         try await store.save(summaries, identity: foreign)
         let original = try Data(contentsOf: file)
@@ -125,7 +125,8 @@ struct TerminalAPITests {
         let item = try #require((cached["items"] as? [[String: Any]])?.first)
         #expect(cached["freshness"] as? String == "cached")
         #expect(item["id"] as? String == "1")
-        #expect(item["name"] as? String == name)
+        #expect(item["name"] as? String == "Saved course")
+        #expect(item["shortName"] as? String == "LAB")
         #expect(item["selected"] as? Bool == true)
         #expect(controller.courseListFreshness == .unknown)
         #expect(try Data(contentsOf: file) == currentBytes)
@@ -163,6 +164,24 @@ struct TerminalAPITests {
         #expect((json["counts"] as? [String: Int])?["conflicts"] == 0)
     }
 
+    /// File names are cleaned like the agent commands'; the id and the folder a caller uses are not (#823).
+    @Test func changesCleanFileNamesAndKeepIdsAndFolders() throws {
+        let course = CourseSyncCount(
+            courseID: 1, courseFolder: "Analisi\u{200B}", added: 1, updated: 0,
+            items: [SyncedItem(id: "a\u{200B}1", name: "notes\u{202E}fdp.exe", kind: .added)],
+            failedItems: [FailedSyncItem(id: "f", name: "slides\u{2028}2.pdf", reason: "refused")],
+            movedItems: [MovedSyncItem(id: "m", name: "lab\u{200B}.pdf", folder: "Week\u{200B}1", outcome: .moved)])
+        let summary = SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0,
+            unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 1, perCourse: [course])
+        let run = TerminalRun(id: UUID(), end: .completed(conflicts: 0, failures: 1), summary: summary)
+        let command = try #require(TerminalCommand(["changes", "--since", run.id.uuidString]))
+        let items = try #require(try payload(TerminalRun.changes([run], command: command))["items"] as? [[String: Any]])
+        #expect(items.compactMap { $0["name"] as? String } == ["notes fdp.exe", "lab .pdf", "slides 2.pdf"])
+        #expect(items.first?["id"] as? String == "a\u{200B}1")
+        #expect(items.first?["courseFolder"] as? String == "Analisi\u{200B}")
+        #expect(items.compactMap { $0["destinationFolder"] as? String } == ["Week\u{200B}1"])
+    }
+
     /// The CLI combines known archive and linked recordings, preserves partial coverage, and
     /// pages through the combined list without making another archive request.
     @Test @MainActor func recordingsPageIncludesArchiveAndLinkedLessons() async throws {
@@ -171,7 +190,7 @@ struct TerminalAPITests {
         var lessons = ManualWebexLessons()
         let linked = try lessons.add(
             link: "https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/playback/0123456789abcdef0123456789abcdef",
-            title: "Guest lecture", courseName: "Analysis", courseID: 1)
+            title: "Guest\u{202E}lecture", courseName: "Analysis", courseID: 1)
         defaults.set(try PropertyListEncoder().encode(lessons), forKey: RecordingsController.manualLessonsKey(owner: 7))
         let fixture = try await Fixture(setCurrentCourses: false,
             enrollments: [(1, "058167 - ANALISI 2 [2026-27]"), (2, "058168 - GEOMETRIA [2026-27]")],
@@ -180,7 +199,7 @@ struct TerminalAPITests {
         let controller = fixture.controller
         let key = try #require(RecmanCourseKey(courseCode: "058167", academicYear: 2026))
         let archive = RecmanRecording(id: "archive-1", courseCode: key.courseCode, academicYear: key.academicYear,
-            title: "Archive lecture", recordedAt: Date(), kind: "Webex", duration: "45 min", size: nil,
+            title: "Archive\u{200B}lecture", recordedAt: Date(), kind: "Webex", duration: "45 min", size: nil,
             previewURL: URL(string: "https://example.invalid/recording/private")!)
         browser.listResults[key.courseCode] = .success([archive])
         await controller.completeLoginForTesting(moodleLoginCallback(token: fixture.token),
@@ -200,6 +219,7 @@ struct TerminalAPITests {
         #expect(first["unavailableCourseIds"] as? [String] == ["2"])
         #expect((first["listingCoverage"] as? [[String: Any]])?.first?["freshness"] as? String == "current")
         #expect(archiveRow["id"] as? String == archive.id)
+        #expect(archiveRow["title"] as? String == "Archive lecture")
         #expect(archiveRow["source"] as? String == "archive")
         #expect(archiveRow["previewURL"] == nil)
 
@@ -207,6 +227,7 @@ struct TerminalAPITests {
         let linkedRow = try #require((second["items"] as? [[String: Any]])?.first)
         #expect(second["nextOffset"] is NSNull)
         #expect(linkedRow["id"] as? String == linked.id)
+        #expect(linkedRow["title"] as? String == "Guest lecture")
         #expect(linkedRow["freshness"] as? String == "local")
         #expect(linkedRow["link"] == nil)
         #expect(browser.listCalls == calls)

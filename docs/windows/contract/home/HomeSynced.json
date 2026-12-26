@@ -21,7 +21,8 @@
       "isPending": false,
       "needsPlaySignIn": false,
       "playAction": null,
-      "histogram": []
+      "histogram": [],
+      "lessons": []
     },
     {
       "courseId": 102,
@@ -42,7 +43,8 @@
       "isPending": false,
       "needsPlaySignIn": false,
       "playAction": null,
-      "histogram": []
+      "histogram": [],
+      "lessons": []
     },
     {
       "courseId": 103,
@@ -63,7 +65,8 @@
       "isPending": false,
       "needsPlaySignIn": false,
       "playAction": null,
-      "histogram": []
+      "histogram": [],
+      "lessons": []
     }
   ],
   "toWatchTotal": 0,

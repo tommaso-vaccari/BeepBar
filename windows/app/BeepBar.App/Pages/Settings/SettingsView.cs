@@ -430,6 +430,12 @@ internal sealed partial class SettingsView : UserControl
             AutomationProperties.SetHelpText(choose, $"{_text("agent_download_folder_0e598f")}. {page.DownloadsPath}");
             ToolTipService.SetToolTip(folder, page.DownloadsPath);
         }
+
+        // At the end of the tab and without a section of its own, as on the Mac.
+        var privacy = new HyperlinkButton { Content = _text("privacy_notice_5c4e33"), Padding = new Thickness(0), Margin = new Thickness(4, 12, 0, 0) };
+        AutomationProperties.SetAutomationId(privacy, "settings.privacy");
+        privacy.Click += (_, _) => PrivacyNoticeDialog.Show(this, _text);
+        _body.Children.Add(privacy);
     }
 
     // ----- Appearance -----

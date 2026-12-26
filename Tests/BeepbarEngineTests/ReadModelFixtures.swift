@@ -140,6 +140,25 @@ enum Fx {
         return (snapshot { $0.materials.files[101] = files }, homeInputs)
     }
 
+    static func largeHome(courses: Int, lessonsPerCourse: Int) -> (EngineSnapshot, PresentationInputs) {
+        var inputs = PresentationInputs()
+        inputs.recordingsEnabled = true
+        // Plain loops with typed values: as one expression the Windows compiler gives up on it.
+        var enrolled: [CourseSnapshot] = []
+        for c in 0..<courses {
+            let courseId = Int64(101 + c)
+            enrolled.append(course(courseId, "C\(c)", "Numerical Analysis for Machine Learning \(c)"))
+            for n in 0..<lessonsPerCourse {
+                let id: String = "2026:0\(58_000 + c):\(n)"
+                let title: String = "Graph neural networks and message passing, part \(n)"
+                let ageHours: Double = Double(lessonsPerCourse - n) * 12
+                let fraction: Double = n % 5 == 0 ? 0.4 : 0
+                inputs.lessons.append(lesson(id, courseId, n + 1, title, ageHours: ageHours, fraction: fraction, done: n % 3 == 0, new: n % 7 == 0))
+            }
+        }
+        return (snapshot { $0.courses.courses = enrolled }, inputs)
+    }
+
     static func entry(_ model: ReadModelID, _ state: String, arg: Int64 = 0, _ s: EngineSnapshot, _ inputs: PresentationInputs = PresentationInputs()) -> Entry {
         Entry(model: model, state: state, arg: arg, json: ReadModels.build(model, arg: arg, snapshot: s, inputs: inputs)!)
     }

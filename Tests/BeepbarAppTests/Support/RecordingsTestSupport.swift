@@ -436,7 +436,7 @@ import class BeepbarApp.LiveAudioSession
 }
 
 /// Settings that record every write, to prove that a visit with nothing new writes nothing.
-class CountingDefaults: UserDefaults, @unchecked Sendable {
+class CountingDefaults: UserDefaults {
     /// The engine reads and writes its settings off the main actor, as the real `UserDefaults` allows.
     let lock = NSRecursiveLock()
     private var written: [String] = []
@@ -463,7 +463,7 @@ class CountingDefaults: UserDefaults, @unchecked Sendable {
 
 /// Controller tests share settings across reconstructed controllers without involving cfprefsd.
 /// Disk-backed defaults remain in the persistence tests that open separate suite handles.
-final class MemoryCountingDefaults: CountingDefaults, @unchecked Sendable {
+final class MemoryCountingDefaults: CountingDefaults {
     private var values: [String: Any] = [:]
 
     static func isolated() -> MemoryCountingDefaults {

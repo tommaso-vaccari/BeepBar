@@ -199,6 +199,8 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         await Later();
         Expect(Folder() == @"D:\Agenti" && ReferenceEquals(Find("settings.agents.folder.choose"), choose) && choose.FocusState == FocusState.Keyboard, "another folder is shown at once, and the keyboard stays");
         session.Refresh();
+        await Later();
+        Expect(Find("settings.privacy") is HyperlinkButton privacy && await OnboardingCheck.ReadNoticeAsync(privacy) is null, "the privacy notice is at the end of the tab, and opens and closes");
 
         var page = Below<SettingsView>().Single();
         (page.Width, page.Height) = (600, 300);

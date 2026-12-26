@@ -143,15 +143,20 @@ enum Fx {
     static func largeHome(courses: Int, lessonsPerCourse: Int) -> (EngineSnapshot, PresentationInputs) {
         var inputs = PresentationInputs()
         inputs.recordingsEnabled = true
-        inputs.lessons = (0..<courses).flatMap { c in
-            (0..<lessonsPerCourse).map { n in
-                lesson("2026:0\(58_000 + c):\(n)", Int64(101 + c), n + 1, "Graph neural networks and message passing, part \(n)",
-                       ageHours: Double(lessonsPerCourse - n) * 12, fraction: n % 5 == 0 ? 0.4 : 0, done: n % 3 == 0, new: n % 7 == 0)
+        // Plain loops with typed values: as one expression the Windows compiler gives up on it.
+        var enrolled: [CourseSnapshot] = []
+        for c in 0..<courses {
+            let courseId = Int64(101 + c)
+            enrolled.append(course(courseId, "C\(c)", "Numerical Analysis for Machine Learning \(c)"))
+            for n in 0..<lessonsPerCourse {
+                let id: String = "2026:0\(58_000 + c):\(n)"
+                let title: String = "Graph neural networks and message passing, part \(n)"
+                let ageHours: Double = Double(lessonsPerCourse - n) * 12
+                let fraction: Double = n % 5 == 0 ? 0.4 : 0
+                inputs.lessons.append(lesson(id, courseId, n + 1, title, ageHours: ageHours, fraction: fraction, done: n % 3 == 0, new: n % 7 == 0))
             }
         }
-        return (snapshot { s in
-            s.courses.courses = (0..<courses).map { course(Int64(101 + $0), "C\($0)", "Numerical Analysis for Machine Learning \($0)") }
-        }, inputs)
+        return (snapshot { $0.courses.courses = enrolled }, inputs)
     }
 
     static func entry(_ model: ReadModelID, _ state: String, arg: Int64 = 0, _ s: EngineSnapshot, _ inputs: PresentationInputs = PresentationInputs()) -> Entry {

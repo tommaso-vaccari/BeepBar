@@ -105,10 +105,13 @@ internal sealed class Thumbnails(Func<CancellationToken, Task>? settle = null, F
         try
         {
             if (_made.TryGet(key, out var known)) return known; // another tile of the same file
-            var picture = await _draw(key.Path, (uint)key.Pixels).WaitAsync(_limit); // after that the others get its turn
-            Read++;
-            _made.Add(key, picture, picture is null ? 0 : 4L * picture.PixelWidth * picture.PixelHeight);
-            return picture;
+            var drawing = _draw(key.Path, (uint)key.Pixels);
+            try { return Keep(key, await drawing.WaitAsync(_limit)); }
+            catch (TimeoutException)
+            {
+                _ = KeepLateAsync(key, drawing);
+                throw; // the others get its turn
+            }
         }
         // It is away, or another program has it now: the next time it can be there.
         catch (IOException) { return null; }
@@ -120,6 +123,20 @@ internal sealed class Thumbnails(Func<CancellationToken, Task>? settle = null, F
             return null;
         }
         finally { _atOnce.Release(); }
+    }
+
+    private BitmapImage? Keep(Key key, BitmapImage? picture)
+    {
+        Read++;
+        _made.Add(key, picture, picture is null ? 0 : 4L * picture.PixelWidth * picture.PixelHeight);
+        return picture;
+    }
+
+    /// <summary>A disk that was asleep: its picture is there the next time the file is drawn.</summary>
+    private async Task KeepLateAsync(Key key, Task<BitmapImage?> drawing)
+    {
+        try { Keep(key, await drawing); }
+        catch (Exception error) { Debug.WriteLine(error); } // its glyph stays
     }
 
     private static async Task<BitmapImage?> DrawAsync(string path, uint pixels)

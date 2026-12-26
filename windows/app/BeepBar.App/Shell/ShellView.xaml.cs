@@ -609,6 +609,7 @@ internal sealed partial class ShellView : UserControl
     /// </summary>
     private void DrawSheets()
     {
+        if (_isClosed) return; // a call can still be queued
         DrawFolder();
         DrawEnrolment();
         if (XamlRoot is not null && (_enrolment.Dialog is not null || _organize.Shown is not null || _modules.Shown is not null) && Other is { } other && other != _awaited)

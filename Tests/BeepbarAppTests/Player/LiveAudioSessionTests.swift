@@ -397,3 +397,66 @@ struct LiveAudioSessionTests {
         await #expect(throws: (any Error).self) { _ = try await get(session.playlistURL) }
     }
 }
+
+/// The folder every BeepBar process of the user shares (#823). No ffmpeg needed.
+struct LiveAudioFoldersTests {
+    private let parent = FileManager.default.temporaryDirectory.appendingPathComponent("live-audio-folders-\(UUID().uuidString)", isDirectory: true)
+
+    private func folder(_ name: String) throws -> URL {
+        let url = parent.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: parent.appendingPathComponent(name).path) }
+
+    @Test func leftoversGoAndTheFoldersInUseStay() throws {
+        defer { try? FileManager.default.removeItem(at: parent) }
+        // A session of a process that ended, one that is alive, and one of 4.0.x, which locks nothing.
+        close(try #require(LiveAudioFolders.lock(try folder("ended"))))
+        let held = try #require(LiveAudioFolders.lock(try folder("playing")))
+        defer { close(held) }
+        _ = try folder("unlocked")
+
+        LiveAudioFolders.removeLeftovers(in: parent)
+        #expect(!exists("ended"))
+        #expect(exists("playing"))
+        #expect(exists("unlocked"))
+
+        LiveAudioFolders.removeLeftovers(in: parent, now: Date(timeIntervalSinceNow: 2 * LiveAudioFolders.unlockedAge))
+        #expect(exists("playing"))
+        #expect(!exists("unlocked"))
+    }
+
+    @Test func aSessionStoppedWhileItsPlaylistArrivesTouchesNothing() async throws {
+        defer { try? FileManager.default.removeItem(at: parent) }
+        close(try #require(LiveAudioFolders.lock(try folder("ended"))))
+        let fetcher = StoppingFetcher()
+        let pipeline = LiveAudioPipeline(
+            stream: try #require(URL(string: "https://example.invalid/lecture/index.m3u8")), ffmpeg: URL(fileURLWithPath: "/usr/bin/false"),
+            folder: parent.appendingPathComponent("own", isDirectory: true), parent: parent, fetcher: fetcher, runner: FFmpegRunner(),
+            isolator: nil, kind: .isolated, report: { _ in })
+        fetcher.beforeAnswering = { await pipeline.stop() }
+        await #expect(throws: (any Error).self) { _ = try await pipeline.playlist() }
+        #expect(exists("ended"))
+        #expect(!exists("own"))
+    }
+}
+
+/// Answers a one-segment playlist, after `beforeAnswering`.
+private final class StoppingFetcher: LiveAudioFetching, @unchecked Sendable {
+    var beforeAnswering: (@Sendable () async -> Void)?
+    func fetch(_ url: URL, range: AudioEnhancement.ByteRangeLecture.Span?) async throws -> (data: Data, url: URL) {
+        await beforeAnswering?()
+        let playlist = """
+            #EXTM3U
+            #EXT-X-MAP:URI="media.m4s",BYTERANGE="100@0"
+            #EXTINF:30.0,
+            #EXT-X-BYTERANGE:1000@100
+            media.m4s
+            #EXT-X-ENDLIST
+            """
+        return (Data(playlist.utf8), url)
+    }
+    func close() {}
+}

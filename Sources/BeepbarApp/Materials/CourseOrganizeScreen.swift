@@ -326,10 +326,10 @@ enum CourseOrganizeDecisions {
     nonisolated static func doneText(layout: CourseLayout, platform: String) -> BilingualText {
         layout == .webeep
             ? BilingualText("Le cartelle sono di nuovo le sezioni della pagina del corso.", "The folders are the sections of the course page again.")
-            : platform == "WeBeep" ? BilingualText("I file nuovi che arrivano da WeBeep finiscono da soli nella cartella giusta. Puoi tornare indietro quando vuoi da «…» › Ripristina il layout di WeBeep.",
-                "New files from WeBeep land in the right folder on their own. You can go back whenever you like from “…” › Restore WeBeep Layout.")
-            : BilingualText("I file nuovi che arrivano da \(platform) finiscono da soli nella cartella giusta. Puoi tornare indietro quando vuoi da «…» › Ripristina il layout di \(platform).",
-                "New files from \(platform) land in the right folder on their own. You can go back whenever you like from “…” › Restore \(platform) Layout.")
+            : platform == "WeBeep" ? BilingualText("I file nuovi che arrivano da WeBeep finiscono da soli nella cartella giusta. Puoi tornare indietro quando vuoi da «Organizza le cartelle…» › «Come su WeBeep».",
+                "New files from WeBeep land in the right folder on their own. You can go back whenever you like from “Organize Folders…” › “As on WeBeep”.")
+            : BilingualText("I file nuovi che arrivano da \(platform) finiscono da soli nella cartella giusta. Puoi tornare indietro quando vuoi da «Organizza le cartelle…» › «Come su \(platform)».",
+                "New files from \(platform) land in the right folder on their own. You can go back whenever you like from “Organize Folders…” › “As on \(platform)”.")
     }
 
     /// Shown instead of a result computed for another folder, account or course.

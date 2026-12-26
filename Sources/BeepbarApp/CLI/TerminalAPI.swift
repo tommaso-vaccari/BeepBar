@@ -184,9 +184,9 @@ struct TerminalRun {
                         items.append(row)
                     }
                 }
-                add(course.items) { ["id": $0.id, "name": $0.name, "kind": $0.kind == .added ? "added" : "updated"] }
-                add(course.movedItems) { ["id": $0.id, "name": $0.name, "kind": $0.outcome == .moved ? "moved" : "move_conflict", "destinationFolder": $0.folder] }
-                add(course.failedItems) { ["id": $0.id, "name": $0.name, "kind": "failed", "message": $0.reason] }
+                add(course.items) { ["id": $0.id, "name": AgentCLI.displayName($0.name), "kind": $0.kind == .added ? "added" : "updated"] }
+                add(course.movedItems) { ["id": $0.id, "name": AgentCLI.displayName($0.name), "kind": $0.outcome == .moved ? "moved" : "move_conflict", "destinationFolder": $0.folder] }
+                add(course.failedItems) { ["id": $0.id, "name": AgentCLI.displayName($0.name), "kind": "failed", "message": $0.reason] }
                 if let failure = course.courseFailure {
                     add([failure]) { ["kind": "course_failed", "message": $0] }
                 }

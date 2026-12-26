@@ -343,6 +343,9 @@ jobs:
           name: Beepbar-dmg
           path: build/00-Beepbar.dmg
           if-no-files-found: error
+          # A re-run of a job that failed after this step finds the first attempt's artifact still on the
+          # run, and without this the upload is refused (#823).
+          overwrite: true
       - name: Generate Sparkle appcast
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}

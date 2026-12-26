@@ -190,7 +190,7 @@ public sealed class OnboardingSessionTests : IDisposable
         Assert.Equal(["language en"], _sent);
         int before = _drawn.Count;
         Settings(settings => settings["language"] = "en");
-        Assert.Equal((before + 1, SettingsLanguage.En, 2, "unipd-law", @"D:\Corsi"), (_drawn.Count, Shown.Language, Shown.Step, Shown.Site.Id, Shown.Folder));
+        Assert.Equal((before + 1, SettingsLanguage.En, 2, "unipd-law", @"D:\Corsi"), (_drawn.Count, Shown.Language, Shown.Step, Shown.Site!.Id, Shown.Folder));
         _status = Status.State;
         Assert.False(_session.SetLanguage(SettingsLanguage.It)); // refused: the switch goes back
     }
@@ -203,15 +203,28 @@ public sealed class OnboardingSessionTests : IDisposable
         Open();
         Assert.True(_session.ChooseSite("unipd-stem"));
         Assert.Equal(["site unipd-stem"], _sent);
-        Assert.Equal("polimi", Shown.Site.Id); // until the engine says so
+        Assert.Equal("polimi", Shown.Site!.Id); // until the engine says so
         Settings(settings => settings["moodleSite"] = "unipd-law");
-        Assert.Equal("unipd-law", Shown.Site.Id);
+        Assert.Equal("unipd-law", Shown.Site!.Id);
         _sent.Clear();
         Assert.True(_session.ChooseSite("unipd-law"));
         Assert.Empty(_sent);
         _status = Status.State;
         Assert.False(_session.ChooseSite("polimi"));
         Assert.Equal(1, _left); // only a change ends the sign-in to the university before
+    }
+
+    [Fact]
+    public void A_site_that_this_version_does_not_know_is_no_other_one()
+    {
+        Settings(settings => (settings["moodleSite"], settings["rootPath"]) = ("a-university-of-tomorrow", @"D:\Corsi"));
+        Open(3);
+        Assert.Null(Shown.Site);
+        Assert.Null(Shown.Recordings); // only the Polimi has them
+        _session.SignIn();
+        Assert.Empty(_signIns);
+        Assert.True(_session.ChooseSite("polimi"));
+        Assert.Equal(["site polimi"], _sent);
     }
 
     [Theory]

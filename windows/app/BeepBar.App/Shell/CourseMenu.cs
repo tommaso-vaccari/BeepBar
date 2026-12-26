@@ -66,7 +66,10 @@ internal sealed class CourseMenuSession(Func<Engine?> engine, Func<string, strin
     public void MarkAll(long id, bool done) => engine()?.SetAllLessonsDone(id, done);
 
     public void Sync(long id) => engine()?.SyncCourse(id);
-    public void OpenSite(long id) => browse($"{MoodleSite.With(Read<SettingsModel>()?.MoodleSite).Home}/course/view.php?id={id}");
+    public void OpenSite(long id)
+    {
+        if (MoodleSites.Of(engine()).With(Read<SettingsModel>()?.MoodleSite) is { } site) browse($"{site.Home}/course/view.php?id={id}");
+    }
 
     public void SetColour(long id, int hue)
     {

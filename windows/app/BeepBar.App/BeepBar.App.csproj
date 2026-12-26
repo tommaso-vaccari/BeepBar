@@ -67,6 +67,7 @@
     <EmbeddedResource Include="Pages\Home\WinHome.Board.json" LogicalName="BeepBar.Preview.WinHome.json" />
     <EmbeddedResource Include="Harness\Fixtures.json" LogicalName="BeepBar.Harness.Fixtures.json" />
     <EmbeddedResource Include="..\..\..\docs\windows\contract\tour\Tour.json" LogicalName="BeepBar.Harness.Tour.json" />
+    <EmbeddedResource Include="..\..\..\docs\windows\contract\sites\Sites.json" LogicalName="BeepBar.Harness.Sites.json" />
   </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' != 'Debug'">
     <Page Remove="Theme\QuickLookPaper.xaml" />

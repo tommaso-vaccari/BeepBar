@@ -78,7 +78,9 @@ internal sealed partial class SettingsView : UserControl
         var polimi = before?.Polimi is { } old && page.Polimi?.HasEmail == old.HasEmail ? page.Polimi : before?.Polimi;
         // Another colour is painted on the row it has; other courses are other rows.
         var coloured = before?.Colours is { } had && page.Colours is { } has && had.Select(course => course with { Hue = 0 }).SequenceEqual(has.Select(course => course with { Hue = 0 })) ? has : before?.Colours;
-        if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents, Downloads = page.Downloads, DownloadsPath = page.DownloadsPath, Colours = coloured, Lessons = lessons, Polimi = polimi } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette, Player = page.Options.Player } == page.Options)
+        // From one university of the list to another the list stays, and with it the letters typed so far. The Polimi has more rows.
+        var account = before?.Account is { Site.IsPolimi: false } left && page.Account is { Site.IsPolimi: false } entered ? left with { Site = entered.Site, Name = entered.Name } : before?.Account;
+        if (!redraw && before is not null && before with { Account = account, Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents, Downloads = page.Downloads, DownloadsPath = page.DownloadsPath, Colours = coloured, Lessons = lessons, Polimi = polimi } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette, Player = page.Options.Player } == page.Options)
         {
             _follow?.Invoke(page);
             return;
@@ -93,7 +95,7 @@ internal sealed partial class SettingsView : UserControl
         if (page.Tab == SettingsTab.General) General(page);
         else if (page.Sync is { } sync) Sync(sync);
         else if (page.Tab == SettingsTab.Lessons) Lessons(page);
-        else if (page.Account is { } account) Account(account, page.Lessons);
+        else if (page.Account is { } shown) Account(shown, page.Lessons);
         else if (page.Updates is { } updates) Advanced(updates);
         else Appearance(page);
         // Narrator says what became of the folder just picked.
@@ -223,6 +225,13 @@ internal sealed partial class SettingsView : UserControl
     private void Account(SettingsAccount account, SettingsLessons? lessons)
     {
         Title(null, string.Format(_text("materials_b71c50"), account.Platform));
+        if (account.State == AccountState.NotConnected)
+        {
+            var sites = new SitePicker(_text, _session.Universities, "settings.site", false, _session.ChooseSite) { Width = 340 };
+            sites.Show(account.Site, !account.IsBusy);
+            _follow += page => sites.Show(page.Account!.Site, !page.Account.IsBusy);
+            Card("university_733946", null, sites);
+        }
         var signOut = account.CanSignOut ? Button("sign_out_362571", "settings.account.signOut", ConfirmSignOut) : null;
         Button? signIn = null;
         if (account.SignIn is { } label)
@@ -236,7 +245,7 @@ internal sealed partial class SettingsView : UserControl
         var dot = Look.Dot(8, _look.Brush(account.State switch { AccountState.Connected => "Ok", AccountState.Expired => "Warn", _ => "Tertiary" }));
         var picture = new PersonPicture { Width = 40, Height = 40, Initials = account.State == AccountState.NotConnected ? "" : ShellModelBuilder.Initials(account.Name) };
         AutomationProperties.SetAccessibilityView(picture, AccessibilityView.Raw);
-        Card(null, account.Detail, Look.Line(12, busy, signOut, signIn), account.Name, picture, dot);
+        Card(null, account.Detail, Look.Line(12, busy, signOut, signIn), account.Name, picture, dot, liveName: page => page.Account!.Name);
         if (lessons is not null && _shown!.Polimi is { } polimi) Polimi(lessons, polimi);
         if (_shown!.Leftovers is { } leftovers) Leftovers(leftovers);
     }
@@ -634,10 +643,11 @@ internal sealed partial class SettingsView : UserControl
         _body.Children.Add(title);
     }
 
-    private Border Card(string? key, string? detail, FrameworkElement? control, string? name = null, FrameworkElement? leading = null, FrameworkElement? dot = null, Func<SettingsPage, string>? live = null, bool wraps = false)
+    private Border Card(string? key, string? detail, FrameworkElement? control, string? name = null, FrameworkElement? leading = null, FrameworkElement? dot = null, Func<SettingsPage, string>? live = null, bool wraps = false, Func<SettingsPage, string>? liveName = null)
     {
         var title = _look.Text(name ?? _text(key!), "Body");
         if (wraps) title.TextWrapping = TextWrapping.Wrap;
+        if (liveName is not null) _follow += page => title.Text = liveName(page);
         var words = new StackPanel { Children = { title } };
         if (detail is not null)
         {

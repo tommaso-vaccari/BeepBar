@@ -25,7 +25,8 @@ internal sealed record OnboardingRecordings(string Detail, bool IsReady, bool Ca
 /// <param name="Folder">Without the user's own folder in front, null when none is chosen.</param>
 /// <param name="FolderProblem">Why the last folder was not taken, or may not be once there is an account.</param>
 /// <param name="Confirm">What the button says that answers the question in <paramref name="FolderProblem"/>, null without one.</param>
-internal sealed record OnboardingPage(int Step, MoodleSite Site, bool CanChooseSite, string? Folder, string? FolderProblem, string? Confirm,
+/// <param name="Site">Null when this version does not know the one that was chosen.</param>
+internal sealed record OnboardingPage(int Step, MoodleSite? Site, bool CanChooseSite, string? Folder, string? FolderProblem, string? Confirm,
     bool IsConnected, bool IsSigningIn, string AccountDetail, string? AccountProblem, OnboardingRecordings? Recordings, SettingsLanguage? Language)
 {
     public const int Steps = 3;
@@ -105,12 +106,15 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
     public bool SetLanguage(SettingsLanguage language) =>
         _shown?.Language == language || engine()?.SetLanguage(language == SettingsLanguage.It ? "it" : "en") == Status.Ok;
 
+    public IReadOnlyList<MoodleUniversity> Universities => MoodleSites.Of(engine());
+
     /// <summary>False when the engine keeps the site it has; otherwise it publishes the new one.</summary>
     public bool ChooseSite(string id)
     {
         if (_shown is not { CanChooseSite: true } page) return false;
-        if (page.Site.Id == id) return true;
+        if (page.Site?.Id == id) return true;
         if (engine()?.SetMoodleSite(id) != Status.Ok) return false;
+        _signInFailed = false;
         host.LeaveSignIn();
         return true;
     }
@@ -156,7 +160,7 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
     {
         _signInFailed = false;
         Refresh();
-        if (_shown is { IsConnected: false } page) host.SignIn(page.Site);
+        if (_shown is { IsConnected: false, Site: { } site }) host.SignIn(site);
     }
 
     /// <summary>The browser did not start, or the engine refused what it brought.</summary>
@@ -176,11 +180,12 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
         (_root, _rootError) = (settings?.RootPath is { Length: > 0 } root ? root : null, Read<CoursesModel>(engine())?.RootError);
         _asked = Read<RootModel>(engine());
         bool connected = account?.State == AccountState.Connected, busy = account?.IsAuthenticating == true;
-        var page = new OnboardingPage(_step, MoodleSite.With(settings?.MoodleSite), account?.State is null or AccountState.NotConnected && !busy, _root is null ? null : Short(_root), FolderProblem(),
+        var site = Universities.With(settings?.MoodleSite);
+        var page = new OnboardingPage(_step, site, account?.State is null or AccountState.NotConnected && !busy, _root is null ? null : Short(_root), FolderProblem(),
             _asked?.Prompt is { ConfirmationId: not null } question ? question.Actions.FirstOrDefault(action => action.Kind == RootPromptActionsItemKind.Confirm)?.Title : null, connected, busy,
             !connected ? T("needed_to_download_your_materials_598721") : account!.DisplayName is { Length: > 0 } name ? text("connected_as_fff934", [name]) : T("account_connected_ec2ace"),
             connected || busy ? null : _signInFailed ? T("SettingsSignInFailed") : account?.Feedback is { Length: > 0 } feedback ? feedback : null,
-            settings is null || MoodleSite.With(settings.MoodleSite).Id != "polimi" ? null : Recordings(settings.Recordings, connected), settings?.Language);
+            settings is null || site?.IsPolimi != true ? null : Recordings(settings.Recordings, connected), settings?.Language);
         if (page == _shown) return;
         _draw(_shown = page);
     }

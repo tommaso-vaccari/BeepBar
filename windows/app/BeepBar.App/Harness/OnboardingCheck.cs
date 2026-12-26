@@ -41,6 +41,12 @@ internal sealed class OnboardingCheck(ParityContext context, AppText strings)
         Tell(session);
     }
 
+    public void Move(OnboardingSession session, string site)
+    {
+        Edit(Model.Settings, settings => settings["moodleSite"] = site);
+        Tell(session);
+    }
+
     public async Task RefuseAsync(OnboardingSession session)
     {
         Edit(Model.Settings, settings => settings["rootPath"] = null);
@@ -66,6 +72,8 @@ internal sealed class OnboardingCheck(ParityContext context, AppText strings)
         Tell(session);
         await Later();
         Expect(IsOn("onboarding.university[1]") && Find<ComboBox>("onboarding.area").SelectedIndex == 3, "the area is the one of the engine");
+        await ListAsync();
+        context.SetSite = null;
         Edit(Model.Settings, settings => settings["moodleSite"] = "polimi");
         Tell(session);
 
@@ -144,6 +152,45 @@ internal sealed class OnboardingCheck(ParityContext context, AppText strings)
         view.Reopen(); // for the capture
         if (_failures.Count > 0) throw new InvalidOperationException("Onboarding: " + string.Join("; ", _failures));
         Console.WriteLine($"Onboarding: a step in {took} ms");
+
+        // From one university of the list to another: the list stays, and so does the keyboard.
+        async Task ListAsync()
+        {
+            string? refused = null;
+            context.SetSite = site =>
+            {
+                if (site == refused) return Status.State;
+                Move(session, site);
+                return Status.Ok;
+            };
+            var (list, areas) = (Find<ComboBox>("onboarding.university"), Find<ComboBox>("onboarding.area"));
+            var names = (string[])list.ItemsSource;
+            string Site() => session.Universities.With((string?)JsonNode.Parse(context.Documents[(Model.Settings, 0)])!["moodleSite"])!.Id;
+            string Said() => AutomationProperties.GetHelpText(Find<RadioButton>("onboarding.university[1]"));
+            string padova = Said();
+            Expect(names.Length == session.Universities.Count - 1 && !names.Contains("Politecnico di Milano") && (string)list.SelectedItem == "Università di Padova", "the list has every university but the one above it");
+            Expect(FrameworkElementAutomationPeer.CreatePeerForElement(list).GetName() is { Length: > 0 } university && FrameworkElementAutomationPeer.CreatePeerForElement(areas).GetName() is { Length: > 0 } area && university != area, "both lists have a name");
+            Expect(list.Focus(FocusState.Keyboard), "the list takes the keyboard");
+            list.SelectedIndex = Array.IndexOf(names, "Università di Torino");
+            await Later();
+            Expect(Site().StartsWith("unito-", StringComparison.Ordinal) && areas is { Visibility: Visibility.Visible, SelectedIndex: 0 } && Said() != padova, $"another university starts from its first area, not {Site()}");
+            Expect(ReferenceEquals(Find<ComboBox>("onboarding.university"), list) && ReferenceEquals(Focused(), list), $"the list is the same, with the keyboard, not {Focused()}");
+            areas.SelectedIndex = 3;
+            await Later();
+            string chosen = Site();
+            Expect(chosen == session.Universities.First(each => each.Name == "Università di Torino").Sites[3].Id, "the area is chosen below");
+            Tell(session);
+            Expect(Site() == chosen && areas.SelectedIndex == 3, "and stays");
+            refused = "unibas";
+            int basilicata = Array.IndexOf(names, session.Universities.First(each => each.Id == "unibas").Name);
+            list.SelectedIndex = basilicata;
+            await Later();
+            Expect(Site() == chosen && (string)list.SelectedItem == "Università di Torino" && areas.SelectedIndex == 3, "a choice that the engine refuses goes back");
+            refused = null;
+            list.SelectedIndex = basilicata;
+            await Later();
+            Expect(Site() == "unibas" && areas.Visibility == Visibility.Collapsed, "a university with one Moodle has no areas");
+        }
 
         T Find<T>(string id) where T : FrameworkElement => All<T>(id).First();
         bool Has(string id) => All<FrameworkElement>(id).Any();

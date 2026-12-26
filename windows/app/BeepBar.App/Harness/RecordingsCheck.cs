@@ -172,9 +172,11 @@ internal static partial class RecordingsCheck
         Send(PageCommand.Close);
         if (await Ask(PageCommand.Cookies) is not null) failures.Add("without a browser the answer is nothing");
 
-        // A file where the folder should be: the browser cannot start.
-        string file = Path.GetTempFileName();
-        new RecordingsPage(engine, file, () => "BeepBar").Start();
+        // A runtime that is not there: the browser cannot start. With a folder it cannot write to, Edge would open a dialog of its own and wait for a click.
+        const string runtime = "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER";
+        string? before = Environment.GetEnvironmentVariable(runtime);
+        Environment.SetEnvironmentVariable(runtime, Path.Combine(folder, "nothing"));
+        new RecordingsPage(engine, folder + "-2", () => "BeepBar").Start();
         log.Clear();
         Send(PageCommand.Open);
         Send(PageCommand.Load, Site + "/form");
@@ -182,7 +184,7 @@ internal static partial class RecordingsCheck
         Send(PageCommand.Show);
         await Expect(() => log.Any(line => line.StartsWith("WindowClosed", StringComparison.Ordinal)), "and gives the sign-in up when the user should see it, instead of waiting for ever");
         Send(PageCommand.Close);
-        File.Delete(file);
+        Environment.SetEnvironmentVariable(runtime, before);
         clock.Restart();
         for (int i = 0; Directory.Exists(folder) && Directory.EnumerateDirectories(folder).Any() && i < 150; i++) await Task.Delay(100);
         if (Directory.Exists(folder) && Directory.EnumerateDirectories(folder).Any()) failures.Add("the browser's files are gone 15 s after it");

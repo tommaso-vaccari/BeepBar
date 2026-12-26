@@ -31,6 +31,8 @@ internal sealed partial class SignInWindow : Window
     private ulong _navigation;
     private readonly DispatcherQueueTimer _retry;
     private bool _closed, _focused;
+    /// <summary>The last time the sign-in page was asked for.</summary>
+    private int _start;
 
     /// <summary>For the check, which answers for the site.</summary>
     public Action<CoreWebView2>? Prepare { get; init; }
@@ -64,7 +66,7 @@ internal sealed partial class SignInWindow : Window
 
         var reload = _reload = new Button { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(12, 8, 12, 8) };
         AutomationProperties.SetAutomationId(reload, "signin.reload");
-        reload.Click += (_, _) => { _flow.Restart(); Load(); };
+        reload.Click += (_, _) => { _flow.Restart(); StartAgain(); };
         AutomationProperties.SetAutomationId(_web, "signin.page");
 
         _words = new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 340 };
@@ -81,7 +83,7 @@ internal sealed partial class SignInWindow : Window
 
         _retry = DispatcherQueue.CreateTimer();
         (_retry.Interval, _retry.IsRepeating) = (TimeSpan.FromSeconds(1), false);
-        _retry.Tick += (_, _) => Load();
+        _retry.Tick += (_, _) => StartAgain();
         MainWindow.Place(AppWindow, 920, 720);
         root.Loaded += (_, _) => { Colour(); Start(); };
         root.ActualThemeChanged += (_, _) => Colour();
@@ -168,9 +170,23 @@ internal sealed partial class SignInWindow : Window
     private void Load()
     {
         if (_closed || _web.CoreWebView2 is not { } core) return;
+        _start++;
         _retry.Stop();
         Wait();
         core.Navigate(_site.LoginUri);
+    }
+
+    /// <summary>For Reload and for a network that failed alike.</summary>
+    private async void StartAgain()
+    {
+        if (!_site.NeedsNewSession) { Load(); return; }
+        if (_closed || _web.CoreWebView2 is not { } core) return;
+        int start = ++_start;
+        _retry.Stop();
+        Wait();
+        try { await core.Profile.ClearBrowsingDataAsync(); }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or ObjectDisposedException or InvalidOperationException) { Debug.WriteLine(error); } // the browser is going
+        if (start == _start && _flow.IsSigningIn) Load();
     }
 
     private void Wait()

@@ -37,6 +37,13 @@ jobs:
         run: |
           python3 scripts/checks/test_check_docs.py
           python3 scripts/checks/check-docs.py
+      # No other job runs these. They need only the standard library and take seconds.
+      - name: Script tests
+        run: |
+          for suite in scripts/windows/test_{affected,gen_tokens,string_parity,lint_visual_values,gen_parity_boards}.py \
+                       scripts/perf/test_profile_{app,trace}.py; do
+            python3 "$suite"
+          done
       - uses: dorny/paths-filter@v4
         id: filter
         with:
@@ -83,6 +90,12 @@ jobs:
               - 'Package.resolved'
               - 'CHANGELOG.md'
               - '.github/workflows/ci.yml'
+      # The release gate (issue #210) otherwise runs only on the push to `main`, after the merge: a
+      # broken changelog would merge and publish nothing (#823). No previous-release comparison here,
+      # which needs the tags; `release-artifact` does that one.
+      - name: Check release notes
+        if: github.event_name == 'pull_request' && github.base_ref == 'main' && steps.filter.outputs.production == 'true'
+        run: bash scripts/release/release-notes.sh CHANGELOG.md > /dev/null
       - name: Check test waits
         if: github.event_name == 'pull_request' && github.base_ref == 'dev' && steps.filter.outputs.macos == 'true'
         # HEAD is the PR merge commit, so its first parent is the base it was built on. The event's

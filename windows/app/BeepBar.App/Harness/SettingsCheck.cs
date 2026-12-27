@@ -150,7 +150,7 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         string whole = context.Documents[(CourseModel.ModelId, first)];
         context.Documents[(CourseModel.ModelId, first)] = materials.ToJsonString();
         session.ShowExcluded(first);
-        await Later();
+        await Until(() => shell.Page == ShellPage.Course(first) && Below<CourseView>().Any());
         Expect(shell.Page == ShellPage.Course(first) && Below<CourseView>().Any(), "choosing one opens its page");
         await Later();
         await Until(() => Find("course.materials.excluded.title") is not null);

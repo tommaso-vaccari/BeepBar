@@ -34,14 +34,10 @@ internal sealed partial class PaletteEditor : UserControl
     /// <summary>The editor in the place of this one, after a change of theme.</summary>
     public PaletteEditor? Next { get; set; }
 
-    /// <summary>The part that takes the keyboard when the editor opens.</summary>
-    internal string Start { get; }
-
     /// <param name="focused">The control that gets the keyboard.</param>
     /// <param name="done">Gets the palette to save, null when nothing should change.</param>
     public PaletteEditor(CustomPalette start, Look look, Func<string, string> text, Action<CustomPalette?> done, string focused = "palette.name")
     {
-        Start = focused;
         (Draft, _look, _text) = (start, look, text);
         (_light, _dark) = (new(false, text), new(true, text));
         var palettes = Enum.GetValues<Palette>().Where(palette => palette != Palette.Custom).ToArray();

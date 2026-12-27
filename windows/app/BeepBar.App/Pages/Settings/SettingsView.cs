@@ -59,7 +59,7 @@ internal sealed partial class SettingsView : UserControl
         Grid.SetRow(scroll, 1);
         Content = _page = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { _tabs, scroll } };
 
-        ActualThemeChanged += (_, _) => { if (_shown is { } page) Draw(page, redraw: true); if (_editor is { } editor) editor.Next = Edit(editor.Draft, Focused(editor)); };
+        ActualThemeChanged += (_, _) => { if (_shown is { } page) Draw(page, redraw: true); if (_editor is { } editor) editor.Next = Edit(editor.Draft, XamlRoot is null ? null : (FocusManager.GetFocusedElement(XamlRoot) as DependencyObject) is { } at ? AutomationProperties.GetAutomationId(at) : null); };
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loading += (_, _) => { if (_shown is null) session.Open(page => Draw(page, redraw: false)); };
     }
@@ -578,10 +578,6 @@ internal sealed partial class SettingsView : UserControl
         AutomationProperties.SetAutomationId(item, "settings.palette.edit");
         return item;
     }
-
-    /// <summary>Where the keyboard is in the editor. A second change can come before the last editor has taken it: then, where it was going.</summary>
-    private string Focused(PaletteEditor editor) =>
-        XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is Control at && Look.Below(editor).Contains(at) ? AutomationProperties.GetAutomationId(at) : editor.Start;
 
     /// <summary>Opens the editor in place of the page.</summary>
     internal PaletteEditor Edit(CustomPalette start, string? focused = null)

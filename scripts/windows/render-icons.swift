@@ -11,9 +11,9 @@
 // rendering, the helper rewrites the SVG text for the target size:
 //   * `data-at="N ..."` elements show only at those sizes: the tray cap and badge are drawn per size on
 //     that size's pixel grid.
-//   * `data-px-stroke="N"` elements (the 1 px tile border) get an N device-pixel stroke on pixel centres.
+//   * `data-px-stroke="N"` elements (a border) get an N device-pixel stroke on pixel centres.
 //   * `data-small-X="v"` sets attribute X to v up to `smallMax` px (app icon: bigger cap, simpler details).
-//   * `data-fill="P"` (syncing fill level) moves the fill edge to a whole pixel, at least 1 px for P > 0.
+//   * `data-fill="P"` (syncing fill level) moves the edge of the blue part of the cap to a whole pixel.
 import AppKit
 import Compression
 
@@ -80,9 +80,9 @@ func applyHints(_ svg0: String, size: Int, scale s: Double, viewBox: (Double, Do
     }
     svg = mapTags(svg, containing: "data-fill") { tag in
         let p = Double(attr(tag, "data-fill")!)!
-        let tilePx = 24 * s
-        let px = max((p / 100 * tilePx).rounded(), 1), h = px / s
-        return setAttr(setAttr(tag, "y", g(24 - h)), "height", g(h))
+        // The cap goes from 4 to 20.25 of the 24 units, whatever the size.
+        let top = (min(20.25 - p / 100 * 16.25, 19) * s).rounded() / s
+        return setAttr(setAttr(tag, "y", g(top)), "height", g(24 - top))
     }
     return svg
 }

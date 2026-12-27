@@ -5,11 +5,10 @@ Vector masters are the source; ICO and PNG files are generated and committed (#4
 ## Files
 
 - `Tray/<state>.<theme>.svg`: masters on a 24-unit canvas, one per state and taskbar theme (`light`, `dark`).
-  The tile fills the canvas and carries the solid cap of the app icon. The cap is drawn three times on a pixel
+  The solid cap of the app icon alone, without a tile: white on a dark taskbar and dark on a light one. The cap is drawn three times on a pixel
   grid (16, 20 and 24 px, one-pixel tassel) and once from the app icon's shapes (32 px and up); `data-at` says which
-  one a size shows. State colours come from the Windows boards (`WinTrayIcons`, `win.css`): tile gradient `#42434c`
-  to `#17181d`, amber `#E8A115` (light) / `#F2B43C` (dark), badge halo in the taskbar colour (`#EFF4FC` / `#141C30`).
-  While syncing, the part already filled is blue and the cap's base turns pale there.
+  one a size shows. State colours come from the Windows boards (`WinTrayIcons`, `win.css`): amber `#E8A115` (light) / `#F2B43C` (dark), badge halo in the taskbar colour (`#EFF4FC` / `#141C30`).
+  While syncing, the cap is half transparent and the part already filled is blue.
 - `Tray/Icons/<state>.<theme>.ico`: 32-bit BMP entries at 16, 20, 24, 32, 40 and 48 px
   (100, 125, 150, 200 % DPI, plus 250 / 300 %). Pick the theme from the taskbar theme (`SystemUsesLightTheme`).
 - `AppIcon/BeepBar.svg`: master. The Mac app icon (`docs/new-ui/design/icons/app-icon-default.svg`: solid cap,
@@ -45,14 +44,13 @@ macOS only (AppKit renders the SVG). `--check` compares pixels with a tolerance 
 ## Pixel hinting
 
 Before rasterising, the generator rewrites each master for the target size (see the header of
-`scripts/windows/render-icons.swift`): `data-at` elements show only at their sizes, the 1 px tile border sits on
-pixel centres, and the syncing fill edge lands on a whole pixel. In the app icon, `data-small-X="v"` replaces
+`scripts/windows/render-icons.swift`): `data-at` elements show only at their sizes, and the syncing fill edge lands on a whole pixel. In the app icon, `data-small-X="v"` replaces
 attribute `X` at 16 to 24 px: the cap is larger and the tassel wider, and the blurred shadows and hairlines are
 left out.
 
 ## Known differences from the boards
 
 - The `WinAppIcon` and `WinTrayIcons` boards draw an outlined cap; the icons use the Mac app's solid cap.
-- The tray tile is full-bleed (the board's leaves a margin), so badges sit in its corners instead of overhanging.
+- The boards draw the tray cap on a dark tile; the icons have no tile (the owner's decision). Badges sit in the corners.
   The amber dot and ring are top right and the offline dot bottom right.
 - Drop shadows are omitted (they would be clipped by the icon canvas).

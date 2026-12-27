@@ -47,7 +47,7 @@ internal sealed partial class HomeView : UserControl
 
         public void Color(Look look)
         {
-            (Root.Background, Root.BorderBrush) = (look.Brush("Surface"), look.Brush("Hairline"));
+            look.Frame(Root, look.Pane);
             (Title.Foreground, Note.Foreground) = (look.Brush("Label"), look.Brush("Secondary"));
         }
     }
@@ -292,7 +292,7 @@ internal sealed partial class HomeView : UserControl
         string fresh = _text("new_373317");
         var button = Row(Look.Row(10, FileIcon.Of(_look, file.Name),
             new StackPanel { Children = { _look.Text(file.Name, "BodyStrong"), Look.Row(6, Look.Dot(8, _look.Course(file.Hue)), _look.Text(file.Place, "Caption", "Secondary"), null) } },
-            Look.Line(10, file.IsNew ? _look.Pill(fresh, _look.Brush("NewBackground"), _look.Brush("NewInk")) : null, _look.Text(file.Time, "Caption", "Secondary"))),
+            Look.Line(10, file.IsNew ? _look.Pill(fresh, _look.Brush("NewBackground"), _look.NewInk) : null, _look.Text(file.Time, "Caption", "Secondary"))),
             Said(file.Name, file.Place, file.Time), id, () => _session.OpenFile(file));
         AutomationProperties.SetItemStatus(button, file.IsNew ? fresh : "");
         button.Tag = $"file {file.Id}";

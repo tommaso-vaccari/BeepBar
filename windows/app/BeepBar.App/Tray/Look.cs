@@ -18,7 +18,7 @@ internal sealed class Look
     private readonly ResourceDictionary _palette;
 
     /// <summary>Colours that stay the same on a coloured button in both themes, as on the boards.</summary>
-    private readonly ResourceDictionary _light;
+    private readonly ResourceDictionary _light, _dark;
 
     public bool IsDark { get; }
 
@@ -28,7 +28,8 @@ internal sealed class Look
         var palette = Application.Current.Resources.MergedDictionaries.Last(dictionary =>
             dictionary.ThemeDictionaries.TryGetValue("Light", out object? light) && ((ResourceDictionary)light).ContainsKey("BbLabelBrush"));
         _light = (ResourceDictionary)palette.ThemeDictionaries["Light"];
-        _palette = IsDark ? (ResourceDictionary)palette.ThemeDictionaries["Dark"] : _light;
+        _dark = (ResourceDictionary)palette.ThemeDictionaries["Dark"];
+        _palette = IsDark ? _dark : _light;
     }
 
     private static Palette _used; // App.xaml has the default
@@ -69,6 +70,11 @@ internal sealed class Look
                 (half[$"Bb{token}Color"], half[$"Bb{token}Brush"]) = (color, new SolidColorBrush(color));
             }
             foreach (var (key, token) in PaletteMaker.Controls) half[key] = new SolidColorBrush(PaletteEditor.Colour(all[token]));
+            // The gradients of a Palette.*.xaml, see palette_dictionary in scripts/windows/gen-tokens.py.
+            var accent = PaletteEditor.Colour(all["Accent"]);
+            half["AccentButtonBackground"] = isDark ? Gradient(new(0, 0), new(0, 1), (0, accent), (1, Mix(Black, accent, .86))) : Gradient(new(0, 0), new(0, 1), (0, Mix(White, accent, .88)), (1, accent));
+            foreach (string key in new[] { "ListViewItemBackgroundSelected", "ListViewItemBackgroundSelectedPointerOver", "ListViewItemBackgroundSelectedPressed", "MenuFlyoutItemBackgroundPointerOver" })
+                half[key] = AccentWash(accent, isDark);
             made.ThemeDictionaries[isDark ? "Dark" : "Light"] = half;
         }
         return made;
@@ -121,12 +127,45 @@ internal sealed class Look
     /// <summary>A course colour dark enough for white on it.</summary>
     public SolidColorBrush CourseFill(long hue) => (SolidColorBrush)_light[$"Bb{CourseName(hue)}Brush"];
     public SolidColorBrush OnFill => (SolidColorBrush)_light["BbOnAccentBrush"];
+    /// <summary>On a white button over a picture, in both themes.</summary>
+    public SolidColorBrush OnWhite => (SolidColorBrush)_light["BbLabelBrush"];
     /// <summary>On the yellow of a warning, which stays bright in both themes.</summary>
-    public SolidColorBrush OnWarn => (SolidColorBrush)_light["BbLabelBrush"];
+    public SolidColorBrush OnWarn => Shared<SolidColorBrush>("WarnBadgeInkBrush");
+    /// <summary>On the blue of what is new, which is too pale for white in the dark theme.</summary>
+    public SolidColorBrush OnNew => IsDark ? Shared<SolidColorBrush>("BadgeInkDarkBrush") : OnFill;
+    /// <summary>For the words on a tinted ground, where the plain inks are too close to it (the last rules of the colour layer in win.css).</summary>
+    public SolidColorBrush NewInk => IsDark ? new(Mix(White, Brush("NewInk").Color, .72)) : Brush("NewInk");
+    public SolidColorBrush OkInk => new(IsDark ? Mix(White, Brush("OkInk").Color, .72) : Mix(Black, Brush("OkInk").Color, .82));
+
+    /// <summary>What the page is divided into: more solid than its ground, which still shows through (.pane in win.css).</summary>
+    public SolidColorBrush Pane => IsDark ? Shared<SolidColorBrush>("PaneDarkBrush") : new(Thin(Brush("Surface2").Color, .7));
+    /// <summary>A card, or a row that stands on its own (.rc and .fr).</summary>
+    public SolidColorBrush Card => IsDark ? Shared<SolidColorBrush>("PaneDarkBrush") : Brush("Surface");
+
+    private static Color White => Shared<Color>("FileTintWhite");
+    private static Color Black => Shared<Color>("FileTintBlack");
+    private static T Shared<T>(string name) => (T)Application.Current.Resources["Bb" + name];
     private static string CourseName(long hue) => $"Course{(hue % 10 + 10) % 10 + 1:00}";
 
     /// <summary>The colour with this much of it left, from 0 to 1.</summary>
     public static Color Fade(Color color, double strength) => color with { A = (byte)Math.Round(255 * strength) };
+
+    /// <summary>The colour with this share of its own opacity.</summary>
+    private static Color Thin(Color color, double share) => color with { A = (byte)Math.Round(color.A * share) };
+
+    /// <summary>One colour laid over another, which may be translucent too.</summary>
+    public static Color Over(Color top, Color under) => Weigh(top, top.A / 255.0, under, under.A / 255.0 * (1 - top.A / 255.0));
+
+    /// <summary>color-mix() of CSS: this share of the first colour and the rest of the second, each weighed by its opacity.</summary>
+    public static Color Blend(Color first, double share, Color second) => Weigh(first, first.A / 255.0 * share, second, second.A / 255.0 * (1 - share));
+
+    private static Color Weigh(Color first, double a, Color second, double b)
+    {
+        double all = a + b;
+        return all == 0 ? default : new Color { A = Byte(255 * all), R = Byte((first.R * a + second.R * b) / all), G = Byte((first.G * a + second.G * b) / all), B = Byte((first.B * a + second.B * b) / all) };
+
+        static byte Byte(double value) => (byte)Math.Round(value);
+    }
 
     public static Color Mix(Color surface, Color tint, double strength)
     {
@@ -141,18 +180,105 @@ internal sealed class Look
         return gradient;
     }
 
-    /// <param name="style">A text style of Tokens.xaml, without Bb and TextStyle.</param>
-    public TextBlock Text(string text, string style, string ink = "Label") => new()
+    /// <summary>What is chosen: the accent laid lightly, paler to the right (--acc-wash in win.css).</summary>
+    private static LinearGradientBrush AccentWash(Color accent, bool isDark) => Gradient(new(0, 0), new(1, 0), (0, Fade(accent, isDark ? .20 : .11)), (1, Fade(accent, isDark ? .12 : .06)));
+
+    /// <summary>The ground of a bar whose chosen item is raised (.seg).</summary>
+    public void Segment(SelectorBar bar)
     {
-        Text = text, Style = (Style)Application.Current.Resources[$"Bb{style}TextStyle"], Foreground = Brush(ink),
+        (bar.Background, bar.Padding, bar.CornerRadius) = (Brush("Fill2"), new Thickness(3), Radius);
+        var raised = IsDark ? Fade(White, .14) : Brush("Surface2").Color;
+        // A control that is on screen has already read its resources: the brush stays, in Tag, and changes its colour.
+        // Resources.TryGetValue would also find the ones of WinUI, which every control shares.
+        if (bar.Tag is SolidColorBrush known) known.Color = raised;
+        else
+        {
+            var brush = new SolidColorBrush(raised);
+            bar.Tag = brush;
+            foreach (string state in new[] { "", "PointerOver", "Pressed" }) bar.Resources["SelectorBarItemBackgroundSelected" + state] = brush;
+        }
+    }
+
+    /// <summary>The line around a card, with the light that falls on its top edge (--hl in win.css).</summary>
+    public LinearGradientBrush Edge(Color line) => FirstPixel(Over(line, Shared<Color>(IsDark ? "RimDarkColor" : "RimLightColor")), line);
+    public LinearGradientBrush Edge() => Edge(Brush("Hairline").Color);
+
+    /// <summary>One colour for the first pixel from the top and another for the rest, however high the element is.</summary>
+    private static LinearGradientBrush FirstPixel(Color first, Color rest)
+    {
+        var brush = Gradient(new(0, 0), new(0, 1), (0, first), (1, first), (1, rest));
+        brush.MappingMode = BrushMappingMode.Absolute;
+        return brush;
+    }
+
+    /// <summary>Gives a card its ground, its edge and its shadow.</summary>
+    public void Frame(Border card, Brush ground)
+    {
+        (card.Background, card.BorderBrush, card.BackgroundSizing) = (ground, Edge(), BackgroundSizing.OuterBorderEdge);
+        Lift(card);
+    }
+
+    /// <summary>The initials on the accent, in a ring (.av). A contrast theme keeps the system's own.</summary>
+    public void Portrait(PersonPicture face, Microsoft.UI.Xaml.Shapes.Ellipse ring)
+    {
+        string[] keys = ["PersonPictureEllipseFillThemeBrush", "PersonPictureForegroundThemeBrush"];
+        ring.Fill = ring.Stroke = null;
+        if (WindowBackdrop.IsContrast)
+        {
+            foreach (string key in keys) face.Resources.Remove(key);
+            face.Tag = null;
+            return;
+        }
+        var (from, to) = ((Color)_palette["SystemAccentColor"], (Color)_palette["SystemAccentColorDark1"]);
+        if (IsDark) (from, to) = (Mix(Black, from, .8), Mix(Black, to, .9));
+        if (face.Tag is LinearGradientBrush known) (known.GradientStops[0].Color, known.GradientStops[1].Color) = (from, to); // as in Segment
+        else (face.Tag, face.Resources[keys[1]]) = (face.Resources[keys[0]] = Gradient(new(.25, .07), new(.75, .93), (0, from), (1, to)), OnFill); // 150 degrees
+        (ring.Fill, ring.Stroke, ring.StrokeThickness) = (Brush("Surface2"), new SolidColorBrush(Fade(Brush("Accent").Color, .24)), 1);
+    }
+
+    /// <summary>The ground of the settings: the first colour of the window, gone after 260 (.setw).</summary>
+    public LinearGradientBrush SettingsGround()
+    {
+        var solid = Brush("LayerSolid").Color;
+        var brush = Gradient(new(0, 0), new(0, 260), (0, Blend(solid, IsDark ? .80 : .82, Brush("Tint1").Color)), (1, solid));
+        brush.MappingMode = BrushMappingMode.Absolute;
+        return brush;
+    }
+
+    private static readonly ThemeShadow Shadow = new();
+
+    /// <summary>The system's shadow of a card: Windows draws it once, and again only when the card changes.</summary>
+    public static void Lift(UIElement card)
+    {
+        if (card.Shadow is not null) return;
+        (card.Shadow, card.Translation) = (Shadow, new System.Numerics.Vector3(0, 0, 8));
+    }
+
+    /// <param name="style">A text style of Tokens.xaml, without Bb and TextStyle.</param>
+    public TextBlock Text(string text, string style, string ink = "Label") => Text(text, style, Brush(ink));
+    public TextBlock Text(string text, string style, Brush ink) => new()
+    {
+        Text = text, Style = (Style)Application.Current.Resources[$"Bb{style}TextStyle"], Foreground = ink,
         TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
     };
 
-    /// <summary>The course colour laid lightly on the surface, for a card of that course.</summary>
-    public LinearGradientBrush Tint(long hue, double strength)
+    /// <summary>The course colour laid lightly on a card of that course (.pcard in win.css), weaker in the dark theme.</summary>
+    public LinearGradientBrush Tint(long hue, double strength, bool isOver = false)
     {
-        var (surface, color) = (Brush("LayerSolid").Color, Course(hue).Color);
-        return Gradient(new(0, 0), new(1, 1), (0, Mix(surface, color, strength)), (1, Mix(surface, color, strength * .4)));
+        var (ground, color) = (isOver ? Brush("Surface2").Color : Card.Color, CourseFill(hue).Color);
+        if (IsDark) strength *= .7;
+        return Gradient(new(0, 0), new(1, 1), (0, Over(Fade(color, strength), ground)), (1, Over(Fade(color, strength * .3), ground)));
+    }
+
+    /// <summary>The line around that card.</summary>
+    public LinearGradientBrush TintEdge(long hue, double strength = .22) => TintEdge(CourseFill(hue).Color, strength);
+    public LinearGradientBrush TintEdge(Color color, double strength) => Edge(Blend(color, strength, Brush("Hairline").Color));
+
+    /// <summary>The same on the panel, where a course has its two colours (--ta and --tb).</summary>
+    public LinearGradientBrush Wash(long hue, string ground = "Fill")
+    {
+        var under = Brush(ground).Color;
+        return Gradient(new(0, 0), new(1, 1), (0, Over(Fade(CourseFill(hue).Color, IsDark ? .17 : .085), under)), (1, Over(Fade(((SolidColorBrush)_dark[$"Bb{CourseName(hue)}Brush"]).Color, IsDark ? .04 : .035), under)));
     }
 
     /// <summary>An icon of the system's Fluent icon font.</summary>
@@ -193,10 +319,14 @@ internal sealed class Look
         return new Border { Child = label, Background = fill, CornerRadius = SmallRadius, Padding = new Thickness(6, 2, 6, 2), VerticalAlignment = VerticalAlignment.Center };
     }
 
+    /// <summary>The ground of a course's short name and the words on it, as on the Mac (CoursePalette.badgeFill and badgeInk).</summary>
+    public SolidColorBrush CourseBadge(long hue) => new(Fade(CourseFill(hue).Color, IsDark ? .30 : .13));
+    public SolidColorBrush CourseInk(long hue) => IsDark ? Course(hue) : new(Mix(Black, Course(hue).Color, .78));
+
     /// <summary>The short name of a course in its colour.</summary>
     public Border CoursePill(string name, long hue)
     {
-        var pill = Pill(name, new SolidColorBrush(Course(hue).Color) { Opacity = .15 }, Course(hue));
+        var pill = Pill(name, CourseBadge(hue), CourseInk(hue));
         pill.MinWidth = 52;
         return pill;
     }
@@ -205,7 +335,7 @@ internal sealed class Look
     public Border CountBadge(long count)
     {
         var text = Text(count > 99 ? "99+" : $"{count}", "CaptionStrong");
-        text.Foreground = OnFill;
+        text.Foreground = OnNew;
         var badge = Dot(20, Brush("New"), text);
         (badge.Width, badge.MinWidth, badge.Padding) = (double.NaN, 20, new Thickness(3, 0, 3, 0));
         (badge.BorderBrush, badge.BorderThickness) = (Brush("LayerSolid"), new Thickness(1.5));
@@ -260,11 +390,20 @@ internal sealed class Look
     }
 
     /// <summary>A button that looks like one: on a tinted card it needs its own surface and edge.</summary>
-    public Button Raised(object content, string name, string id, Action click)
+    public Button Raised(object content, string name, string id, Action click, Brush? fill = null)
     {
-        var button = Filled(content, name, id, Brush("Control"), click, Brush("ControlHover"), Brush("ControlPressed"));
-        (button.BorderBrush, button.BorderThickness) = (Brush("ControlBorder"), new Thickness(1));
+        var button = Filled(content, name, id, fill ?? Brush("Control"), click, Brush("ControlHover"), Brush("ControlPressed"));
+        (button.BorderBrush, button.BorderThickness, button.BackgroundSizing) = (ControlEdge(), new Thickness(1), BackgroundSizing.OuterBorderEdge);
         return button;
+    }
+
+    /// <summary>The line of a button, darker at the bottom in the light theme (--ctl-b and --ctl-bb), as WinUI draws its own.</summary>
+    private LinearGradientBrush ControlEdge()
+    {
+        var line = Brush("ControlBorder").Color;
+        var brush = FirstPixel(Over(line, Brush("ControlBorderBottom").Color), line);
+        brush.RelativeTransform = new ScaleTransform { ScaleY = -1, CenterY = .5 };
+        return brush;
     }
 
     /// <summary>A square button with an icon: the name is also its tooltip.</summary>
@@ -347,10 +486,11 @@ internal sealed class Look
     /// <summary>One bar per lesson, filled as far as it was watched. Three shapes however many lessons, as a row of elements would take longer to make than the rest of the panel.</summary>
     /// <param name="bars">Share watched and whether the lesson is new, oldest first.</param>
     /// <param name="widest">Few lessons leave the rest of the line empty.</param>
-    public Canvas Histogram(IReadOnlyList<(double Watched, bool IsNew)> bars, Brush color, double height, double gap, double widest = double.PositiveInfinity)
+    /// <param name="isOutlined">A new lesson is an empty bar with a blue line; the small bars of the panel are half blue instead (.hb.nw in win.css).</param>
+    public Canvas Histogram(IReadOnlyList<(double Watched, bool IsNew)> bars, Brush color, double height, double gap, double widest = double.PositiveInfinity, bool isOutlined = false)
     {
         var fresh = Brush("New");
-        var (empty, watched, added) = (Shape(Brush("Fill2")), Shape(color), Shape(new SolidColorBrush(fresh.Color) { Opacity = IsDark ? .6 : .5 }));
+        var (empty, watched, added) = (Shape(Brush("Fill2")), Shape(color), Shape(isOutlined ? fresh : new SolidColorBrush(fresh.Color) { Opacity = .5 }));
         var canvas = new Canvas { Height = height, Children = { empty, watched, added } };
         canvas.SizeChanged += (_, size) =>
         {
@@ -364,6 +504,14 @@ internal sealed class Look
                 double left = Snap(i * step), right = Math.Max(left + 1 / scale, Snap((i + 1) * step - gap));
                 var (share, isNew) = bars[i];
                 double top = isNew ? 0 : Snap(height * (1 - Math.Clamp(share, 0, 1)));
+                double line = Math.Max(1, Math.Round(1.5 * scale)) / scale;
+                if (isNew && isOutlined && right - left > 2 * line)
+                {
+                    emptyBars.Children.Add(new RectangleGeometry { Rect = new(left, 0, right - left, height) });
+                    addedBars.Children.Add(new RectangleGeometry { Rect = new(left, 0, right - left, height) });
+                    addedBars.Children.Add(new RectangleGeometry { Rect = new(left + line, line, right - left - 2 * line, height - 2 * line) }); // a hole: the group is even-odd
+                    continue;
+                }
                 if (top > 0) emptyBars.Children.Add(new RectangleGeometry { Rect = new(left, 0, right - left, top) });
                 if (top < height) (isNew ? addedBars : watchedBars).Children.Add(new RectangleGeometry { Rect = new(left, top, right - left, height - top) });
             }

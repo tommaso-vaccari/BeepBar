@@ -96,7 +96,7 @@ internal sealed partial class WatchlistView : UserControl
         if (redraw)
         {
             _look = Look.Of(this);
-            (_pane.Background, _pane.BorderBrush) = (_look.Brush("Surface"), _look.Brush("Hairline"));
+            _look.Frame(_pane, _look.Pane);
             (_title.Foreground, _note.Foreground) = (_look.Brush("Label"), _look.Brush("Secondary"));
         }
         _add.IsEnabled = page.CanAdd;

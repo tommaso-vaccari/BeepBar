@@ -136,7 +136,7 @@ internal sealed partial class LectureView : UserControl
         if (redraw)
         {
             _look = Look.Of(this);
-            foreach (var pane in new[] { _side, _materials }) (pane.Background, pane.BorderBrush) = (_look.Brush("Surface"), _look.Brush("Hairline"));
+            foreach (var pane in new[] { _side, _materials }) _look.Frame(pane, _look.Pane);
             _sideTitle.Foreground = _filesTitle.Foreground = _look.Brush("Label");
             _sideNote.Foreground = _filesNote.Foreground = _look.Brush("Secondary");
         }

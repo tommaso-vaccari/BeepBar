@@ -144,6 +144,27 @@
       <SolidColorBrush x:Key="SystemFillColorSuccessBackgroundBrush" Color="#2430A46C"/>
       <SolidColorBrush x:Key="SystemFillColorCautionBackgroundBrush" Color="#2BF2A10D"/>
       <SolidColorBrush x:Key="SystemFillColorCriticalBackgroundBrush" Color="#1CE5484D"/>
+      <!-- the same in Look.Make -->
+      <LinearGradientBrush x:Key="AccentButtonBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#FF575B64"/>
+        <GradientStop Offset="1" Color="#FF40454F"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ListViewItemBackgroundSelected" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#1C40454F"/>
+        <GradientStop Offset="1" Color="#0F40454F"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ListViewItemBackgroundSelectedPointerOver" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#1C40454F"/>
+        <GradientStop Offset="1" Color="#0F40454F"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ListViewItemBackgroundSelectedPressed" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#1C40454F"/>
+        <GradientStop Offset="1" Color="#0F40454F"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="MenuFlyoutItemBackgroundPointerOver" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#1C40454F"/>
+        <GradientStop Offset="1" Color="#0F40454F"/>
+      </LinearGradientBrush>
     </ResourceDictionary>
     <ResourceDictionary x:Key="Dark">
       <Color x:Key="BbLabelColor">#FFFFFFFF</Color>
@@ -287,6 +308,27 @@
       <SolidColorBrush x:Key="SystemFillColorSuccessBackgroundBrush" Color="#293DD68C"/>
       <SolidColorBrush x:Key="SystemFillColorCautionBackgroundBrush" Color="#29FFB224"/>
       <SolidColorBrush x:Key="SystemFillColorCriticalBackgroundBrush" Color="#29FF6369"/>
+      <!-- the same in Look.Make -->
+      <LinearGradientBrush x:Key="AccentButtonBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#FFC6CBD6"/>
+        <GradientStop Offset="1" Color="#FFAAAFB8"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ListViewItemBackgroundSelected" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#33C6CBD6"/>
+        <GradientStop Offset="1" Color="#1FC6CBD6"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ListViewItemBackgroundSelectedPointerOver" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#33C6CBD6"/>
+        <GradientStop Offset="1" Color="#1FC6CBD6"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ListViewItemBackgroundSelectedPressed" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#33C6CBD6"/>
+        <GradientStop Offset="1" Color="#1FC6CBD6"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="MenuFlyoutItemBackgroundPointerOver" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#33C6CBD6"/>
+        <GradientStop Offset="1" Color="#1FC6CBD6"/>
+      </LinearGradientBrush>
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 </ResourceDictionary>

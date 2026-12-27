@@ -118,9 +118,9 @@ internal sealed partial class NewsView : UserControl
         if (redraw)
         {
             _look = Look.Of(this);
-            (_tabs.Background, _tabs.BorderBrush) = (_look.Brush("Fill2"), _look.Brush("Hairline"));
-            _tabs.Resources["SelectorBarItemBackgroundSelected"] = _look.Brush("Surface2");
-            (_list.Background, _list.BorderBrush) = (_look.Brush("Surface"), _look.Brush("Hairline"));
+            _look.Segment(_tabs);
+            _tabs.BorderBrush = _look.Brush("Hairline");
+            _look.Frame(_list, _look.Pane);
             _cards.Children.Clear();
             _shownCards.Clear();
         }
@@ -168,7 +168,7 @@ internal sealed partial class NewsView : UserControl
     {
         var (badge, item) = (_counts[tab], _tabs.Items[(int)tab]);
         (badge.Value, badge.Visibility) = ((int)count, count > 0 ? Visibility.Visible : Visibility.Collapsed);
-        (badge.Background, badge.Foreground) = tab == NewsTab.Resolve ? (_look.Brush("Warn"), _look.OnWarn) : (_look.Brush("New"), _look.OnFill);
+        (badge.Background, badge.Foreground) = tab == NewsTab.Resolve ? (_look.Brush("Warn"), _look.OnWarn) : (_look.Brush("New"), _look.OnNew);
         AutomationProperties.SetItemStatus(item, count > 0 ? count.ToString(CultureInfo.CurrentCulture) : "");
     }
 
@@ -252,9 +252,9 @@ internal sealed partial class NewsView : UserControl
         show.Click += (_, _) => _session.Reveal(card);
         var view = new Border
         {
-            Child = content, Padding = new Thickness(15), CornerRadius = Look.Radius, Background = _look.Brush("Surface"), BorderBrush = _look.Brush("Hairline"),
-            BorderThickness = new Thickness(1), IsTabStop = true, UseSystemFocusVisuals = true, ContextFlyout = new MenuFlyout { Items = { show } },
+            Child = content, Padding = new Thickness(15), CornerRadius = Look.Radius, BorderThickness = new Thickness(1), IsTabStop = true, UseSystemFocusVisuals = true, ContextFlyout = new MenuFlyout { Items = { show } },
         };
+        _look.Frame(view, _look.Card);
         AutomationProperties.SetName(view, $"{card.Name}. {card.Message}");
         return view;
     }

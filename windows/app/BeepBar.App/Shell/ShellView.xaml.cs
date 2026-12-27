@@ -287,7 +287,7 @@ internal sealed partial class ShellView : UserControl
         if (!ReferenceEquals(Navigation.SelectedItem, selected)) Navigation.SelectedItem = selected;
 
         AccountName.Text = model.AccountName;
-        Portrait.Initials = model.Initials;
+        PortraitFace.Initials = model.Initials;
         if (StatusLine.Text != model.Sync.Line)
         {
             AccountLine.Text = StatusLine.Text = model.Sync.Line;
@@ -321,6 +321,7 @@ internal sealed partial class ShellView : UserControl
         _page = content.Page;
         DrawPageCommands(content.Page.Kind);
         PageHost.Content = Page(content.Page);
+        SettingsGround.Visibility = content.Page.Kind == ShellPageKind.Settings && !WindowBackdrop.IsContrast ? Visibility.Visible : Visibility.Collapsed;
         EnterLecture();
         StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
     }
@@ -376,6 +377,8 @@ internal sealed partial class ShellView : UserControl
         var accent = look.Brush("Accent").Color;
         var chosen = ((LinearGradientBrush)Navigation.Resources["NavigationViewItemBackgroundSelected"]).GradientStops;
         (chosen[0].Color, chosen[1].Color) = look.IsDark ? (Wash(.2), Wash(.12)) : (Wash(.11), Wash(.06));
+        ((SolidColorBrush)Navigation.Resources["NavigationViewItemBorderBrushSelected"]).Color = Wash(.1);
+        DrawGrounds(look);
         _items.Clear();
         Add(ShellPage.Home, _home);
         if (model.HasWatchlist) Add(new(ShellPageKind.Watchlist), _watchlist);
@@ -395,7 +398,7 @@ internal sealed partial class ShellView : UserControl
             AutomationProperties.SetName(item, course.Name);
             int digit = position++ + 4;
             ToolTipService.SetToolTip(item, digit < 10 ? $"{course.Name} (Ctrl+{digit})" : course.Name);
-            item.InfoBadge = Enlarge(new InfoBadge { Background = look.Brush("New"), Foreground = look.OnFill });
+            item.InfoBadge = Enlarge(new InfoBadge { Background = look.Brush("New"), Foreground = look.OnNew });
             item.ContextFlyout = _courseMenu;
             AddRevealKey(item, course.Id);
             Add(ShellPage.Course(course.Id), item);
@@ -440,6 +443,14 @@ internal sealed partial class ShellView : UserControl
             AutomationProperties.SetAutomationId(header, $"nav.section[{index}]");
             Navigation.MenuItems.Add(header);
         }
+    }
+
+    /// <summary>The account card, the portrait and the ground of the settings.</summary>
+    private void DrawGrounds(Look look)
+    {
+        look.Frame(AccountCard, look.Card);
+        look.Portrait(PortraitFace, PortraitRing);
+        SettingsGround.Background = look.SettingsGround();
     }
 
     private NavigationViewItem Item(ShellPage page, IconElement icon, string text)
@@ -572,7 +583,7 @@ internal sealed partial class ShellView : UserControl
     private void FitAccount(bool open)
     {
         Portrait.Visibility = AccountTexts.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        (AccountCard.Padding, AccountGrid.ColumnSpacing) = open ? (new Thickness(10, 0, 8, 0), 10) : (new Thickness(0), 0);
+        (AccountCard.Padding, AccountGrid.ColumnSpacing) = open ? (new Thickness(9, 0, 7, 0), 10) : (new Thickness(0), 0);
     }
 
     // Clicks.

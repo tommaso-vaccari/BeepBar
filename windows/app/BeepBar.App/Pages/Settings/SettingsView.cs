@@ -655,7 +655,7 @@ internal sealed partial class SettingsView : UserControl
         var card = new Border
         {
             Child = Look.Row(16, leading, words, control), MinHeight = RowHeight, Padding = new Thickness(18, 10, 18, 10), CornerRadius = Look.SmallRadius,
-            Background = _look.Brush("Surface"), BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1),
+            Background = _look.Card, BorderBrush = _look.Edge(), BorderThickness = new Thickness(1), BackgroundSizing = BackgroundSizing.OuterBorderEdge,
         };
         AutomationProperties.SetAutomationId(card, $"settings.row[{_rows++}]");
         _body.Children.Add(card);
@@ -684,6 +684,7 @@ internal sealed partial class SettingsView : UserControl
     private SelectorBar Choice(string name, string id, Func<SettingsPage, int> chosen, Action<int> choose, params string[] keys)
     {
         var bar = new SelectorBar();
+        _look.Segment(bar);
         foreach (string key in keys) bar.Items.Add(new SelectorBarItem { Text = _text(key) });
         AutomationProperties.SetName(bar, _text(name));
         AutomationProperties.SetAutomationId(bar, id);

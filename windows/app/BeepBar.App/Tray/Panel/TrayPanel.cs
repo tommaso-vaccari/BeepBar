@@ -237,9 +237,9 @@ internal sealed class TrayPanel
         (title.TextWrapping, title.MaxLines) = (TextWrapping.Wrap, 2);
         var chip = new Border
         {
-            Background = new SolidColorBrush(color.Color) { Opacity = .16 }, CornerRadius = Look.SmallRadius, Padding = new Thickness(6, 1, 6, 1), Child = _look.Text(lesson.Course, "CaptionStrong"),
+            Background = _look.CourseBadge(lesson.Hue), CornerRadius = Look.SmallRadius, Padding = new Thickness(6, 1, 6, 1), Child = _look.Text(lesson.Course, "CaptionStrong"),
         };
-        ((TextBlock)chip.Child).Foreground = color;
+        ((TextBlock)chip.Child).Foreground = _look.CourseInk(lesson.Hue);
         var heading = new StackPanel { Spacing = 2, Children = { Look.Line(6, _look.Text(lesson.Eyebrow, "CaptionStrong", "Secondary"), chip), title } };
         var play = Look.Filled(Look.Icon(lesson.Fraction is null ? "\uE77B" : "\uF5B0", lesson.Fraction is null ? 16 : 13, _look.OnFill), lesson.Play.Label, "tray.next.play", fill, () => _session.Perform(lesson.Play.Action));
         Look.Round(play, 48);
@@ -261,7 +261,7 @@ internal sealed class TrayPanel
         var bottom = Look.Row(12, null, _look.Text(lesson.Subtitle, "Caption", "Secondary"), lesson.Mark is { } mark ? Mark(mark, "tray.next.done", "BodyStrong", 36) : null);
         bottom.MinHeight = 28;
         body.Children.Add(bottom);
-        return Card(color.Color, new Thickness(15), body);
+        return Card(_look.CourseFill(lesson.Hue).Color, _look.Wash(lesson.Hue), new Thickness(15), body);
     }
 
     private Border Summary(PanelSummary summary)
@@ -277,7 +277,7 @@ internal sealed class TrayPanel
             show = _look.Raised(_look.Text(_text("show_fe2dfe"), "Body"), _text("show_fe2dfe"), "tray.next.show", () => _session.Perform(new(PanelCommand.OpenNews)));
             (show.MinHeight, show.Padding) = (32, new Thickness(14, 0, 14, 0));
         }
-        var card = Card(_look.Brush(tone).Color, new Thickness(11, 8, 11, 8), Look.Row(12, icon, texts, show));
+        var card = Card(_look.Brush(tone).Color, _look.Brush("Fill"), new Thickness(11, 8, 11, 8), Look.Row(12, icon, texts, show));
         card.MinHeight = 60;
         return card;
     }
@@ -347,7 +347,7 @@ internal sealed class TrayPanel
 
         Border Region(long hue, UIElement child) => new()
         {
-            Child = child, Background = _look.Tint(hue, .15), BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1), CornerRadius = Look.Radius,
+            Child = child, Background = _look.Wash(hue), BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1), CornerRadius = Look.Radius,
         };
     }
 
@@ -356,7 +356,7 @@ internal sealed class TrayPanel
         Border? fresh = course.New is null ? null : new Border
         {
             Background = _look.Brush("NewBackground"), CornerRadius = Look.SmallRadius, Padding = new Thickness(5, 1, 6, 1),
-            Child = Look.Line(4, Look.Dot(5, _look.Brush("New")), _look.Text(course.New, "CaptionStrong", "NewInk")),
+            Child = Look.Line(4, Look.Dot(5, _look.Brush("New")), _look.Text(course.New, "CaptionStrong", _look.NewInk)),
         };
         // Columns, not a line: when the room ends the name is cut and the badge stays.
         var name = new Grid { ColumnSpacing = 6, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition { Width = GridLength.Auto } } };
@@ -384,7 +384,7 @@ internal sealed class TrayPanel
         var meta = Look.Row(5, course.Status is { } state ? Look.Dot(6, _look.Brush(Tone(state))) : null, _look.Text(course.Meta, "Caption", "Secondary"), null);
         var tile = new StackPanel { Spacing = 7, Children = { Look.Row(8, art, _look.Text(course.Title, "BodyStrong"), null), meta } };
         if (Progress(course, progress, tile: true) is { } graph) tile.Children.Add(graph);
-        var button = Look.Filled(tile, Label(course, open), $"tray.course[{index}]", _look.Tint(course.Hue, .15), () => _session.Toggle(course), _look.Tint(course.Hue, .24), _look.Tint(course.Hue, .32));
+        var button = Look.Filled(tile, Label(course, open), $"tray.course[{index}]", _look.Wash(course.Hue), () => _session.Toggle(course), _look.Wash(course.Hue, "Fill2"), _look.Wash(course.Hue, "SelectionStrong"));
         (button.MinHeight, button.Padding, button.CornerRadius, button.VerticalContentAlignment) = (92, new Thickness(9), Look.Radius, VerticalAlignment.Top);
         (button.BorderThickness, button.BorderBrush) = (new Thickness(1), open ? new SolidColorBrush(_look.Course(course.Hue).Color) { Opacity = .65 } : _look.Brush("Hairline"));
         button.Resources["ButtonBorderBrushPointerOver"] = button.Resources["ButtonBorderBrushPressed"] = button.BorderBrush;
@@ -467,18 +467,20 @@ internal sealed class TrayPanel
     // ----- Parts -----
 
 
-    private static Border Card(Windows.UI.Color tint, Thickness padding, UIElement child)
+    /// <summary>A card with a glow of its colour in the top right corner (.pnext in win.css).</summary>
+    private Border Card(Windows.UI.Color tint, Brush ground, Thickness padding, UIElement child)
     {
-        var (soft, strong) = (tint, tint);
-        (soft.A, strong.A) = (26, 87);
-        // Strongest in the top right corner, where the boards put it.
-        var glow = new RadialGradientBrush { Center = new(1, 0), GradientOrigin = new(1, 0), RadiusX = 1, RadiusY = 1.2 };
-        glow.GradientStops.Add(new GradientStop { Offset = 0, Color = strong });
-        glow.GradientStops.Add(new GradientStop { Offset = 1, Color = soft });
+        var glow = new RadialGradientBrush { Center = new(1, 0), GradientOrigin = new(1, 0), RadiusX = 1.2, RadiusY = 1.4 };
+        glow.GradientStops.Add(new GradientStop { Offset = 0, Color = Look.Fade(tint, .30) });
+        glow.GradientStops.Add(new GradientStop { Offset = .64, Color = Look.Fade(tint, 0) });
         return new Border
         {
-            Background = glow, BorderBrush = new SolidColorBrush(strong), BorderThickness = new Thickness(1),
-            CornerRadius = Look.Radius, Padding = padding, Child = child,
+            Background = ground, CornerRadius = Look.Radius,
+            Child = new Border
+            {
+                Background = glow, BorderBrush = _look.TintEdge(tint, .28), BorderThickness = new Thickness(1), BackgroundSizing = BackgroundSizing.OuterBorderEdge,
+                CornerRadius = Look.Radius, Padding = padding, Child = child,
+            },
         };
     }
 
@@ -486,7 +488,7 @@ internal sealed class TrayPanel
     private Button Mark(PanelLink link, string id, string style, double height)
     {
         bool undo = link.Action.Command == PanelCommand.Undo;
-        var button = Look.Filled(Look.Line(8, undo ? Look.Icon("\uE7A7", 12, _look.Brush("OkInk")) : Look.Check(11, _look.Brush("OkInk")), Medium(_look.Text(link.Text, style, "OkInk"))),
+        var button = Look.Filled(Look.Line(8, undo ? Look.Icon("\uE7A7", 12, _look.OkInk) : Look.Check(11, _look.OkInk), Medium(_look.Text(link.Text, style, _look.OkInk))),
             link.Label, id, _look.Brush("OkBackground"), () => _session.Perform(link.Action));
         (button.MinHeight, button.Padding) = (height, new Thickness(11, 0, 11, 0));
         ToolTipService.SetToolTip(button, link.Label);

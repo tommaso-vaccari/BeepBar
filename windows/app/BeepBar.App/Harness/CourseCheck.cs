@@ -24,6 +24,7 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         ListViewItem FirstRow() => (ListViewItem)((CourseList)Find("course.materials.list")!).ContainerFromIndex(((ItemsStackPanel)((CourseList)Find("course.materials.list")!).ItemsPanelRoot).FirstVisibleIndex);
         string before = context.Documents[Course];
         await Later(); // the rows follow the page
+        if (view.ActualWidth < 1024) Expect(Find("nav.section[1]") is not FrameworkElement { Visibility: Visibility.Visible }, "the narrow sidebar has no room for a title");
         if (session.Shown is { LessonsLoading: true, FilesLoading: true })
         {
             Expect(Below(view).OfType<Grid>().Count(grid => grid.ActualHeight > 200 && AutomationProperties.GetName(grid) == "Caricamento") == 2, "both lists show the shape of their rows while they load, and say so");
@@ -294,7 +295,7 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         session.ShowFileFolder("Slide");
         files.Go("file l22", focus: true);
         files.PressFocused(VirtualKey.F2);
-        await Later();
+        for (long begun = System.Diagnostics.Stopwatch.GetTimestamp(); Focused() is not TextBox && System.Diagnostics.Stopwatch.GetElapsedTime(begun).TotalSeconds < 3;) await Later(); // a tile with a long name is made in more than one turn
         if (Focused() is TextBox field)
         {
             field.Select(0, 0);

@@ -44,8 +44,8 @@ internal sealed partial class PalettePreview : UserControl
         }
         Box(Brush("NewBackground"), 121, 37, 21, 8, 2);
         Words(text("new_373317"), "NewInk", 123, 37.6, 5);
-        Box(Brush("Ok"), 124, 54.2, 3.5, 3.5, 1.7);
-        Words(text("caught_up_6d0c8c"), "Secondary", 129.5, 52.6, 5);
+        Box(Brush("Ok"), 120.5, 54.2, 3.5, 3.5, 1.7);
+        Words(text("caught_up_6d0c8c"), "Secondary", 125.5, 52.6, 5);
         Box(Brush("Accent"), 108, 95, 37, 11, 2);
         Words(text("sync_36d337"), "OnAccent", 108, 96.9, 5.5, width: 37);
         for (int i = 0; i < 3; i++) Box(Brush("Label"), 137 + 5 * i, 10, 3, 1.2, .6);

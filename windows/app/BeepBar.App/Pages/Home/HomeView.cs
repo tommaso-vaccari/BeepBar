@@ -136,6 +136,7 @@ internal sealed partial class HomeView : UserControl
         }
         // As tall as the window, so that each pane scrolls by itself.
         _page.Height = wide ? Math.Max(Shortest + _notices.ActualHeight, _scroll.ActualHeight - _page.Margin.Top - _page.Margin.Bottom) : double.NaN;
+        FitLessons();
         FitCourses();
 
         static void Place(Pane pane, int row, int column, int rows = 1, int columns = 1)

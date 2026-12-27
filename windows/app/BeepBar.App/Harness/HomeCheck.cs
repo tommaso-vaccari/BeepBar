@@ -24,6 +24,15 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         ShellPage? page = null;
         shell.Changed += content => page = content.Page;
 
+        if (Find("home.pane[1]") is FrameworkElement lessons)
+        {
+            var seen = Look.Below(lessons).OfType<ScrollViewer>().First();
+            double bottom = seen.TransformToVisual(lessons).TransformPoint(new(0, seen.ActualHeight)).Y;
+            var cut = Enumerable.Range(0, 30).Select(index => Find($"home.toWatch.row[{index}]")).OfType<FrameworkElement>()
+                .Select(row => (Top: row.TransformToVisual(lessons).TransformPoint(new(0, 0)).Y, row.ActualHeight)).Where(row => row.Top < bottom - 3 && row.Top + row.ActualHeight > bottom + 1);
+            Expect(!cut.Any(), "no lesson is cut in the middle over the line with how many more there are");
+        }
+
         (string Id, ShellPage? Where)[] clicks = layout switch
         {
             HomeLayout.Week => [("home.go", Next(3)), ("home.week.slot[0]", First())],

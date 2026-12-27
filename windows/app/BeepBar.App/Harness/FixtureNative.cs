@@ -128,6 +128,17 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int PlaybackFailed(nint engine, long streamId, int cause, double position) => Folders?.Invoke(nameof(PlaybackFailed), [streamId, cause, position]) ?? Status.Ok;
     public int CourseSetListVisible(nint engine, bool visible) => Folders?.Invoke(nameof(CourseSetListVisible), [visible]) ?? Status.Ok;
     public int HomeShow(nint engine, bool visible) => Folders?.Invoke(nameof(HomeShow), [visible]) ?? Status.Ok;
+    public int CourseLoadImage(nint engine, long courseId) => Folders?.Invoke(nameof(CourseLoadImage), [courseId]) ?? Status.Ok;
+    /// <summary>The pictures that can be taken, each once.</summary>
+    public Dictionary<long, byte[]> Images { get; init; } = [];
+    public int CourseTakeImage(nint engine, long courseId, out nint bytes, out long count)
+    {
+        (bytes, count) = (0, 0);
+        if (!Images.Remove(courseId, out var image)) return Status.NotFound;
+        (bytes, count) = (Marshal.AllocCoTaskMem(image.Length), image.Length);
+        Marshal.Copy(image, 0, bytes, image.Length);
+        return Status.Ok;
+    }
     public int CourseShowFiles(nint engine, long courseId) => Folders?.Invoke(nameof(CourseShowFiles), [courseId]) ?? Status.Ok;
     public int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed) => Folders?.Invoke(nameof(FileRename), [courseId, fileId, name, extensionConfirmed]) ?? Status.Ok;
     public int FileMove(nint engine, long courseId, string fileId, string folder) => Folders?.Invoke(nameof(FileMove), [courseId, fileId, folder]) ?? Status.Ok;

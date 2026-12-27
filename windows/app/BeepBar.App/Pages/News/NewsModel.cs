@@ -44,7 +44,7 @@ internal sealed class NewsBuilder(EngineText text)
     {
         var (news, choices, courses, settings, tray) = source;
         var known = (courses?.Courses ?? []).ToDictionary(course => course.Id);
-        string platform = settings?.MoodleSite is null or "polimi" ? "WeBeep" : "Moodle"; // MoodleSite.platformName
+        string platform = EngineText.Platform(settings?.MoodleSite);
         bool unread = choices is null && tray?.PendingChoices > 0;
         if (unread) problem ??= "couldn_t_read_pending_choices_try_again_cfb935";
         NewsCard[] cards = tab is NewsTab.All or NewsTab.Resolve ? [.. (choices?.Items ?? []).Select(item => Card(item, known, platform))] : [];

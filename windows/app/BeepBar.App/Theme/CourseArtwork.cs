@@ -7,20 +7,24 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Foundation;
+using Windows.Graphics.Imaging;
 using Windows.UI;
 
 namespace BeepBar.App;
 
-/// <summary>Small generated tiles follow the Mac seed and palette. Each visual contains one bitmap.</summary>
+/// <summary>Small tiles with the Moodle picture of the course, or one generated with the Mac's seed and palette. Each visual contains one bitmap.</summary>
 internal static class CourseArtwork
 {
     private const int CacheCapacity = 96;
     private const double LabelInset = 3;
     private static readonly Dictionary<ArtworkKey, Task<WriteableBitmap>> Pictures = [];
 
-    private readonly record struct ArtworkKey(ulong Seed, Color Base, Color Neighbour, int Pixels, double Radius);
+    private readonly record struct ArtworkKey(ulong Seed, Color Base, Color Neighbour, int Pixels, double Radius, CoursePicture? Photo);
 
     internal static void Clear() => Pictures.Clear();
+
+    /// <summary>The Moodle pictures; without them every tile is generated. Set before the first tile.</summary>
+    internal static CoursePictures<CoursePicture>? Photos { get; set; }
 
     internal static Border Tile(Look look, long id, string abbreviation, long hue, double size, double radius, bool showLabel = false)
     {
@@ -49,7 +53,11 @@ internal static class CourseArtwork
             }
         }
 
-        Attach(tile, source => image.Source = source, look, id, abbreviation, hue, size, radius);
+        Attach(tile, (source, isPhoto) =>
+        {
+            image.Source = source;
+            if (layers.Children.Count > 1) layers.Children[1].Visibility = isPhoto ? Visibility.Collapsed : Visibility.Visible;
+        }, look, id, abbreviation, hue, size, radius);
         return tile;
     }
 
@@ -57,41 +65,55 @@ internal static class CourseArtwork
     {
         var image = new ImageIcon { Width = size, Height = size, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(image, AccessibilityView.Raw);
-        Attach(image, source => image.Source = source, look, id, abbreviation, hue, size, radius);
+        Attach(image, (source, _) => image.Source = source, look, id, abbreviation, hue, size, radius);
         return image;
     }
 
-    private static void Attach(FrameworkElement element, Action<WriteableBitmap> display, Look look, long id, string abbreviation, long hue, double size, double radius)
+    private static void Attach(FrameworkElement element, Action<WriteableBitmap, bool> display, Look look, long id, string abbreviation, long hue, double size, double radius)
     {
         Color fill = look.Course(hue).Color;
         Color neighbour = look.Course(hue + 1).Color;
         ulong seed = CourseCoverGeometry.Seed(id, abbreviation);
         XamlRoot? root = null;
         int shown = 0;
+        CoursePicture? drawn = null;
         element.Loaded += (_, _) =>
         {
-            if (root is not null) root.Changed -= Rescale;
+            Leave();
             root = element.XamlRoot;
             if (root is null) return;
             root.Changed += Rescale;
+            if (Photos is not null) Photos.Changed += Arrived;
             Draw();
         };
         // The root outlives its tiles. Moving a tile raises Unloaded after Loaded.
         element.Unloaded += (_, _) =>
         {
-            if (element.IsLoaded || root is null) return;
-            root.Changed -= Rescale;
-            root = null;
+            if (!element.IsLoaded) Leave();
         };
 
+        void Leave()
+        {
+            if (root is null) return;
+            root.Changed -= Rescale;
+            if (Photos is not null) Photos.Changed -= Arrived;
+            root = null;
+        }
+
         void Rescale(XamlRoot sender, XamlRootChangedEventArgs args) => Draw();
+
+        void Arrived(long course, CoursePicture? picture)
+        {
+            if (course == id) Draw();
+        }
 
         async void Draw()
         {
             int pixels = Math.Clamp((int)Math.Ceiling(size * root!.RasterizationScale), 1, 200);
-            if (pixels == shown) return; // the root also changes with every size of the window
-            shown = pixels;
-            var key = new ArtworkKey(seed, fill, neighbour, pixels, radius / size);
+            var photo = Photos?.Of(id);
+            if (pixels == shown && photo == drawn) return; // the root also changes with every size of the window
+            (shown, drawn) = (pixels, photo);
+            var key = new ArtworkKey(seed, fill, neighbour, pixels, radius / size, photo);
             if (!Pictures.TryGetValue(key, out var picture))
             {
                 if (Pictures.Count >= CacheCapacity) Pictures.Clear();
@@ -100,7 +122,7 @@ internal static class CourseArtwork
             try
             {
                 var bitmap = await picture;
-                if (pixels == shown) display(bitmap);
+                if (pixels == shown && photo == drawn) display(bitmap, photo is not null);
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
@@ -132,9 +154,41 @@ internal static class CourseArtwork
         Look.Mix(neighbour, Microsoft.UI.Colors.White, .28), Look.Mix(neighbour, Microsoft.UI.Colors.Black, .20),
     ];
 
+    /// <summary>For the wide cover of the course page.</summary>
+    internal static WriteableBitmap Bitmap(CoursePicture picture)
+    {
+        var bitmap = new WriteableBitmap(picture.Width, picture.Height);
+        using var buffer = bitmap.PixelBuffer.AsStream();
+        buffer.Write(picture.Pixels);
+        bitmap.Invalidate();
+        return bitmap;
+    }
+
+    /// <summary>Null for what Windows cannot decode, a drawing (SVG) for one, and for what is too large.</summary>
+    internal static Task<CoursePicture?> DecodeAsync(byte[] bytes) => Task.Run(async () =>
+    {
+        try
+        {
+            using var source = new MemoryStream(bytes).AsRandomAccessStream();
+            var decoder = await BitmapDecoder.CreateAsync(source);
+            if (CoursePicture.Fit(decoder.PixelWidth, decoder.PixelHeight) is not { } fit) return null;
+            var transform = new BitmapTransform { ScaledWidth = fit.Width, ScaledHeight = fit.Height, InterpolationMode = BitmapInterpolationMode.Fant };
+            var pixels = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
+            // The transform comes before the picture is turned.
+            bool isTurned = decoder.OrientedPixelWidth != decoder.PixelWidth;
+            var (wide, high) = isTurned ? (fit.Height, fit.Width) : fit;
+            return new CoursePicture((int)wide, (int)high, pixels.DetachPixelData());
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            return null;
+        }
+    });
+
     private static byte[] Paint(ArtworkKey key)
     {
         int side = key.Pixels;
+        if (key.Photo is { } photo) return Round(photo.Square(side, key.Base.B, key.Base.G, key.Base.R), side, key.Radius);
         var pixels = new byte[side * side * 4];
         for (int p = 0; p < pixels.Length; p += 4) SetRgb(pixels, p, key.Base);
 
@@ -166,17 +220,22 @@ internal static class CourseArtwork
                 SetRgb(pixels, p, Look.Mix(existing, color, opacity));
             }
         }
+        return Round(pixels, side, key.Radius);
+    }
+
+    private static byte[] Round(byte[] pixels, int side, double radius)
+    {
         double half = side / 2.0;
         for (int y = 0; y < side; y++)
         for (int x = 0; x < side; x++)
         {
             int p = (y * side + x) * 4;
-            if (Math.Abs(x + .5 - half) <= half - key.Radius * side || Math.Abs(y + .5 - half) <= half - key.Radius * side)
+            if (Math.Abs(x + .5 - half) <= half - radius * side || Math.Abs(y + .5 - half) <= half - radius * side)
             {
                 pixels[p + 3] = byte.MaxValue;
                 continue;
             }
-            double distance = RoundedRectangleDistance(x + .5 - half, y + .5 - half, half, half, key.Radius * side);
+            double distance = RoundedRectangleDistance(x + .5 - half, y + .5 - half, half, half, radius * side);
             double opacity = Math.Clamp(.5 - distance, 0, 1);
             pixels[p] = (byte)Math.Round(pixels[p] * opacity);
             pixels[p + 1] = (byte)Math.Round(pixels[p + 1] * opacity);

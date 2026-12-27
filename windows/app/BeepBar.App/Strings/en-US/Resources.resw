@@ -192,6 +192,7 @@
   <data name="ShellNoCourse" xml:space="preserve"><value>No course found</value><comment>Main window, search</comment></data>
   <data name="ShellPageMissing" xml:space="preserve"><value>This page is not ready yet.</value><comment>Main window, until the page is built (#481-#486)</comment></data>
   <data name="ShellShowInExplorer" xml:space="preserve"><value>Show in File Explorer</value><comment>Shortcuts (the Mac says Finder)</comment></data>
+  <data name="ShellSignIn" xml:space="preserve"><value>Sign in to WeBeep</value><comment>A page whose account is gone. As a whole text, so that another university reads the name of its own platform</comment></data>
   <data name="ShellStop" xml:space="preserve"><value>Stop</value><comment>Main window, stops the running sync</comment></data>
   <data name="ShellTheme" xml:space="preserve"><value>App theme</value><comment>View menu</comment></data>
   <data name="ShellThemeSystem" xml:space="preserve"><value>Use system setting</value><comment>View menu</comment></data>
@@ -210,8 +211,12 @@
   <data name="a_folder_for_each_course_updated_automatically_u_c361a7" xml:space="preserve"><value>A folder for each course, updated automatically. Use it like any folder, or from the BeepBar window, which keeps it organised for you.</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="a_folder_path_is_invalid_or_exceeds_the_allowed_68ec94" xml:space="preserve"><value>A folder path is invalid or exceeds the allowed limits: no file was moved.</value><comment>Mac: Sources/BeepbarEngine/Courses/Organize.swift</comment></data>
   <data name="a_folder_with_this_name_already_exists_463d86" xml:space="preserve"><value>A folder with this name already exists.</value><comment>Mac: Sources/BeepbarCore/Sync/CourseFolderRenamer.swift, Sources/BeepbarEngine/Courses/CourseList.swift</comment></data>
+  <data name="a_nonnegative_integer_33e2f5" xml:space="preserve"><value>a nonnegative integer</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalAPI.swift</comment></data>
   <data name="a_polimi_address_is_needed_mail_polimi_it_or_pol_226405" xml:space="preserve"><value>A Polimi address is needed (…@mail.polimi.it or …@polimi.it).</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
+  <data name="a_positive_integer_644ef5" xml:space="preserve"><value>a positive integer</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLICommand.swift</comment></data>
+  <data name="a_positive_integer_id_1bc03c" xml:space="preserve"><value>a positive integer ID</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalAPI.swift</comment></data>
   <data name="a_rename_of_the_course_folder_hasn_t_finished_ye_57de65" xml:space="preserve"><value>A rename of the course folder hasn't finished yet. Try again after the next sync.</value><comment>Mac: Sources/BeepbarEngine/Courses/Organize.swift</comment></data>
+  <data name="a_uuid_9d30db" xml:space="preserve"><value>a UUID</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalAPI.swift, Sources/BeepbarEngine/CLI/AgentCLICommand.swift</comment></data>
   <data name="abandon_move_1de276" xml:space="preserve"><value>Abandon move</value><comment>Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="abandon_the_module_move_0f2155" xml:space="preserve"><value>Abandon the module move?</value><comment>Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="about_a_week_of_lectures_e065df" xml:space="preserve"><value>about a week of lectures</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
@@ -262,6 +267,12 @@
   <data name="an_agent_kept_both_versions_of_e29791" xml:space="preserve"><value>An agent kept both versions of “{0}”.</value><comment>{0=file} Mac: Sources/BeepbarEngine/Notifications/Notifications.swift</comment></data>
   <data name="an_agent_kept_both_versions_of_files_70a22a" xml:space="preserve"><value>An agent kept both versions of {0} files.</value><comment>{0=count} Mac: Sources/BeepbarEngine/Notifications/Notifications.swift</comment></data>
   <data name="an_ai_assistant_can_use_the_beepbar_command_to_s_4cca43" xml:space="preserve"><value>An AI assistant can use the “beepbar” command to search courses, download material and start a sync.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
+  <data name="an_id_returned_by_conflicts_list_c92f5d" xml:space="preserve"><value>an ID returned by conflicts list</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLICommand.swift</comment></data>
+  <data name="an_id_returned_by_materials_a366ef" xml:space="preserve"><value>an ID returned by materials</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLICommand.swift</comment></data>
+  <data name="an_id_returned_by_recordings_821ea0" xml:space="preserve"><value>an ID returned by recordings</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLICommand.swift</comment></data>
+  <data name="an_integer_from_to_576459" xml:space="preserve"><value>an integer from {0} to {1}</value><comment>{0=range.lowerBound; 1=range.upperBound} Mac: Sources/BeepbarApp/CLI/TerminalAPI.swift</comment></data>
+  <data name="an_integer_from_to_baa3b4" xml:space="preserve"><value>an integer from {0} to {1}</value><comment>{0=range.lowerBound; 1=range.upperBound} Mac: Sources/BeepbarEngine/CLI/AgentCLICommand.swift</comment></data>
+  <data name="an_iso_8601_date_a29789" xml:space="preserve"><value>an ISO 8601 date</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLICommand.swift</comment></data>
   <data name="an_item_with_this_name_already_exists_3e6764" xml:space="preserve"><value>An item with this name already exists.</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>
   <data name="another_file_is_in_its_place_now_9145f4" xml:space="preserve"><value>Another file is in its place now.</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>
   <data name="another_operation_is_running_download_enrolment_26fddd" xml:space="preserve"><value>Another operation is running (download, enrolment or sync). Try again when it has finished.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
@@ -520,6 +531,7 @@
   <data name="download_failed_0ff079" xml:space="preserve"><value>Download failed.</value><comment>Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="downloading_of_1aeb67" xml:space="preserve"><value>{0} · downloading {1} of {2}</value><comment>{0=files; 1=received; 2=total} Mac: Sources/BeepbarApp/App/WeBeepAuthenticationController.swift</comment></data>
   <data name="drag_into_a_folder_56ee40" xml:space="preserve"><value>Drag into a folder</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
+  <data name="duplicate_option_ff63ca" xml:space="preserve"><value>Duplicate option{0}.</value><comment>{0=token} Mac: Sources/BeepbarEngine/CLI/CLIArgumentError.swift</comment></data>
   <data name="duplicate_remote_identifier_93a0bc" xml:space="preserve"><value>duplicate remote identifier</value><comment>Mac: Sources/BeepbarCore/Network/WeBeepAPIClient.swift</comment></data>
   <data name="duration_b2919a" xml:space="preserve"><value>duration {0}</value><comment>{0=total} Mac: Sources/BeepbarApp/Player/LectureModel.swift</comment></data>
   <data name="edit_247dba" xml:space="preserve"><value>Edit</value><comment>Mac: Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift, Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
@@ -649,6 +661,7 @@
   <data name="invalid_download_response_f52cb3" xml:space="preserve"><value>Invalid download response.</value><comment>Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="invalid_file_metadata_03bda8" xml:space="preserve"><value>Invalid file metadata.</value><comment>Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="invalid_folder_name_30a4c5" xml:space="preserve"><value>Invalid folder name.</value><comment>Mac: Sources/BeepbarApp/App/WeBeepAuthenticationController.swift, Sources/BeepbarEngine/Courses/CourseList.swift</comment></data>
+  <data name="invalid_value_db6307" xml:space="preserve"><value>Invalid value{0}.</value><comment>{0=token} Mac: Sources/BeepbarEngine/CLI/CLIArgumentError.swift</comment></data>
   <data name="is_too_close_to_the_blue_of_new_a239e0" xml:space="preserve"><value>is too close to the blue of “New”</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
   <data name="isn_t_answering_for_322a72" xml:space="preserve"><value>{0} isn't answering for {1}</value><comment>{0=details.platform; 1=course} Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="isn_t_responding_try_again_5e5d39" xml:space="preserve"><value>{0} isn't responding. Try again.</value><comment>{0=platform} Mac: Sources/BeepbarEngine/Courses/CourseList.swift</comment></data>
@@ -780,6 +793,7 @@
   <data name="materials_view_5650e9" xml:space="preserve"><value>Materials view</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsViews.swift</comment></data>
   <data name="menu_bar_panel_91bd54" xml:space="preserve"><value>Menu bar panel</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="min_b05282" xml:space="preserve"><value>{0} min</value><comment>{0=minutes} Mac: Sources/BeepbarApp/Watchlist/WatchlistModel.swift</comment></data>
+  <data name="missing_value_712ab7" xml:space="preserve"><value>Missing value{0}.</value><comment>{0=token} Mac: Sources/BeepbarEngine/CLI/CLIArgumentError.swift</comment></data>
   <data name="modified_e62fac" xml:space="preserve"><value>Modified</value><comment>Mac: Sources/BeepbarApp/Components/ComponentMaterials.swift, Sources/BeepbarApp/Components/ComponentSurfaces.swift, Sources/BeepbarApp/Materials/CourseMaterialsModel.swift +1</comment></data>
   <data name="module_folders_c81e73" xml:space="preserve"><value>Module Folders…</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="module_no_longer_available_id_64e295" xml:space="preserve"><value>Module no longer available · ID {0}</value><comment>{0=rule.moduleID} Mac: Sources/BeepbarCore/Sync/ModulePathMigrator.swift</comment></data>
@@ -845,8 +859,8 @@
   <data name="new_files_4344f0" xml:space="preserve"><value>{0} new files</value><comment>{0=newFiles} Mac: Sources/BeepbarApp/Home/HomeModel.swift</comment></data>
   <data name="new_files_d139f0" xml:space="preserve"><value>{0} new files</value><comment>{0=added} Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>
   <data name="new_files_d88e1e" xml:space="preserve"><value>new files</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayoutViews.swift, Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
-  <data name="new_files_from_land_in_the_right_folder_on_their_dd3e5b" xml:space="preserve"><value>New files from {0} land in the right folder on their own. You can go back whenever you like from “…” › Restore {0} Layout.</value><comment>{0=platform} Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
-  <data name="new_files_from_webeep_land_in_the_right_folder_o_3a9393" xml:space="preserve"><value>New files from WeBeep land in the right folder on their own. You can go back whenever you like from “…” › Restore WeBeep Layout.</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
+  <data name="new_files_from_land_in_the_right_folder_on_their_e3913f" xml:space="preserve"><value>New files from {0} land in the right folder on their own. You can go back whenever you like from “Organize Folders…” › “As on {0}”.</value><comment>{0=platform} Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
+  <data name="new_files_from_webeep_land_in_the_right_folder_o_5ecf63" xml:space="preserve"><value>New files from WeBeep land in the right folder on their own. You can go back whenever you like from “Organize Folders…” › “As on WeBeep”.</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="new_files_to_open_8f0b2c" xml:space="preserve"><value>{0} new files to open</value><comment>{0=count} Mac: Sources/BeepbarApp/Home/HomeLayoutViews.swift</comment></data>
   <data name="new_lesson_6fb37f" xml:space="preserve"><value>New lesson</value><comment>Mac: Sources/BeepbarApp/Components/NewsComponents.swift</comment></data>
   <data name="new_lessons_cbf225" xml:space="preserve"><value>{0} new lessons</value><comment>{0=fresh} Mac: Sources/BeepbarApp/MenuBar/MenuPanelModel.swift</comment></data>
@@ -951,6 +965,7 @@
   <data name="one_folder_per_module_as_in_the_course_programme_2a4228" xml:space="preserve"><value>One folder per module, as in the course programme</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="one_folder_per_week_of_lessons_handy_for_reviewi_6e1a7b" xml:space="preserve"><value>One folder per week of lessons: handy for reviewing in order</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="one_subfolder_per_course_to_move_it_use_change_m_239087" xml:space="preserve"><value>One subfolder per course. To move it use “Change…”: moving it in the Finder stops syncing.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
+  <data name="only_one_of_course_and_all_enrolled_dd56d3" xml:space="preserve"><value>only one of --course and --all-enrolled</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLICommand.swift</comment></data>
   <data name="open_50fe3c" xml:space="preserve"><value>Open</value><comment>Mac: Sources/BeepbarApp/Components/ComponentFrames.swift, Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Materials/CourseMaterialsModel.swift +4</comment></data>
   <data name="open_appearance_73d18b" xml:space="preserve"><value>Open Appearance</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="open_bd45cd" xml:space="preserve"><value>Open “{0}”</value><comment>{0=name} Mac: Sources/BeepbarApp/News/NewsFileActions.swift</comment></data>
@@ -1295,6 +1310,7 @@
   <data name="tap_a_palette_the_app_changes_at_once_theme_crea_fa0e71" xml:space="preserve"><value>Tap a palette: the app changes at once. Theme, «Create your own» and course colours are here too.</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="terminal_0403d3" xml:space="preserve"><value>Terminal</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift, Sources/BeepbarApp/Shell/ShellNavigation.swift</comment></data>
   <data name="text_612916" xml:space="preserve"><value> · </value><comment>Mac: Sources/BeepbarApp/Components/ComponentFrames.swift</comment></data>
+  <data name="text_of_1_to_256_utf_8_bytes_bb40ab" xml:space="preserve"><value>text of 1 to 256 UTF-8 bytes</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLICommand.swift</comment></data>
   <data name="the_account_changed_while_the_command_ran_82c7e0" xml:space="preserve"><value>The account changed while the command ran.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="the_account_or_materials_folder_changed_retry_th_837a1e" xml:space="preserve"><value>The account or materials folder changed. Retry the query.</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalService.swift</comment></data>
   <data name="the_archive_doesn_t_have_this_academic_year_s_re_b5b697" xml:space="preserve"><value>The archive doesn't have this academic year's recordings yet.</value><comment>Mac: Sources/BeepbarCore/Recordings/RecordingsProblem.swift</comment></data>
@@ -1435,12 +1451,15 @@
   <data name="undo_banners_f01ed7" xml:space="preserve"><value>Undo banners</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
   <data name="undo_the_last_lesson_marked_as_done_985595" xml:space="preserve"><value>Undo the last lesson marked as done</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuPanelModel.swift</comment></data>
   <data name="undo_z_7a300f" xml:space="preserve"><value>Undo (⌘Z)</value><comment>Mac: Sources/BeepbarApp/Components/StyleComponents.swift</comment></data>
+  <data name="unexpected_argument_3573f6" xml:space="preserve"><value>Unexpected argument{0}.</value><comment>{0=token} Mac: Sources/BeepbarEngine/CLI/CLIArgumentError.swift</comment></data>
   <data name="unexpected_response_try_again_later_9e268d" xml:space="preserve"><value>Unexpected response, try again later</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
   <data name="universita_di_padova_choose_your_moodle_area_433bdd" xml:space="preserve"><value>Università di Padova · choose your Moodle area</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="university_733946" xml:space="preserve"><value>University</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift, Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="university_blue_lombard_sky_d298d9" xml:space="preserve"><value>University blue, Lombard sky</value><comment>Mac: Sources/BeepbarApp/Design/AppPalette.swift</comment></data>
   <data name="unknown_catalog_command_c21269" xml:space="preserve"><value>Unknown catalog command.</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalCatalog.swift</comment></data>
+  <data name="unknown_command_3dbbd8" xml:space="preserve"><value>Unknown command{0}.</value><comment>{0=token} Mac: Sources/BeepbarEngine/CLI/CLIArgumentError.swift</comment></data>
   <data name="unknown_error_b9450a" xml:space="preserve"><value>Unknown error.</value><comment>Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
+  <data name="unknown_option_912c17" xml:space="preserve"><value>Unknown option{0}.</value><comment>{0=token} Mac: Sources/BeepbarEngine/CLI/CLIArgumentError.swift</comment></data>
   <data name="unmute_m_399cf5" xml:space="preserve"><value>Unmute (M)</value><comment>Mac: Sources/BeepbarApp/Player/LectureScreen.swift</comment></data>
   <data name="unrecognised_answer_from_the_site_684321" xml:space="preserve"><value>Unrecognised answer from the site.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="unsafe_download_address_64a91f" xml:space="preserve"><value>Unsafe download address.</value><comment>Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
@@ -1466,7 +1485,6 @@
   <data name="updates_will_arrive_here_1a6f1c" xml:space="preserve"><value>Updates will arrive here</value><comment>Mac: Sources/BeepbarApp/News/NewsModel.swift</comment></data>
   <data name="updating_login_startup_d4de62" xml:space="preserve"><value>Updating login startup…</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="url_with_credential_66177b" xml:space="preserve"><value>URL with credential</value><comment>Mac: Sources/BeepbarCore/Network/WeBeepAPIClient.swift</comment></data>
-  <data name="use_one_of_the_documented_commands_616108" xml:space="preserve"><value>Use one of the documented commands.</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalService.swift</comment></data>
   <data name="use_remote_fe666c" xml:space="preserve"><value>Use Remote</value><comment>Mac: Sources/BeepbarApp/Debug/NewsSample.swift, Sources/BeepbarApp/News/NewsModel.swift</comment></data>
   <data name="use_remote_version_8b4665" xml:space="preserve"><value>Use remote version</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
   <data name="use_this_folder_f54ed3" xml:space="preserve"><value>Use this folder</value><comment>Mac: Sources/BeepbarEngine/Presentation/RootPrompt.swift</comment></data>

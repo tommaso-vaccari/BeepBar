@@ -112,7 +112,8 @@ internal sealed partial class AppHost
         string preferences = Path.Combine(DataDirectory, "panel.json");
         _panel = new PanelSession(() => LiveEngine, new PanelModelBuilder(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System),
             () => PanelPreferences.Load(preferences), look => look.Save(preferences), Perform, _tray.Hide, () => _folder.Notice);
-        _courseList = new CourseListVisibility(() => LiveEngine);
+        CourseArtwork.Photos = new(() => LiveEngine, CourseArtwork.DecodeAsync, CourseArtwork.Clear);
+        _courseList = new CourseListVisibility(() => LiveEngine, CourseArtwork.Photos.Show);
         _tray.PanelShown += shown => _courseList.Show(CourseSurface.TrayPanel, shown);
         _tray.PanelOpening += _panel.Open;
         _tray.PanelClosed += _panel.Close;
@@ -554,7 +555,7 @@ internal sealed partial class AppHost
         _settings?.Refresh(); // the View menu changes it too
     }
 
-    /// <summary>The language is the engine's setting: chosen here, or already in its data when the app starts.</summary>
+    /// <summary>The language is the engine's setting: chosen here, or already in its data when the app starts. So is the university, whose platform the texts name.</summary>
     private void FollowLanguage(EngineHost host)
     {
         SettingsModel? settings = null;
@@ -562,8 +563,15 @@ internal sealed partial class AppHost
         catch (JsonException error) { Debug.WriteLine(error); }
         if (settings is null || _quitting) return;
         string language = settings.Language == SettingsLanguage.It ? "it" : "en";
-        if (language == _strings.Language) return;
-        _strings.Use(language);
+        string platform = EngineText.Platform(settings.MoodleSite);
+        bool isSame = language == _strings.Language;
+        if (isSame && platform == _strings.Platform) return;
+        _strings.Use(language, platform);
+        if (isSame)
+        {
+            host.ReadTray();
+            return; // the pages ask for their texts again with the event of the university
+        }
         _look = _look with { Language = language };
         _look.Save(LookFile);
         host.ReadTray();
@@ -714,7 +722,9 @@ internal sealed partial class AppHost
             if (_cli is not null) await _cli.DisposeAsync();
         }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
-        finally { _queue.TryEnqueue(() => Finish(hadWindow)); } // never inside the click or the window event that asked to quit
+        // Never inside the click or the window event that asked to quit, and only once WinUI has nothing left to do about the
+        // panel just hidden: Exit ran what it still had in the queue, and that ended the process with 0xC000027B.
+        finally { _queue.TryEnqueue(DispatcherQueuePriority.Low, () => Finish(hadWindow)); }
     }
 
     private void EndSession()
@@ -726,7 +736,7 @@ internal sealed partial class AppHost
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
         _cli?.DisposeAsync().AsTask().Wait(CliServer.DrainLimit); // nothing in it needs this thread
         _installer = null; // the session ends: nothing is installed or started
-        _queue.TryEnqueue(() => Finish(false)); // the Restart Manager (an update) waits for the process to go
+        _queue.TryEnqueue(DispatcherQueuePriority.Low, () => Finish(false)); // the Restart Manager (an update) waits for the process to go; Low as in Quit, which may have just hidden the panel
     }
 
     private void Finish(bool hadWindow)
@@ -788,6 +798,7 @@ internal sealed partial class AppHost
         host.TrayChanged += _tray.Update;
         FollowLanguage(host);
         host.Published += kind => { if (kind == EngineEventKind.Settings) FollowLanguage(host); }; // before who shows a text
+        host.Published += kind => CourseArtwork.Photos?.Published(kind);
         host.Published += _folder.Published; // before the panel, which shows its notice
         host.Published += _panel.Published;
         host.Published += kind => _shell?.Published(kind);

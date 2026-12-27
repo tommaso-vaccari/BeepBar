@@ -8,7 +8,7 @@ namespace BeepBar.App;
 internal sealed class AppText
 {
     /// <summary>One language: its context never changes, and a text is looked up once.</summary>
-    private sealed record Spoken(string Language, ResourceContext Context)
+    private sealed record Spoken(string Language, string Platform, ResourceContext Context)
     {
         public ConcurrentDictionary<string, string> Texts { get; } = [];
     }
@@ -20,7 +20,7 @@ internal sealed class AppText
     public AppText(string language)
     {
         _texts = _manager.MainResourceMap.GetSubtree("Resources");
-        _now = Speak(language);
+        _now = Speak(language, EngineText.WeBeep);
         // The words inside the controls of Windows («Back», «Copy»). They are read once: another language comes with the next start.
         if (language != OfWindows) Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = _now.Context.QualifierValues["Language"];
     }
@@ -31,18 +31,21 @@ internal sealed class AppText
     /// <summary>«it» or «en», as in the engine.</summary>
     public string Language => _now.Language;
 
-    public void Use(string language) => _now = Speak(language);
+    /// <summary>What the student's Moodle is called in the texts.</summary>
+    public string Platform => _now.Platform;
 
-    private Spoken Speak(string language)
+    public void Use(string language, string platform = EngineText.WeBeep) => _now = Speak(language, platform);
+
+    private Spoken Speak(string language, string platform)
     {
         var context = _manager.CreateResourceContext();
         context.QualifierValues["Language"] = language == "it" ? "it-IT" : "en-US";
-        return new(language, context);
+        return new(language, platform, context);
     }
 
     public string GetString(string key)
     {
         var now = _now;
-        return now.Texts.GetOrAdd(key, static (key, from) => from._texts.TryGetValue(key, from.Context)?.ValueAsString ?? "", (_texts, now.Context));
+        return now.Texts.GetOrAdd(key, static (key, from) => EngineText.Named(key, from._texts.TryGetValue(key, from.now.Context)?.ValueAsString ?? "", from.now.Platform), (_texts, now));
     }
 }

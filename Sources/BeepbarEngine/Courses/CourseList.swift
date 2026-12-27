@@ -479,6 +479,7 @@ extension BeepbarEngine {
         listVisibility.replacementDue = false
         listVisibility.askedByHost = false
         listVisibility.confirmation = nil
+        forgetCourseImages()
         courseRuntime.refreshSerial += 1
         courseRuntime.list = []
         courseRuntime.folders = [:]

@@ -63,7 +63,7 @@ internal sealed partial class CourseView
     internal void Preview(CourseFileRow file)
     {
         if (_preview is not null || file.IsAway || _shown is not { } page) return;
-        _preview = new QuickLook(this, _session, file, page.Cover.ShortName, _scale, _text);
+        _preview = new QuickLook(this, _session, file, page.Cover.ShortName, page.Cover.Hue, _scale, _text);
         _preview.Closed += last =>
         {
             _preview = null;
@@ -146,7 +146,7 @@ internal sealed partial class CourseView
         field.KeyDown += (_, e) =>
         {
             // The list would move to another row and take the keyboard from the field.
-            e.Handled = e.Key is VirtualKey.Enter or VirtualKey.Escape or VirtualKey.Up or VirtualKey.Down or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Home or VirtualKey.End or VirtualKey.Space;
+            e.Handled = e.Key is VirtualKey.Enter or VirtualKey.Escape or VirtualKey.Up or VirtualKey.Down or VirtualKey.Left or VirtualKey.Right or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Home or VirtualKey.End or VirtualKey.Space;
             if (e.KeyStatus.WasKeyDown) return;
             if (e.Key == VirtualKey.Enter)
             {

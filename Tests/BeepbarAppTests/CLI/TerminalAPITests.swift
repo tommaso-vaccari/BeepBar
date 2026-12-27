@@ -137,6 +137,98 @@ struct TerminalAPITests {
         #expect((json["counts"] as? [String: Int])?["added"] == 2)
     }
 
+    /// #855. A folder chosen before any account was confirmed has no ID until a run checks it. When
+    /// that run refuses or cannot reach the folder, the waiting command says so, and the run stays
+    /// out of a history that belongs to a folder. An account that goes away still supersedes it.
+    @Test(arguments: UnverifiedFolderEnd.allCases) @MainActor
+    func waitingRunReportsWhyAFolderWithoutAnIDWasNotUsed(_ end: UnverifiedFolderEnd) async throws {
+        let fixture = try await Fixture(setCurrentCourses: false, folderHasID: false)
+        defer { fixture.remove() }
+        let controller = fixture.controller
+        #expect(controller.rootID == nil)
+        MoodleRecordingProtocol.holdCourseLists(token: fixture.token)
+        let waiter = Task { await controller.terminalResponse(["sync", "--wait"]) }
+        await MoodleRecordingProtocol.waitUntilCourseListHeld(token: fixture.token)
+        await controller.settleEngineForTesting()
+        let status = try await payload(controller.terminalResponse(["status"]))
+        let id = try #require(status["activeRunId"] as? String)
+        #expect(status["folderState"] as? String == "unverified")
+        switch end {
+        case .refused: break  // The folder's records have no owner: the run asks for a confirmation.
+        case .unreachable: try FileManager.default.removeItem(at: fixture.root)
+        case .cancelled:
+            controller.cancelSynchronization()
+            await controller.settleEngineForTesting()
+        case .accountGone: await controller.handleCredentialStorageErrorForTesting(.corrupt)
+        }
+        MoodleRecordingProtocol.releaseCourseLists(token: fixture.token)
+        let result = await waiter.value
+        let json = try payload(result)
+        #expect(json["runId"] as? String == id)
+        #expect(controller.rootID == nil)
+        switch end {
+        case .refused:
+            let doctor = try await payload(controller.terminalResponse(["doctor"]))
+            let error = try #require(json["error"] as? [String: String])
+            #expect(result.exitCode == 1)
+            #expect(json["outcome"] == nil)
+            #expect(error["code"] == "folder_not_authorized")
+            #expect(error["code"] == doctor["blocker"] as? String)
+            #expect(error["message"] == doctor["nextAction"] as? String)
+        case .unreachable:
+            #expect(result.exitCode == 1)
+            #expect(json["outcome"] as? String == "failed")
+            #expect(json["reason"] as? String == "local_failure")
+        case .cancelled:
+            #expect(result.exitCode == 4)
+            #expect(json["outcome"] as? String == "cancelled")
+        case .accountGone:
+            #expect(result.exitCode == 4)
+            #expect(json["outcome"] as? String == "superseded")
+            return
+        }
+        let runs = try await payload(controller.terminalResponse(["runs"]))
+        #expect(runs["total"] as? Int == 0)
+        #expect(try await payload(controller.terminalResponse(["status"]))["lastRun"] == nil)
+    }
+
+    enum UnverifiedFolderEnd: CaseIterable { case refused, unreachable, cancelled, accountGone }
+
+    /// #855. The same refusal for a folder that has an ID, whose history keeps the run.
+    @Test @MainActor func waitingRunReportsAFolderThatBelongsToAnotherAccount() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let controller = fixture.controller
+        let other = try #require(SyncRootOwner(siteID: controller.selectedSite.id, userID: 8))
+        _ = try await #require(controller.database).bindRoot(id: fixture.rootID, owner: other)
+        let result = await controller.terminalResponse(["sync", "--wait"])
+        let json = try payload(result)
+        #expect(result.exitCode == 1)
+        #expect((json["error"] as? [String: String])?["code"] == "folder_not_authorized")
+        let id = try #require(json["runId"] as? String)
+        let runs = try await payload(controller.terminalResponse(["runs", id]))
+        #expect((runs["items"] as? [[String: Any]])?.first?["outcome"] as? String == "blocked")
+    }
+
+    /// #855. A run that ended is not answered once another folder or account is there: it is superseded.
+    @Test @MainActor func aRunOfAnotherFolderOrAccountHasNoEnd() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let started = fixture.controller.engineHostForTesting.engine.snapshot()
+        let id = UUID()
+        var ended = started
+        ended.sync.recentRuns = [RunEnd(operationID: id, trigger: .manual, outcome: .unconfigured, generation: 1,
+                                        summary: nil, pendingChoiceCount: nil)]
+        #expect(TerminalService.runEnd(id, in: ended, startedIn: started)?.outcome == .unconfigured)
+        #expect(TerminalService.runEnd(UUID(), in: ended, startedIn: started) == nil)
+        var otherFolder = ended
+        otherFolder.settings.apply(.rootPath("/another/folder"))
+        #expect(TerminalService.runEnd(id, in: otherFolder, startedIn: started) == nil)
+        var otherAccount = ended
+        otherAccount.account.accountEpoch += 1
+        #expect(TerminalService.runEnd(id, in: otherAccount, startedIn: started) == nil)
+    }
+
     /// A cold catalog query may use matching saved courses and folder names. A cache belonging
     /// to another credential is rejected and preserved on disk.
     @Test @MainActor func savedCatalogChecksCredentialsAndDoesNotWrite() async throws {
@@ -437,7 +529,8 @@ struct TerminalAPITests {
         let courses: CourseListSnapshotStore
         let controller: WeBeepAuthenticationController
 
-        @MainActor init(setCurrentCourses: Bool = true,
+        /// `folderHasID: false`: the folder is configured, and no account has been checked against it yet.
+        @MainActor init(setCurrentCourses: Bool = true, folderHasID: Bool = true,
                         enrollments: [(Int64, String)] = [(1, "CLI Course")],
                         defaults: UserDefaults? = nil,
                         recordingsBrowser: (@MainActor () -> RecordingsBrowser)? = nil,
@@ -445,6 +538,8 @@ struct TerminalAPITests {
             let root = FileManager.default.temporaryDirectory.appending(path: "BeepbarCLITest-" + UUID().uuidString)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let rootID = UUID()
+            let defaults = defaults ?? MemoryCountingDefaults.isolated()
+            if !folderHasID { defaults.set(root.path, forKey: EngineSettings.Key.rootPath) }
             let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
             try await database.registerRoot(id: rootID, canonicalPath: root.path)
             let token = MoodleRecordingProtocol.register(courses: enrollments, files: [1: ["first.pdf", "second.pdf"]])
@@ -458,9 +553,9 @@ struct TerminalAPITests {
                 HeldRunner(real: EngineRootServices(database: database).runner(apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader()),
                            finished: finished, release: release)
             }
-            self.controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID,
+            self.controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: folderHasID ? rootID : nil,
                 apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(), credentialVault: vault,
-                defaults: defaults ?? MemoryCountingDefaults.isolated(),
+                defaults: defaults,
                 recordingsStore: RecordingsSessionStore { root.appending(path: "recordings") },
                 recordingsBrowser: recordingsBrowser, courseListStore: courses, syncRunner: runner)
             if setCurrentCourses {

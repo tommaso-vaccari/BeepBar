@@ -343,13 +343,17 @@ struct EngineCoursesTests {
         func course(_ id: Int64, startedDaysAgo days: Double) -> RemoteCourseSummary {
             RemoteCourseSummary(id: id, shortName: String(id), displayName: "Course \(id)", isVisible: true, startDate: now - days * 86_400, endDate: nil)
         }
-        install.api.answer("A", .success([course(1, startedDaysAgo: 100), course(2, startedDaysAgo: 900)]))
+        install.api.answer("A", .success([]))
         var platform = install.platform()
         platform.selectsCurrentCoursesAtFirst = isWindows
         let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
         let recorder = EventRecorder()
         engine.setObserver { recorder.record($0, $1) }
+        // Not in any course yet: the empty list does not use up the first selection.
         await refreshed(engine, recorder)
+        #expect((install.fakes.settings.value(EngineSettings.Key.enabledCourses) == nil) == isWindows)
+        install.api.answer("A", .success([course(1, startedDaysAgo: 100), course(2, startedDaysAgo: 900)]))
+        await refreshAgain(engine, recorder)
         let first: Set<Int64> = isWindows ? [1] : []
         #expect(engine.snapshot().settings.enabledCourses == first)
         #expect(Set(engine.snapshot().courses.courses.filter(\.isEnabled).map(\.id)) == first)

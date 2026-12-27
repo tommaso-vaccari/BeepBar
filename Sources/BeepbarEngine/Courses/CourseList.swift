@@ -424,6 +424,8 @@ extension BeepbarEngine {
         courseRuntime.folders.merge(folders) { _, new in new }
         // The persisted list is repaired even when the in-memory set is unchanged (a missing or
         // noncanonical value), once: the write below is skipped when `updateSettings` just wrote it.
+        // Not over the empty list of someone who has yet to join a course: their first selection is still to come.
+        if isFirst, courses.isEmpty { return false }
         let changed = updateSettings([.enabledCourses(selection)])
         let canonical = SettingValue.strings(selection.map(String.init).sorted())
         if platform.settings.value(EngineSettings.Key.enabledCourses) != canonical {

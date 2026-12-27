@@ -96,10 +96,7 @@ Both apps update themselves from GitHub Releases: Sparkle on the Mac, WinSparkle
 
 A university is missing from the list when its Moodle does not allow apps to connect (for example Bologna's Virtuale and Milan's MyAriel). **Coming soon:** lecture transcripts.
 
-The Windows app follows the Mac one, with these differences for now:
-
-- Enhanced lecture audio offers **Levelled voice** only; voice isolation is Mac only.
-- Updates are never installed without asking.
+The Windows app follows the Mac one. One difference for now: enhanced lecture audio offers **Levelled voice** only; voice isolation is Mac only.
 
 ## An update never erases your work
 

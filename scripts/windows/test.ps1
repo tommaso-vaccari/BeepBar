@@ -49,10 +49,12 @@ foreach ($target in $targets) {
     # tests the 4-core arm64 runner finished most of them at 60 s, the limit of one, and with 428 a slow x64 runner at 84 s
     # (53 s on the others). So many tests at a time, by name and not by suite: one suite of recordings tests grew past what
     # a pass can hold (278 tests with its neighbours ran past 60 s on x64, #780). 150 names stay well under the 32k
-    # characters of a Windows command line.
+    # characters of a Windows command line. The names are dealt out like cards: in a row, 150 recordings tests, which wait
+    # for the disk, made one pass of 41 to 64 s next to others of 3 s (#830).
     $tests = @($names | Where-Object { $_.StartsWith("$target.") -and $_ -notmatch $serial })
-    for ($start = 0; $start -lt $tests.Count; $start += 150) {
-        $group = @($tests[$start..([Math]::Min($start + 150, $tests.Count) - 1)])
+    $passes = [Math]::Ceiling($tests.Count / 150)
+    for ($pass = 0; $pass -lt $passes; $pass++) {
+        $group = @(for ($i = $pass; $i -lt $tests.Count; $i += $passes) { $tests[$i] })
         $filter = ($group | ForEach-Object { [regex]::Escape($_.Substring($target.Length + 1)) }) -join '|'
         $parallel += Invoke-Pass "parallel $target ($($group.Count))" @('--filter', "^$target\.($filter)(/|`$)")
     }

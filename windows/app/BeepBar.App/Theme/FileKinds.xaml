@@ -9,4 +9,9 @@
   <CornerRadius x:Key="BbFileLabelRadius">2</CornerRadius>
   <CornerRadius x:Key="BbFileSheetRadius">3,7,3,3</CornerRadius>
   <CornerRadius x:Key="BbFileRecordingRadius">6</CornerRadius>
+  <CornerRadius x:Key="BbFileFolderTabRadius">2</CornerRadius>
+  <CornerRadius x:Key="BbFileFolderBodyRadius">3,3,4,4</CornerRadius>
+  <!-- Fixed endpoints for mixing the current course colour as the Mac glyphs do. -->
+  <Color x:Key="BbFileTintWhite">#FFFFFFFF</Color>
+  <Color x:Key="BbFileTintBlack">#FF000000</Color>
 </ResourceDictionary>

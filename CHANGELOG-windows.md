@@ -4,6 +4,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 ## Unreleased
 
+- Courses show their Moodle picture, in the lists, in the tray panel and at the top of the course page. A course without one keeps its colour and its cover.
 - With a university other than Politecnico, every screen says “Moodle” instead of “WeBeep”.
 - Courses now appear as soon as you open BeepBar or its tray panel, also right after the first sign-in: before, the list stayed empty until a sync or “Refresh courses”.
 - On a new installation, automatic sync is now on (every 8 hours) once the first-run setup is completed.

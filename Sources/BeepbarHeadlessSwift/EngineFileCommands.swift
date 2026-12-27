@@ -30,6 +30,28 @@ public func beepbarCourseResetColors(_ engine: UnsafeMutableRawPointer?) -> Int3
     submit(.resetCourseColors, to: engine)
 }
 
+@_cdecl("beepbar_course_load_image")
+public func beepbarCourseLoadImage(_ engine: UnsafeMutableRawPointer?, _ courseID: Int64) -> Int32 {
+    submit(.loadCourseImage(id: courseID), to: engine)
+}
+
+/// Not a command: it answers at once, from what the engine has.
+@_cdecl("beepbar_course_take_image")
+public func beepbarCourseTakeImage(
+    _ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ outBytes: UnsafeMutablePointer<UnsafeMutableRawPointer?>?, _ outCount: UnsafeMutablePointer<Int64>?
+) -> Int32 {
+    outBytes?.pointee = nil
+    outCount?.pointee = 0
+    guard let outBytes, let outCount, let handle = engineHandle(engine) else { return EngineStatus.invalidArgument.rawValue }
+    if handle.gate.isInsideCallback() { return EngineStatus.state.rawValue }
+    guard courseID > 0 else { return EngineStatus.invalidArgument.rawValue }
+    guard let image = handle.engine.takeCourseImage(courseID) else { return EngineStatus.notFound.rawValue }
+    guard let buffer = copyOutBuffer(image) else { return EngineStatus.internalError.rawValue }
+    outBytes.pointee = buffer
+    outCount.pointee = Int64(image.count)
+    return EngineStatus.ok.rawValue
+}
+
 private func change(
     _ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ fileID: UnsafePointer<CChar>?, _ change: () -> MaterialChange?
 ) -> Int32 {

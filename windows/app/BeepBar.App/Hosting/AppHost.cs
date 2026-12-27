@@ -112,7 +112,8 @@ internal sealed partial class AppHost
         string preferences = Path.Combine(DataDirectory, "panel.json");
         _panel = new PanelSession(() => LiveEngine, new PanelModelBuilder(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System),
             () => PanelPreferences.Load(preferences), look => look.Save(preferences), Perform, _tray.Hide, () => _folder.Notice);
-        _courseList = new CourseListVisibility(() => LiveEngine);
+        CourseArtwork.Photos = new(() => LiveEngine, CourseArtwork.DecodeAsync, CourseArtwork.Clear);
+        _courseList = new CourseListVisibility(() => LiveEngine, CourseArtwork.Photos.Show);
         _tray.PanelShown += shown => _courseList.Show(CourseSurface.TrayPanel, shown);
         _tray.PanelOpening += _panel.Open;
         _tray.PanelClosed += _panel.Close;
@@ -797,6 +798,7 @@ internal sealed partial class AppHost
         host.TrayChanged += _tray.Update;
         FollowLanguage(host);
         host.Published += kind => { if (kind == EngineEventKind.Settings) FollowLanguage(host); }; // before who shows a text
+        host.Published += kind => CourseArtwork.Photos?.Published(kind);
         host.Published += _folder.Published; // before the panel, which shows its notice
         host.Published += _panel.Published;
         host.Published += kind => _shell?.Published(kind);

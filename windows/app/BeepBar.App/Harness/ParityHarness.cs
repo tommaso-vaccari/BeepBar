@@ -27,6 +27,8 @@ internal sealed record ParityContext(Engine Engine, TimeProvider Time, Func<stri
     public Func<Task>? Ready { get; set; }
     /// <summary>What a page that is a whole window does with it.</summary>
     public Action<Window>? Attach { get; set; }
+    /// <summary>The Moodle pictures the engine has loaded.</summary>
+    public Dictionary<long, byte[]> Images { get; init; } = [];
 }
 
 /// <summary>
@@ -511,8 +513,11 @@ internal static partial class ParityHarness
         var documents = FixtureNative.Documents(page.State ?? board);
         var clock = new ParityClock();
         ParityContext? context = null;
-        var engine = Engine.Create(new FixtureNative(documents) { Resolve = (id, option) => context?.Resolve?.Invoke(id, option) ?? Status.Ok, Folders = (name, arguments) => context?.Folders?.Invoke(name, arguments) ?? Status.Ok, SetLanguage = language => context?.SetLanguage?.Invoke(language) ?? Status.Ok }, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
-        context = new ParityContext(engine, clock, HomePreview.ItalianTexts(), documents);
+        var images = new Dictionary<long, byte[]>();
+        var engine = Engine.Create(new FixtureNative(documents) { Images = images, Resolve = (id, option) => context?.Resolve?.Invoke(id, option) ?? Status.Ok, Folders = (name, arguments) => context?.Folders?.Invoke(name, arguments) ?? Status.Ok, SetLanguage = language => context?.SetLanguage?.Invoke(language) ?? Status.Ok }, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
+        context = new ParityContext(engine, clock, HomePreview.ItalianTexts(), documents) { Images = images };
+        CourseArtwork.Photos = new(() => engine, CourseArtwork.DecodeAsync, CourseArtwork.Clear);
+        CourseArtwork.Photos.Show(true);
         var content = page.Build(context);
         content.RequestedTheme = page.Dark ? ElementTheme.Dark : ElementTheme.Light;
         content.Width = page.Width;
@@ -524,6 +529,7 @@ internal static partial class ParityHarness
         context.Attach?.Invoke(window);
         double scale = GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
         window.AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(page.Width * scale), (int)Math.Ceiling(page.Height * scale)));
+        if (content is ShellView && Environment.GetCommandLineArgs().Contains("--check-preview")) CheckClosed(window, CourseArtwork.Photos);
         HomePreview.CaptureOnLoad(window, content, snapshot, includeBounds: true, async () =>
         {
             if (Environment.GetCommandLineArgs().Contains("--check-preview"))
@@ -538,6 +544,33 @@ internal static partial class ParityHarness
         });
         window.Activate();
         return window;
+    }
+
+    /// <summary>The pictures outlive the window, as in the app: once it is closed nothing of it may still hear them.</summary>
+    private static void CheckClosed(Window window, CoursePictures<CoursePicture> photos)
+    {
+        Application.Current.DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown; // as the app: closing the window is not quitting
+        string[] listened = [];
+        window.AppWindow.Changed += (_, e) => { if (e.DidVisibilityChange && !window.AppWindow.IsVisible) listened = photos.Listeners; }; // hidden just before it closes
+        window.Closed += async (_, _) =>
+        {
+            try
+            {
+                var queue = DispatcherQueue.GetForCurrentThread();
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                do
+                {
+                    var turn = new TaskCompletionSource();
+                    queue.TryEnqueue(DispatcherQueuePriority.Low, turn.SetResult);
+                    await turn.Task;
+                }
+                while (photos.Listeners.Length > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds < 5);
+                if (listened.Length == 0) throw new InvalidOperationException("Closed window: no tile heard the pictures before, so this checks nothing.");
+                if (photos.Listeners is { Length: > 0 } left) throw new InvalidOperationException($"Closed window: {left.Length} still hear the pictures: {string.Join(", ", left.Distinct())}");
+            }
+            catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
+            finally { Application.Current.Exit(); }
+        };
     }
 
     private static async Task CheckCaptionAsync(Window window, ShellView view, bool dark)

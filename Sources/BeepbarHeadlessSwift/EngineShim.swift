@@ -110,6 +110,13 @@ func copyOutBuffer(_ text: String) -> UnsafeMutablePointer<CChar>? {
     }
 }
 
+/// The same for bytes, which can hold a NUL. At least one byte long, so that an empty one is not NULL.
+func copyOutBuffer(_ data: Data) -> UnsafeMutableRawPointer? {
+    guard let raw = malloc(max(data.count, 1)) else { return nil }
+    data.copyBytes(to: UnsafeMutableRawBufferPointer(start: raw, count: data.count))
+    return raw
+}
+
 /// Documents are capped at 8 MiB (contract, Memory). Larger output is E_INTERNAL. A file of COURSE takes about 255 bytes.
 let engineDocumentCap = 8 << 20
 

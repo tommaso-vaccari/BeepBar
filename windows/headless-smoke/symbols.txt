@@ -3,6 +3,7 @@ beepbar_account_complete_login
 beepbar_account_sign_out
 beepbar_choice_resolve
 beepbar_cli_execute
+beepbar_course_load_image
 beepbar_course_refresh
 beepbar_course_rename_folder
 beepbar_course_reset_colors
@@ -10,6 +11,7 @@ beepbar_course_set_color
 beepbar_course_set_enabled
 beepbar_course_set_list_visible
 beepbar_course_show_files
+beepbar_course_take_image
 beepbar_engine_create
 beepbar_engine_destroy
 beepbar_engine_notifications_ack

@@ -61,6 +61,8 @@ internal sealed partial class HomeView : UserControl
     private readonly ScrollViewer _scroll;
     private readonly Toast _toast;
     private readonly Action<HomeLayout> _choose;
+    private readonly Func<bool> _canAdd;
+    private readonly Action _add;
     private HomeLayoutSwitch? _layouts;
     private Look _look;
     /// <summary>The user's text size, 1 to 2.25: what has a height of its own grows with it.</summary>
@@ -68,9 +70,11 @@ internal sealed partial class HomeView : UserControl
     private HomePage? _shown;
 
     /// <param name="choose">The user chose another layout, which comes back with <see cref="SetLayout"/>.</param>
-    public HomeView(HomeSession session, Func<string, string> text, HomeLayout layout, Action<HomeLayout> choose)
+    /// <param name="canAdd">Whether a lesson can be added now with a Webex link, which is what <paramref name="add"/> asks for.</param>
+    public HomeView(HomeSession session, Func<string, string> text, HomeLayout layout, Action<HomeLayout> choose, Func<bool> canAdd, Action add)
     {
-        (_session, _text, _look, _choose) = (session, text, Look.Of(this), choose);
+        (_session, _text, _look, _choose, _canAdd, _add) = (session, text, Look.Of(this), choose, canAdd, add);
+        _lessons.Trailing.Margin = new Thickness(0, 0, -4, 0);
         session.Layout = layout;
         _courses.Trailing.Margin = new Thickness(0, 0, -6, 0);
         foreach (var pane in new[] { _courses, _lessons, _files }) _panes.Children.Add(pane.Root);
@@ -157,6 +161,8 @@ internal sealed partial class HomeView : UserControl
             foreach (var pane in new[] { _courses, _lessons, _files }) pane.Color(_look);
             _courses.Trailing.Content = _layouts = new HomeLayoutSwitch(_text, _choose); // WinUI reads the brushes of a button once
         }
+        if (redraw) _lessons.Trailing.Content = null;
+        if (_lessons.Trailing.Content is null && _canAdd()) _lessons.Trailing.Content = AddButton();
         if (redraw || !before!.Notices.Equals(page.Notices)) DrawNotices(page);
         if (redraw || !before!.HasCoursesOf(page)) DrawCourses(page);
         if (redraw || before!.Layout != page.Layout) _layouts!.Show(_look, page.Layout);
@@ -224,6 +230,15 @@ internal sealed partial class HomeView : UserControl
         }
         else _lessons.Bottom.Child = null;
         _lessons.Scroll.Content = rows;
+    }
+
+    private Button AddButton()
+    {
+        var words = Look.Line(6, Look.Icon("\uE710", 12, _look.Brush("Label")), _look.Text(_text("from_webex_link_2c8b48"), "Body"));
+        var button = _look.Raised(words, _text("add_a_lesson_with_a_webex_link_6b215e"), "home.toWatch.add", _add);
+        (button.MinHeight, button.Padding) = (32, new Thickness(12, 0, 12, 0));
+        ToolTipService.SetToolTip(button, $"{_text("add_a_lesson_with_a_webex_link_6b215e")} (Ctrl+N)");
+        return button;
     }
 
     private Grid Lesson(HomeLessonRow lesson, int index)

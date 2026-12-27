@@ -47,7 +47,7 @@ internal sealed partial class WindowBackdrop : Grid
             var color = look.Brush(tint).Color;
             ((Border)Children[i]).Background = new RadialGradientBrush
             {
-                Center = centre, RadiusX = wide, RadiusY = high,
+                Center = centre, GradientOrigin = centre, RadiusX = wide, RadiusY = high,
                 GradientStops =
                 {
                     new GradientStop { Offset = 0, Color = Color.FromArgb((byte)Math.Round(255 * strength), color.R, color.G, color.B) },

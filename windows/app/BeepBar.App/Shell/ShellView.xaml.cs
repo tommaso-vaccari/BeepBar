@@ -434,7 +434,7 @@ internal sealed partial class ShellView : UserControl
         }
     }
 
-    private static NavigationViewItem Item(ShellPage page, IconElement icon, string text)
+    private NavigationViewItem Item(ShellPage page, IconElement icon, string text)
     {
         var item = new NavigationViewItem { Tag = page, Icon = icon, Content = text };
         AutomationProperties.SetName(item, text);
@@ -453,11 +453,11 @@ internal sealed partial class ShellView : UserControl
     }
 
     /// <summary>The page on screen has strong words and an icon in the accent (.it.on in win.css).</summary>
-    private static void Mark(NavigationViewItem item)
+    private void Mark(NavigationViewItem item)
     {
         item.FontWeight = item.IsSelected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         if (item.Icon is not PathIcon icon) return;
-        if (item.IsSelected) icon.Foreground = Look.Of(item).Brush("Accent");
+        if (item.IsSelected) icon.Foreground = Look.Of(this).Brush("Accent");
         else icon.ClearValue(IconElement.ForegroundProperty);
     }
 
@@ -520,7 +520,7 @@ internal sealed partial class ShellView : UserControl
     /// <summary>The pages are their own issues (#481 to #486); each replaces its line here.</summary>
     private FrameworkElement Page(ShellPage page) => page.Kind switch
     {
-        ShellPageKind.Home => new HomeView(_homePage, _text, _layout, ShowLayout),
+        ShellPageKind.Home => new HomeView(_homePage, _text, _layout, ShowLayout, () => _content?.Model.HasWatchlist == true && _watched.CanAdd, AddLesson),
         ShellPageKind.Watchlist => new WatchlistView(_watched, _text, AddLesson),
         ShellPageKind.News => new NewsView(_news, _text),
         ShellPageKind.Settings => new SettingsView(_settings, _text, StartTour),

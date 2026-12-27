@@ -428,7 +428,7 @@ Known limit: a folder recorded before owners existed that a different person con
 
 ## Downloads by an agent
 
-**[#838, unreleased]** On macOS, the CLI reports a folder that is waiting for confirmation, belongs to another account, has conflicting ownership evidence, or is unusable before it attempts to start a sync. See the [terminal API](cli.md) for the diagnostic fields.
+**[#838]** On macOS, the CLI reports a folder that is waiting for confirmation, belongs to another account, has conflicting ownership evidence, or is unusable before it attempts to start a sync. See the [terminal API](cli.md) for the diagnostic fields.
 
 **[#600]** The agent command line (off unless you allow agents) can copy course files into a download folder of its own, `~/Downloads/BeepBar/<site>/<course>/<section>/` unless you choose another one in the app. These files are never tracked: sync does not record, update, move or delete them, and changing or deleting them has no effect on the synced folder or on Moodle.
 

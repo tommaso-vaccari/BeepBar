@@ -32,7 +32,7 @@ public struct RecordingsSeenStore: Sendable {
     public let databaseFileName: String
     private let removeFile: @Sendable (URL) throws -> Void
     private let probe: Probe?
-    package let durability: StoreDurability
+    private let durability: StoreDurability
     public init(directory: @escaping @Sendable () throws -> URL, namespace: UUID? = nil) {
         self.init(directory: directory, namespace: namespace, removeFile: Self.unlinkFile)
     }
@@ -376,6 +376,16 @@ public struct RecordingsSeenStore: Sendable {
         // `RecordingWatchEntry.Completion` raw values or NULL; `blocked` is 0 or 1.
         try run("CREATE TABLE IF NOT EXISTS progress(owner INTEGER, course TEXT, year INTEGER, id TEXT, furthest REAL NOT NULL, completed INTEGER, blocked INTEGER NOT NULL, PRIMARY KEY(owner,course,year,id)) WITHOUT ROWID", [], db: db)
         return try body(db)
+    }
+
+    /// What its connections actually run with, read back from SQLite for the tests.
+    func synchronousSetting() throws -> Int32 {
+        try withDatabase { db in
+            let statement = try prepare("PRAGMA synchronous", db: db)
+            defer { sqlite3_finalize(statement) }
+            guard try hasRow(statement) else { throw SyncDatabaseError.execution }
+            return sqlite3_column_int(statement, 0)
+        }
     }
 
     private func migrate(_ legacy: Legacy, owner: Int, db: OpaquePointer) throws {

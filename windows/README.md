@@ -83,7 +83,6 @@ Run `./scripts/windows/env.ps1` once per session first.
 | Full suite (arm64) | `./scripts/windows/test.ps1 -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH` |
 | Core DLL | `swift build --product BeepbarCore` |
 | C ABI smoke test | `python windows/headless-smoke/run.py` |
-| Tray lifecycle proof | `python windows/tray-spike/run.py` |
 | Toolchain check | `./scripts/windows/check.ps1` (`-Scope Core` checks only what CI checks, `-Json` for machine output) |
 | Smoke test | `./scripts/windows/check.ps1 -Smoke` |
 

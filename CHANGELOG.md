@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+### Fixed
+
 - `beepbar status` and `beepbar doctor` report the materials folder as configured also while it cannot be reached.
 - `beepbar sync --wait` says that the materials folder was refused or could not be used during the run, instead of answering `superseded`.
 

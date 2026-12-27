@@ -99,9 +99,7 @@ A university is missing from the list when its Moodle does not allow apps to con
 The Windows app follows the Mac one, with these differences for now:
 
 - Enhanced lecture audio offers **Levelled voice** only; voice isolation is Mac only.
-- Course files are shown as a list with preview; the Icons, Columns and Gallery views are Mac only.
 - Updates are never installed without asking.
-- On the command line, listing recordings and opening a lecture are Mac only.
 
 ## An update never erases your work
 

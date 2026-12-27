@@ -20,7 +20,7 @@ internal sealed partial class SettingsView : UserControl
     private readonly SettingsSession _session;
     private readonly Func<string, string> _text;
     private readonly Action _tour;
-    private readonly SelectorBar _tabs = new() { Margin = new Thickness(20, 2, 20, 4) };
+    private readonly SelectorBar _tabs = new() { Margin = new Thickness(31, 2, 20, 4) };
     private readonly StackPanel _body = new() { Spacing = Gap, Padding = new Thickness(32, 4, 32, 24) };
     private Look _look;
     private readonly Dictionary<Palette, Look.Swatches> _palettes = [];
@@ -137,7 +137,7 @@ internal sealed partial class SettingsView : UserControl
         var choose = Button(page.Folder is null ? "choose_folder_73a02e" : "change_1a6c2e", "settings.folder.choose", _session.ChooseFolder);
         AutomationProperties.SetHelpText(choose, page.FolderDetail);
         _choose = choose;
-        var folder = Card(null, page.FolderDetail, page.Folder is null ? choose : Look.Line(8, Button("show_fe2dfe", "settings.folder.show", _session.ShowFolder), choose), page.Folder ?? _text("no_folder_chosen_2e61c6"), Look.Icon("\uE8B7", 20, _look.Brush("Secondary")));
+        var folder = Card(null, page.FolderDetail, page.Folder is null ? choose : Look.Line(8, Button("show_fe2dfe", "settings.folder.show", _session.ShowFolder), choose), page.Folder ?? _text("no_folder_chosen_2e61c6"), FileIcon.PlainFolder(_look, 26));
         ToolTipService.SetToolTip(folder, page.FolderPath);
 
         Title("SettingsPanel");
@@ -464,8 +464,8 @@ internal sealed partial class SettingsView : UserControl
         detail.TextWrapping = TextWrapping.Wrap;
         var expander = new Expander
         {
-            Header = Look.Row(16, null, new StackPanel { Margin = new Thickness(0, 10, 0, 10), Children = { _look.Text(_text("course_colours_b538cd"), "Body"), detail } }, reset),
-            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, IsExpanded = _coloursOpen, Margin = new Thickness(0, 12, 0, 0),
+            Header = Look.Row(16, null, new StackPanel { Margin = new Thickness(0, 10, 0, 10), Children = { _look.Text(_text("course_colours_b538cd"), "BodyStrong"), detail } }, reset),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, IsExpanded = _coloursOpen, Margin = new Thickness(0, 16, 0, 0),
         };
         AutomationProperties.SetName(expander, _text("course_colours_b538cd"));
         AutomationProperties.SetAutomationId(expander, "settings.colours");
@@ -537,8 +537,9 @@ internal sealed partial class SettingsView : UserControl
             var label = _look.Text(name, "Body");
             label.HorizontalAlignment = HorizontalAlignment.Center;
             return (name, (FrameworkElement)new StackPanel { Width = 106, Spacing = 4, Children = { Picture(_palettes[page.Options.Palette], theme, 106, 60), label } });
-        }));
-        Card("theme_11ef4f", _text("SettingsThemeDetail"), themes);
+        }), framed: true);
+        var card = Card("theme_11ef4f", _text("SettingsThemeDetail"), themes);
+        card.Margin = new Thickness(0, -6, 0, 0);
 
         Title("palette_d22892");
         _body.Children.Add(Tiles("palette_d22892", "settings.palette", page => (int)page.Options.Palette, index => _session.SetPalette((Palette)index), _palettes.Select(entry =>
@@ -549,11 +550,10 @@ internal sealed partial class SettingsView : UserControl
             var words = new StackPanel { Spacing = 2, Margin = new Thickness(4, 6, 4, 4), Children = { title, _look.Text(detail, "Caption", "Secondary") } };
             return ($"{name}, {detail}", (FrameworkElement)new StackPanel { Width = PictureWidth, Children = { Picture(entry.Value, ShellTheme.System, PictureWidth, PictureHeight), words } });
         }), page.Options.Custom is null ? NewPalette() : null, EditOwn));
-        _body.Children.Add(new Border { Height = 12 });
-        if (page.Options.Custom is not null) Card("custom_f460a6", _text("PaletteCustomDetail"), Button("edit_3d4a15", "settings.palette.edit", EditOwn));
+        if (page.Options.Custom is not null) Card("custom_f460a6", _text("PaletteCustomDetail"), Button("edit_3d4a15", "settings.palette.edit", EditOwn)).Margin = new Thickness(0, 12, 0, 0);
         _body.Children.Add(Colours());
         var note = _look.Text(_text("blue_is_reserved_for_new_status_colours_always_c_083876"), "Caption", "Secondary");
-        (note.TextWrapping, note.Margin) = (TextWrapping.Wrap, new Thickness(0, 24, 0, 0));
+        (note.TextWrapping, note.Margin) = (TextWrapping.Wrap, new Thickness(0, 14, 0, 0));
         _body.Children.Add(note);
     }
 
@@ -657,18 +657,27 @@ internal sealed partial class SettingsView : UserControl
     }
 
     /// <summary>Pictures to choose one from. The last may be one that opens something instead.</summary>
-    private GridView Tiles(string name, string id, Func<SettingsPage, int> chosen, Action<int> choose, IEnumerable<(string Name, FrameworkElement Content)> tiles, GridViewItem? last = null, Action? open = null)
+    private GridView Tiles(string name, string id, Func<SettingsPage, int> chosen, Action<int> choose, IEnumerable<(string Name, FrameworkElement Content)> tiles, GridViewItem? last = null, Action? open = null, bool framed = false)
     {
-        var grid = new GridView { SelectionMode = ListViewSelectionMode.Single, IsMultiSelectCheckBoxEnabled = false, ItemContainerTransitions = null, Margin = new Thickness(-4, 0, 0, -12) };
+        var grid = new GridView { SelectionMode = ListViewSelectionMode.Single, IsMultiSelectCheckBoxEnabled = false, ItemContainerTransitions = null, Margin = framed ? new Thickness(0, 0, -18, 0) : new Thickness(-4, 0, 0, -12) };
         ScrollViewer.SetVerticalScrollMode(grid, ScrollMode.Disabled); // the page scrolls
-        var marks = new List<Border>();
+        // Framed: the frame of the chosen one is round its picture and not round its name as well, as that of the control is.
+        if (framed)
+            foreach (string part in new[] { "BackgroundSelected", "BackgroundSelectedPointerOver", "BackgroundSelectedPressed", "BackgroundPointerOver", "BackgroundPressed", "SelectedBorderBrush", "SelectedPointerOverBorderBrush", "SelectedPressedBorderBrush", "SelectedInnerBorderBrush", "PointerOverBorderBrush" })
+                grid.Resources[$"GridViewItem{part}"] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        var marks = new List<FrameworkElement>();
         foreach (var (label, content) in tiles)
         {
             // The mark of the chosen one, on its picture.
             var mark = Look.Dot(18, _look.Brush("Accent"), Look.Check(9, _look.Brush("OnAccent")));
             (mark.HorizontalAlignment, mark.VerticalAlignment, mark.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Top, new Thickness(0, 4, 4, 0));
-            marks.Add(mark);
-            var item = new GridViewItem { Content = new Grid { Children = { content, mark } } };
+            FrameworkElement chosenMark = !framed ? mark : new Grid
+            {
+                Height = 64, Margin = new Thickness(-2), VerticalAlignment = VerticalAlignment.Top,
+                Children = { new Border { BorderBrush = _look.Brush("Accent"), BorderThickness = new Thickness(2), CornerRadius = Look.Radius }, mark },
+            };
+            marks.Add(chosenMark);
+            var item = new GridViewItem { Content = new Grid { Children = { content, chosenMark } } };
             AutomationProperties.SetName(item, label);
             AutomationProperties.SetAutomationId(item, $"{id}[{grid.Items.Count}]");
             grid.Items.Add(item);
@@ -678,7 +687,9 @@ internal sealed partial class SettingsView : UserControl
             grid.Items.Add(last);
             grid.SingleSelectionFollowsFocus = false; // or the arrows would open it on their way
         }
-        foreach (var item in grid.Items.Cast<GridViewItem>()) (item.Padding, item.Margin, item.Background, item.CornerRadius) = (new Thickness(6), new Thickness(4, 0, 8, 12), _look.Brush("Surface"), Look.Radius);
+        foreach (var item in grid.Items.Cast<GridViewItem>()) (item.Padding, item.Margin, item.Background, item.CornerRadius) = framed
+            ? (new Thickness(2), new Thickness(0, 0, 14, 0), new SolidColorBrush(Microsoft.UI.Colors.Transparent), Look.Radius)
+            : (new Thickness(6), new Thickness(4, 0, 8, 12), _look.Brush("Surface"), Look.Radius);
         AutomationProperties.SetName(grid, _text(name));
         AutomationProperties.SetAutomationId(grid, id);
         grid.SelectedIndex = chosen(_shown!);
@@ -716,7 +727,7 @@ internal sealed partial class SettingsView : UserControl
 
     private Border Card(string? key, string? detail, FrameworkElement? control, string? name = null, FrameworkElement? leading = null, FrameworkElement? dot = null, Func<SettingsPage, string>? live = null, bool wraps = false)
     {
-        var title = _look.Text(name ?? _text(key!), "Body");
+        var title = _look.Text(name ?? _text(key!), "BodyStrong");
         if (wraps) title.TextWrapping = TextWrapping.Wrap;
         var words = new StackPanel { Children = { title } };
         if (detail is not null)

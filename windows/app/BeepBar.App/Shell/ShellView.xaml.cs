@@ -339,7 +339,7 @@ internal sealed partial class ShellView : UserControl
     {
         bool settings = _page?.Kind == ShellPageKind.Settings;
         PageHeader.Visibility = isShown ? Visibility.Visible : Visibility.Collapsed;
-        PageHeader.Padding = new Thickness(settings ? 32 : 20, settings ? 8 : 12, 20, 0);
+        PageHeader.Padding = new Thickness(settings ? 32 : 20, settings ? 3 : 6, 20, 0);
         HeaderRow.Height = new GridLength(!isShown ? 8 : settings ? 48 : 80);
     }
 

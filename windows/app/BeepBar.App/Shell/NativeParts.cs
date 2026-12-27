@@ -19,7 +19,11 @@ internal static class BarButtons
         foreach (var part in Look.Below(button).OfType<FrameworkElement>())
         {
             if (part is TextBlock { Name: "TextLabel" } label) (label.FontSize, label.Translation) = (button.FontSize, new(0, -1.5f, 0)); // the larger line is lower than the icon by this much
-            else if (part.Name == "SubItemChevronPanel" && button.LabelPosition == CommandBarLabelPosition.Collapsed) part.MaxWidth = 0; // no arrow beside an icon alone
+            else if (part.Name == "SubItemChevronPanel" && button.Flyout is not null)
+            {
+                if (button.LabelPosition == CommandBarLabelPosition.Collapsed) part.MaxWidth = 0; // no arrow beside an icon alone
+                else part.Visibility = Visibility.Visible; // a button that was hidden at first has not shown it yet
+            }
         }
     }
 }
@@ -40,11 +44,14 @@ internal static class Tabs
     // Not a class of its own: WinUI finds the style of a SelectorBarItem only for the type itself.
     internal static SelectorBarItem Tab(string text, object tag)
     {
-        var tab = new SelectorBarItem { Text = text, Tag = tag, Padding = new Thickness(14, 8, 14, 5) };
+        var tab = new SelectorBarItem { Text = text, Tag = tag, Padding = new Thickness(14, 8, 14, 5), Margin = new Thickness(0, 0, 4, 0) };
         tab.Loaded += (_, _) =>
         {
             foreach (var line in Look.Below(tab).OfType<Rectangle>().Where(part => part.Name == "PART_SelectionVisual"))
+            {
                 (line.Width, line.HorizontalAlignment, line.Margin, line.RadiusX, line.RadiusY) = (double.NaN, HorizontalAlignment.Stretch, new Thickness(14, 0, 14, 0), 1.5, 1.5);
+                line.RenderTransform = null; // it makes the short line of the control four times as wide
+            }
         };
         return tab;
     }

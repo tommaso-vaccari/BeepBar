@@ -449,8 +449,6 @@ public actor BeepbarEngine {
     private var loginSerial: UInt64 = 0
     /// Bumped by every started `.verifyCredential` and by what overtakes it: a sign-in or an account reset.
     var verifySerial: UInt64 = 0
-    /// Opaque until Recordings (#446) reads them; cleared with the account.
-    private(set) var storedCookies: [EngineCookie] = []
     /// Whether the last successful sign-in kept the saved sync results, for a host that holds its own
     /// copy of them: only the engine knows who they belong to after a relaunch.
     public private(set) var lastSignInKeptSavedResults = false
@@ -1338,7 +1336,6 @@ extension BeepbarEngine {
                 listVisibility.wantsRefresh = listVisibility.visible
                 clearFailureRecords()
                 purgeNotifications()
-                storedCookies = cookies
                 if updateSettings([.credentialExpired(false)]) { events.append(.settings) }
                 signedIn = true
             } catch {
@@ -1350,6 +1347,9 @@ extension BeepbarEngine {
         events.append(.account)
         publish(events, rejection: nil)
         if signedIn {
+            // After the publish, which forgets the account before and its cookies (#234). None offered: those held stay, as
+            // on the Mac, whose host passes none here and offers them itself. Never kept anywhere else (#849).
+            if !cookies.isEmpty, let owner = state.account.userID { offerSession(cookies.compactMap(\.httpCookie), owner: owner) }
             if await resolveOwnership() {
                 publish([.courses], rejection: nil)
                 refreshOpenMaterials()
@@ -1409,7 +1409,6 @@ extension BeepbarEngine {
         clearFailureRecords()
         purgeNotifications()
         forgetIdentity()
-        storedCookies = []
         accountInfo = nil
         state.signIn.succeeded = nil
         purgeMaterials()

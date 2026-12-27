@@ -15,7 +15,7 @@ internal sealed partial class PalettePreview : UserControl
     private readonly LinearGradientBrush _ground = Look.Gradient(new(0, 0), new(0, 1), (0, default), (1, default));
     private readonly RadialGradientBrush[] _halos = [Halo(.7, .6, .08, 0, .62), Halo(.6, .55, 1, .08, .6), Halo(.7, .7, .7, 1, .64), Halo(.5, .5, 0, 1, .6)];
 
-    public PalettePreview(bool isDark)
+    public PalettePreview(bool isDark, Func<string, string> text)
     {
         AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw); // a picture: the contrast is said in words
         Box(_ground, 0, 0, 224, 126, 0);
@@ -43,17 +43,22 @@ internal sealed partial class PalettePreview : UserControl
             Box(Brush("Secondary"), 74, y + 4.8, 34 - 8 * i, 2.5, 1.2, .5);
         }
         Box(Brush("NewBackground"), 121, 37, 21, 8, 2);
-        Box(Brush("NewInk"), 124, 39.8, 15, 2.4, 1.2);
+        Words(text("new_373317"), "NewInk", 123, 37.6, 5);
         Box(Brush("Ok"), 124, 54.2, 3.5, 3.5, 1.7);
-        Box(Brush("Secondary"), 130, 54.8, 12, 2.4, 1.2, .7);
+        Words(text("caught_up_6d0c8c"), "Secondary", 129.5, 52.6, 5);
         Box(Brush("Accent"), 108, 95, 37, 11, 2);
-        Box(Brush("OnAccent"), 114, 99.3, 25, 2.4, 1.2);
+        Words(text("sync_36d337"), "OnAccent", 108, 96.9, 5.5, width: 37);
+        for (int i = 0; i < 3; i++) Box(Brush("Label"), 137 + 5 * i, 10, 3, 1.2, .6);
+        Box(Brush("Mica"), 0, 117, 224, 9, 0);
+        for (int i = 0; i < 3; i++) Box(Brush(i == 2 ? "Accent" : "Secondary"), 102 + 7 * i, 119.5, i == 2 ? 6 : 4, 4, 1.2);
+        Box(Brush("Secondary"), 206, 120.2, 12, 2.6, 1.3);
 
         Box(Brush("Acrylic"), 160, 9, 58, 104, 4);
         Box(Brush("Ok"), 164, 14.5, 4, 4, 2);
-        Box(Brush("Label"), 171, 15.3, 32, 2.4, 1.2, .8);
+        Words(text("up_to_date_3ccfe4"), "Label", 171, 12.6, 5, true);
         Box(Brush(Course(2)), 164, 23, 50, 17, 2.5, .16);
-        Box(Brush("Secondary"), 168, 30, 20, 2, 1, .5);
+        Words(text("resume_2f25ef"), "Secondary", 168, 24.6, 4.5);
+        Box(Brush("Secondary"), 168, 34, 20, 2, 1, .5);
         Box(Brush(Course(2)), 203, 27.5, 8, 8, 4);
         for (int i = 0; i < 3; i++)
         {
@@ -87,8 +92,8 @@ internal sealed partial class PalettePreview : UserControl
     private void Box(Brush fill, double x, double y, double width, double height, double radius, double opacity = 1) =>
         Place(new Rectangle { Width = width, Height = height, RadiusX = radius, RadiusY = radius, Fill = fill, Opacity = opacity }, x, y);
 
-    private void Words(string words, string ink, double x, double y, double size, bool isStrong = false) =>
-        Place(new TextBlock { Text = words, FontSize = size, Foreground = Brush(ink), IsTextScaleFactorEnabled = false, FontWeight = isStrong ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal }, x, y);
+    private void Words(string words, string ink, double x, double y, double size, bool isStrong = false, double width = double.NaN) =>
+        Place(new TextBlock { Text = words, FontSize = size, Foreground = Brush(ink), IsTextScaleFactorEnabled = false, Width = width, TextAlignment = double.IsNaN(width) ? TextAlignment.Left : TextAlignment.Center, FontWeight = isStrong ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal }, x, y);
 
     private void Place(UIElement part, double x, double y)
     {

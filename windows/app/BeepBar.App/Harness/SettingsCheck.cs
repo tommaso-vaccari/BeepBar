@@ -53,7 +53,20 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         await Later();
         Expect(options().Theme == ShellTheme.Dark && view.ActualTheme == ElementTheme.Dark, "the theme changes at once");
 
-        ((Button)Find("settings.palette.edit")!).Focus(FocusState.Keyboard);
+        // The place of a palette of one's own opens the editor, and is never the chosen one.
+        var create = (GridViewItem)Find("settings.palette.edit")!;
+        var palettes = (GridView)Find("settings.palette")!;
+        var used = options().Palette;
+        create.Focus(FocusState.Keyboard);
+        await Later();
+        Expect(palettes.SelectedIndex == (int)used && Find("palette.cancel") is null, "the keyboard can pass over it");
+        palettes.SelectedItem = create;
+        await Later();
+        Expect(Find("palette.cancel") is not null && ((FrameworkElement)view.FindName("PageHeader")).Visibility == Visibility.Collapsed, "which opens the editor, under its own title");
+        Press("palette.cancel");
+        await Later();
+        Expect(options().Palette == used && ((GridView)Find("settings.palette")!).SelectedIndex == (int)used && ((FrameworkElement)view.FindName("PageHeader")).Visibility == Visibility.Visible, "and leaving it changes nothing");
+        ((Control)Find("settings.palette.edit")!).Focus(FocusState.Keyboard);
         Below<SettingsView>().Single().Edit(new("Mia", Palette.Politecnico, "#2F8AF0", -.8, Palette.Politecnico));
         await Later();
         var save = (Button)Find("palette.save")!;

@@ -276,6 +276,24 @@ internal sealed class Look
         return button;
     }
 
+    /// <summary>The boards' segmented control: a SelectorBar in a track. <see cref="Color"/> paints it.</summary>
+    public static SelectorBar Segments() => new() { Padding = new Thickness(3), CornerRadius = Radius, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+
+    public static SelectorBarItem Segment(string name, object? tag = null, FrameworkElement? badge = null)
+    {
+        var label = Line(8, new TextBlock { Text = name, Style = (Style)Application.Current.Resources["BbBodyTextStyle"], VerticalAlignment = VerticalAlignment.Center }, badge);
+        (label.Margin, label.MinHeight) = (new Thickness(12, 2, 12, 4), 20); // the control gives its padding only to its own text
+        var item = new SelectorBarItem { Tag = tag, Child = label };
+        AutomationProperties.SetName(item, name);
+        return item;
+    }
+
+    public void Color(SelectorBar segments)
+    {
+        (segments.Background, segments.BorderBrush) = (Brush("Fill2"), Brush("Hairline"));
+        segments.Resources["SelectorBarItemBackgroundSelected"] = Brush("Surface2");
+    }
+
     public static void Round(Button button, double size) => (button.Width, button.Height, button.CornerRadius) = (size, size, new CornerRadius(size / 2));
 
     /// <summary>The content has its own colours, so the disabled ones of WinUI would not show.</summary>

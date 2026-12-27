@@ -119,10 +119,10 @@ internal sealed partial class CourseView : UserControl
             else if (row is CourseFileRow file) _session.OpenFile(file);
         };
 
-        _lessons = new Pane("course.lessons", text("lessons_fd7e5a"), Look.Line(4, _lessonFilter, SetUpLessons(add)), _lessonList);
+        _lessons = new Pane("course.lessons", text("lessons_fd7e5a"), Look.Line(8, _lessonFilter, SetUpLessons(add)), _lessonList);
         _lessons.Add(_lessonBars, 1);
         _lessons.Add(_selection, 3);
-        _files = new Pane("course.materials", text("materials_c1d7e8"), Look.Line(6, MaterialLayoutPicker(), _fileFilter), _fileList);
+        _files = new Pane("course.materials", text("materials_c1d7e8"), Look.Line(8, MaterialLayoutPicker(), _fileFilter), _fileList);
         _files.Add(_columns, 1);
         _files.Add(_footer, 3);
         _files.Add(_stage, 2);
@@ -215,6 +215,8 @@ internal sealed partial class CourseView : UserControl
             _scale = TextSettings.TextScaleFactor;
             _lessons.Color(_look);
             _files.Color(_look);
+            _look.Color(_lessonFilter);
+            _look.Color(_fileFilter);
             _columns.Background = _footer.Background = _look.Brush("Fill");
             _columns.BorderBrush = _footer.BorderBrush = _look.Brush("Hairline");
         }
@@ -586,8 +588,8 @@ internal sealed partial class CourseView : UserControl
 
     private SelectorBar Filter<T>(string id, string name, params (T Value, string Key)[] items) where T : struct, Enum
     {
-        var bar = new SelectorBar { VerticalAlignment = VerticalAlignment.Center };
-        foreach (var (value, key) in items) bar.Items.Add(new SelectorBarItem { Text = _text(key), Tag = value });
+        var bar = Look.Segments();
+        foreach (var (value, key) in items) bar.Items.Add(Look.Segment(_text(key), value));
         AutomationProperties.SetAutomationId(bar, id);
         AutomationProperties.SetName(bar, _text(name));
         return bar;

@@ -137,13 +137,13 @@
             </NavigationView.PaneFooter>
 
             <Grid>
-                <!-- The settings have a ground of their own (.setw in win.css). The code gives it the colours of the palette. -->
-                <Border x:Name="SettingsGround" Grid.RowSpan="3" CornerRadius="8,0,0,0" Visibility="Collapsed" />
                 <Grid.RowDefinitions>
                     <RowDefinition Height="80" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
+                <!-- The settings have a ground of their own (.setw in win.css). The code gives it the colours of the palette. -->
+                <Border x:Name="SettingsGround" Grid.RowSpan="3" Visibility="Collapsed" />
                 <Grid x:Name="PageHeader" Padding="20,12,20,0" AutomationProperties.AutomationId="page.header">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />

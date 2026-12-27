@@ -26,7 +26,6 @@ class ModelGenerator:
         self.prefix = pascal_case(schema_name)
         self.definitions = schema.get("$defs", {})
         self.declarations = {}
-        self.enums = set()
         self.readers = []
         self.add_record(self.prefix + "Model", schema, root=True)
         for key, definition in self.definitions.items():
@@ -55,7 +54,6 @@ class ModelGenerator:
         elif schema_type == "string" and "enum" in schema:
             values = [pascal_case(value) for value in schema["enum"] if value is not None]
             self.add(name, f"public enum {name} {{ {', '.join(values)} }}")
-            self.enums.add(name)
             self.readers.append(
                 f"    private static {name} {name}(JsonElement json) => Text(json) switch\n    {{\n"
                 + "".join(f'        "{value}" => Contract.{name}.{pascal_case(value)},\n' for value in schema["enum"] if value is not None)

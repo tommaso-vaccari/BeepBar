@@ -28,11 +28,12 @@ public sealed class CoursePicturesTests : IDisposable
         _native = new FixtureNative(_documents) { Folders = (name, arguments) => { if (name == nameof(FixtureNative.CourseLoadImage)) _asked.Add((long)arguments[0]!); return _status; } };
         _engine = Engine.Create(_native, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
         _pictures = new(() => _engine, bytes => _decode(bytes), () => _dropped++);
+        _pictures.Changed += Saw;
     }
 
     public void Dispose() => _engine.Dispose();
 
-    private void Look() => _pictures.Changed += Saw;
+    private void Look() => _pictures.Show(true);
     private void Saw(long course, string? picture) => _seen.Add($"{course} {picture ?? "gone"}");
 
     private void Address(long course, string? address)
@@ -99,13 +100,14 @@ public sealed class CoursePicturesTests : IDisposable
     {
         Look();
         _pictures.Of(103);
-        _pictures.Changed -= Saw;
+        _pictures.Show(false);
         Address(103, "https://example.invalid/103.jpg");
         _pictures.Published(EngineEventKind.Courses);
+        _pictures.Published(EngineEventKind.Account);
+        Assert.Null(_pictures.Of(101));
         Assert.Empty(_asked);
-        Look();
-        _pictures.Of(103);
-        Assert.Equal([103], _asked);
+        Look(); // the tiles that stayed do not ask again
+        Assert.Equal([103, 101], _asked);
     }
 
     [Fact]
@@ -134,7 +136,7 @@ public sealed class CoursePicturesTests : IDisposable
         Look();
         _pictures.Of(101);
         Arrives(101, 1);
-        _pictures.Changed -= Saw;
+        _pictures.Show(false);
         Address(101, null);
         _pictures.Published(EngineEventKind.Account);
         Assert.Equal(1, _dropped);
@@ -156,8 +158,27 @@ public sealed class CoursePicturesTests : IDisposable
     }
 
     [Fact]
+    public void The_picture_of_the_new_address_wins_over_one_that_was_on_its_way()
+    {
+        Look();
+        _pictures.Of(101);
+        Address(101, "https://example.invalid/new.jpg");
+        _pictures.Published(EngineEventKind.Courses);
+        var old = new TaskCompletionSource<string?>();
+        var decode = _decode;
+        _decode = _ => old.Task;
+        Arrives(101, 1);
+        _decode = decode;
+        Arrives(101, 2);
+        old.SetResult("old");
+        Assert.Equal("picture 2", _pictures.Of(101));
+        Assert.Equal(["101 picture 2"], _seen);
+    }
+
+    [Fact]
     public void Who_hears_that_a_picture_went_may_ask_for_the_next_one()
     {
+        Look();
         _pictures.Changed += (course, _) => _pictures.Of(course);
         foreach (long course in new long[] { 101, 102 }) { _pictures.Of(course); Arrives(course, 1); }
         Address(101, "https://example.invalid/new.jpg");

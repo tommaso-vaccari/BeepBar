@@ -52,9 +52,10 @@ internal sealed class PictureCheck(FrameworkElement view, ParityContext context,
     }
 
     /// <summary>The middle of the picture is in the middle of the tile.</summary>
-    public static bool Shows(Image tile)
+    public static bool Shows(Image tile) => tile.Source is WriteableBitmap bitmap && Shows(bitmap);
+
+    public static bool Shows(WriteableBitmap bitmap)
     {
-        if (tile.Source is not WriteableBitmap bitmap) return false;
         byte[] pixels = bitmap.PixelBuffer.ToArray();
         int middle = (bitmap.PixelHeight / 2 * bitmap.PixelWidth + bitmap.PixelWidth / 2) * 4;
         return Math.Abs(pixels[middle] - 180) < 8 && Math.Abs(pixels[middle + 1] - 128) < 8 && Math.Abs(pixels[middle + 2] - 128) < 8;

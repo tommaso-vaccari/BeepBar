@@ -494,6 +494,7 @@ internal static partial class ParityHarness
         var engine = Engine.Create(new FixtureNative(documents) { Images = images, Resolve = (id, option) => context?.Resolve?.Invoke(id, option) ?? Status.Ok, Folders = (name, arguments) => context?.Folders?.Invoke(name, arguments) ?? Status.Ok, SetLanguage = language => context?.SetLanguage?.Invoke(language) ?? Status.Ok }, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
         context = new ParityContext(engine, clock, HomePreview.ItalianTexts(), documents) { Images = images };
         CourseArtwork.Photos = new(() => engine, CourseArtwork.DecodeAsync, CourseArtwork.Clear);
+        CourseArtwork.Photos.Show(true);
         var content = page.Build(context);
         content.RequestedTheme = page.Dark ? ElementTheme.Dark : ElementTheme.Light;
         content.Width = page.Width;

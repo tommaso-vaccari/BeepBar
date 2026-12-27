@@ -18,35 +18,39 @@ internal sealed class CoursePictures<T>(Func<Engine?> engine, Func<byte[], Task<
     private sealed class Entry(string address)
     {
         public readonly string Address = address;
-        public bool IsTaken;
+        public int Arrivals;
         public T? Picture;
     }
 
     private readonly Dictionary<long, Entry> _entries = [];
-    /// <summary>What was asked for since something is on screen: its address may come later, with the list or the sign-in.</summary>
+    /// <summary>The courses that were drawn: the address of one may come later, with the list or the sign-in.</summary>
     private readonly HashSet<long> _wanted = [];
     private Dictionary<long, string>? _addresses;
-    private Action<long, T?>? _changed;
+    private bool _isVisible;
 
-    /// <summary>A picture came, or went (null). What shows courses listens to it while it is on screen.</summary>
-    public event Action<long, T?>? Changed
+    /// <summary>A picture came, or went (null).</summary>
+    public event Action<long, T?>? Changed;
+
+    /// <summary>
+    /// Whether anything that shows courses is on screen. What is drawn does not tell: the tray panel keeps its tiles
+    /// while it is hidden. Until then nothing is read or loaded.
+    /// </summary>
+    public void Show(bool visible)
     {
-        add => _changed += value;
-        remove
-        {
-            _changed -= value;
-            if (_changed is null) _wanted.Clear();
-        }
+        _isVisible = visible;
+        if (visible && _wanted.Count > 0) LoadWanted();
     }
 
     /// <summary>The picture of a course, null while there is none. Loads it the first time.</summary>
     public T? Of(long course)
     {
-        if (_addresses is null) ReadAddresses();
-        if (_entries.TryGetValue(course, out var entry)) return entry.Picture;
         _wanted.Add(course);
-        Load(course);
-        return null;
+        if (_isVisible)
+        {
+            if (_addresses is null) ReadAddresses();
+            Load(course);
+        }
+        return _entries.GetValueOrDefault(course)?.Picture;
     }
 
     public void Published(int kind)
@@ -54,10 +58,14 @@ internal sealed class CoursePictures<T>(Func<Engine?> engine, Func<byte[], Task<
         if (kind == EngineEventKind.CourseImages) TakeAll();
         if (kind is not (EngineEventKind.Courses or EngineEventKind.Account)) return;
         _addresses = null;
-        // With nothing on screen the list is read when something is, but the pictures of an account go with it.
-        if (_changed is null && (kind == EngineEventKind.Courses || _entries.Count == 0)) return;
-        ReadAddresses();
-        foreach (long course in _wanted) Load(course);
+        if (_isVisible) LoadWanted();
+        else if (kind == EngineEventKind.Account && _entries.Count > 0) ReadAddresses(); // the pictures of an account go with it
+    }
+
+    private void LoadWanted()
+    {
+        if (_addresses is null) ReadAddresses();
+        foreach (long course in _wanted.ToArray()) Load(course);
     }
 
     private void Load(long course)
@@ -78,10 +86,9 @@ internal sealed class CoursePictures<T>(Func<Engine?> engine, Func<byte[], Task<
         {
             if (_addresses.TryGetValue(course, out string? address) && address == entry.Address) continue;
             _entries.Remove(course);
-            _wanted.Add(course);
             if (entry.Picture is null) continue;
             dropped();
-            _changed?.Invoke(course, null);
+            Changed?.Invoke(course, null);
         }
     }
 
@@ -89,18 +96,18 @@ internal sealed class CoursePictures<T>(Func<Engine?> engine, Func<byte[], Task<
     {
         foreach (var (course, entry) in _entries.ToArray())
         {
-            if (entry.IsTaken || engine()?.TakeCourseImage(course, out var bytes) != Status.Ok || bytes is null) continue;
-            entry.IsTaken = true;
-            _ = ShowAsync(course, entry, bytes);
+            // One may follow another: the first can be of the address before this one.
+            if (engine()?.TakeCourseImage(course, out var bytes) != Status.Ok || bytes is null) continue;
+            _ = ShowAsync(course, entry, ++entry.Arrivals, bytes);
         }
     }
 
-    private async Task ShowAsync(long course, Entry entry, byte[] bytes)
+    private async Task ShowAsync(long course, Entry entry, int arrival, byte[] bytes)
     {
         var picture = await decode(bytes);
         // It may have gone, or changed, in the meantime.
-        if (picture is null || !_entries.TryGetValue(course, out var current) || current != entry) return;
+        if (picture is null || !_entries.TryGetValue(course, out var current) || current != entry || arrival != entry.Arrivals) return;
         entry.Picture = picture;
-        _changed?.Invoke(course, picture);
+        Changed?.Invoke(course, picture);
     }
 }

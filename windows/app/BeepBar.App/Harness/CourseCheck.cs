@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.System;
 
 namespace BeepBar.App;
@@ -23,7 +24,7 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         await Later(); // the rows follow the page
         var (lessons, files) = ((CourseList)Find("course.lessons.list")!, (CourseList)Find("course.materials.list")!);
         Expect(Find("course.lessons.row[0]") is ListViewItem && Find("course.materials.row[0]") is ListViewItem, "both lists have rows");
-        await new PictureCheck(view, context, Expect).RunAsync(() => Find("course.cover.picture") is Border { Visibility: Visibility.Visible, ActualHeight: >= 148, Background: ImageBrush { ImageSource: not null } }, "WinCourse.picture.png");
+        await new PictureCheck(view, context, Expect).RunAsync(() => Find("course.cover.picture") is Border { Visibility: Visibility.Visible, ActualHeight: >= 148, Background: ImageBrush { ImageSource: WriteableBitmap cover } } && PictureCheck.Shows(cover), "WinCourse.picture.png");
         foreach (var (id, height, says) in new[] { ("course.lessons.row[0]", 48, "36 min rimasti"), ("course.lessons.group[0]", 30, "1 da fare"), ("course.materials.row[1]", 36, "1,8 MB") })
             Expect(Find(id) is ListViewItem { ActualHeight: var tall } item && tall >= height && Below(item).OfType<TextBlock>().Any(text => text.Text == says && text.ActualWidth > 0), $"{id} shows «{says}»");
         Expect(Find("course.lessons.group[0]") is ListViewItem { IsEnabled: false }, "a week is a title, not a row");

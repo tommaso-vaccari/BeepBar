@@ -165,7 +165,6 @@ public sealed unsafe class Engine : IDisposable
     public int ReportPlaybackFailure(long streamId, PlaybackFailure cause, double position) => _disposed ? Status.State : _native.PlaybackFailed(_handle.DangerousGetHandle(), streamId, (int)cause, position);
     /// <summary>Home is on screen: the files of its courses are read now and after every sync.</summary>
     public int ShowHome(bool visible) => _disposed ? Status.State : _native.HomeShow(_handle.DangerousGetHandle(), visible);
-    /// <summary>The page of a course is on screen: its files are read now and after every sync. 0 when no page is, which drops an action still waiting for a sync.</summary>
     /// <summary>Loads the Moodle picture of a course; <see cref="EngineEventKind.CourseImages"/> says when one can be taken.</summary>
     public int LoadCourseImage(long courseId) => _disposed ? Status.State : _native.CourseLoadImage(_handle.DangerousGetHandle(), courseId);
 
@@ -182,6 +181,7 @@ public sealed unsafe class Engine : IDisposable
         return status;
     }
 
+    /// <summary>The page of a course is on screen: its files are read now and after every sync. 0 when no page is, which drops an action still waiting for a sync.</summary>
     public int ShowCourseFiles(long courseId) => _disposed ? Status.State : _native.CourseShowFiles(_handle.DangerousGetHandle(), courseId);
     /// <summary>Another extension comes back as the problem confirmExtension: ask, then send it again confirmed.</summary>
     public int RenameFile(long courseId, string fileId, string name, bool extensionConfirmed) => _disposed ? Status.State : _native.FileRename(_handle.DangerousGetHandle(), courseId, fileId, name, extensionConfirmed);

@@ -112,8 +112,8 @@ internal sealed partial class AppHost
         string preferences = Path.Combine(DataDirectory, "panel.json");
         _panel = new PanelSession(() => LiveEngine, new PanelModelBuilder(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System),
             () => PanelPreferences.Load(preferences), look => look.Save(preferences), Perform, _tray.Hide, () => _folder.Notice);
-        _courseList = new CourseListVisibility(() => LiveEngine);
         CourseArtwork.Photos = new(() => LiveEngine, CourseArtwork.DecodeAsync, CourseArtwork.Clear);
+        _courseList = new CourseListVisibility(() => LiveEngine, CourseArtwork.Photos.Show);
         _tray.PanelShown += shown => _courseList.Show(CourseSurface.TrayPanel, shown);
         _tray.PanelOpening += _panel.Open;
         _tray.PanelClosed += _panel.Close;

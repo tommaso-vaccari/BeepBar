@@ -30,7 +30,7 @@ struct AgentCLISyncTests {
             ["sync", "--wait", "--wait"], ["sync", "cancel"], ["sync", "cancel", "x"], ["sync", "cancel", id.uuidString, "--wait"],
             ["status", "x"], ["runs", "x"], ["runs", id.uuidString, "x"],
         ] {
-            #expect(throws: AgentCLIError.invalidArguments, "\(arguments)") { try AgentCLICommand(arguments) }
+            #expect(throws: CLIArgumentError.self, "\(arguments)") { try AgentCLICommand(arguments) }
         }
     }
 

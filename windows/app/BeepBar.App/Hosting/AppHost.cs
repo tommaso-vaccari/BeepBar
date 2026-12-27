@@ -27,6 +27,7 @@ internal sealed partial class AppHost
     private readonly HostWindow _hostWindow = new();
     private readonly TrayHost _tray;
     private readonly PanelSession _panel;
+    private readonly CourseListVisibility _courseList;
     private readonly FolderSession _folder;
     private readonly EnrolmentSession _enrolment;
     private readonly WindowsNotifications _notifications;
@@ -111,6 +112,8 @@ internal sealed partial class AppHost
         string preferences = Path.Combine(DataDirectory, "panel.json");
         _panel = new PanelSession(() => LiveEngine, new PanelModelBuilder(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System),
             () => PanelPreferences.Load(preferences), look => look.Save(preferences), Perform, _tray.Hide, () => _folder.Notice);
+        _courseList = new CourseListVisibility(() => LiveEngine);
+        _tray.PanelShown += shown => _courseList.Show(CourseSurface.TrayPanel, shown);
         _tray.PanelOpening += _panel.Open;
         _tray.PanelClosed += _panel.Close;
         _tray.PanelIdle += ReleaseMemory;
@@ -171,13 +174,15 @@ internal sealed partial class AppHost
                 _settings?.Activated(active);
                 _enrolment.Activated(active);
             };
-            _main.VisibilityChanged += (_, e) => _home?.Visible(e.Visible);
+            // Minimised counts as gone, as for Home.
+            _main.VisibilityChanged += (_, e) => { _home?.Visible(e.Visible); _courseList.Show(CourseSurface.Window, e.Visible); };
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { var shell = Shell; _main = null; shell?.AbandonTour(); _folder.WindowClosed(); CloseSessions(); _enrolment.WindowClosed(); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
+            _main.Closed += (_, _) => { var shell = Shell; _main = null; _courseList.Show(CourseSurface.Window, false); shell?.AbandonTour(); _folder.WindowClosed(); CloseSessions(); _enrolment.WindowClosed(); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
         }
         if (page is { } target) _shell!.Go(target);
         if (page is not null || then is not null) Shell?.EndTour(back: false); // something else was asked for
         Front(_main);
+        _courseList.Show(CourseSurface.Window, true);
         _folder.WindowShown();
         then?.Invoke();
         if (page is null && then is null) OfferTour();
@@ -346,8 +351,10 @@ internal sealed partial class AppHost
             }),
         }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         _setup = new OnboardingWindow(new OnboardingView(_onboarding, _strings.GetString) { RequestedTheme = _look.Theme.ToElementTheme() });
+        _setup.VisibilityChanged += (_, e) => _courseList.Show(CourseSurface.FirstRun, e.Visible);
         _setup.Closed += (_, _) =>
         {
+            _courseList.Show(CourseSurface.FirstRun, false);
             _onboarding?.Close();
             bool isOver = _setup is null;
             (_setup, _onboarding) = (null, null);
@@ -356,6 +363,7 @@ internal sealed partial class AppHost
             if (_tray.IsVisible) ReleaseMemory(); else Quit();
         };
         Front(_setup);
+        _courseList.Show(CourseSurface.FirstRun, true);
     }
 
     private void EndOnboarding()
@@ -798,6 +806,7 @@ internal sealed partial class AppHost
         // A panel or a window opened before the engine was ready has nothing yet.
         _queue.TryEnqueue(() =>
         {
+            _courseList.EngineStarted();
             _folder.Published(EngineEventKind.Settings);
             _panel.Published(EngineEventKind.Settings);
             _shell?.EngineStarted();

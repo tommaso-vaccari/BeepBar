@@ -29,6 +29,7 @@
 - Lesson progress and time left now follow where you stopped, also after going back. Closing the player at 90% or later can mark a lesson as watched; closing it at 98% or later can remove its bookmark from the Watchlist. You can also mark a lesson as watched with its checkbox.
 - Files you excluded stay excluded in that folder after you sign out, change account or change university.
 - The notice that an excluded file changed on WeBeep is no longer marked as seen while BeepBar is hidden, covered or on another Space.
+- The Mac command line lists its agent commands, shows whether agents are allowed and identifies the build. Its readiness check explains when a folder needs attention, and argument errors show what to correct.
 
 ### Fixed
 
@@ -36,7 +37,9 @@
 - A recordings sign-in that expires with a lecture open keeps its position and no longer marks it as watched.
 - On Mac, universities other than Politecnico di Milano see “Moodle” instead of “WeBeep”, and their sign-in pages with captcha or consent frames work better.
 - The first-launch screen no longer mentions the Mac's Keychain: the sign-in token is kept in a file on your Mac only.
-- Command line answers strip hidden characters from material names and lecture titles.
+- Command line answers strip hidden characters from course and material names and lecture titles.
+- On Mac, temporary files that enhanced audio left after a quit or a crash are removed when BeepBar opens.
+- On Mac, the last step of Organize Folders names how to go back to the site's layout.
 
 ## 2026-12-20
 

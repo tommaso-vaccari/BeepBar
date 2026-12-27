@@ -13,6 +13,7 @@ Subcommands:
   `vcruntime140*`/`msvcp140*`), never from `System32`, so the arm64 bundle cannot pick up an x64
   copy. Every bundled DLL must match the requested machine type.
 - `appcast`: signs each archive with the Sparkle EdDSA key and writes `appcast-windows.xml`.
+- `check-published`: a re-run finds its release already public and may only move the feeds (#823).
 - `dev-version`, `feed-url`, `feed-targets`, `prune`: the decisions of the two release channels (stable
   from `main`, test builds from `dev`), kept here so they are tested without GitHub.
 
@@ -30,6 +31,7 @@ from __future__ import annotations
 import argparse
 import base64
 import email.utils
+import filecmp
 import json
 import os
 import plistlib
@@ -339,6 +341,23 @@ def prunable(releases: list[dict], version: str, keep: int = KEPT_DEV_RELEASES) 
     return [release for _, release in published[keep:] + stale]
 
 
+def published_differences(published: Path, built: Path) -> list[str]:
+    """The files of `built` that a public release lacks or holds with other bytes. The appcast signs the
+    built files: a feed may point at the release only when there are none."""
+    return [path.name for path in sorted(built.iterdir())
+            if not (published / path.name).is_file() or not filecmp.cmp(path, published / path.name, shallow=False)]
+
+
+def check_published(args: argparse.Namespace) -> None:
+    built = Path(args.built)
+    if not (built / FEED_ASSET).is_file():
+        raise SystemExit(f"{built}: no {FEED_ASSET}")
+    if differences := published_differences(Path(args.published), built):
+        raise SystemExit(f"the public release differs from this run's files: {', '.join(differences)}. "
+                         "Its assets are never replaced: re-run the failed jobs of the run that published it, "
+                         "or release a new version")
+
+
 def print_dev_version(args: argparse.Namespace) -> None:
     print(dev_version(args.run_number))
 
@@ -386,6 +405,10 @@ def main(argv: list[str] | None = None) -> None:
     a.add_argument("--notes-url", help="release notes page of the items; default: CHANGELOG-windows.md on main")
     a.add_argument("--output", required=True)
     a.set_defaults(run=appcast)
+    c = commands.add_parser("check-published", help="fail unless a public release holds exactly the built files")
+    c.add_argument("--published", required=True, help="folder with the release's downloaded assets")
+    c.add_argument("--built", required=True, help="folder with this run's files")
+    c.set_defaults(run=check_published)
     v = commands.add_parser("dev-version", help="print the version of a dev build")
     v.add_argument("--run-number", type=int, required=True)
     v.set_defaults(run=print_dev_version)

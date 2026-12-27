@@ -1,7 +1,28 @@
 @testable import BeepbarCore
 @testable import BeepbarEngine
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
+
+/// Serves 10 bytes per file, each only once the test lets it.
+private final class HeldFiles: @unchecked Sendable {
+    let started = AsyncStream.makeStream(of: Void.self)
+    private let gate = DispatchSemaphore(value: 0)
+
+    /// Each request waits on its own delivery queue, so no test thread is blocked.
+    var downloader: RemoteDownloader {
+        RemoteDownloader(transport: FixtureHTTPTransport(response: { [started, gate] request in
+            started.continuation.yield()
+            gate.wait()
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Length": "10"])!
+            return (response, Data("0123456789".utf8))
+        }))
+    }
+
+    func release(_ files: Int) { for _ in 0..<files { gate.signal() } }
+}
 
 /// An agent command on a Mac that has not opened its window (#823): the folder is `unverified`, so
 /// the command makes the engine check it, through the course refresh, and waits.
@@ -9,11 +30,14 @@ import Testing
 struct AgentCLIFolderTests {
     private let token = RunHarness.token
 
-    private func allow(_ h: RunHarness) -> AgentCLI {
+    private func allow(
+        _ h: RunHarness, moodle: FakeMoodle = FakeMoodle(), downloads: URL = FileManager.default.temporaryDirectory,
+        files: HeldFiles = HeldFiles()
+    ) -> AgentCLI {
         h.install.fakes.settings.set(.bool(true), for: AgentCLI.allowedSettingsKey)
         return AgentCLI(
-            engine: h.engine, database: h.install.database, downloadsFolder: FileManager.default.temporaryDirectory, logFile: nil,
-            moodle: { _ in FakeMoodle() })
+            engine: h.engine, database: h.install.database, downloadsFolder: downloads, logFile: nil,
+            moodle: { _ in moodle }, downloader: { _ in files.downloader })
     }
 
     private func code(_ response: AgentCLIResponse) throws -> String? { try cliCode(response) }
@@ -177,5 +201,74 @@ struct AgentCLIFolderTests {
         #expect(await allow(h).execute(["conflicts", "list"]).exitCode == 0)
         #expect(h.snapshot.root.state == .authorized)
         #expect(h.install.api.fetchCount == 1)
+    }
+
+    // MARK: A check that ends during a download (#852)
+
+    /// A download of two files under way in a folder still `unverified`: the check outlasted its time limit.
+    private struct HeldDownload {
+        let h: RunHarness
+        let files = HeldFiles()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cli-\(UUID().uuidString)", isDirectory: true)
+        var command: Task<AgentCLIResponse, Never>!
+
+        /// Every PDF under `folder`.
+        func pdfs(in folder: URL) -> [String] {
+            (FileManager.default.enumerator(atPath: folder.path)?.compactMap { $0 as? String } ?? []).filter { $0.hasSuffix(".pdf") }
+        }
+
+        func remove() {
+            files.release(2)
+            try? FileManager.default.removeItem(at: folder)
+            h.remove()
+        }
+    }
+
+    private func heldDownload() async throws -> HeldDownload {
+        let h = try await RunHarness.make(confirm: false, withAccess: true) {
+            $0.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi")]), hold: true)
+        }
+        var download = HeldDownload(h: h)
+        let moodle = FakeMoodle()
+        let names = ["a.pdf", "b.pdf"]
+        moodle.contents[1] = RemoteCourseContents(sections: [], issueCount: 0, pageFiles: names.map { pageFile($0) })
+        let cli = allow(h, moodle: moodle, downloads: download.folder, files: download.files)
+        let ids = names.map { MaterialCatalog.shortID(courseID: 1, moduleID: 5, identity: "1:5:/:\($0)") }
+        download.command = Task { await cli.execute(["download"] + ids + ["--wait"]) }
+        await h.install.fakes.clock.waitForSleepers(1)
+        h.install.fakes.clock.advance(by: BeepbarEngine.agentFolderCheckLimit)
+        for await _ in download.files.started.stream { break }
+        #expect(h.snapshot.root.state == .unverified && h.snapshot.root.readOnlyUserID == nil)
+        return download
+    }
+
+    @Test func aCheckThatEndsDuringADownloadLetsItFinish() async throws {
+        let download = try await heldDownload()
+        defer { download.remove() }
+        download.h.install.api.release(token)
+        await download.h.until { $0.root.state == .authorized }
+        download.files.release(2)
+        let response = await download.command.value
+        #expect(response.exitCode == 0, "\(String(decoding: response.json, as: UTF8.self))")
+        #expect(try cliObject(response)["state"] as? String == "done")
+        #expect(download.pdfs(in: download.folder).count == 2)
+    }
+
+    /// The download started with no authorized folder, and still belongs to the one configured then.
+    @Test func anotherFolderAuthorizedDuringADownloadStopsIt() async throws {
+        let download = try await heldDownload()
+        defer { download.remove() }
+        let h = download.h
+        let other = h.install.root.appendingPathComponent("other", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        #expect(h.engine.submit(.setRoot(other.path)) == .ok)
+        h.install.api.release(token)
+        await h.until { $0.settings.rootPath == other.path && $0.root.state == .authorized }
+        download.files.release(2)
+        let response = await download.command.value
+        #expect(try cliObject(response)["state"] as? String == "cancelled")
+        #expect(response.exitCode == 4)
+        #expect(download.pdfs(in: download.folder) == [])
+        #expect(download.pdfs(in: h.install.root) == [])
     }
 }

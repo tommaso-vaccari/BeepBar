@@ -185,7 +185,9 @@ extension AgentCLI {
             mayInstall: {
                 let now = current()
                 guard now.isAllowed, now.account == .connected, now.siteID == started.siteID,
-                      now.accountEpoch == started.accountEpoch, now.readableRoot == started.readableRoot,
+                      now.accountEpoch == started.accountEpoch,
+                      // From none to the configured folder is its check ending (#852); another folder changes the path below.
+                      started.readableRoot == nil || now.readableRoot == started.readableRoot,
                       now.configuredRootPath == started.configuredRootPath else {
                     // Ends the whole operation, not only this file.
                     withUnsafeCurrentTask { $0?.cancel() }

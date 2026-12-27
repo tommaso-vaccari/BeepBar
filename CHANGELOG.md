@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- A download asked by an agent is no longer cancelled when BeepBar finishes checking the materials folder while files are arriving.
+
 ## 2026-12-26
 
 ### Release highlights

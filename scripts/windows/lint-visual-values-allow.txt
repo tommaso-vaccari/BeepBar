@@ -14,4 +14,4 @@ windows/app/BeepBar.Tests/CustomPaletteTests.cs # the design's own numbers
 windows/app/BeepBar.Tests/PreferenceTests.cs:54 # a colour that the user saved
 windows/app/BeepBar.App/Pages/Lecture/LectureStage.cs:21 # win.css .pfull and .vctl are the same in all palettes
 windows/app/BeepBar.App/Pages/Course/CourseView.cs:321 # win.css .cover::after is the same in all palettes
-windows/app/BeepBar.App/Shell/ShellView.xaml.cs:508 # the arrow beside a section's title, smaller than any text
+windows/app/BeepBar.App/Shell/ShellView.xaml.cs:509 # the arrow beside a section's title, smaller than any text

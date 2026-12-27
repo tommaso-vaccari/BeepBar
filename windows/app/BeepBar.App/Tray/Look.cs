@@ -144,6 +144,7 @@ internal sealed class Look
 
     private static Color White => Shared<Color>("FileTintWhite");
     private static Color Black => Shared<Color>("FileTintBlack");
+    public static Color CoverShade => Shared<Color>("CoverShade");
     private static T Shared<T>(string name) => (T)Application.Current.Resources["Bb" + name];
     private static string CourseName(long hue) => $"Course{(hue % 10 + 10) % 10 + 1:00}";
 

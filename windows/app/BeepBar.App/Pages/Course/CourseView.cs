@@ -374,10 +374,13 @@ internal sealed partial class CourseView : UserControl
         };
         row.Margin = new Thickness(24, 16, 24, 20);
         ((Grid?)_cover.Child)?.Children.Clear();
+        // The Mac's shade (`coverShade`): the title stays readable on any picture and course colour.
+        var night = Look.CoverShade;
+        var shade = new Border { Background = Look.Gradient(new(0, 0), new(1, 0), (0, Look.Fade(night, .86)), (.55, Look.Fade(night, .55)), (1, Look.Fade(night, .1))), CornerRadius = Look.Radius, IsHitTestVisible = false };
         // Over the picture, which covers the whole of the cover.
         var edge = new Border { BorderBrush = new SolidColorBrush(Look.Fade(white.Color, .14)), BorderThickness = new Thickness(1), CornerRadius = Look.Radius, IsHitTestVisible = false };
         Look.Lift(_cover);
-        (_cover.Child, _cover.Background, _cover.MinHeight) = (new Grid { Children = { _picture, edge, row } }, _look.CourseFill(cover.Hue), CoverHeight);
+        (_cover.Child, _cover.Background, _cover.MinHeight) = (new Grid { Children = { _picture, shade, edge, row } }, _look.CourseFill(cover.Hue), CoverHeight);
 
         TextBlock White(TextBlock text)
         {

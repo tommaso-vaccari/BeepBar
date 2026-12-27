@@ -223,7 +223,7 @@ internal sealed class Look
     {
         string[] keys = ["PersonPictureEllipseFillThemeBrush", "PersonPictureForegroundThemeBrush"];
         ring.Fill = ring.Stroke = null;
-        if (WindowBackdrop.IsContrast) 
+        if (WindowBackdrop.IsContrast)
         {
             foreach (string key in keys) face.Resources.Remove(key);
             face.Tag = null;

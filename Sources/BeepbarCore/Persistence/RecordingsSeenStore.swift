@@ -32,17 +32,19 @@ public struct RecordingsSeenStore: Sendable {
     public let databaseFileName: String
     private let removeFile: @Sendable (URL) throws -> Void
     private let probe: Probe?
+    package let durability: StoreDurability
     public init(directory: @escaping @Sendable () throws -> URL, namespace: UUID? = nil) {
         self.init(directory: directory, namespace: namespace, removeFile: Self.unlinkFile)
     }
 
-    /// Test injection changes only file removal and observation, so reset and write-count
+    /// Test injection changes only file removal, observation and flushing, so reset and write-count
     /// regressions use the real database. `probe` is nil in the app and costs nothing there.
-    package init(directory: @escaping @Sendable () throws -> URL, namespace: UUID? = nil, removeFile: @escaping @Sendable (URL) throws -> Void, probe: Probe? = nil) {
+    package init(directory: @escaping @Sendable () throws -> URL, namespace: UUID? = nil, removeFile: @escaping @Sendable (URL) throws -> Void, probe: Probe? = nil, durability: StoreDurability = .durable) {
         self.directory = directory
         databaseFileName = namespace.map { "recordings-seen-v2-\($0.uuidString).sqlite" } ?? Self.fileName
         self.removeFile = removeFile
         self.probe = probe
+        self.durability = durability
     }
 
     /// What the store's connections did, for tests proving that an unchanged progress event
@@ -364,7 +366,7 @@ public struct RecordingsSeenStore: Sendable {
             sqlite3_close(db)
         }
         sqlite3_busy_timeout(db, 2_000)
-        try run("PRAGMA synchronous=FULL", [], db: db)
+        try run(durability == .durable ? "PRAGMA synchronous=FULL" : "PRAGMA synchronous=OFF", [], db: db)
         try run("PRAGMA cache_size=-2048", [], db: db)
         try run("CREATE TABLE IF NOT EXISTS baseline(owner INTEGER, course TEXT, year INTEGER, legacy INTEGER NOT NULL, PRIMARY KEY(owner,course,year)) WITHOUT ROWID", [], db: db)
         try run("CREATE TABLE IF NOT EXISTS seen(owner INTEGER, course TEXT, year INTEGER, id TEXT, PRIMARY KEY(owner,course,year,id)) WITHOUT ROWID", [], db: db)

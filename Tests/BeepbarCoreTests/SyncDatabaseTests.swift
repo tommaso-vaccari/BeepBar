@@ -335,6 +335,7 @@ struct SyncDatabaseTests {
         #expect(try await SyncDatabase(url: url).durabilitySettings().synchronous == 2)
         #expect(try await SyncDatabase(url: url, durability: .unflushed).durabilitySettings().synchronous == 0)
         #expect(await CourseListSnapshotStore { root }.durability == .durable)
+        #expect(RecordingsSeenStore(directory: { root }).durability == .durable)
     }
 
     /// The journal row of a sync step must be on disk before the rename it describes, so every

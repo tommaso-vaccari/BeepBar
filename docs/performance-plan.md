@@ -38,16 +38,16 @@ Lo script compila l’app ottimizzata con il Core Release, la avvia su dati usa 
 | B5 | 20 corsi senza novità, CPU | 500 ms | 172 ms | – |
 | B5 | Prima sync di 500 file da 64 KiB | 1/1,5 del Mac | 34,8 file/s | da misurare |
 | B6 | Prima visita: corso / Impostazioni | 100 ms | 76 / 59 ms | – |
-| B6 | Prima visita: **Novità** | 100 ms | **113 ms, mancato** | – |
+| B6 | Prima visita: Novità | 100 ms | 113 ms, prima di #847 | – |
 | B6 | Visite successive: Home / Novità / corso / Impostazioni | 100 ms | 78 / 65 / 46 / 43 ms | – |
 | B6 | Pannello, prima apertura con il puntatore / successive | 100 ms | 39 / 23 ms | – |
-| B6 | Pannello, prima apertura **da tastiera** | 100 ms | **169 ms, mancato** | – |
+| B6 | Pannello, prima apertura da tastiera | 100 ms; fino a 120 ms accettati per la 4.1.0 (#820) | 169 ms, prima di #847 | – |
 | B7 | `BeepbarCore.dll` / Core con le 18 DLL che carica | +5 % senza il sì di un maintainer | 35,6 / 92,3 MB | – |
 | B8 | Uscita a riposo | 1 s | 64 ms | – |
 
-Sul runner (AMD EPYC 7763, Windows Server 2022, 23 dicembre 2026) superano il limite Novità alla prima visita (143 ms), Home alle visite successive (103 ms), il pannello da tastiera (139 ms) e il modello più grande (2,03 ms); il resto rientra: icona 205 ms, finestra 372 ms, CPU a riposo 0,01 %, 20 corsi senza novità 188 ms, prima sync 18,1 file/s. Uno sforamento è una riga `MISSED` del rapporto e un avviso del job; il job fallisce solo se una misura manca o si interrompe.
+Sul runner, misura finale prima della 4.1.0 (`dev` ffd6aab8, AMD EPYC 7763, Windows Server 2022, 27 dicembre 2026, due misure): superano il limite le prime visite di Novità (108 e 117 ms), di un corso (133 e 138 ms) e delle Impostazioni (102 e 112 ms), Home alle visite successive (119 e 124 ms: da #828 una raccolta completa del garbage collector, circa 22 ms, cade sul ritorno alla Home invece che sull’apertura del corso) e il modello più grande (2,04 e 2,09 ms). Il pannello da tastiera (106 e 112 ms) rientra nei 120 ms accettati. Il resto rientra: icona 248 e 255 ms, finestra 443 e 458 ms, visite successive di Novità, corso e Impostazioni fra 57 e 82 ms, CPU a riposo 0,01 %, memoria 16 MB senza finestra e 39 MB con la finestra, 20 corsi senza novità 188 e 172 ms, uscita 45 ms. Prima sync: 41,0 e 35,0 file/s. `BeepbarCore.dll` 42,1 MB, con le 18 DLL 98,7 MB. Il processore del runner cambia da una misura all’altra e con lui i numeri, fino al 40 %: due build si confrontano solo sulla stessa macchina. Uno sforamento è una riga `MISSED` del rapporto e un avviso del job; il job fallisce solo se una misura manca o si interrompe.
 
-Il pannello si prepara quando il puntatore arriva sull’icona; dalla tastiera Windows non avvisa prima, e la prima apertura paga la costruzione. Prepararlo sempre all’avvio costerebbe memoria a riposo a chi non lo usa. Alla chiusura della finestra l’app restituisce a Windows le pagine residenti: 2,5 MB è ciò che resta in RAM subito dopo, 117 MB ciò che il processo tiene riservato. Lo script non misura ancora la lettura C# dei modelli, il ritardo fra evento e schermo (B4), i fotogrammi durante lo scorrimento (B6), l’uscita durante una sync (B8) e la dimensione dell’MSI, che riporta la build dell’installer.
+Il pannello si prepara quando il puntatore arriva sull’icona; dalla tastiera Windows non avvisa prima, e la prima apertura paga la costruzione. Prepararlo sempre all’avvio costerebbe memoria a riposo a chi non lo usa. Alla chiusura della finestra l’app restituisce a Windows le pagine residenti: 2,5 MB è ciò che resta in RAM subito dopo, 117 MB ciò che il processo tiene riservato (5 e 60 MB sul runner il 27 dicembre). Lo script non misura ancora il ritardo fra evento e schermo (B4), i fotogrammi durante lo scorrimento (B6), l’uscita durante una sync (B8) e la dimensione dell’MSI, che riporta la build dell’installer.
 
 ## Come verificare
 

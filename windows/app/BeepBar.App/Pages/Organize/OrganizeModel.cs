@@ -78,7 +78,7 @@ internal sealed class OrganizeBuilder(EngineText text)
                 var current = (LayoutChoice)sheet.Current;
                 bool restored = current == LayoutChoice.Webeep;
                 return new(sheet.Step, restored ? text.Format("follows_webeep_again_54f569", course) : text.Format(sheet.MovedFiles == 1 ? "OrganizeDone_one" : "OrganizeDone_other", sheet.MovedFiles, Mode(current)),
-                    text[restored ? "the_folders_are_the_sections_of_the_course_page_01e900" : "new_files_from_webeep_land_in_the_right_folder_o_3a9393"], sheet.Problem)
+                    text[restored ? "the_folders_are_the_sections_of_the_course_page_01e900" : "new_files_from_webeep_land_in_the_right_folder_o_5ecf63"], sheet.Problem)
                 {
                     Target = current, MovesEditedFiles = sheet.MoveEditedFiles, Previous = (LayoutChoice?)(int?)sheet.Previous,
                 };

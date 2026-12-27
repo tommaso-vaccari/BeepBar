@@ -103,8 +103,8 @@ mockup Watchlist (Ctrl+D)
 mockup WeBeep
 mockup Zoom (Ctrl++ Ctrl+−)
 mockup contrasto minimo {{ed.lvRatio}}
+skipped Sources/BeepbarApp/App/WeBeepAuthenticationController.swift d34f8983ec
 skipped Sources/BeepbarApp/CLI/AgentEnrolmentDialog.swift 7fa883b643
-skipped Sources/BeepbarApp/Design/AppPalette.swift bd8139056e
 skipped Sources/BeepbarApp/Components/ComponentFrames.swift a19fb6909f
 skipped Sources/BeepbarApp/Components/ComponentLessonList.swift 2bf71f9913
 skipped Sources/BeepbarApp/Components/ComponentPreviews.swift 95773f73ed
@@ -112,8 +112,19 @@ skipped Sources/BeepbarApp/Components/StyleComponents.swift 9217e91d3f
 skipped Sources/BeepbarApp/Components/StyleComponents.swift dc0637cd7c
 skipped Sources/BeepbarApp/Course/CourseLessonsModel.swift 510254dedc
 skipped Sources/BeepbarApp/Course/CourseLessonsModel.swift 936168a63e
+skipped Sources/BeepbarApp/Course/LessonRowModel.swift 4d2ac7d101
+skipped Sources/BeepbarApp/Course/LessonRowModel.swift 528dfc63b2
+skipped Sources/BeepbarApp/Course/LessonRowModel.swift 5900c01a7e
+skipped Sources/BeepbarApp/Course/PagesModel.swift 3843fd68f3
+skipped Sources/BeepbarApp/Course/PagesModel.swift 4db03a7253
+skipped Sources/BeepbarApp/Course/PagesModel.swift b13b5b5ebb
+skipped Sources/BeepbarApp/Course/PagesModel.swift fb38cf37f4
+skipped Sources/BeepbarApp/Design/AppPalette.swift bd8139056e
+skipped Sources/BeepbarApp/Design/CoursePalette.swift bd8139056e
+skipped Sources/BeepbarApp/Home/HomeLayouts.swift 35e93568f0
+skipped Sources/BeepbarApp/Home/HomeLayouts.swift 57473658bd
+skipped Sources/BeepbarApp/Home/HomeScreen.swift e2e3bf27a2
 skipped Sources/BeepbarApp/Materials/CourseMaterialsScreen.swift 157bc7ef6c
-skipped Sources/BeepbarApp/Materials/CourseMaterialsScreen.swift 3e959d0015
 skipped Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift 22e464616f
 skipped Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift 5c5e61a8f1
 skipped Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift 7dd2bf5376
@@ -121,13 +132,12 @@ skipped Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift 88ae5a5ec1
 skipped Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift cc20fc4cad
 skipped Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift e1ddd4fc10
 skipped Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift f98de54b3e
-skipped Sources/BeepbarApp/Design/CoursePalette.swift bd8139056e
-skipped Sources/BeepbarApp/Home/HomeLayouts.swift 35e93568f0
-skipped Sources/BeepbarApp/Home/HomeLayouts.swift 57473658bd
-skipped Sources/BeepbarApp/Home/HomeScreen.swift e2e3bf27a2
-skipped Sources/BeepbarApp/Course/LessonRowModel.swift 4d2ac7d101
-skipped Sources/BeepbarApp/Course/LessonRowModel.swift 528dfc63b2
-skipped Sources/BeepbarApp/Course/LessonRowModel.swift 5900c01a7e
+skipped Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift 515d121fdd
+skipped Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift 54b82c97e2
+skipped Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift 6d494eac79
+skipped Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift be34a7c923
+skipped Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift cb37c4c7ca
+skipped Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift d3634a20f4
 skipped Sources/BeepbarApp/MenuBar/MenuBarPresenter.swift cf68301f18
 skipped Sources/BeepbarApp/MenuBar/MenuPanelModel.swift 1e561f2204
 skipped Sources/BeepbarApp/MenuBar/MenuPanelModel.swift 357b27ae6f
@@ -136,19 +146,9 @@ skipped Sources/BeepbarApp/MenuBar/MenuPanelModel.swift 60370c849a
 skipped Sources/BeepbarApp/MenuBar/MenuPanelModel.swift a319a2f34b
 skipped Sources/BeepbarApp/MenuBar/MenuPanelModel.swift b48d9ccd5b
 skipped Sources/BeepbarApp/MenuBar/MenuPanelModel.swift fa462d170b
-skipped Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift 515d121fdd
-skipped Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift 54b82c97e2
-skipped Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift 6d494eac79
-skipped Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift be34a7c923
-skipped Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift cb37c4c7ca
-skipped Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift d3634a20f4
 skipped Sources/BeepbarApp/News/NewsScreen.swift 7eff593ade
 skipped Sources/BeepbarApp/News/NewsScreen.swift cfbd3e9ff7
 skipped Sources/BeepbarApp/Onboarding/OnboardingModel.swift b2838d6c12
-skipped Sources/BeepbarApp/Course/PagesModel.swift 3843fd68f3
-skipped Sources/BeepbarApp/Course/PagesModel.swift 4db03a7253
-skipped Sources/BeepbarApp/Course/PagesModel.swift b13b5b5ebb
-skipped Sources/BeepbarApp/Course/PagesModel.swift fb38cf37f4
 skipped Sources/BeepbarApp/Player/RecordingPlayerControls.swift 4f15f22faa
 skipped Sources/BeepbarApp/Player/RecordingPlayerControls.swift e1dfb0a51f
 skipped Sources/BeepbarApp/Settings/SettingsLookTab.swift 3916b7af7a
@@ -160,7 +160,6 @@ skipped Sources/BeepbarApp/Settings/SettingsLookTab.swift f6ca9077bb
 skipped Sources/BeepbarApp/Settings/SettingsScreen.swift 3c3f350909
 skipped Sources/BeepbarApp/Settings/SettingsScreen.swift ad20fd2279
 skipped Sources/BeepbarApp/Watchlist/WatchlistModel.swift d3320e7119
-skipped Sources/BeepbarApp/App/WeBeepAuthenticationController.swift d34f8983ec
 skipped Sources/BeepbarCore/Localization/AppLanguage.swift 3843fd68f3
 skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift 0d6f8bc266
 skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift 1477807090
@@ -171,8 +170,9 @@ skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift 82ade36b20
 skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift 848f6775ff
 skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift de417b62a1
 skipped Sources/BeepbarCore/Sync/WeekLayout.swift 99907f880d
-skipped Sources/BeepbarEngine/Notifications/Notifications.swift b76e0f29d8
+skipped Sources/BeepbarEngine/CLI/CLIArgumentError.swift 7fa883b643
 skipped Sources/BeepbarEngine/Notifications/Notifications.swift 201b498080
+skipped Sources/BeepbarEngine/Notifications/Notifications.swift b76e0f29d8
 skipped Sources/BeepbarEngine/Notifications/Notifications.swift d059a1bbdc
 skipped Sources/BeepbarEngine/Presentation/ModuleFoldersModel.swift 386e5ac8b8
 skipped Sources/BeepbarEngine/Presentation/ModuleFoldersModel.swift 40759dbb49

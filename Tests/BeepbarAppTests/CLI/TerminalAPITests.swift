@@ -247,6 +247,8 @@ struct TerminalAPITests {
             let doctor = try await payload(controller.terminalResponse(["doctor"]))
             #expect(status["folderState"] as? String == state)
             #expect(doctor["folderState"] as? String == state)
+            #expect(status["folderConfigured"] as? Bool == (authorization != .noRoot), "\(state)")
+            #expect(doctor["folderConfigured"] as? Bool == (authorization != .noRoot), "\(state)")
             #expect(doctor["ready"] as? Bool == (blocker == nil))
             #expect(doctor["blocker"] as? String == blocker)
             #expect(MoodleRecordingProtocol.requests(token: fixture.token).isEmpty)

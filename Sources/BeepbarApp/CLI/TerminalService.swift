@@ -226,7 +226,10 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
         }
         var fields: [String: Any] = ["state": host.dataSaverPause == nil ? state : "paused", "message": host.syncState.detail,
                                       "account": host.accountState == .connected ? "connected" : host.accountState == .expired ? "expired" : "signed_out",
-                                      "folderConfigured": host.rootURL != nil, "folderState": host.rootAuthorization.terminalState,
+                                      // Whether a folder was chosen: the app hides the URL of one that is
+                                      // unreachable, and `folderState` says what is wrong with it (#854).
+                                      "folderConfigured": host.rootAuthorization != .noRoot,
+                                      "folderState": host.rootAuthorization.terminalState,
                                       "automaticSyncEnabled": host.automaticSyncEnabled]
         if let pause = host.dataSaverPause { fields["pauseReason"] = TerminalRun.pauseReason(pause) }
         if let activeOperationID = host.activeOperationID {

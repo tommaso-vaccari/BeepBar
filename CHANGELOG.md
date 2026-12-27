@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `beepbar status` and `beepbar doctor` report the materials folder as configured also while it cannot be reached.
+
 ## 2026-12-26
 
 ### Release highlights

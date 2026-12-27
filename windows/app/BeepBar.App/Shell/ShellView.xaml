@@ -30,8 +30,8 @@
                 <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon/BeepBar.ico" />
             </TitleBar.IconSource>
             <TitleBar.RightHeader>
-                <!-- The button opens into the field, in its place (.wtitle .asb in win.css). -->
-                <Grid Translation="0,4,0">
+                <!-- The button opens into the field, in its place (.wtitle .asb in win.css), level with the buttons of the window, which are 32 high and not 40 as on the boards. -->
+                <Grid>
                     <Button x:Name="SearchButton" Width="36" Height="32" MinHeight="0" Padding="0" BorderThickness="0" CornerRadius="{StaticResource BbRadiusControl}" Background="Transparent" HorizontalAlignment="Right"
                             Click="OnSearch" AutomationProperties.AutomationId="titlebar.search">
                         <FontIcon Glyph="&#xE721;" FontSize="{StaticResource BbTypeHeadingSize}" />

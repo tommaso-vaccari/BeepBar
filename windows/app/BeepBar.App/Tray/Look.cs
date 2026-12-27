@@ -16,7 +16,7 @@ namespace BeepBar.App;
 /// </summary>
 internal sealed class Look
 {
-    private static readonly SolidColorBrush Clear = new(Microsoft.UI.Colors.Transparent);
+    public static readonly SolidColorBrush Clear = new(Microsoft.UI.Colors.Transparent);
     private readonly ResourceDictionary _palette;
 
     /// <summary>Colours that stay the same on a coloured button in both themes, as on the boards.</summary>

@@ -153,8 +153,6 @@ internal sealed partial class ShellView : UserControl
         window.SystemBackdrop = new MicaBackdrop();
         if (!AppWindowTitleBar.IsCustomizationSupported()) return () => { };
         var caption = window.AppWindow.TitleBar;
-        // Lives as long as the window, through this handler. It says when a contrast theme comes or goes.
-        var contrast = Microsoft.UI.System.ThemeSettings.CreateForWindowId(window.AppWindow.Id);
         double fitted = 0;
         bool isClosed = false; // the queued calls below can come after it
         window.Closed += Closed;
@@ -167,7 +165,7 @@ internal sealed partial class ShellView : UserControl
             QueueFit();
             QueueColour();
             root.Changed += Fit;
-            contrast.Changed += Contrast;
+            Contrast.Changed += QueueColour; // not ThemeSettings: the ink is the one of Contrast.IsOn, and has to come after it
             view.Unloaded += Leave;
 
             void Fit(XamlRoot sender, XamlRootChangedEventArgs e) => QueueFit();
@@ -175,7 +173,7 @@ internal sealed partial class ShellView : UserControl
             void Leave(object sender, RoutedEventArgs e)
             {
                 root.Changed -= Fit;
-                contrast.Changed -= Contrast;
+                Contrast.Changed -= QueueColour;
                 view.Unloaded -= Leave;
             }
         };
@@ -190,9 +188,8 @@ internal sealed partial class ShellView : UserControl
         void End()
         {
             isClosed = true;
-            contrast.Changed -= Contrast;
+            Contrast.Changed -= QueueColour;
         }
-        void Contrast(Microsoft.UI.System.ThemeSettings sender, object e) => QueueColour();
         void QueueFit() => view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, FitSystemButtons);
         void QueueColour() => view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ColourSystemButtons);
 

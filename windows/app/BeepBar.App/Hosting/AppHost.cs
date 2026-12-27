@@ -106,7 +106,12 @@ internal sealed partial class AppHost
         Look.Use(_look.Palette, _look.Custom);
         ReadContrast();
         // Low: after WinUI, which hears of it too, has put the new system colours in the resources.
-        _hostWindow.ColoursChanged += () => _queue.TryEnqueue(DispatcherQueuePriority.Low, ReadContrast);
+        bool isReading = false; // Windows sends several messages for one change
+        _hostWindow.ColoursChanged += () => isReading = isReading || _queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            isReading = false;
+            ReadContrast();
+        });
         _folder = new FolderSession(() => LiveEngine, _strings.GetString,
             // Not inside the click of a dialog that is closing.
             () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.ChooseFolder))), () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.SignInWeBeep))));

@@ -187,6 +187,7 @@ internal sealed partial class OnboardingView : UserControl
 
     private FontIcon FolderIcon(double size)
     {
+        if (_look.IsContrast) return Look.Icon("\uE8B7", size, _look.Brush("Label")); // Folder: one colour only, so its outline
         var gold = _look.Brush("Warn").Color;
         return Look.Icon("\uE8D5", size, Look.Gradient(new(0, 0), new(0, 1), (0, Look.Mix(gold, _look.OnFill.Color, .3)), (1, gold))); // FolderFill
     }

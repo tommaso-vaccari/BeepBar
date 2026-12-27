@@ -2,7 +2,6 @@ using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Windows.UI;
-using Windows.UI.ViewManagement;
 
 namespace BeepBar.App;
 
@@ -18,7 +17,7 @@ internal static class CaptionChrome
     {
         // The native buttons can follow the Windows theme while their background is drawn by BeepBar.
         // Supply opaque ink for both window states. Let Windows own all colors in a contrast theme.
-        bool highContrast = new AccessibilitySettings().HighContrast;
+        bool highContrast = Contrast.IsOn;
         label.A = byte.MaxValue;
         Color? ink = highContrast ? null : label;
         caption.PreferredTheme = highContrast ? default

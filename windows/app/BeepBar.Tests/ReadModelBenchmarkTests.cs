@@ -24,7 +24,7 @@ public class ReadModelBenchmarkTests(ITestOutputHelper output)
         foreach (var (courses, lessons) in new[] { (6, 60), (20, 150) })
         {
             string json = Home(courses, lessons);
-            var first = Time(json); // of the process, in the first round: the converters and the constructors are made then
+            var first = Time(json); // of the process, in the first round: the code is loaded and compiled then
             for (int i = 0; i < 100; i++) Time(json); // until the runtime has optimized the code
             var times = Enumerable.Range(0, 101).Select(_ => Time(json)).Order().ToArray();
             output.WriteLine(string.Create(CultureInfo.InvariantCulture,

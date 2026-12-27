@@ -13,4 +13,4 @@ windows/app/BeepBar.App/Harness/SettingsCheck.cs:57 # a colour that the editor m
 windows/app/BeepBar.Tests/CustomPaletteTests.cs # the design's own numbers
 windows/app/BeepBar.Tests/PreferenceTests.cs:53 # a colour that the user saved
 windows/app/BeepBar.App/Pages/Lecture/LectureStage.cs:21 # win.css .pfull and .vctl are the same in all palettes
-windows/app/BeepBar.App/Pages/Course/CourseView.cs:257 # win.css .cover::after is the same in all palettes
+windows/app/BeepBar.App/Pages/Course/CourseView.cs:310 # win.css .cover::after is the same in all palettes

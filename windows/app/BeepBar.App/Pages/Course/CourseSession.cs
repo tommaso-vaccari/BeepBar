@@ -8,11 +8,13 @@ namespace BeepBar.App;
 /// <summary>The page of a course without its controls: reads the engine while the page is open and passes the clicks on. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
-internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder, Action<ShellPage> go, Action<string, bool> show, LessonLinks? links = null) : IFilePreviews
+internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder, Action<ShellPage> go, Action<string, bool> show, LessonLinks? links = null,
+    CourseFileLayout fileLayout = default, Action<CourseFileLayout>? saveFileLayout = null) : IFilePreviews
 {
     private static readonly CoursePage.Source Nothing = new(null, null, null);
     private CoursePage.Source _source = Nothing;
     private CourseChoices _choices = new();
+    private CourseFileLayout _fileLayout = fileLayout;
     private Action<CoursePage?>? _draw;
     private bool _drawn;
     private CourseEdits _edits = new();
@@ -52,7 +54,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     {
         Leave();
         // Another course starts with its own filters, as on the Mac.
-        if (id != Id) _choices = new() { Excluded = id == _wantsExcluded };
+        if (id != Id) _choices = new() { Excluded = id == _wantsExcluded, FileLayout = _fileLayout };
         _wantsExcluded = 0;
         (_edits, _doing, _question, _depth, _isReading) = (new(), null, null, null, false);
         (Id, _draw, _drawn) = (id, draw, false);
@@ -125,6 +127,30 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
 
     public void Show(LessonFilter filter) => Choose(_choices with { Lessons = filter });
     public void Show(FileFilter filter) => Choose(_choices with { Files = filter });
+
+    /// <param name="selected">The view opens on its folder, as on the Mac.</param>
+    public void ShowFilesAs(CourseFileLayout layout, CourseFileRow? selected = null)
+    {
+        if (_choices.FileLayout == layout && _choices.ShownLayout == layout) return;
+        if (_fileLayout != layout)
+        {
+            _fileLayout = layout;
+            saveFileLayout?.Invoke(layout);
+        }
+        Choose(_choices with
+        {
+            FileLayout = layout, FileFolder = selected is { Id: not null, IsAway: false } ? CourseFiles.Folder(selected.Path) : "",
+            Excluded = _choices.Excluded && layout == CourseFileLayout.List,
+        });
+    }
+
+    public void ShowFileFolder(string folder)
+    {
+        if (_choices.ShownLayout != CourseFileLayout.Icons || folder == _choices.FileFolder) return;
+        _edits = _edits with { Renaming = null };
+        Choose(_choices with { FileFolder = folder });
+    }
+
     /// <summary>For a page that may not be open yet: it opens itself later, with the first layout.</summary>
     public void ShowExcluded(long course)
     {
@@ -139,6 +165,11 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     /// <summary>Opens the folders that a file is in, so that it has a row.</summary>
     public void Unfold(CourseFileRow file)
     {
+        if (_choices.ShownLayout == CourseFileLayout.Icons)
+        {
+            ShowFileFolder(CourseFiles.Folder(file.Path));
+            return;
+        }
         var open = _choices.Folded.Where(folder => !file.Path.StartsWith(folder + "/", StringComparison.Ordinal)).ToArray();
         if (open.Length < _choices.Folded.Count) Choose(_choices with { Folded = new(open) });
     }
@@ -237,7 +268,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     public string? Find(CourseFileRow file) =>
         file.IsAway ? null : CourseFiles.Find(_source.Settings?.RootPath, _source.Course?.Course.Folder, file.Path);
 
-    /// <summary>The files that the preview goes through: those of the filter in the order of the list, also of folders that are closed.</summary>
+    /// <summary>The files that Quick Look goes through, in the chosen order. List includes the closed folders.</summary>
     public IReadOnlyList<CourseFileRow> Previews() => builder.Build(_source, _choices with { Folded = new([]), Excluded = false })?.Files.Where(row => row.Id is not null).ToArray() ?? [];
 
     // ----- What is done to a file. The engine does it, and publishes what came of it. -----
@@ -412,6 +443,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     {
         if (_draw is null) return;
         var page = builder.Build(_source, _choices, _edits, _lessonsProblem);
+        if (page is not null) _choices = page.Choices;
         if (_drawn && page == Shown) return;
         (Shown, _drawn) = (page, true);
         _draw(page);

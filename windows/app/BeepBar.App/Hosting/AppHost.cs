@@ -252,7 +252,7 @@ internal sealed partial class AppHost
             Go = _shell.Go, OpenBrowser = Browse, ShowFile = ShowFile, Links = _links,
             Read = () => _look.Player ?? new(), Save = SavePlayer,
         }, TimeProvider.System, new DispatcherQueueDispatcher(_queue));
-        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile, _links);
+        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile, _links, _look.Materials, SetMaterialsLayout);
         _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
         {
             Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette, _look.Custom, _look.Player),
@@ -555,7 +555,7 @@ internal sealed partial class AppHost
         _settings?.Refresh(); // the View menu changes it too
     }
 
-    /// <summary>The language is the engine's setting: chosen here, or already in its data when the app starts.</summary>
+    /// <summary>The language is the engine's setting: chosen here, or already in its data when the app starts. So is the university, whose platform the texts name.</summary>
     private void FollowLanguage(EngineHost host)
     {
         SettingsModel? settings = null;
@@ -563,8 +563,15 @@ internal sealed partial class AppHost
         catch (JsonException error) { Debug.WriteLine(error); }
         if (settings is null || _quitting) return;
         string language = settings.Language == SettingsLanguage.It ? "it" : "en";
-        if (language == _strings.Language) return;
-        _strings.Use(language);
+        string platform = EngineText.Platform(settings.MoodleSite);
+        bool isSame = language == _strings.Language;
+        if (isSame && platform == _strings.Platform) return;
+        _strings.Use(language, platform);
+        if (isSame)
+        {
+            host.ReadTray();
+            return; // the pages ask for their texts again with the event of the university
+        }
         _look = _look with { Language = language };
         _look.Save(LookFile);
         host.ReadTray();
@@ -617,6 +624,12 @@ internal sealed partial class AppHost
     private void SetLayout(HomeLayout layout)
     {
         _look = _look with { Home = layout };
+        _look.Save(LookFile);
+    }
+
+    private void SetMaterialsLayout(CourseFileLayout layout)
+    {
+        _look = _look with { Materials = layout };
         _look.Save(LookFile);
     }
 
@@ -709,7 +722,9 @@ internal sealed partial class AppHost
             if (_cli is not null) await _cli.DisposeAsync();
         }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
-        finally { _queue.TryEnqueue(() => Finish(hadWindow)); } // never inside the click or the window event that asked to quit
+        // Never inside the click or the window event that asked to quit, and only once WinUI has nothing left to do about the
+        // panel just hidden: Exit ran what it still had in the queue, and that ended the process with 0xC000027B.
+        finally { _queue.TryEnqueue(DispatcherQueuePriority.Low, () => Finish(hadWindow)); }
     }
 
     private void EndSession()
@@ -721,7 +736,7 @@ internal sealed partial class AppHost
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
         _cli?.DisposeAsync().AsTask().Wait(CliServer.DrainLimit); // nothing in it needs this thread
         _installer = null; // the session ends: nothing is installed or started
-        _queue.TryEnqueue(() => Finish(false)); // the Restart Manager (an update) waits for the process to go
+        _queue.TryEnqueue(DispatcherQueuePriority.Low, () => Finish(false)); // the Restart Manager (an update) waits for the process to go; Low as in Quit, which may have just hidden the panel
     }
 
     private void Finish(bool hadWindow)

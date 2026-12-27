@@ -1,7 +1,6 @@
 # Working on a Windows screen: the practical loop
 
-This is the how-to for the Windows UI work items (#468, #476–#491). The reasons behind it are in
-[ui-harness-plan.md](ui-harness-plan.md); the decisions are in #440 (ADR-8). Read this page once, then follow it
+This is the how-to for the Windows UI work items (#468, #476–#491). The decisions are in #440 (ADR-8). Read this page once, then follow it
 for every screen.
 
 ## What you already have
@@ -59,7 +58,9 @@ it if you already have one). From then on:
   ```
 
   Give the matching XAML element `AutomationProperties.AutomationId="nav.item[0]"` (set it from the list index for
-  repeated items); list items use `name[i]` in on-screen order. Narrator and UI Automation tests use the same id.
+  repeated items); list items use `name[i]` in on-screen order. Narrator and UI Automation tests use the same id. Boxes are
+  clipped to scroll panes; elements that are hidden, or under a modal scrim, are left out. The target is an offset of at most
+  2 DIP.
 
 **A page of the real app joins the harness in three steps** (`windows/app/BeepBar.App/Harness/`):
 
@@ -106,7 +107,7 @@ everywhere, to tell a broken capture from a broken page.
    elements flagged above 2 DIP and the ones listed as missing, then capture again. The score is a signal: text
    antialiasing and Mica never match an HTML mockup exactly, so judge the side-by-side, not a number.
 4. **Repeat 2–3** until the side-by-side looks the same. Do not write view-state unit tests on every iteration;
-   write them when the screen is accepted (ui-harness-plan.md §5).
+   write them when the screen is accepted (see the test policy below).
 
 ## Before committing and before the PR
 
@@ -117,6 +118,23 @@ python scripts/windows/affected.py            # what this diff needs: before com
 Run what it lists under "Before commit", nothing more. Before the PR, run its "Before the PR" list once and attach
 the parity report (light and dark side-by-side PNGs) to the PR, next to the boards it implements. A screen PR is
 done when that report is attached and the owner has tried a build.
+
+## Test policy: test what the change can break, once
+
+`python scripts/windows/affected.py` maps the diff to these checks. It only reads git.
+
+| Changed paths | Before commit (agent) | Before PR | CI |
+|---|---|---|---|
+| `windows/app/**` view/XAML only | build (hook) + `parity.py --boards <issue's boards>` | `dotnet test --filter <Area>` + parity report attached | `windows-app.yml` |
+| `windows/app/**` interop / view state | build + `dotnet test --filter <Area>` | full `dotnet test` (fast) | `windows-app.yml` |
+| `Sources/BeepbarEngine/**`, contract fixtures | `swift test --filter <touched suite>` | `ci-local.ps1 -Fast` + macOS `Test (dev)` on the PR | both |
+| Core data-safety paths (sync, FileStore, recovery, trash, journal) | targeted suite + new fault-injection test | `ci-local.ps1` full + independent review (AGENTS.md) | both, arm64 dispatched |
+| docs, scripts only | nothing | nothing | filtered out |
+
+- Implementing agents run **targeted** tests only; the lead runs the wider set **once** before the push.
+- View-state tests are written when the screen is accepted, not on every iteration. Data-safety code never takes this shortcut.
+- A failing test is investigated, never skipped; `withKnownIssue` only with an issue number.
+- arm64 runs in CI only.
 
 ## Things not to do
 

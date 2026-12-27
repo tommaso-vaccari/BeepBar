@@ -234,6 +234,11 @@
     "en": "Go to",
     "comment": "View menu"
   },
+  "ShellSignIn": {
+    "it": "Accedi a WeBeep",
+    "en": "Sign in to WeBeep",
+    "comment": "A page whose account is gone. As a whole text, so that another university reads the name of its own platform"
+  },
   "ShellStop": {
     "it": "Ferma",
     "en": "Stop",

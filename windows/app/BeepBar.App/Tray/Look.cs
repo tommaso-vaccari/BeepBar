@@ -188,11 +188,13 @@ internal sealed class Look
     {
         (bar.Background, bar.Padding, bar.CornerRadius) = (Brush("Fill2"), new Thickness(3), Radius);
         var raised = IsDark ? Fade(White, .14) : Brush("Surface2").Color;
-        // A control that is on screen has already read its resources: the brush stays and changes its colour.
-        if (bar.Resources.TryGetValue("SelectorBarItemBackgroundSelected", out object? known)) ((SolidColorBrush)known).Color = raised;
+        // A control that is on screen has already read its resources: the brush stays, in Tag, and changes its colour.
+        // Resources.TryGetValue would also find the ones of WinUI, which every control shares.
+        if (bar.Tag is SolidColorBrush known) known.Color = raised;
         else
         {
             var brush = new SolidColorBrush(raised);
+            bar.Tag = brush;
             foreach (string state in new[] { "", "PointerOver", "Pressed" }) bar.Resources["SelectorBarItemBackgroundSelected" + state] = brush;
         }
     }
@@ -221,11 +223,16 @@ internal sealed class Look
     {
         string[] keys = ["PersonPictureEllipseFillThemeBrush", "PersonPictureForegroundThemeBrush"];
         ring.Fill = ring.Stroke = null;
-        if (WindowBackdrop.IsContrast) { foreach (string key in keys) face.Resources.Remove(key); return; }
+        if (WindowBackdrop.IsContrast) 
+        {
+            foreach (string key in keys) face.Resources.Remove(key);
+            face.Tag = null;
+            return;
+        }
         var (from, to) = ((Color)_palette["SystemAccentColor"], (Color)_palette["SystemAccentColorDark1"]);
         if (IsDark) (from, to) = (Mix(Black, from, .8), Mix(Black, to, .9));
-        if (face.Resources.TryGetValue(keys[0], out object? known)) (((LinearGradientBrush)known).GradientStops[0].Color, ((LinearGradientBrush)known).GradientStops[1].Color) = (from, to); // as in Segment
-        else (face.Resources[keys[0]], face.Resources[keys[1]]) = (Gradient(new(.25, .07), new(.75, .93), (0, from), (1, to)), OnFill); // 150 degrees
+        if (face.Tag is LinearGradientBrush known) (known.GradientStops[0].Color, known.GradientStops[1].Color) = (from, to); // as in Segment
+        else (face.Tag, face.Resources[keys[1]]) = (face.Resources[keys[0]] = Gradient(new(.25, .07), new(.75, .93), (0, from), (1, to)), OnFill); // 150 degrees
         (ring.Fill, ring.Stroke, ring.StrokeThickness) = (Brush("Surface2"), new SolidColorBrush(Fade(Brush("Accent").Color, .24)), 1);
     }
 

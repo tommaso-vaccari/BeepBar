@@ -116,7 +116,7 @@ internal sealed partial class ShellView : UserControl
         Navigation.PaneOpening += (_, _) => FitAccount(open: true);
         Navigation.PaneClosing += (_, _) => FitAccount(open: false);
         SizeChanged += (_, e) => Fit(e.NewSize.Width);
-        ActualThemeChanged += (_, _) => Draw(redraw: true);
+        Look.Follow(this, () => Draw(redraw: true));
         session.Changed += content =>
         {
             _content = content;
@@ -264,6 +264,7 @@ internal sealed partial class ShellView : UserControl
         Bar.IsBackButtonEnabled = content.CanGoBack;
         if (content.Page.Kind != ShellPageKind.Lesson) (PageTitle.Text, PageSubtitle.Text) = (content.Title, content.Subtitle); // a lecture says its own
 
+        look.CoverBackdrop(Layers);
         DrawNavigation(model, look, redraw);
         var selected = content.Page.Kind == ShellPageKind.Settings ? null : _items.GetValueOrDefault(content.Page.Kind == ShellPageKind.Lesson ? ShellPage.Course(content.Page.CourseId) : content.Page);
         if (!ReferenceEquals(Navigation.SelectedItem, selected)) Navigation.SelectedItem = selected;

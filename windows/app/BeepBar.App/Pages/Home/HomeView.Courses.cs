@@ -63,6 +63,11 @@ internal sealed partial class HomeView
     {
         var button = Stretch(Look.Filled("", name, id, _look.Tint(hue, .17), click, _look.Tint(hue, .24), _look.Tint(hue, .32)));
         (button.VerticalAlignment, button.CornerRadius, button.BorderThickness) = (VerticalAlignment.Stretch, Look.Radius, new Thickness(1));
+        if (_look.IsContrast)
+        {
+            button.BorderBrush = _look.Brush("Hairline"); // under the pointer it is the one of Look.Filled
+            return button;
+        }
         button.BorderBrush = new SolidColorBrush(Look.Mix(_look.Brush("LayerSolid").Color, _look.Course(hue).Color, .3));
         button.Resources["ButtonBorderBrushPointerOver"] = button.Resources["ButtonBorderBrushPressed"] = button.BorderBrush;
         return button;

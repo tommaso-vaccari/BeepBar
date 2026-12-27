@@ -111,7 +111,7 @@ internal sealed partial class HomeView
         if (!bare)
         {
             (open.BorderBrush, open.BorderThickness) = (_look.Brush(isToday ? "Accent" : "Hairline"), new Thickness(isToday ? 1.5 : 1));
-            open.Resources["ButtonBorderBrushPointerOver"] = open.Resources["ButtonBorderBrushPressed"] = open.BorderBrush;
+            if (!_look.IsContrast) open.Resources["ButtonBorderBrushPointerOver"] = open.Resources["ButtonBorderBrushPressed"] = open.BorderBrush;
         }
 
         var view = new Grid { Children = { open } };

@@ -12,7 +12,7 @@ internal static partial class FileIcon
     /// <summary>The course-tinted MaterialsFolderGlyph (#810), scaled to a square.</summary>
     public static FrameworkElement LargeFolder(Look look, long hue, double size)
     {
-        Color tint = look.Course(hue).Color;
+        Color tint = look.Picture(hue).Color;
         Color white = Resource<Color>("TintWhite");
         Color black = Resource<Color>("TintBlack");
         bool dark = look.IsDark;

@@ -15,8 +15,8 @@ internal sealed partial class CoverPicture : Canvas
 
     public CoverPicture(Look look, long id, string abbreviation, long hue)
     {
-        var color = look.CourseFill(hue);
-        var tones = CourseArtwork.Tones(color.Color, look.CourseFill(hue + 1).Color);
+        var color = look.Cover(hue);
+        var tones = CourseArtwork.Tones(color.Color, look.Cover(hue + 1).Color);
         (Background, IsHitTestVisible) = (color, false);
         _shapes = Array.ConvertAll(CourseCoverGeometry.Shapes(CourseCoverGeometry.Seed(id, abbreviation)), place => (Of(place), place));
         foreach (var (view, _) in _shapes) Children.Add(view);

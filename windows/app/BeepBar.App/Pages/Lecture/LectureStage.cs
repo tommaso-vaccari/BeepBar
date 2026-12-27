@@ -61,6 +61,9 @@ internal sealed partial class LectureStage : UserControl
         (_session, _text, _resize, _shortcuts) = (session, text, resize, shortcuts);
         (RequestedTheme, IsTabStop, UseSystemFocusVisuals, CornerRadius) = (ElementTheme.Dark, true, false, Look.Radius);
         _look = Look.Dark;
+        // One look for as long as the lesson is open: making its controls again would touch the video. When a contrast theme comes or goes
+        // meanwhile (#850), its inks and grounds are still a pair, and the next lesson has the new ones.
+        if (_look.IsContrast) _root.Background = _look.Brush("LayerSolid");
         AutomationProperties.SetName(this, text("LectureVideo"));
         AutomationProperties.SetAutomationId(this, "lecture.video");
 
@@ -81,7 +84,7 @@ internal sealed partial class LectureStage : UserControl
         _top.ColumnDefinitions.Add(new());
         _top.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         // It has to be read over a white slide too.
-        _top.Background = Look.Gradient(new(0, 0), new(0, 1), (0, Alpha(Matte, .85)), (1, Alpha(Matte, 0)));
+        _top.Background = _look.IsContrast ? _look.Brush("LayerSolid") : Look.Gradient(new(0, 0), new(0, 1), (0, Alpha(Matte, .85)), (1, Alpha(Matte, 0)));
         AutomationProperties.SetAutomationId(_top, "player.top");
         AutomationProperties.SetAutomationId(_next, "player.next");
 
@@ -128,7 +131,7 @@ internal sealed partial class LectureStage : UserControl
         _bar = new Border
         {
             Child = _controls, CornerRadius = Look.Radius, Padding = new Thickness(8), Margin = new Thickness(12), MinHeight = 48, MaxWidth = 896, VerticalAlignment = VerticalAlignment.Bottom,
-            Background = new SolidColorBrush(Glass) { Opacity = .86 }, BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1),
+            Background = Pane(.86), BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1),
         };
         AutomationProperties.SetAutomationId(_bar, "lecture.controls");
         foreach (var part in new UIElement[] { _zoom, _ring, _message, Handle, _top, _next, _bar }) _root.Children.Add(part);
@@ -224,7 +227,7 @@ internal sealed partial class LectureStage : UserControl
             button.Click += (_, _) => _session.Act();
             column.Children.Add(button);
         }
-        _message.Child = new Border { Child = column, CornerRadius = Look.Radius, Background = new SolidColorBrush(Glass) { Opacity = .94 }, BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1) };
+        _message.Child = new Border { Child = column, CornerRadius = Look.Radius, Background = Pane(.94), BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1) };
         if (FrameworkElementAutomationPeer.CreatePeerForElement(this) is { } peer)
             peer.RaiseNotificationEvent(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.ImportantMostRecent, notice.Text, "lecture.notice");
     }
@@ -274,7 +277,8 @@ internal sealed partial class LectureStage : UserControl
         words.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         Grid.SetColumn(day, 1);
         words.Children.Add(day);
-        var watch = Chip(Look.Line(6, Look.Icon(page.InWatchlist ? "\uE8A4" : "\uE8A4", 14, _look.OnFill), Ink(_text(page.InWatchlist ? "in_watchlist_7f5322" : "watchlist_c24fbf"))),
+        var ink = page.InWatchlist || !_look.IsContrast ? _look.OnFill : _look.Brush("Label"); // without the colour of the course the chip is a plain one
+        var watch = Chip(Look.Line(6, Look.Icon(page.InWatchlist ? "\uE8A4" : "\uE8A4", 14, ink), Ink(_text(page.InWatchlist ? "in_watchlist_7f5322" : "watchlist_c24fbf"))),
             _text(page.InWatchlist ? "remove_from_watchlist_5cc2b2" : "add_to_watchlist_d43743"), "player.watchlist", page.InWatchlist ? _look.CourseFill(page.Hue) : null);
         watch.IsEnabled = page.CanWatch;
         watch.Click += (_, _) => _session.Watch();
@@ -294,7 +298,7 @@ internal sealed partial class LectureStage : UserControl
         if (page.Next is null) lines.Children.RemoveAt(0);
         var card = Look.Row(10, page.Next is null ? null : new Border { Width = 44, Height = 44, CornerRadius = Look.Radius, Background = _look.CourseFill(page.Hue) }, lines, null);
         card.Padding = new Thickness(10);
-        var glass = new SolidColorBrush(Glass) { Opacity = .86 };
+        var glass = Pane(.86);
         FrameworkElement shown = card;
         if (page.Next is not null)
         {
@@ -315,7 +319,7 @@ internal sealed partial class LectureStage : UserControl
         zoom.Flyout = zooms;
         _options.Children.Add(zoom);
         var done = Chip(Look.Line(6, Look.Check(12, _look.Brush("Label")), _look.Text(_text(page.IsDone ? "done_e41fd4" : "mark_as_done_fa58b8"), "CaptionStrong")),
-            _text(page.IsDone ? "mark_as_to_do_220f3d" : "mark_as_done_fa58b8"), "player.done", page.IsDone ? new SolidColorBrush(_look.Brush("Ok").Color) { Opacity = .34 } : null);
+            _text(page.IsDone ? "mark_as_to_do_220f3d" : "mark_as_done_fa58b8"), "player.done", page.IsDone && !_look.IsContrast ? new SolidColorBrush(_look.Brush("Ok").Color) { Opacity = .34 } : null);
         done.IsEnabled = page.CanCheck;
         done.Click += (_, _) => _session.MarkDone();
         _options.Children.Add(done);
@@ -330,7 +334,7 @@ internal sealed partial class LectureStage : UserControl
         TextBlock Ink(string text)
         {
             var block = _look.Text(text, "CaptionStrong");
-            block.Foreground = _look.OnFill;
+            block.Foreground = ink;
             return block;
         }
     }
@@ -497,7 +501,7 @@ internal sealed partial class LectureStage : UserControl
     private Button Chip(object? content, string name, string id, Brush? fill = null)
     {
         var white = _look.OnFill.Color;
-        var chip = Look.Filled(content ?? "", name, id, fill ?? new SolidColorBrush(Alpha(white, .12)), () => { }, fill is null ? new SolidColorBrush(Alpha(white, .22)) : null, fill is null ? new SolidColorBrush(Alpha(white, .08)) : null);
+        var chip = Look.Filled(content ?? "", name, id, fill ?? (_look.IsContrast ? _look.Brush("Control") : new SolidColorBrush(Alpha(white, .12))), () => { }, fill is null ? new SolidColorBrush(Alpha(white, .22)) : null, fill is null ? new SolidColorBrush(Alpha(white, .08)) : null);
         (chip.Height, chip.Padding) = (32, new Thickness(10, 0, 10, 0));
         ToolTipService.SetToolTip(chip, name);
         return chip;
@@ -510,6 +514,9 @@ internal sealed partial class LectureStage : UserControl
         AutomationProperties.SetAccessibilityView(block, AccessibilityView.Raw);
         return block;
     }
+
+    /// <summary>What the controls lie on, over the video.</summary>
+    private SolidColorBrush Pane(double opacity) => _look.IsContrast ? _look.Brush("LayerSolid") : new(Glass) { Opacity = opacity };
 
     private static Color Alpha(Color color, double share)
     {

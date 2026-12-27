@@ -75,7 +75,7 @@ internal sealed partial class LectureView : UserControl
         Content = new Grid { Padding = new Thickness(20, 4, 20, 0), Children = { _columns } };
         Arrange(wide: true);
         SizeChanged += (_, e) => { if (e.NewSize.Width >= TwoColumns != _isWide) Arrange(!_isWide); };
-        ActualThemeChanged += (_, _) => { if (_opened) Draw(_shown!, redraw: true); };
+        Look.Follow(this, () => { if (_opened) Draw(_shown!, redraw: true); });
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loading += (_, _) =>
         {

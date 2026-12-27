@@ -28,7 +28,7 @@ internal static class CourseArtwork
 
     internal static Border Tile(Look look, long id, string abbreviation, long hue, double size, double radius, bool showLabel = false)
     {
-        var fill = look.Course(hue);
+        var fill = look.Picture(hue);
         var image = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
         var layers = new Grid { Children = { image } };
         var tile = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(radius), Background = fill, Child = layers, IsHitTestVisible = false };
@@ -53,9 +53,13 @@ internal static class CourseArtwork
             }
         }
 
+        // In a contrast theme letters are not written on a picture (#850): the tile that has them is plain until there is a photo instead of them.
+        bool isPlain = look.IsContrast && layers.Children.Count > 1;
+        if (isPlain) (tile.Background, ((TextBlock)layers.Children[1]).Foreground) = (look.CourseFill(hue), look.OnFill);
+
         Attach(tile, (source, isPhoto) =>
         {
-            image.Source = source;
+            image.Source = isPlain && !isPhoto ? null : source;
             if (layers.Children.Count > 1) layers.Children[1].Visibility = isPhoto ? Visibility.Collapsed : Visibility.Visible;
         }, look, id, abbreviation, hue, size, radius);
         return tile;
@@ -71,8 +75,8 @@ internal static class CourseArtwork
 
     private static void Attach(FrameworkElement element, Action<WriteableBitmap, bool> display, Look look, long id, string abbreviation, long hue, double size, double radius)
     {
-        Color fill = look.Course(hue).Color;
-        Color neighbour = look.Course(hue + 1).Color;
+        Color fill = look.Picture(hue).Color;
+        Color neighbour = look.Picture(hue + 1).Color;
         ulong seed = CourseCoverGeometry.Seed(id, abbreviation);
         XamlRoot? root = null;
         int shown = 0;

@@ -85,7 +85,7 @@ internal sealed partial class SignInWindow : Window
         _retry.Tick += (_, _) => StartAgain();
         MainWindow.Place(AppWindow, 920, 720);
         root.Loaded += (_, _) => { Colour(); Start(); };
-        root.ActualThemeChanged += (_, _) => Colour();
+        Look.Follow(root, Colour);
         Closed += (_, _) => EndBrowser();
     }
 

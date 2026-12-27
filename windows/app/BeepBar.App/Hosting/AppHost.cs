@@ -104,6 +104,9 @@ internal sealed partial class AppHost
         _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit, () => _folder!.MenuLine, () => Perform(new PanelAction(PanelCommand.AnswerFolder)));
         _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
         Look.Use(_look.Palette, _look.Custom);
+        ReadContrast();
+        // Low: after WinUI, which hears of it too, has put the new system colours in the resources.
+        _hostWindow.ColoursChanged += () => _queue.TryEnqueue(DispatcherQueuePriority.Low, ReadContrast);
         _folder = new FolderSession(() => LiveEngine, _strings.GetString,
             // Not inside the click of a dialog that is closing.
             () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.ChooseFolder))), () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.SignInWeBeep))));
@@ -621,6 +624,8 @@ internal sealed partial class AppHost
         panel.RequestedTheme = _look.Theme.ToElementTheme();
         _recolourPanel?.Invoke();
     }
+
+    private static void ReadContrast() => Contrast.Read(new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast);
 
     private void SetLayout(HomeLayout layout)
     {

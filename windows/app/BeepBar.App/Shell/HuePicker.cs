@@ -44,7 +44,7 @@ internal sealed partial class HuePicker : MenuFlyoutItem
     {
         base.OnApplyTemplate();
         _dots = (StackPanel)GetTemplateChild("Dots");
-        for (int hue = 0; hue < Count; hue++) _dots.Children.Add(Look.Dot(Cell, _look.Brush("Fill2"), Look.Dot(18, _look.CourseFill(hue))));
+        for (int hue = 0; hue < Count; hue++) _dots.Children.Add(Look.Dot(Cell, _look.Brush("Fill2"), Look.Dot(18, _look.Cover(hue))));
         Draw();
     }
 
@@ -57,7 +57,8 @@ internal sealed partial class HuePicker : MenuFlyoutItem
         {
             var dot = (Border)_dots.Children[hue];
             (dot.BorderBrush, dot.BorderThickness) = (_look.Brush("Label"), new Thickness(hue == _current ? 2 : 0));
-            dot.Background = hue == Hue && FocusState == FocusState.Keyboard ? _look.Brush("RowSelected") : null;
+            // The ground has no colour of its own in a contrast theme (#850).
+            dot.Background = hue == Hue && FocusState == FocusState.Keyboard ? _look.Brush(_look.IsContrast ? "Accent" : "RowSelected") : null;
         }
     }
 

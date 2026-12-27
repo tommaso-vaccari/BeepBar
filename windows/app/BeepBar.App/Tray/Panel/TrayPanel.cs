@@ -72,7 +72,7 @@ internal sealed class TrayPanel
         _root.KeyboardAccelerators.Add(stop);
 
         _look = Look.Of(_root);
-        _root.ActualThemeChanged += (_, _) => Recolour();
+        Look.Follow(_root, Recolour);
         session.Changed += Show;
     }
 
@@ -135,6 +135,7 @@ internal sealed class TrayPanel
     /// <summary>The boards' panel: the first tint of the design at the top of the acrylic.</summary>
     private void Color(Grid root)
     {
+        if (_look.IsContrast) { root.Background = _look.Brush("Acrylic"); return; }
         var acrylic = _look.Brush("Acrylic").Color;
         root.Background = Look.Gradient(new(0, 0), new(0, 1),
             (0, Look.Mix(acrylic, _look.Brush("Tint1").Color, _look.IsDark ? .45 : .34)), (_look.IsDark ? .50 : .46, acrylic), (1, acrylic));
@@ -237,7 +238,7 @@ internal sealed class TrayPanel
         (title.TextWrapping, title.MaxLines) = (TextWrapping.Wrap, 2);
         var chip = new Border
         {
-            Background = new SolidColorBrush(color.Color) { Opacity = .16 }, CornerRadius = Look.SmallRadius, Padding = new Thickness(6, 1, 6, 1), Child = _look.Text(lesson.Course, "CaptionStrong"),
+            Background = _look.IsContrast ? _look.Brush("Fill") : new SolidColorBrush(color.Color) { Opacity = .16 }, CornerRadius = Look.SmallRadius, Padding = new Thickness(6, 1, 6, 1), Child = _look.Text(lesson.Course, "CaptionStrong"),
         };
         ((TextBlock)chip.Child).Foreground = color;
         var heading = new StackPanel { Spacing = 2, Children = { Look.Line(6, _look.Text(lesson.Eyebrow, "CaptionStrong", "Secondary"), chip), title } };
@@ -299,7 +300,7 @@ internal sealed class TrayPanel
             var button = new ToggleButton
             {
                 Content = Look.Icon(glyph, 12, _look.Brush(selected ? "Label" : "Secondary")), IsChecked = selected, Width = 32, Height = 24,
-                Padding = new Thickness(0), BorderThickness = new Thickness(0), CornerRadius = Look.SmallRadius, Background = selected ? _look.Brush("ControlHover") : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                Padding = new Thickness(0), BorderThickness = new Thickness(_look.IsContrast ? 1 : 0), CornerRadius = Look.SmallRadius, Background = selected ? _look.Brush("ControlHover") : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             };
             // The boards mark the selection with a light surface; the WinUI default fills it with the accent.
             foreach (string state in new[] { "", "PointerOver", "Pressed" }) button.Resources[$"ToggleButtonBackgroundChecked{state}"] = _look.Brush("ControlHover");
@@ -386,8 +387,8 @@ internal sealed class TrayPanel
         if (Progress(course, progress, tile: true) is { } graph) tile.Children.Add(graph);
         var button = Look.Filled(tile, Label(course, open), $"tray.course[{index}]", _look.Tint(course.Hue, .15), () => _session.Toggle(course), _look.Tint(course.Hue, .24), _look.Tint(course.Hue, .32));
         (button.MinHeight, button.Padding, button.CornerRadius, button.VerticalContentAlignment) = (92, new Thickness(9), Look.Radius, VerticalAlignment.Top);
-        (button.BorderThickness, button.BorderBrush) = (new Thickness(1), open ? new SolidColorBrush(_look.Course(course.Hue).Color) { Opacity = .65 } : _look.Brush("Hairline"));
-        button.Resources["ButtonBorderBrushPointerOver"] = button.Resources["ButtonBorderBrushPressed"] = button.BorderBrush;
+        (button.BorderThickness, button.BorderBrush) = (new Thickness(1), open ? _look.IsContrast ? _look.Brush("Accent") : new SolidColorBrush(_look.Course(course.Hue).Color) { Opacity = .65 } : _look.Brush("Hairline"));
+        if (!_look.IsContrast) button.Resources["ButtonBorderBrushPointerOver"] = button.Resources["ButtonBorderBrushPressed"] = button.BorderBrush;
         return Stretch(button);
     }
 
@@ -467,7 +468,7 @@ internal sealed class TrayPanel
     // ----- Parts -----
 
 
-    private static Border Card(Windows.UI.Color tint, Thickness padding, UIElement child)
+    private Border Card(Windows.UI.Color tint, Thickness padding, UIElement child)
     {
         var (soft, strong) = (tint, tint);
         (soft.A, strong.A) = (26, 87);
@@ -477,7 +478,7 @@ internal sealed class TrayPanel
         glow.GradientStops.Add(new GradientStop { Offset = 1, Color = soft });
         return new Border
         {
-            Background = glow, BorderBrush = new SolidColorBrush(strong), BorderThickness = new Thickness(1),
+            Background = _look.IsContrast ? _look.Brush("Surface") : glow, BorderBrush = _look.IsContrast ? _look.Brush("Hairline") : new SolidColorBrush(strong), BorderThickness = new Thickness(1),
             CornerRadius = Look.Radius, Padding = padding, Child = child,
         };
     }

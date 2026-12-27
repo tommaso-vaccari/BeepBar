@@ -59,6 +59,7 @@ internal sealed partial class HomeView
         double left = Hours * _scale, axis = 20 * _scale;
 
         var now = new Border { Background = _look.Brush("Selection"), CornerRadius = Look.SmallRadius };
+        if (_look.IsContrast) (now.BorderBrush, now.BorderThickness) = (_look.Brush("Accent"), new Thickness(1)); // its ground is the page's there
         chart.Children.Add(now);
         var lines = plan.Lines.Select(hours =>
         {
@@ -130,14 +131,14 @@ internal sealed partial class HomeView
                 HomeBoxKind.Done => new SolidColorBrush(faint),
                 HomeBoxKind.ToDo => color,
                 HomeBoxKind.Part => Look.Gradient(new(0, 0), new(0, 1), (0, color.Color), (1 - box.Watched, color.Color), (1 - box.Watched, faint), (1, faint)),
-                HomeBoxKind.Plain => _look.Brush("Fill2"),
+                HomeBoxKind.Plain => _look.IsContrast ? color : _look.Brush("Fill2"),
                 _ => new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             },
         };
         if (box.Kind is HomeBoxKind.Wait or HomeBoxKind.Future) button.Content = Dashed(color, box.Kind == HomeBoxKind.Wait ? .7 : .45, 1.5, Look.SmallRadius.TopLeft);
         else if (box.IsNew)
         {
-            var dot = Look.Dot(7, _look.Brush("New"));
+            var dot = Look.Dot(7, _look.IsContrast ? _look.OnFill : _look.Brush("New"));
             (dot.HorizontalAlignment, dot.VerticalAlignment, dot.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Top, new Thickness(0, 3, 3, 0));
             button.Content = dot;
         }

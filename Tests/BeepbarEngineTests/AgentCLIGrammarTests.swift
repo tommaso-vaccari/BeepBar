@@ -22,6 +22,83 @@ import Testing
         #expect(AgentCLI.isAgentOnly(line.split(separator: " ").map(String.init)) == expected)
     }
 
+    @Test func discoveryListsEveryParsedForm() throws {
+        let id = "00000000-0000-0000-0000-000000000001"
+        let lines = [
+            "courses search analysis", "courses info 1", "courses enrol 1", "courses leave 1", "courses joined",
+            "courses enable 1", "courses disable 1", "sync", "sync --course 1", "sync cancel \(id)",
+            "status", "runs", "settings", "settings set auto-sync on", "materials --all-enrolled", "download m:1:2:a",
+            "operations", "conflicts list", "conflicts resolve conflict-\(id) --keep-both", "recordings", "recordings play a",
+        ]
+        let forms = try lines.map { line in
+            let command = try parse(line)
+            let form: AgentCLICommand.Form = switch command {
+            case .searchCourses: .search
+            case .courseInfo: .info
+            case .enrol: .enrol
+            case .leaveCourse: .leave
+            case .joinedCourses: .joined
+            case .selectCourse(_, let enabled, _): enabled ? .enable : .disable
+            case .sync: .sync
+            case .cancelSync: .cancel
+            case .status: .status
+            case .runs: .runs
+            case .settings: .settings
+            case .setSetting: .set
+            case .materials: .materials
+            case .download: .download
+            case .operations: .operations
+            case .listConflicts: .listConflicts
+            case .keepBoth: .resolve
+            case .listRecordings: .recordings
+            case .playRecording: .play
+            }
+            return form
+        }
+        let engine = Set(forms.map(\.usage))
+        let mac = Set(zip(lines, forms).compactMap { line, form in
+            AgentCLI.isAgentOnly(line.split(separator: " ").map(String.init)) ? form.macAgentUsage : nil
+        })
+        #expect(engine.count == AgentCLI.commandSyntax.count)
+        #expect(engine == Set(AgentCLI.commandSyntax))
+        #expect(mac.count == AgentCLI.agentCommandSyntax.count)
+        #expect(mac == Set(AgentCLI.agentCommandSyntax))
+        #expect(mac.contains("sync --course COURSE_ID [--wait]"))
+    }
+
+    @Test(arguments: [
+        (["status --json"], CLIArgumentError.Reason.unknownCommand, "status --json", nil as String?),
+        (["sync", "--bogus"], .unknownOption, "--bogus", "sync [--course COURSE_ID] [--wait]"),
+        (["courses", "search"], .missingValue, "TEXT", "courses search TEXT [--offset N] [--limit N]"),
+        (["runs", "NOPE"], .invalidValue, "NOPE", "runs [RUN_ID]"),
+        (["download", "m:1:2:a", "--wait", "--wait"], .duplicateOption, "--wait", "download ID... [--dry-run] [--wait]"),
+        (["courses", "info", "1", "2"], .unexpectedArgument, "2", "courses info COURSE_ID"),
+    ])
+    func argumentErrors(
+        _ arguments: [String], _ reason: CLIArgumentError.Reason, _ argument: String, _ usage: String?
+    ) async throws {
+        let response = await World().makeCLI().execute(arguments)
+        let document = try cliObject(response)
+        let error = try #require(document["error"] as? [String: Any])
+        #expect(response.exitCode == 2)
+        #expect(document["schemaVersion"] as? Int == 1)
+        #expect(error["code"] as? String == "invalid_arguments")
+        #expect(error["reason"] as? String == reason.rawValue)
+        #expect(error["argument"] as? String == argument)
+        #expect(error["usage"] as? String == usage)
+        #expect(document["commands"] as? [String] == (reason == .unknownCommand ? AgentCLI.commandSyntax : nil))
+    }
+
+    @Test func argumentEchoIsBoundedAndLocalized() {
+        let error = CLIArgumentError(.invalidValue, argument: "7\n\u{001B}\u{202E}" + String(repeating: "x", count: 200),
+            usage: "settings set KEY VALUE [--dry-run]", allowed: ["30", "60", "120", "240", "480"])
+        let echo = "7 " + String(repeating: "x", count: 116) + "…"
+        #expect(error.argument == echo)
+        #expect(error.message.italian.contains("Valore non valido ‘\(echo)’."))
+        #expect(error.message.italian.contains("Valori ammessi: 30, 60, 120, 240, 480."))
+        #expect(error.message.english.contains("Allowed values: 30, 60, 120, 240, 480."))
+    }
+
     @Test func coursesCommands() throws {
         #expect(try parse("courses search analisi") == .searchCourses(text: "analisi", paging: .init(offset: 0, limit: 20)))
         #expect(try parse("courses search analisi --offset 40 --limit 50 --json")
@@ -73,7 +150,7 @@ import Testing
         "sign-in", "sign-out", "settings set agent-access true",
     ])
     func rejected(_ line: String) {
-        #expect(throws: AgentCLIError.invalidArguments) { try parse(line) }
+        #expect(throws: CLIArgumentError.self) { try parse(line) }
     }
 
     @Test func argumentsAreAJSONArrayWithinTheLimits() throws {

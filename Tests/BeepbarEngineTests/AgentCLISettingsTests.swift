@@ -35,7 +35,7 @@ struct AgentCLISettingsTests {
         refused += ["agent-access", "root", "root-path", "site", "university", "language", "download-folder", "enabled-courses", "credential-expired"]
             .map { ["settings", "set", $0, "on"] }
         for arguments in refused {
-            #expect(throws: AgentCLIError.invalidArguments, "\(arguments)") { try AgentCLICommand(arguments) }
+            #expect(throws: CLIArgumentError.self, "\(arguments)") { try AgentCLICommand(arguments) }
         }
     }
 

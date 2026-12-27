@@ -29,6 +29,12 @@ public struct AgentCLIResponse: Sendable, Equatable {
         return AgentCLIResponse(exitCode: error.exitCode, json: encode(["schemaVersion": schemaVersion, "error": body]))
     }
 
+    static func failure(_ error: CLIArgumentError, language: AppLanguage) -> AgentCLIResponse {
+        var envelope: [String: Any] = ["schemaVersion": schemaVersion, "error": error.errorBody(language: language)]
+        if error.reason == .unknownCommand { envelope["commands"] = AgentCLI.commandSyntax }
+        return AgentCLIResponse(exitCode: AgentCLIError.invalidArguments.exitCode, json: encode(envelope))
+    }
+
     /// Sorted keys, so a document can be compared as text. Every string goes through the encoder:
     /// names written by others on the site cannot change the structure of the output.
     private static func encode(_ object: [String: Any]) -> Data {

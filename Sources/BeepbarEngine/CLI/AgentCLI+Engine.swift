@@ -28,16 +28,18 @@ extension AgentCLI {
                     return AgentCLIContext(
                         language: .italian, isAllowed: false, siteID: "", account: .notConnected, accountEpoch: 0, root: nil)
                 }
-                var root: AgentCLIRoot?
-                if snapshot.root.state == .authorized, let id = snapshot.settings.rootID, let path = snapshot.settings.rootPath {
-                    root = AgentCLIRoot(id: id, path: path)
+                var configured: AgentCLIRoot?
+                if let id = snapshot.settings.rootID, let path = snapshot.settings.rootPath {
+                    configured = AgentCLIRoot(id: id, path: path)
                 }
                 return AgentCLIContext(
                     language: snapshot.language,
                     isAllowed: settings.value(AgentCLI.allowedSettingsKey) == .bool(true),
                     siteID: MoodleSite.site(id: snapshot.settings.moodleSite).id,
-                    account: snapshot.account.state, accountEpoch: snapshot.account.accountEpoch, root: root,
-                    configuredRootPath: snapshot.settings.rootPath)
+                    account: snapshot.account.state, accountEpoch: snapshot.account.accountEpoch,
+                    root: snapshot.root.state == .authorized ? configured : nil,
+                    configuredRootPath: snapshot.settings.rootPath, isFolderUnverified: snapshot.root.state == .unverified,
+                    readOnlyRoot: snapshot.root.readOnlyUserID != nil ? configured : nil)
             },
             token: { try credentials.load() },
             now: { clock.now() },
@@ -118,7 +120,9 @@ extension AgentCLI {
                 settings.flush()
             },
             recordings: { [weak engine] in engine.map { let now = $0.snapshot(); return (now.courses, now.recordings) } },
-            player: player))
+            player: player,
+            openReadOnlyFolder: { [weak engine] in await engine?.openReadOnlyRoot() },
+            checkFolder: { [weak engine] epoch in try await engine?.agentCheckFolder(accountEpoch: epoch) }))
     }
 }
 

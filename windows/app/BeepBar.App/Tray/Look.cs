@@ -181,13 +181,18 @@ internal sealed class Look
         return new() { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = color, Child = child, VerticalAlignment = VerticalAlignment.Center };
     }
 
-    /// <summary>A title over the items of a menu that follow, which is only read.</summary>
-    public MenuFlyoutItem MenuTitle(string text)
+    /// <summary>A title over the items of a menu that follow, which is only read. The template of WinUI would cut a long one to leave room for the keys of the other items.</summary>
+    public MenuFlyoutItem MenuTitle(string text) => new()
     {
-        var item = new MenuFlyoutItem { Text = text, IsEnabled = false, FontSize = (double)Application.Current.Resources["BbTypeCaptionSize"], FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, MinHeight = 0 };
-        item.Resources["MenuFlyoutItemForegroundDisabled"] = Brush("Secondary");
-        return item;
-    }
+        Text = text, IsEnabled = false, Foreground = Brush("Secondary"), FontSize = (double)Application.Current.Resources["BbTypeCaptionSize"], FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        Template = _menuTitle ??= (ControlTemplate)XamlReader.Load("""
+            <ControlTemplate TargetType="MenuFlyoutItem" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+                <Grid Padding="12,8,12,6"><TextBlock Text="{TemplateBinding Text}" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}" TextTrimming="CharacterEllipsis" /></Grid>
+            </ControlTemplate>
+            """),
+    };
+
+    private static ControlTemplate? _menuTitle;
 
     /// <summary>A key as it looks on the keyboard.</summary>
     public Border KeyCap(string key) => new()

@@ -89,8 +89,7 @@ internal sealed partial class ShellView : UserControl
         AutomationProperties.SetName(SearchBox, text("search_courses_lessons_and_files_fdc523"));
         Label(SettingsButton, "settings_456822", "Ctrl+,");
         // An AppBarButton has no arrow for its menu, and its label takes only a string: the arrow is a letter of the icon font.
-        ViewButton.Label = text("ShellView") + "  \uE96E";
-        ViewButton.FontFamily = new FontFamily("Segoe UI Variable, Segoe UI, Segoe Fluent Icons, Segoe MDL2 Assets");
+        ViewButton.Label = text("ShellView");
         AutomationProperties.SetName(ViewButton, text("ShellView"));
         ShortcutsButton.Label = text("keyboard_shortcuts_e627a0");
         ToolTipService.SetToolTip(ShortcutsButton, $"{ShortcutsButton.Label} (Ctrl+/)");

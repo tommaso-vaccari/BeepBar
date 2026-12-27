@@ -722,7 +722,7 @@ internal sealed partial class AppHost
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
         _cli?.DisposeAsync().AsTask().Wait(CliServer.DrainLimit); // nothing in it needs this thread
         _installer = null; // the session ends: nothing is installed or started
-        _queue.TryEnqueue(() => Finish(false)); // the Restart Manager (an update) waits for the process to go
+        _queue.TryEnqueue(DispatcherQueuePriority.Low, () => Finish(false)); // the Restart Manager (an update) waits for the process to go; Low as in Quit, which may have just hidden the panel
     }
 
     private void Finish(bool hadWindow)

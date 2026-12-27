@@ -78,6 +78,7 @@ foreach ($i in 1..3) {
     $env:BEEPBAR_STARTUP_LOG = Join-Path $logs "panel-$i.txt"
     Remove-Item $env:BEEPBAR_STARTUP_LOG -ErrorAction SilentlyContinue # BeepBar appends to it
     $quitting = Start-App
+    $null = Wait-Until { (Get-Content $env:BEEPBAR_STARTUP_LOG -ErrorAction SilentlyContinue) -match '^startup-to-tray' } 'the icon'
     $null = [Smoke.Win32]::PostMessage((Find-HostWindow $quitting.Id), 0x8025, 0, 0x10400) # the icon, chosen with the keyboard
     $null = Wait-Until { (Get-Content $env:BEEPBAR_STARTUP_LOG -ErrorAction SilentlyContinue) -match '^panel-open-to-first-frame' } 'the panel'
     $null = [Smoke.Win32]::PostMessage((Find-HostWindow $quitting.Id), 0x0010, 0, 0) # WM_CLOSE: BeepBar quits

@@ -944,6 +944,28 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.Equal(("Impossibile eliminare il token.", true), (Shown.Account!.Detail, Shown.Account.CanSignOut));
     }
 
+    /// <summary>The engine calls it "not connected", but the token is still on this PC: signing out is the way out.</summary>
+    [Fact]
+    public void A_saved_credential_that_cannot_be_read_can_be_signed_out_of()
+    {
+        Account("notConnected");
+        Change(Model.SyncStatus, "phase", "failed");
+        Change(Model.SyncStatus, "failure", JsonNode.Parse("""{"kind":"credentialUnavailable","message":null}"""));
+        int calls = 0;
+        _native.SignOut = () => { calls++; return Status.Ok; };
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        Assert.Equal((true, "beepbar_can_t_save_or_read_the_local_credential_3d29dd", 0), (Shown.Account!.CanSignOut, Shown.Account.Detail, calls));
+        Assert.Equal("sign_in_30c4f4", Shown.Account.SignIn);
+        session.SignOut();
+        Assert.Equal(1, calls);
+
+        Change(Model.SyncStatus, "phase", "loginRequired"); // what the engine publishes once the token is gone
+        Change(Model.SyncStatus, "failure", null);
+        session.Published(EngineEventKind.Account);
+        Assert.Equal((false, "no_account_connected_2b935b"), (Shown.Account.CanSignOut, Shown.Account.Detail));
+    }
+
     [Fact]
     public void A_refused_sign_in_shows_until_the_next_one()
     {

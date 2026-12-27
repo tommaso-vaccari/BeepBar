@@ -11,7 +11,6 @@ import WinSDK
         let answer = "HTTP/1.1 503 Busy\r\nDate: Sun, 06 Nov 1994 08:49:37 GMT\r\nRetry-After: Sun, 06 Nov 1994 08:54:37 GMT\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         var startup = WSADATA()
         try #require(WSAStartup(0x0202, &startup) == 0)
-        defer { WSACleanup() }
         let listener = socket(AF_INET, SOCK_STREAM, 0)
         try #require(listener != INVALID_SOCKET)
         var address = sockaddr_in()
@@ -23,7 +22,8 @@ import WinSDK
         }
         try #require(bound)
         let request = URLRequest(url: URL(string: "http://127.0.0.1:\(UInt16(bigEndian: address.sin_port))/")!)
-        let served = Task.detached {
+        // A thread of its own: `accept` blocks, and on the shared ones it can wait minutes for its turn next to the other suites.
+        Thread.detachNewThread {
             let client = accept(listener, nil, nil)
             guard client != INVALID_SOCKET else { return }
             defer { closesocket(client) }
@@ -36,7 +36,6 @@ import WinSDK
             try await BoundedMetadataResponse(limit: 16).run(request, using: WindowsHTTPTransport(defaultTimeout: 30))
         }
         closesocket(listener) // ends an accept that no request ever reached
-        await served.value
     }
 }
 #endif

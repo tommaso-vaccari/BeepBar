@@ -55,6 +55,9 @@
                     <GradientStop Offset="0" Color="Transparent" />
                     <GradientStop Offset="1" Color="Transparent" />
                 </LinearGradientBrush>
+                <SolidColorBrush x:Key="NavigationViewItemBorderBrushSelected" Color="Transparent" />
+                <StaticResource x:Key="NavigationViewItemBorderBrushSelectedPointerOver" ResourceKey="NavigationViewItemBorderBrushSelected" />
+                <StaticResource x:Key="NavigationViewItemBorderBrushSelectedPressed" ResourceKey="NavigationViewItemBorderBrushSelected" />
                 <StaticResource x:Key="NavigationViewItemBackgroundSelectedPointerOver" ResourceKey="NavigationViewItemBackgroundSelected" />
                 <StaticResource x:Key="NavigationViewItemBackgroundSelectedPressed" ResourceKey="NavigationViewItemBackgroundSelected" />
                 <!-- .sh in win.css: 36 high with the words low in it. The control's own is 40, with larger words in the middle. -->
@@ -82,7 +85,7 @@
                 </Style>
                 <ResourceDictionary.ThemeDictionaries>
                     <ResourceDictionary x:Key="Default">
-                        <StaticResource x:Key="NavigationViewContentBackground" ResourceKey="BbLayerBrush" />
+                        <StaticResource x:Key="NavigationViewContentBackground" ResourceKey="BbContentBrush" />
                         <StaticResource x:Key="NavigationViewContentGridBorderBrush" ResourceKey="BbHairlineBrush" />
                         <StaticResource x:Key="NavigationViewItemForeground" ResourceKey="BbLabelBrush" />
                         <StaticResource x:Key="NavigationViewItemForegroundSelected" ResourceKey="BbLabelBrush" />
@@ -90,7 +93,7 @@
                         <StaticResource x:Key="NavigationViewSelectionIndicatorForeground" ResourceKey="BbAccentBrush" />
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="Light">
-                        <StaticResource x:Key="NavigationViewContentBackground" ResourceKey="BbLayerBrush" />
+                        <StaticResource x:Key="NavigationViewContentBackground" ResourceKey="BbContentBrush" />
                         <StaticResource x:Key="NavigationViewContentGridBorderBrush" ResourceKey="BbHairlineBrush" />
                         <StaticResource x:Key="NavigationViewItemForeground" ResourceKey="BbLabelBrush" />
                         <StaticResource x:Key="NavigationViewItemForegroundSelected" ResourceKey="BbLabelBrush" />
@@ -102,7 +105,7 @@
             </NavigationView.Resources>
 
             <NavigationView.PaneFooter>
-                <Border x:Name="AccountCard" Height="64" Margin="6,6,6,-2" Padding="10,0,8,0" Background="{ThemeResource BbSurfaceBrush}" CornerRadius="{StaticResource BbRadiusOverlay}"
+                <Border x:Name="AccountCard" Height="64" Margin="6,6,6,-2" Padding="9,0,7,0" BorderThickness="1" CornerRadius="{StaticResource BbRadiusOverlay}"
                         AutomationProperties.AutomationId="nav.account">
                     <Grid x:Name="AccountGrid" ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
@@ -110,7 +113,10 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <PersonPicture x:Name="Portrait" Width="40" Height="40" AutomationProperties.AccessibilityView="Raw" />
+                        <Grid x:Name="Portrait" Width="40" Height="40">
+                            <Ellipse x:Name="PortraitRing" />
+                            <PersonPicture x:Name="PortraitFace" Width="36" Height="36" AutomationProperties.AccessibilityView="Raw" />
+                        </Grid>
                         <StackPanel x:Name="AccountTexts" Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock x:Name="AccountName" Style="{StaticResource BbBodyStrongTextStyle}" Foreground="{ThemeResource BbLabelBrush}" TextTrimming="CharacterEllipsis" />
                             <Grid ColumnSpacing="6">
@@ -131,6 +137,8 @@
             </NavigationView.PaneFooter>
 
             <Grid>
+                <!-- The settings have a ground of their own (.setw in win.css). The code gives it the colours of the palette. -->
+                <Border x:Name="SettingsGround" Grid.RowSpan="3" CornerRadius="8,0,0,0" Visibility="Collapsed" />
                 <Grid.RowDefinitions>
                     <RowDefinition Height="80" />
                     <RowDefinition Height="Auto" />

@@ -56,7 +56,7 @@ internal sealed partial class CourseView : UserControl
 
         public void Color(Look look)
         {
-            (Root.Background, Root.BorderBrush) = (look.Brush("Surface"), look.Brush("Hairline"));
+            look.Frame(Root, look.Pane);
             (Title.Foreground, Note.Foreground) = (look.Brush("Label"), look.Brush("Secondary"));
         }
     }
@@ -215,6 +215,7 @@ internal sealed partial class CourseView : UserControl
             _scale = TextSettings.TextScaleFactor;
             _lessons.Color(_look);
             _files.Color(_look);
+            foreach (var bar in new[] { _lessonFilter, _fileFilter }) _look.Segment(bar);
             _columns.Background = _footer.Background = _look.Brush("Fill");
             _columns.BorderBrush = _footer.BorderBrush = _look.Brush("Hairline");
         }
@@ -341,7 +342,7 @@ internal sealed partial class CourseView : UserControl
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = Gap };
         if (cover.Play is { } play)
         {
-            var ink = _look.OnWarn; // dark in both themes, as on the boards
+            var ink = _look.OnWhite; // dark in both themes, as on the boards
             var label = _look.Text(play, "BodyStrong");
             label.Foreground = ink;
             var button = Look.Filled(Look.Line(8, Look.Dot(24, _look.CourseFill(cover.Hue), Look.Icon("\uF5B0", 9, white)), label), play, "course.cover.button[0]", white, _session.PlayNext);
@@ -373,6 +374,8 @@ internal sealed partial class CourseView : UserControl
         };
         row.Margin = new Thickness(24, 16, 24, 20);
         ((Grid?)_cover.Child)?.Children.Clear();
+        (_cover.BorderBrush, _cover.BorderThickness, _cover.BackgroundSizing) = (new SolidColorBrush(Look.Fade(white.Color, .14)), new Thickness(1), BackgroundSizing.OuterBorderEdge);
+        Look.Lift(_cover);
         (_cover.Child, _cover.Background, _cover.MinHeight) = (new Grid { Children = { _picture, row } }, _look.CourseFill(cover.Hue), CoverHeight);
 
         TextBlock White(TextBlock text)
@@ -487,8 +490,8 @@ internal sealed partial class CourseView : UserControl
         var fresh = file.State == CourseMaterialState.New;
         FrameworkElement said = file.IsRenaming ? Field(file) : _look.Text(file.Name, fresh ? "BodyStrong" : "Body", away ? "Secondary" : "Label");
         if (file.Detail.Length > 0) said = new StackPanel { Children = { said, _look.Text(file.Detail, "Caption", "Secondary") } };
-        var name = Look.Row(10, icon, said, file.IsRenaming ? null : Look.Line(6, file.Badge.Length > 0 ? _look.Pill(file.Badge, _look.Brush(fresh ? "NewBackground" : "Fill2"), _look.Brush(fresh ? "NewInk" : "Secondary")) : null,
-                file.Note.Length > 0 ? _look.Pill(file.Note, _look.Brush("NewBackground"), _look.Brush("NewInk")) : null));
+        var name = Look.Row(10, icon, said, file.IsRenaming ? null : Look.Line(6, file.Badge.Length > 0 ? _look.Pill(file.Badge, _look.Brush(fresh ? "NewBackground" : "Fill2"), fresh ? _look.NewInk : _look.Brush("Secondary")) : null,
+                file.Note.Length > 0 ? _look.Pill(file.Note, _look.Brush("NewBackground"), _look.NewInk) : null));
         name.Margin = new Thickness((folder ? 6 : 10) + 20 * file.Depth, 0, 0, 0);
         var cells = away ? [name] : new FrameworkElement[] { name, Right(file.Time), Right(file.Size) };
         var row = Columns(cells);

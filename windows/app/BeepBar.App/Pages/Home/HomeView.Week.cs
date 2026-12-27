@@ -129,7 +129,7 @@ internal sealed partial class HomeView
             view.Children.Add(dot);
             if (!isLast && !isDense)
             {
-                pill = _look.Pill(fresh, _look.Brush("New"), _look.OnFill);
+                pill = _look.Pill(fresh, _look.Brush("New"), _look.OnNew);
                 (pill.HorizontalAlignment, pill.VerticalAlignment, pill.IsHitTestVisible, pill.Margin) = (HorizontalAlignment.Left, VerticalAlignment.Bottom, false, new Thickness(inset, 0, 0, inset));
                 view.Children.Add(pill);
             }

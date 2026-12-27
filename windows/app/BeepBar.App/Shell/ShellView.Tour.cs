@@ -162,7 +162,7 @@ internal sealed partial class ShellView
             "settings.themeAuto" => On("settings.theme[0]"),
             "settings.palettes" => On($"settings.palette[{(int)Palette.Carta}]"),
             "settings.courseColors" => On("settings.colours"),
-            "help.menu" or "help.tour" => SettingsButton // the tour is in the settings: the title bar has no help menu,
+            "help.menu" or "help.tour" => SettingsButton, // the tour is in the settings: the title bar has no help menu
             _ => null,
         };
     }

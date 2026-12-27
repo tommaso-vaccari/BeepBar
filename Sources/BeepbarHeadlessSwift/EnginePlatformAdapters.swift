@@ -55,26 +55,23 @@ extension EngineEnvironment {
     }
 }
 
-/// Appends `engine.log` in the configured log directory, one line per entry. A failed write is dropped
-/// rather than stopping the engine. Rotation, size cap and redaction are not in slice 1.
+/// Appends `engine.log` in the configured log directory, one line per entry, and keeps one older copy
+/// (`engine.log.1`). A failed write is dropped rather than stopping the engine.
 final class EngineFileLog: EngineLog, @unchecked Sendable {
+    /// Of each of the two files.
+    static let maximumBytes = 1_048_576
+
     private let lock = NSLock()
     private let url: URL
+    private let limit: Int
 
-    init(directory: URL) {
+    init(directory: URL, limit: Int = EngineFileLog.maximumBytes) {
         url = directory.appendingPathComponent("engine.log", isDirectory: false)
+        self.limit = limit
     }
 
     func log(_ level: LogLevel, _ message: String) {
         guard let data = "\(Date().timeIntervalSince1970) \(level) \(message)\n".data(using: .utf8) else { return }
-        lock.lock()
-        defer { lock.unlock() }
-        if !FileManager.default.fileExists(atPath: url.path) {
-            _ = FileManager.default.createFile(atPath: url.path, contents: nil)
-        }
-        guard let handle = try? FileHandle(forWritingTo: url) else { return }
-        defer { try? handle.close() }
-        _ = try? handle.seekToEnd()
-        try? handle.write(contentsOf: data)
+        lock.withLock { CappedLog.append(data, to: url, limit: limit) }
     }
 }

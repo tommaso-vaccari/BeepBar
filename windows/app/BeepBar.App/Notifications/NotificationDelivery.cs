@@ -11,11 +11,13 @@ namespace BeepBar.App;
 /// pending with those after it: the end of the next sync tries again. UI thread only, like the engine.
 /// </summary>
 /// <param name="show">True when Windows took the item. Runs elsewhere: one costs about 4 ms.</param>
-internal sealed class NotificationDelivery(Engine engine, Func<NotificationsItemsItem, Task<bool>> show)
+/// <param name="clear">Takes back what Windows still shows.</param>
+internal sealed class NotificationDelivery(Engine engine, Func<NotificationsItemsItem, Task<bool>> show, Func<Task> clear)
 {
     private long _accepted;
     private bool _again;
     private bool _stopped;
+    private AccountModel? _account;
     private Task _running = Task.CompletedTask;
 
     public static bool Concerns(int kind) => kind is EngineEventKind.Notification or EngineEventKind.RunEnded;
@@ -25,6 +27,24 @@ internal sealed class NotificationDelivery(Engine engine, Func<NotificationsItem
     {
         _again = true;
         return _running.IsCompleted ? _running = RunAsync() : _running;
+    }
+
+    /// <summary>
+    /// After a sign-out, or when somebody else signs in over an expired account, the notification centre must not keep
+    /// naming the courses and files of the one before. The engine has already dropped the pending ones, so at most the
+    /// item at hand is still on its way: it goes too. The engine names the user only once it has checked a sign-in.
+    /// </summary>
+    public async Task AccountChangedAsync()
+    {
+        AccountModel? account;
+        try { if (engine.Read(0, out account) != Status.Ok) return; }
+        catch (JsonException error) { Debug.WriteLine(error); return; }
+        var before = _account;
+        _account = account;
+        bool isGone = account!.State == AccountState.NotConnected && before?.State != AccountState.NotConnected;
+        if (!isGone && (before is null || account.UserId is null || account.UserId == before.UserId)) return;
+        await _running;
+        await clear();
     }
 
     /// <summary>Before the engine is asked to stop, which takes no acknowledgement after that. Ends with the item at hand.</summary>

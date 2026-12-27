@@ -817,8 +817,13 @@ internal sealed partial class AppHost
         host.Published += kind => _modules?.Published(kind);
         host.Published += kind => _onboarding?.Published(kind);
         host.ReadTray();
-        _delivery = new NotificationDelivery(engine, _notifications.ShowAsync);
-        engine.EventReceived += e => { if (NotificationDelivery.Concerns(e.Kind)) _ = _delivery.DeliverAsync(); };
+        _delivery = new NotificationDelivery(engine, _notifications.ShowAsync, _notifications.ClearAsync);
+        engine.EventReceived += e =>
+        {
+            if (NotificationDelivery.Concerns(e.Kind)) _ = _delivery.DeliverAsync();
+            if (e.Kind == EngineEventKind.Account) _ = _delivery.AccountChangedAsync();
+        };
+        _ = _delivery.AccountChangedAsync(); // BeepBar may have ended before it took back those of an account that is gone
         _ = _delivery.DeliverAsync(); // what the last launch left
         // A panel or a window opened before the engine was ready has nothing yet.
         _queue.TryEnqueue(() =>

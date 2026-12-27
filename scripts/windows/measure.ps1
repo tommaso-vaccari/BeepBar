@@ -262,17 +262,22 @@ if ($Engine) {
     $log = Join-Path $Out 'engine.log'
     Push-Location $repo
     try {
-        swift test -c release -Xswiftc -enable-testing -Xswiftc -DDEBUG --no-parallel --filter 'largestModelEncodeBenchmark|runThroughput|noChangeSyncOfTwentyCourses|restoringThirtyCoursesFromDiskTakesUnder20ms|submitAndSnapshotStayWithinBudget' 2>&1 | Tee-Object $log | Out-Null
+        swift test -c release -Xswiftc -enable-testing -Xswiftc -DDEBUG --no-parallel --filter 'largestModelEncodeBenchmark|homeModelEncodeBenchmark|runThroughput|noChangeSyncOfTwentyCourses|restoringThirtyCoursesFromDiskTakesUnder20ms|submitAndSnapshotStayWithinBudget' 2>&1 | Tee-Object $log | Out-Null
         $failed = $LASTEXITCODE
+        # The app's side of the same models. Its own output folder: the app above was made with other settings.
+        dotnet test windows/app/BeepBar.Tests -p:Platform=x64 -c Release --artifacts-path (Join-Path $Out 'parse') --filter ReadModelBenchmarkTests --logger 'console;verbosity=detailed' --nologo 2>&1 | Tee-Object $log -Append | Out-Null
+        if ($LASTEXITCODE) { $problems.Add("The parsing of the read models was not measured: see $log.") }
     } finally { Pop-Location; $switches | ForEach-Object { Remove-Item "Env:$_" } }
-    $benchmarks = @(Select-String -Path $log -Pattern '^(READMODEL-|RUN-|COURSE-|BEEPBAR_ENGINE_PERF).*|recorded an issue.*|Test run with.*' | ForEach-Object { $_.Matches[0].Value })
-    $missing = @('READMODEL-BENCHMARK', 'RUN-B5-THROUGHPUT', 'RUN-B5-NOCHANGE', 'COURSE-RESTORE-30', 'BEEPBAR_ENGINE_PERF' | Where-Object { -not ($benchmarks -match "^$_") })
+    $benchmarks = @(Select-String -Path $log -Pattern '^\s*(READMODEL-|RUN-|COURSE-|BEEPBAR_ENGINE_PERF).*|recorded an issue.*|Test run with.*' | ForEach-Object { $_.Matches[0].Value.Trim() })
+    $missing = @('READMODEL-BENCHMARK', 'READMODEL-PARSE', 'RUN-B5-THROUGHPUT', 'RUN-B5-NOCHANGE', 'COURSE-RESTORE-30', 'BEEPBAR_ENGINE_PERF' | Where-Object { -not ($benchmarks -match "^$_") })
     if ($missing) { $problems.Add("Core benchmarks that did not report: $($missing -join ', '). See $log.") }
     # The limits the tests check themselves. A miss is a result like one of the app; any other failure is a problem.
     $number = '([\d.]+(?:e-?\d+)?)'
     $missed = 0
     foreach ($check in @(
-        @('B4', 'largest read model (course of 500 files), built and encoded', "READMODEL-BENCHMARK.* build\+encode median $number ms", 1, 'ms', 2),
+        @('B4', 'largest read model (course of 500 files), built and encoded', "READMODEL-BENCHMARK course.* build\+encode median $number ms", 1, 'ms', 2),
+        @('B4', 'Home with 20 courses of 150 lessons, built and encoded', "READMODEL-BENCHMARK home\(20 .* build\+encode median $number ms", 1, 'ms', [double]::NaN),
+        @('B4', 'Home with 20 courses of 150 lessons, parsed by the app', "READMODEL-PARSE home\(20 .* parse median $number ms", 1, 'ms', [double]::NaN),
         @('B5', 'publishes per second in the first sync of 500 files', "RUN-B5-THROUGHPUT.*\($number/s\)", 1, '/s', 10),
         @('', 'list of 30 courses from disk, first run', "COURSE-RESTORE-30 cold $number seconds", 1000, 'ms', 20),
         @('', 'list of 30 courses from disk, best run', "COURSE-RESTORE-30.* best $number seconds", 1000, 'ms', 20),

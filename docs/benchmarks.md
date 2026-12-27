@@ -194,3 +194,11 @@ BEEPBAR_READMODEL_BENCHMARK=1 swift test -c release -Xswiftc -DDEBUG --filter Re
 ```
 
 Apple Silicon Mac, release, 2026-12-26, medians: 0.79 ms for 130,549 bytes (6x60; 0.31 ms and 17,833 bytes without the lessons) and 5.6 ms for 1,060,470 bytes (20x150; 1.5 ms and 117,630 bytes without).
+
+The Windows app parses the same two sizes (no window; `measure.ps1 -Engine` runs it too):
+
+```powershell
+$env:BEEPBAR_READMODEL_BENCHMARK = 1; dotnet test windows/app/BeepBar.Tests -p:Platform=x64 -c Release --filter ReadModelBenchmarkTests --logger 'console;verbosity=detailed'
+```
+
+AMD Ryzen AI 7 350, Release, 2026-12-27, medians: 1.2 ms (6x60) and 4.8 ms (20x150).

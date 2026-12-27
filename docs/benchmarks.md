@@ -201,4 +201,6 @@ The Windows app parses the same two sizes (no window; `measure.ps1 -Engine` runs
 $env:BEEPBAR_READMODEL_BENCHMARK = 1; dotnet test windows/app/BeepBar.Tests -p:Platform=x64 -c Release --filter ReadModelBenchmarkTests --logger 'console;verbosity=detailed'
 ```
 
-AMD Ryzen AI 7 350, Release, 2026-12-27, medians: 1.2 ms (6x60) and 4.8 ms (20x150).
+AMD Ryzen AI 7 350, Release, 2026-12-27, medians: 2.3 ms (6x60) and 4.3 ms (20x150).
+
+The first reading matters more, because it is on the UI thread before a page. The app reads the models with code that `gen-read-models.py` writes, not with the serializer, which compiles thousands of small methods when it meets each model and enum. In a precompiled program as the app is, same PC, the nine models of a start and a visit of each page took 180 ms with the serializer and take 15; `HOME` 6x60 alone 76 and 20 ms, its later readings 1 to 2 ms either way.

@@ -136,13 +136,23 @@ internal sealed partial class LectureStage : UserControl
 
         _rest = DispatcherQueue.CreateTimer();
         (_rest.Interval, _rest.IsRepeating) = (Rest, false);
-        _rest.Tick += (_, _) => Hide();
         AddHandler(PointerMovedEvent, new PointerEventHandler((_, _) => Wake()), handledEventsToo: true);
         AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => Wake()), handledEventsToo: true);
         PointerExited += (_, _) => { if (Size != LectureSize.Page) Hide(); };
         GettingFocus += (_, _) => Wake(); // never a keyboard on something that cannot be seen
-        Unloaded += (_, _) => _rest.Stop();
-        Loaded += (_, _) => Wake(); // after a move to another size, whose Unloaded comes late
+        // As in Toast: with its handler on the timer the stage would never be freed. An Unloaded can come after the next Loaded.
+        Unloaded += (_, _) =>
+        {
+            if (IsLoaded) return;
+            _rest.Stop();
+            _rest.Tick -= Rested;
+        };
+        Loaded += (_, _) =>
+        {
+            _rest.Tick -= Rested;
+            _rest.Tick += Rested;
+            Wake();
+        };
         Show(LectureSize.Page);
     }
 
@@ -379,6 +389,8 @@ internal sealed partial class LectureStage : UserControl
         }
         if (_clock?.IsPlaying == true) _rest.Start();
     }
+
+    private void Rested(DispatcherQueueTimer timer, object args) => Hide();
 
     private void Hide()
     {

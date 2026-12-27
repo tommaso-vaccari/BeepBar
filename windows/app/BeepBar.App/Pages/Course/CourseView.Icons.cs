@@ -10,7 +10,12 @@ namespace BeepBar.App;
 
 internal sealed partial class CourseView
 {
-    private const string ListGlyph = "\uE700", IconsGlyph = "\uF0E2";
+    /// <summary>In the order of the Mac.</summary>
+    private static readonly (CourseFileLayout Layout, string Key, string Glyph)[] Layouts =
+    [
+        (CourseFileLayout.Icons, "icons_f90942", "\uF0E2"), (CourseFileLayout.List, "list_ead496", "\uE700"),
+        (CourseFileLayout.Columns, "columns_a94367", "\uF57C"), (CourseFileLayout.Gallery, "gallery_f5976a", "\uE8B9"),
+    ];
     /// <summary>The width of the text in the narrowest tile. A wider one leaves the rest empty: a name keeps its cut while the window is resized.</summary>
     private const double TileText = 96;
     private static readonly Dictionary<(string Name, string Style, double Scale), string> Cuts = [];
@@ -27,15 +32,8 @@ internal sealed partial class CourseView
         AutomationProperties.SetName(picker, title);
         ToolTipService.SetToolTip(picker, title);
         var menu = new MenuFlyout();
-        var icons = Choice(CourseFileLayout.Icons, "icons_f90942", IconsGlyph);
-        var list = Choice(CourseFileLayout.List, "list_ead496", ListGlyph);
-        menu.Items.Add(icons);
-        menu.Items.Add(list);
-        menu.Opening += (_, _) =>
-        {
-            icons.IsChecked = ShowsIcons;
-            list.IsChecked = !icons.IsChecked;
-        };
+        foreach (var (layout, key, glyph) in Layouts) menu.Items.Add(Choice(layout, key, glyph));
+        menu.Opening += (_, _) => { foreach (var item in menu.Items.OfType<RadioMenuFlyoutItem>()) item.IsChecked = Equals(item.Tag, Layout); };
         picker.Flyout = menu;
         _materialLayout = picker;
         ShowMaterialLayout(CourseFileLayout.List);
@@ -43,22 +41,22 @@ internal sealed partial class CourseView
 
         RadioMenuFlyoutItem Choice(CourseFileLayout layout, string key, string glyph)
         {
-            var item = new RadioMenuFlyoutItem { GroupName = "MaterialsLayout", Text = _text(key), Icon = new FontIcon { Glyph = glyph } };
+            var item = new RadioMenuFlyoutItem { GroupName = "MaterialsLayout", Text = _text(key), Tag = layout, Icon = new FontIcon { Glyph = glyph } };
             AutomationProperties.SetAutomationId(item, $"course.materials.layout.{layout.ToString().ToLowerInvariant()}");
-            item.Click += (_, _) => _session.ShowFilesAs(layout, _fileList.Selected.OfType<CourseFileRow>().FirstOrDefault());
+            item.Click += (_, _) => _session.ShowFilesAs(layout, SelectedFile);
             return item;
         }
     }
 
     private void ShowMaterialLayout(CourseFileLayout layout)
     {
-        bool icons = layout == CourseFileLayout.Icons;
+        var (_, key, glyph) = Layouts.First(each => each.Layout == layout);
         if (_materialLayout is not { } picker) return;
-        picker.Content = new FontIcon { Glyph = icons ? IconsGlyph : ListGlyph, FontSize = (double)Application.Current.Resources["BbTypeBodySize"] };
-        AutomationProperties.SetItemStatus(picker, _text(icons ? "icons_f90942" : "list_ead496"));
+        picker.Content = new FontIcon { Glyph = glyph, FontSize = (double)Application.Current.Resources["BbTypeBodySize"] };
+        AutomationProperties.SetItemStatus(picker, _text(key));
     }
 
-    /// <summary>The path and the order over the icons. The controls stay when the folder changes, so that the keyboard does too.</summary>
+    /// <summary>The path and the order over every view but the list; the columns are the path. The controls stay when the folder changes, so that the keyboard does too.</summary>
     private void DrawIconToolbar(CourseChoices choices, bool redraw)
     {
         (FileSort Kind, string Key)[] order =
@@ -69,8 +67,9 @@ internal sealed partial class CourseView
         ];
         if (redraw) MakeIconToolbar(order);
         string folder = choices.FileFolder;
-        _parentFolder!.IsEnabled = folder.Length > 0;
-        _path!.ItemsSource = folder.Length == 0 ? new[] { _text("course_ca73fc") } : [_text("course_ca73fc"), .. folder.Split('/')];
+        _parentFolder!.Visibility = _path!.Visibility = choices.ShownLayout == CourseFileLayout.Columns ? Visibility.Collapsed : Visibility.Visible;
+        _parentFolder.IsEnabled = folder.Length > 0;
+        _path.ItemsSource = folder.Length == 0 ? new[] { _text("course_ca73fc") } : [_text("course_ca73fc"), .. folder.Split('/')];
         ToolTipService.SetToolTip(_path, folder.Length == 0 ? null : folder);
         _iconOrder!.Content = Look.Line(5, _look.Text(_text(order[(int)choices.Sort].Key), "CaptionStrong"), Look.Icon(choices.Descending ? "\uE70E" : "\uE70D", 9, _look.Brush("Secondary")));
         AutomationProperties.SetItemStatus(_iconOrder, _text(choices.Descending ? "CourseSortedDescending" : "CourseSortedAscending"));
@@ -125,27 +124,42 @@ internal sealed partial class CourseView
     {
         bool folder = file.Id is null;
         bool fresh = file.State == CourseMaterialState.New;
-        FrameworkElement glyph = folder ? FileIcon.LargeFolder(_look, _hue, 72) : FileIcon.Large(_look, file.IconKey ?? FileIcon.FromName(file.Name), _hue, 72);
         var body = new StackPanel
         {
             Padding = new Thickness(6, 4, 6, 3), Spacing = 2,
-            Children = { glyph, file.IsRenaming ? Field(file) : IconLabel(file.Name, fresh ? "CaptionStrong" : "Caption") },
+            Children = { Picture(file, 72), file.IsRenaming ? Field(file) : IconLabel(file.Name, fresh ? "CaptionStrong" : "Caption") },
         };
         if (folder) body.Children.Add(IconLabel(file.Time, "Caption", "Secondary"));
+        return Tile(file, body, dotAt: 10);
+    }
+
+    /// <summary>A tile of the strip under the gallery. Its name is over it, and for the pointer and the screen reader.</summary>
+    private Grid StripTile(CourseFileRow file) => Tile(file, new Border { Child = Picture(file, 52), Padding = new Thickness(7, 3, 7, 3), Width = 66, Height = 58 }, dotAt: 8);
+
+    private Grid Tile(CourseFileRow file, UIElement body, double dotAt)
+    {
         var tile = new Grid { Children = { body } };
-        if (fresh)
+        if (file.State == CourseMaterialState.New)
         {
             var dot = Look.Dot(8, _look.Brush("New"));
-            dot.Margin = new Thickness(0, 10, 10, 0);
+            dot.Margin = new Thickness(0, dotAt, dotAt, 0);
             dot.HorizontalAlignment = HorizontalAlignment.Right;
             dot.VerticalAlignment = VerticalAlignment.Top;
             dot.IsHitTestVisible = false;
             AutomationProperties.SetAccessibilityView(dot, AccessibilityView.Raw);
             tile.Children.Add(dot);
         }
-        AutomationProperties.SetAutomationId(tile, folder ? "course.materials.folder" : "course.materials.file");
+        AutomationProperties.SetAutomationId(tile, file.Id is null ? "course.materials.folder" : "course.materials.file");
         ToolTipService.SetToolTip(tile, file.Name);
         return tile;
+    }
+
+    /// <param name="fills">As large as the picture is, not in a square; and with a smaller glyph.</param>
+    private FrameworkElement Picture(CourseFileRow file, double side, bool fills = false)
+    {
+        double glyph = fills ? Math.Min(side, 170) : side;
+        return file.Id is null ? FileIcon.LargeFolder(_look, _hue, glyph)
+            : _thumbnails.Of(file, _session.Find(file), FileIcon.Large(_look, file.IconKey ?? FileIcon.FromName(file.Name), _hue, glyph), side, XamlRoot?.RasterizationScale ?? 1, _look.Brush("Hairline"), fills);
     }
 
     private TextBlock IconLabel(string name, string style, string ink = "Label")

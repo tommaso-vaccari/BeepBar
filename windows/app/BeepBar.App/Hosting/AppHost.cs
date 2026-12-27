@@ -823,8 +823,7 @@ internal sealed partial class AppHost
             if (NotificationDelivery.Concerns(e.Kind)) _ = _delivery.DeliverAsync();
             if (e.Kind == EngineEventKind.Account) _ = _delivery.AccountChangedAsync();
         };
-        _ = _delivery.AccountChangedAsync(); // BeepBar may have ended before it took back those of an account that is gone
-        _ = _delivery.DeliverAsync(); // what the last launch left
+        _ = _delivery.StartAsync();
         // A panel or a window opened before the engine was ready has nothing yet.
         _queue.TryEnqueue(() =>
         {

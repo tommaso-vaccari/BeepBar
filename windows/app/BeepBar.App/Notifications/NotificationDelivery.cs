@@ -22,6 +22,16 @@ internal sealed class NotificationDelivery(Engine engine, Func<NotificationsItem
 
     public static bool Concerns(int kind) => kind is EngineEventKind.Notification or EngineEventKind.RunEnded;
 
+    /// <summary>
+    /// What the last launch left: first it takes back those of an account that is gone, if BeepBar ended before it could,
+    /// then it shows the pending ones. Together, the first could remove what the second has just shown.
+    /// </summary>
+    public async Task StartAsync()
+    {
+        await AccountChangedAsync();
+        await DeliverAsync();
+    }
+
     /// <summary>One delivery at a time: the one that runs reads again.</summary>
     public Task DeliverAsync()
     {

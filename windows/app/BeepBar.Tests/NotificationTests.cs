@@ -60,6 +60,19 @@ public sealed class NotificationTests
     }
 
     [Fact]
+    public async Task At_launch_nothing_is_shown_before_the_old_ones_are_taken_back()
+    {
+        using var engine = NewEngine();
+        var clearing = new TaskCompletionSource();
+        PublishAccount("notConnected");
+        var starting = new NotificationDelivery(engine, Show, () => { Publish(1); return clearing.Task; }).StartAsync();
+        Assert.Empty(_shown);
+        clearing.SetResult();
+        await starting;
+        Assert.Equal([1], _shown);
+    }
+
+    [Fact]
     public async Task A_notification_on_its_way_at_the_sign_out_is_taken_back_too()
     {
         using var engine = NewEngine();

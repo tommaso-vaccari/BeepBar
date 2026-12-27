@@ -39,6 +39,8 @@ internal sealed partial class CourseList : ListView
     private Line? _dragged;
     private Border? _target;
     private ObservableCollection<Line> _lines = [];
+    private bool _tiles;
+    private double _scale = 1;
 
     public event Action<object>? Clicked;
     public event Action<object>? DoubleClicked;
@@ -49,6 +51,8 @@ internal sealed partial class CourseList : ListView
 
     /// <summary>A key on a row; true when it did something. A key that is held down counts once.</summary>
     public Func<object, VirtualKey, VirtualKeyModifiers, bool>? Press { get; set; }
+    /// <summary>A key acts on the selected row only: the keyboard can be on another, that nothing shows as chosen, after a folder opened or a sync took the selected one away.</summary>
+    public bool KeysNeedSelection { get; init; }
     /// <summary>Whether a row can be dragged now. Without it nothing can.</summary>
     public Func<object, bool>? Drags
     {
@@ -71,15 +75,7 @@ internal sealed partial class CourseList : ListView
         // A title is not dimmed because it cannot be selected.
         Resources["ListViewItemDisabledThemeOpacity"] = 1.0;
         ItemContainerTransitions = null;
-        ItemContainerStyle = new Style(typeof(ListViewItem))
-        {
-            BasedOn = (Style)Application.Current.Resources["DefaultListViewItemStyle"],
-            Setters =
-            {
-                new Setter(PaddingProperty, new Thickness(4, 0, 4, 0)), new Setter(MinHeightProperty, 0.0),
-                new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch), new Setter(VerticalContentAlignmentProperty, VerticalAlignment.Stretch),
-            },
-        };
+        ItemContainerStyle = RowStyle(tiles: false);
         // The list writes the item itself over the Content of a container; what is inside its template stays.
         ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Border/></DataTemplate>");
         ItemsSource = _lines;
@@ -89,7 +85,11 @@ internal sealed partial class CourseList : ListView
             Fill(e.ItemContainer, ((Line)e.Item).Row);
             e.Handled = true;
         };
-        Tapped += (_, e) => { if (Under(e.OriginalSource) is { } line) Clicked?.Invoke(line.Row.Data); };
+        Tapped += (_, e) =>
+        {
+            if (Under(e.OriginalSource) is { } line) Clicked?.Invoke(line.Row.Data);
+            else if (_tiles && Of(e.OriginalSource) is null) SelectedItem = null;
+        };
         DoubleTapped += (_, e) => { if (Under(e.OriginalSource) is { } line) DoubleClicked?.Invoke(line.Row.Data); };
         // Before the row gets the key: some selection modes take Enter for themselves.
         PreviewKeyDown += (_, e) =>
@@ -102,7 +102,7 @@ internal sealed partial class CourseList : ListView
                 if (!e.KeyStatus.WasKeyDown) Entered?.Invoke(line.Row.Data);
             }
             // Held down, Canc would go on with the files that follow.
-            else if (!e.KeyStatus.WasKeyDown) e.Handled = Press?.Invoke(line.Row.Data, e.Key, Modifiers()) == true;
+            else if (!e.KeyStatus.WasKeyDown) e.Handled = Pressed(line, e.Key, Modifiers());
         };
         ContextRequested += (_, e) =>
         {
@@ -135,6 +135,66 @@ internal sealed partial class CourseList : ListView
             e.Handled = true;
             drop?.Take();
         };
+    }
+
+    private bool Pressed(Line line, VirtualKey key, VirtualKeyModifiers modifiers) =>
+        (!KeysNeedSelection || ReferenceEquals(line, SelectedItem)) && Press?.Invoke(line.Row.Data, key, modifiers) == true;
+
+    /// <summary>What a key does on the row that has the keyboard, for the checks.</summary>
+    internal bool PressFocused(VirtualKey key) => Under(FocusManager.GetFocusedElement(XamlRoot)) is { } line && Pressed(line, key, VirtualKeyModifiers.None);
+
+    /// <param name="scale">The user's text size.</param>
+    public void UseTiles(bool enabled, double scale)
+    {
+        if (_scale != scale)
+        {
+            _scale = scale;
+            ResizeTiles();
+        }
+        if (_tiles == enabled) return;
+        _tiles = enabled;
+        ItemContainerStyle = RowStyle(enabled);
+        if (enabled)
+        {
+            ItemsPanel = (ItemsPanelTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("<ItemsPanelTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><ItemsWrapGrid Orientation=\"Horizontal\" ItemWidth=\"112\" ItemHeight=\"135\"/></ItemsPanelTemplate>");
+            SizeChanged += FitTiles;
+            LayoutUpdated += FitInitialTiles;
+        }
+        else
+        {
+            ClearValue(ItemsPanelProperty);
+            SizeChanged -= FitTiles;
+            LayoutUpdated -= FitInitialTiles;
+        }
+    }
+
+    private static Style RowStyle(bool tiles) => new(typeof(ListViewItem))
+    {
+        BasedOn = (Style)Application.Current.Resources["DefaultListViewItemStyle"],
+        Setters =
+        {
+            new Setter(PaddingProperty, tiles ? new Thickness(2) : new Thickness(4, 0, 4, 0)), new Setter(MinHeightProperty, 0.0),
+            new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch), new Setter(VerticalContentAlignmentProperty, VerticalAlignment.Stretch),
+        },
+    };
+
+    private void FitInitialTiles(object? sender, object args)
+    {
+        if (ItemsPanelRoot is not ItemsWrapGrid) return;
+        LayoutUpdated -= FitInitialTiles;
+        ResizeTiles();
+    }
+
+    private void FitTiles(object sender, SizeChangedEventArgs args) => ResizeTiles();
+
+    private void ResizeTiles()
+    {
+        if (ItemsPanelRoot is not ItemsWrapGrid panel) return;
+        const double minimum = 112, maximum = 126;
+        double width = Math.Max(1, ActualWidth - Padding.Left - Padding.Right - 12); // Leave room for the vertical scrollbar.
+        int columns = Math.Max(1, (int)(width / minimum));
+        panel.ItemWidth = Math.Clamp(Math.Floor(width / columns), minimum, maximum);
+        panel.ItemHeight = Math.Ceiling(87 + 48 * _scale); // the glyph and the margins, then three lines of 16: the name of a folder and its count
     }
 
     /// <summary>Selects a row, if it is in the list, and can give it the keyboard.</summary>
@@ -170,7 +230,7 @@ internal sealed partial class CourseList : ListView
         if (removed + added > Most)
         {
             var old = _lines;
-            int top = (ItemsPanelRoot as ItemsStackPanel)?.FirstVisibleIndex ?? 0;
+            int top = ItemsPanelRoot switch { ItemsStackPanel list => list.FirstVisibleIndex, ItemsWrapGrid grid => grid.FirstVisibleIndex, _ => 0 };
             _lines = [.. rows.Select((row, i) => i < start ? old[i] : i >= rows.Count - end ? old[i - rows.Count + old.Count] : new Line(row))];
             ItemsSource = _lines;
             if (top > 0)

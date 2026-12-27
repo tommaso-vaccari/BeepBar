@@ -49,14 +49,16 @@ internal static class Tabs
     internal static SelectorBarItem Tab(string text, object tag)
     {
         var tab = new SelectorBarItem { Text = text, Tag = tag, Padding = new Thickness(14, 8, 14, 5), Margin = new Thickness(0, 0, 4, 0) };
-        tab.Loaded += (_, _) =>
-        {
-            foreach (var line in Look.Below(tab).OfType<Rectangle>().Where(part => part.Name == "PART_SelectionVisual"))
-            {
-                (line.Width, line.HorizontalAlignment, line.Margin, line.RadiusX, line.RadiusY) = (double.NaN, HorizontalAlignment.Stretch, new Thickness(14, 0, 14, 0), 1.5, 1.5);
-                line.RenderTransform = null; // it makes the short line of the control four times as wide
-            }
-        };
+        tab.Loaded += (_, _) => Fit(tab);
+        tab.SizeChanged += (_, _) => Fit(tab); // the words are wider when it is the one on screen
         return tab;
+    }
+
+    // The control draws a short line four times as wide, with an animation that needs its transform: without it the app closes.
+    private static void Fit(SelectorBarItem tab)
+    {
+        const double scale = 4, radius = 1.5;
+        foreach (var line in Look.Below(tab).OfType<Rectangle>().Where(part => part.Name == "PART_SelectionVisual"))
+            (line.Width, line.HorizontalAlignment, line.RadiusX, line.RadiusY) = (Math.Max(0, tab.ActualWidth - tab.Padding.Left - tab.Padding.Right) / scale, HorizontalAlignment.Center, radius / scale, radius);
     }
 }

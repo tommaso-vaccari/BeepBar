@@ -187,8 +187,14 @@ internal sealed class Look
     public void Segment(SelectorBar bar)
     {
         (bar.Background, bar.Padding, bar.CornerRadius) = (Brush("Fill2"), new Thickness(3), Radius);
-        foreach (string state in new[] { "", "PointerOver", "Pressed" })
-            bar.Resources["SelectorBarItemBackgroundSelected" + state] = IsDark ? new SolidColorBrush(Fade(White, .14)) : Brush("Surface2");
+        var raised = IsDark ? Fade(White, .14) : Brush("Surface2").Color;
+        // A control that is on screen has already read its resources: the brush stays and changes its colour.
+        if (bar.Resources.TryGetValue("SelectorBarItemBackgroundSelected", out object? known)) ((SolidColorBrush)known).Color = raised;
+        else
+        {
+            var brush = new SolidColorBrush(raised);
+            foreach (string state in new[] { "", "PointerOver", "Pressed" }) bar.Resources["SelectorBarItemBackgroundSelected" + state] = brush;
+        }
     }
 
     /// <summary>The line around a card, with the light that falls on its top edge (--hl in win.css).</summary>
@@ -218,7 +224,8 @@ internal sealed class Look
         if (WindowBackdrop.IsContrast) { foreach (string key in keys) face.Resources.Remove(key); return; }
         var (from, to) = ((Color)_palette["SystemAccentColor"], (Color)_palette["SystemAccentColorDark1"]);
         if (IsDark) (from, to) = (Mix(Black, from, .8), Mix(Black, to, .9));
-        (face.Resources[keys[0]], face.Resources[keys[1]]) = (Gradient(new(.25, .07), new(.75, .93), (0, from), (1, to)), OnFill); // 150 degrees
+        if (face.Resources.TryGetValue(keys[0], out object? known)) (((LinearGradientBrush)known).GradientStops[0].Color, ((LinearGradientBrush)known).GradientStops[1].Color) = (from, to); // as in Segment
+        else (face.Resources[keys[0]], face.Resources[keys[1]]) = (Gradient(new(.25, .07), new(.75, .93), (0, from), (1, to)), OnFill); // 150 degrees
         (ring.Fill, ring.Stroke, ring.StrokeThickness) = (Brush("Surface2"), new SolidColorBrush(Fade(Brush("Accent").Color, .24)), 1);
     }
 

@@ -154,6 +154,21 @@ struct EngineCourseFoldersTests {
         #expect(restored == [1, 3])
     }
 
+    /// The dates WeBeep gives: no end while the course runs, 30 August once its year is over.
+    @Test func aNewInstallationSelectsTheCoursesOfThisYear() {
+        func date(_ text: String) -> Date { try! Date(text + "T00:00:00Z", strategy: .iso8601) }
+        func dated(_ id: Int64, _ start: String?, _ end: String? = nil, visible: Bool? = true) -> RemoteCourseSummary {
+            RemoteCourseSummary(id: id, shortName: "", displayName: "", isVisible: visible, startDate: start.map(date), endDate: end.map(date))
+        }
+        let courses = [
+            dated(1, "2026-07-28"), dated(2, "2026-07-29", "1970-01-01"), dated(3, "2026-07-28", "2027-08-30"),
+            dated(4, "2025-07-30", "2026-08-30"), dated(5, "2021-07-23"), dated(6, "2027-02-23"), dated(7, nil),
+            dated(8, "2026-07-28", visible: false), dated(9, "2026-07-28", visible: nil),
+        ]
+        #expect(CourseFolders.firstSelection(of: courses, now: date("2026-12-27")) == [1, 2, 3, 9])
+        #expect(CourseFolders.firstSelection(of: courses, now: date("2028-01-01")) == [6])
+    }
+
     @Test func existingRootUsesPersistedSelections() {
         let rootID = UUID()
         let scopes = [

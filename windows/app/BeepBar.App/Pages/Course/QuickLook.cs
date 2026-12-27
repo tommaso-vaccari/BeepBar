@@ -32,6 +32,7 @@ internal sealed class QuickLook
     private readonly FrameworkElement _owner;
     private readonly Look _look;
     private readonly string _course;
+    private readonly long _hue;
     private readonly double _scale;
     private readonly Popup _popup;
     private readonly Border _panel;
@@ -62,9 +63,10 @@ internal sealed class QuickLook
     internal ListView Thumbs => _thumbs;
     internal CourseFileRow Current => _current;
 
-    public QuickLook(FrameworkElement owner, IFilePreviews session, CourseFileRow file, string course, double scale, Func<string, string> text)
+    public QuickLook(FrameworkElement owner, IFilePreviews session, CourseFileRow file, string course, long hue, double scale, Func<string, string> text)
     {
         (_owner, _session, _current, _course, _scale, _text, _look) = (owner, session, file, course, scale, text, Look.Of(owner));
+        _hue = hue;
         _root = owner.XamlRoot; // kept: the owner has none any more when its window closes
         _title = _look.Text("", "BodyStrong");
         _detail = _look.Text("", "Caption", "Secondary");
@@ -444,7 +446,7 @@ internal sealed class QuickLook
     {
         var file = await StorageFile.GetFileFromPathAsync(path);
         using var found = await file.GetThumbnailAsync(ThumbnailMode.SingleItem, 512, ThumbnailOptions.ResizeThumbnail);
-        if (found is null) return null;
+        if (found is null || found.Type != ThumbnailType.Image) return null;
         var picture = new BitmapImage();
         await picture.SetSourceAsync(found);
         return picture;
@@ -455,7 +457,8 @@ internal sealed class QuickLook
         var name = _look.Text(file.Name, "BodyStrong");
         var note = _look.Text(_text("QuickLookNone"), "Caption", "Secondary");
         foreach (var text in new[] { name, note }) (text.TextWrapping, text.TextAlignment, text.TextTrimming) = (TextWrapping.Wrap, TextAlignment.Center, TextTrimming.None);
-        FrameworkElement image = picture is null ? FileIcon.Of(_look, file.Name) : new Image { Source = picture, MaxWidth = 320, MaxHeight = 320, Stretch = Stretch.Uniform };
+        FrameworkElement image = picture is null ? FileIcon.Large(_look, file.IconKey ?? FileIcon.FromName(file.Name), _hue, 128)
+            : new Image { Source = picture, MaxWidth = 320, MaxHeight = 320, Stretch = Stretch.Uniform };
         image.HorizontalAlignment = HorizontalAlignment.Center;
         _page.Content = new StackPanel { Spacing = 8, Padding = new Thickness(20), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { image, name, note } };
         _page.VerticalContentAlignment = VerticalAlignment.Center;

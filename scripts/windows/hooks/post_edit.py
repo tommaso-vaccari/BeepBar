@@ -7,7 +7,7 @@
 
 On failure it prints the tail of the output to stderr and exits 2, which Claude Code feeds back to the agent,
 so a compile error surfaces on the edit that caused it. Missing tools (no dotnet on macOS, no solution before
-#468) are a silent skip, not a failure. See docs/windows/ui-harness-plan.md §4 and
+#468) are a silent skip, not a failure. See docs/windows/ui-workflow.md and
 scripts/windows/claude-settings.example.json for the wiring.
 
 Stdlib only. The real waits here are the builds themselves; there is no polling or sleeping.

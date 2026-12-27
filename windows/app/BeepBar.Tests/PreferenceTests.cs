@@ -81,4 +81,15 @@ public sealed class PreferenceTests : IDisposable
         new ShellPreferences(TourSeen: true).Save(File);
         Assert.True(ShellPreferences.Load(File).TourSeen);
     }
+
+    [Fact]
+    public void The_material_layout_roundtrips_and_an_unknown_value_only_resets_that_choice()
+    {
+        new ShellPreferences(ShellTheme.Dark, Materials: CourseFileLayout.Icons).Save(File);
+        Assert.Equal(CourseFileLayout.Icons, ShellPreferences.Load(File).Materials);
+
+        new ShellPreferences(ShellTheme.Dark, Materials: (CourseFileLayout)99).Save(File);
+        var saved = ShellPreferences.Load(File);
+        Assert.Equal((ShellTheme.Dark, CourseFileLayout.List), (saved.Theme, saved.Materials));
+    }
 }

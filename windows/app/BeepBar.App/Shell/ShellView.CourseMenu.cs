@@ -91,7 +91,8 @@ internal sealed partial class ShellView
     {
         if (_menus.Actions(id) is not { } course) return;
         Ask(Named("stop_syncing_c77b44", course.ShortName), Named("the_files_stay_in_but_no_more_updates_arrive_its_c0eba5", course.Place ?? course.Folder), "stop_syncing_31717b",
-            () => _menus.Actions(id)?.CanChange == true, () => _menus.SetSynced(id, false));
+            () => _menus.Actions(id)?.CanChange == true, () => _menus.SetSynced(id, false),
+            cover: CourseArtwork.Tile(Look.Of(this), id, course.ShortName, course.Hue, 56, 14, showLabel: true));
     }
 
     internal void AskToSync(long id) => Ask(_text("sync_this_course_8dae28"), _text("the_course_materials_will_be_downloaded_to_your_3f73d7"), "sync_36d337",
@@ -115,9 +116,10 @@ internal sealed partial class ShellView
     /// <param name="can">Asked again whenever the engine changes: a sync may start while the question is open.</param>
     /// <param name="isOver">There is nothing left to answer.</param>
     /// <param name="yes">False when it could not be done after all, which leaves the question open.</param>
-    private void Ask(string title, string detail, string answer, Func<bool> can, Func<bool> yes, Func<bool>? isOver = null)
+    /// <param name="cover">Of the course it is about, beside the words.</param>
+    private void Ask(string title, string detail, string answer, Func<bool> can, Func<bool> yes, Func<bool>? isOver = null, Border? cover = null)
     {
-        var dialog = Question(title, _text(answer), Wrapped(detail));
+        var dialog = Question(title, _text(answer), cover is null ? Wrapped(detail) : Look.Row(16, cover, Wrapped(detail), null));
         dialog.PrimaryButtonClick += (_, args) => args.Cancel = !yes();
         ShowQuestion(dialog, () =>
         {

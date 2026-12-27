@@ -2,9 +2,7 @@
 <Application
     x:Class="BeepBar.App.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    HighContrastAdjustment="None">
-    <!-- None (#850): text and what is under it are always the two of one system pair here. Auto puts a plate behind every word as well, also on a button or a badge that has the right ground already. -->
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>

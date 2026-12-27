@@ -554,7 +554,7 @@ internal sealed partial class AppHost
         _settings?.Refresh(); // the View menu changes it too
     }
 
-    /// <summary>The language is the engine's setting: chosen here, or already in its data when the app starts.</summary>
+    /// <summary>The language is the engine's setting: chosen here, or already in its data when the app starts. So is the university, whose platform the texts name.</summary>
     private void FollowLanguage(EngineHost host)
     {
         SettingsModel? settings = null;
@@ -562,8 +562,15 @@ internal sealed partial class AppHost
         catch (JsonException error) { Debug.WriteLine(error); }
         if (settings is null || _quitting) return;
         string language = settings.Language == SettingsLanguage.It ? "it" : "en";
-        if (language == _strings.Language) return;
-        _strings.Use(language);
+        string platform = EngineText.Platform(settings.MoodleSite);
+        bool isSame = language == _strings.Language;
+        if (isSame && platform == _strings.Platform) return;
+        _strings.Use(language, platform);
+        if (isSame)
+        {
+            host.ReadTray();
+            return; // the pages ask for their texts again with the event of the university
+        }
         _look = _look with { Language = language };
         _look.Save(LookFile);
         host.ReadTray();

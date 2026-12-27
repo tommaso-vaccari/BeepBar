@@ -10,6 +10,14 @@ internal sealed class EngineText(Func<string, string> text, CultureInfo culture,
     private CultureInfo Language => CultureInfo.GetCultureInfo(text("LanguageTag")); // Windows keeps the ones it made
 
     public string this[string key] => text(key);
+
+    internal const string WeBeep = "WeBeep";
+
+    /// <summary>`MoodleSite.platformName` of the Core: only Politecnico calls its Moodle by a name of its own.</summary>
+    public static string Platform(string? site) => site is null or "polimi" ? WeBeep : "Moodle";
+
+    /// <summary>The texts name WeBeep, as the Mac's do for Politecnico. Another university reads the name of its platform, but for the text about Politecnico itself.</summary>
+    public static string Named(string key, string value, string platform) => key == "webeep_plus_recorded_lectures_e304f9" ? value : value.Replace(WeBeep, platform, StringComparison.Ordinal);
     public DateTimeOffset Now => time.GetUtcNow();
 
     public DateTimeOffset Local(DateTimeOffset moment) => TimeZoneInfo.ConvertTime(moment, time.LocalTimeZone);

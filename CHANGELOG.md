@@ -5,6 +5,7 @@
 ### Fixed
 
 - A download asked by an agent is no longer cancelled when BeepBar finishes checking the materials folder while files are arriving.
+- On the command line, a misspelled agent subcommand such as `courses serch` is answered with the usage of the one you meant.
 
 ## 2026-12-26
 

@@ -101,6 +101,7 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_EVENT_SHUTDOWN_READY   9
 #define BEEPBAR_EVENT_RECORDINGS      10  /* COURSE, HOME, TRAY, WATCHLIST, PLAYBACK and SETTINGS may have changed */
 #define BEEPBAR_EVENT_PLAYER_ASKED    11  /* an agent started the lecture in PLAYBACK: show it, in front, playing */
+#define BEEPBAR_EVENT_COURSE_IMAGES   12  /* beepbar_course_take_image has one */
 
 /* beepbar_engine_sync_start scope values. */
 #define BEEPBAR_SCOPE_ALL     0
@@ -185,6 +186,16 @@ int32_t beepbar_course_set_list_visible(beepbar_engine_t engine, int32_t visible
 int32_t beepbar_course_set_color(beepbar_engine_t engine, int64_t course_id, int32_t hue_index);
 /* The courses that are synced go back to their automatic colour; the others keep theirs. */
 int32_t beepbar_course_reset_colors(beepbar_engine_t engine);
+
+/* 0.3. The picture a course has on Moodle (COURSES.imageUrl), which only the engine can load: it takes the
+   token of the account. Async, three at a time: event COURSE_IMAGES when one can be taken. Nothing is sent
+   for one that cannot be loaded. E_NOT_FOUND for a course without a picture. */
+int32_t beepbar_course_load_image(beepbar_engine_t engine, int64_t course_id);
+/* Never blocks. On OK, *out_bytes is a new buffer of *out_count bytes (at most 2 MiB): the file as Moodle sent
+   it, of any image type and never checked. Release it with beepbar_string_free. The engine keeps no copy, so
+   a second call gives E_NOT_FOUND, as before the event and after a sign-out or a change of account or site.
+   On any error *out_bytes is NULL and *out_count 0. */
+int32_t beepbar_course_take_image(beepbar_engine_t engine, int64_t course_id, void **out_bytes, int64_t *out_count);
 
 /* The files of a course. All async: COURSE(id) has the files, and in "materials" the running action, why the
    last one failed and what can be undone. E_NOT_SIGNED_IN, or E_STATE without a usable sync folder. */

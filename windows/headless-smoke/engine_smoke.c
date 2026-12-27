@@ -96,6 +96,7 @@ static void *const exported[] = {
     (void *)beepbar_account_complete_login, (void *)beepbar_account_sign_out, (void *)beepbar_root_set,
     (void *)beepbar_course_refresh, (void *)beepbar_course_set_enabled, (void *)beepbar_course_rename_folder,
     (void *)beepbar_course_set_color, (void *)beepbar_course_reset_colors, (void *)beepbar_course_set_list_visible,
+    (void *)beepbar_course_load_image, (void *)beepbar_course_take_image,
     (void *)beepbar_course_show_files, (void *)beepbar_home_show, (void *)beepbar_file_rename,
     (void *)beepbar_file_move, (void *)beepbar_file_trash, (void *)beepbar_file_download_again, (void *)beepbar_file_undo,
     (void *)beepbar_organize_open, (void *)beepbar_organize_preview, (void *)beepbar_organize_back,
@@ -215,6 +216,14 @@ int main(int argc, char **argv) {
     CHECK(beepbar_course_set_color(engine, 1, 10) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_course_set_color(engine, 1, 9) == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_course_reset_colors(engine) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_course_load_image(engine, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_course_load_image(engine, 1) == BEEPBAR_E_NOT_SIGNED_IN);
+    {
+        void *bytes = engine;
+        int64_t count = 1;
+        CHECK(beepbar_course_take_image(engine, 1, &bytes, &count) == BEEPBAR_E_NOT_FOUND && bytes == NULL && count == 0);
+        CHECK(beepbar_course_take_image(engine, 1, NULL, &count) == BEEPBAR_E_INVALID_ARGUMENT);
+    }
 
     /* Files: supported here (the store is wired), and refused without an account. No page to leave is OK. */
     CHECK(beepbar_course_show_files(engine, -1) == BEEPBAR_E_INVALID_ARGUMENT);

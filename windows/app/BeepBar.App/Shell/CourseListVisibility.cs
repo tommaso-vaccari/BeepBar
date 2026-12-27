@@ -12,15 +12,18 @@ internal enum CourseSurface { Window = 1, TrayPanel = 2, FirstRun = 4 }
 /// is visible it asks the network for nothing. One for the process: a rebuild of the views changes nothing, and the
 /// engine keeps what it was told across sign-outs and another university. UI thread only.
 /// </summary>
-internal sealed class CourseListVisibility(Func<Engine?> engine)
+/// <param name="changed">Whether anything that lists courses is on screen, when that changes.</param>
+internal sealed class CourseListVisibility(Func<Engine?> engine, Action<bool>? changed = null)
 {
     private CourseSurface _visible;
     private bool _told;
 
     public void Show(CourseSurface surface, bool visible)
     {
+        bool before = _visible != 0;
         _visible = visible ? _visible | surface : _visible & ~surface;
         Tell();
+        if (_visible != 0 != before) changed?.Invoke(!before);
     }
 
     /// <summary>A surface may have appeared before the engine was there.</summary>

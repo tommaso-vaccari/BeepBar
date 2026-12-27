@@ -13,6 +13,7 @@ final class FakeCourseAPI: CourseListAPI, @unchecked Sendable {
     private var fetches = 0
     private var fetchedUsers: [String: Int] = [:]
     private var validations = 0
+    let images = FakeCourseImages()
     let started: AsyncStream<String>
     private let startedContinuation: AsyncStream<String>.Continuation
 
@@ -53,6 +54,39 @@ final class FakeCourseAPI: CourseListAPI, @unchecked Sendable {
         if let gate = lock.withLock({ gates[token] }) { try await gate.wait() }
         guard let result = lock.withLock({ answers[token] }) else { throw WeBeepAPIError.invalidToken }
         return try result.get()
+    }
+
+    func fetchCourseImage(_ url: URL, token: String) async throws -> Data { try await images.fetch(url, token: token) }
+}
+
+/// Answers `fetchCourseImage` by address; an address without an answer fails.
+final class FakeCourseImages: @unchecked Sendable {
+    private let lock = NSLock()
+    private var answers: [URL: Data] = [:]
+    private var gates: [URL: RunGate] = [:]
+    private var requests: [(url: URL, token: String)] = []
+    private let started = AsyncStream.makeStream(of: Void.self)
+
+    var asked: [(url: URL, token: String)] { lock.withLock { requests } }
+    func answer(_ url: URL, _ data: Data) { lock.withLock { answers[url] = data } }
+    /// Its fetch waits for the gate; cancelling it ends it like a cancelled request.
+    func hold(_ url: URL) -> RunGate {
+        let gate = RunGate()
+        lock.withLock { gates[url] = gate }
+        return gate
+    }
+    /// Returns when as many fetches as calls to this have started.
+    func nextStart() async {
+        var starts = started.stream.makeAsyncIterator()
+        _ = await starts.next()
+    }
+
+    func fetch(_ url: URL, token: String) async throws -> Data {
+        lock.withLock { requests.append((url, token)) }
+        started.continuation.yield()
+        if let gate = lock.withLock({ gates[url] }) { try await gate.wait() }
+        guard let data = lock.withLock({ answers[url] }) else { throw WeBeepAPIError.transport(404) }
+        return data
     }
 }
 

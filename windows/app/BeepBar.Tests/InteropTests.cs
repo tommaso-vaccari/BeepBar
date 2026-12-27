@@ -166,6 +166,22 @@ public class InteropTests
     }
 
     [Fact]
+    public void A_course_picture_is_copied_and_its_buffer_freed_once()
+    {
+        _native.Image = [1, 0, 2];
+        using var engine = NewEngine();
+        Assert.Equal(Status.Ok, engine.TakeCourseImage(101, out var picture));
+        Assert.Equal([1, 0, 2], picture);
+        Assert.Equal(1, _native.StringsFreed);
+        _native.Image = null;
+        Assert.Equal(Status.NotFound, engine.TakeCourseImage(101, out picture));
+        Assert.Null(picture);
+        Assert.Equal(1, _native.StringsFreed);
+        engine.Dispose();
+        Assert.Equal(Status.State, engine.TakeCourseImage(101, out _));
+    }
+
+    [Fact]
     public void Read_returns_json_and_frees_the_core_buffer_once()
     {
         _native.ModelJson = "{\"schemaVersion\":1}";

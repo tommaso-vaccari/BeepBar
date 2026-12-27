@@ -25,7 +25,7 @@ Scope: issue [#257](https://github.com/tommaso-vaccari/BeepBar/issues/257), with
 | 0.0 | `create`, `start`, `state`, `cancel`, `destroy` (PR #317), no version function |
 | 0.1 | `beepbar_abi_version`, `beepbar_sync_set_observer` |
 | 0.2 | The engine (#463) |
-| 0.3 | The agent CLI: `beepbar_cli_execute`, `beepbar_settings_set_agent_access`, `SETTINGS.agentAccess`, `beepbar_settings_set_agent_downloads`, `SETTINGS.agentDownloadsDir`, `config_json.downloadsDir` (#595). Confirming an enrolment: `beepbar_host_set_enrolment`, `beepbar_enrolment_answer` (#602). The recordings page: `beepbar_host_set_page`, `beepbar_host_page_event`, `beepbar_host_page_answer`, `beepbar_host_page_decide` (#489). The recordings: `beepbar_recordings_*`, `beepbar_playback_*`, `WATCHLIST`, `PLAYBACK`, `BEEPBAR_EVENT_RECORDINGS`, `BEEPBAR_EVENT_PLAYER_ASKED` (#595), `SETTINGS.recordings.studyDeletionFailed` and `sessionDeletionFailed` (#488). The universities: `SITES` (#825) |
+| 0.3 | The agent CLI: `beepbar_cli_execute`, `beepbar_settings_set_agent_access`, `SETTINGS.agentAccess`, `beepbar_settings_set_agent_downloads`, `SETTINGS.agentDownloadsDir`, `config_json.downloadsDir` (#595). Confirming an enrolment: `beepbar_host_set_enrolment`, `beepbar_enrolment_answer` (#602). The recordings page: `beepbar_host_set_page`, `beepbar_host_page_event`, `beepbar_host_page_answer`, `beepbar_host_page_decide` (#489). The recordings: `beepbar_recordings_*`, `beepbar_playback_*`, `WATCHLIST`, `PLAYBACK`, `BEEPBAR_EVENT_RECORDINGS`, `BEEPBAR_EVENT_PLAYER_ASKED` (#595), `SETTINGS.recordings.studyDeletionFailed` and `sessionDeletionFailed` (#488). The pictures of the courses: `beepbar_course_load_image`, `beepbar_course_take_image`, `BEEPBAR_EVENT_COURSE_IMAGES` (#810). The universities: `SITES` (#825) |
 
 ## Ownership
 
@@ -278,6 +278,8 @@ Any command can also return:
 | `beepbar_course_set_list_visible(e, visible)` | yes | — | `COURSES`, if the saved list is shown or a refresh starts |
 | `beepbar_course_set_color(e, course_id, hue_index)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`; `INVALID_ARGUMENT` outside 0 to 9 | `COURSES`, only if a colour changed |
 | `beepbar_course_reset_colors(e)` | yes | `NOT_SIGNED_IN` | `COURSES`, only if a colour changed |
+| `beepbar_course_load_image(e, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND` (also a course without a picture) | `COURSE_IMAGES`, if it could be loaded |
+| `beepbar_course_take_image(e, course_id, out_bytes, out_count)` | no | `NOT_FOUND` (nothing to take) | — |
 | `beepbar_course_show_files(e, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `STATE` (no usable folder) | `COURSES` |
 | `beepbar_home_show(e, visible)` | yes | — | `COURSES`, once the files are read |
 | `beepbar_file_rename(e, course_id, file_id, name, extension_confirmed)` | yes | as `show_files`, `BUSY` (another file action) | `COURSES` |
@@ -338,6 +340,8 @@ Argument rules:
 - `set_enabled` and `rename_folder` need a list confirmed in this session (`COURSES.freshness` is `current`); otherwise the engine ignores them after accepting them.
 - `rename_folder` `name` is one relative component. No separators, not `.` or `..`, not a reserved Windows name. Otherwise `E_INVALID_ARGUMENT`.
 - `course_show_files` names the course page on screen, so its files are read now and again after every sync. 0 means that no page is. Changing or leaving the page drops an action that was accepted but still waits for a sync to end, as does shutdown: the file is not touched and nothing is reported.
+- `course_load_image` loads the picture at `COURSES.imageUrl`. The address needs the token of the account, so a host never opens it itself. Three are loaded at a time; one takes at most 2 MiB and 10 seconds, and a second request for the same course while it is on its way does nothing. A failure is not announced: the host shows the colour of the course and may ask again.
+- `course_take_image` hands over the bytes once, as Moodle sent them: any `image/*` type, not decoded or checked, so the host limits the size of the picture before it decodes it. The buffer goes back with `beepbar_string_free`. What is not taken is forgotten at a sign-out and at a change of account or site.
 - `home_show` says whether Home is on screen: call it when Home appears (1) and leaves (0). While it is, the engine reads in the background the files of the synced courses that have not been read yet, one course after the other, and announces them once. They give the files of `HOME` their full `path` and leave out the excluded ones. The files are read again after a sync, and those of one course after a choice is resolved or its files are moved; a course that is added is read too. Leaving cancels the read. A read that fails is not announced; it is tried again when Home appears again or after a sync. A sync, a course page and a file action come first: they cancel the read, which starts again after them.
 - The `file_*` commands take an id of `COURSE.files`, looked up in the engine's current listing. If another file has taken its place on disk since that listing, the action fails and says so in `COURSE.materials.problem`; an edit of the same file does not stop it.
 - `file_rename` `name` is one file name. A name that cannot be used is accepted and reported in `materials.problem`. One that changes the extension gives `materials.problem.kind` `confirmExtension`: ask the student, then send the same name with `extension_confirmed` 1.
@@ -513,6 +517,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 | 9 | `SHUTDOWN_READY` | — |
 | 10 | `RECORDINGS` | `COURSE`, `HOME`, `TRAY`, `NEWS`, `WATCHLIST`, `PLAYBACK`, `SETTINGS` |
 | 11 | `PLAYER_ASKED` | `PLAYBACK`: an agent's `recordings play` started this lecture. The host shows its page, in front and playing, without calling `beepbar_playback_open` again |
+| 12 | `COURSE_IMAGES` | No model: call `beepbar_course_take_image` for every picture asked for and not yet received |
 
 ### Generation
 
@@ -531,7 +536,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 ## Memory
 
 - **Strings in** are borrowed, NUL-terminated UTF-8, valid only for the call. Malformed UTF-8 gives `E_INVALID_ARGUMENT`.
-- **Buffers out** are allocated by the Core. The caller owns them and releases them **only** with `beepbar_string_free(void *)`. Never use `free`, `LocalFree`, `CoTaskMemFree` or a .NET allocator.
+- **Buffers out** (the JSON documents and the bytes of `beepbar_course_take_image`) are allocated by the Core. The caller owns them and releases them **only** with `beepbar_string_free(void *)`. Never use `free`, `LocalFree`, `CoTaskMemFree` or a .NET allocator.
 - **One allocator.** The DLL allocates and frees with `malloc` and `free` of the DLL's C runtime, inside the shim. No Swift or .NET allocator crosses the boundary.
 - **Errors.** On every error, if `out_json` is not `NULL`, `*out_json` is set to `NULL`.
 - **Freeing.** `beepbar_string_free(NULL)` is a no-op. Freeing twice is undefined.

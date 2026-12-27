@@ -32,6 +32,19 @@ public class CourseListVisibilityTests
     }
 
     [Fact]
+    public void The_pictures_are_told_when_the_first_surface_comes_and_the_last_one_goes()
+    {
+        var told = new List<bool>();
+        var list = new CourseListVisibility(() => _engine, told.Add);
+        list.Show(CourseSurface.TrayPanel, false);
+        list.Show(CourseSurface.TrayPanel, true); // also before the engine is there
+        list.Show(CourseSurface.Window, true);
+        list.Show(CourseSurface.TrayPanel, false);
+        list.Show(CourseSurface.Window, false);
+        Assert.Equal([true, false], told);
+    }
+
+    [Fact]
     public void A_surface_that_appears_before_the_engine_is_told_once_it_starts()
     {
         _list.Show(CourseSurface.FirstRun, true);

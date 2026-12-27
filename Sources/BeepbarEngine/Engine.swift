@@ -52,6 +52,9 @@ public enum EngineCommand: Sendable, Equatable {
     /// for the network after a connection failure. A folder change may ask for the list while hidden
     /// (`CourseListVisibility`).
     case setCourseListVisible(Bool)
+    /// Loads the Moodle picture of a course for `takeCourseImage`; `.courseImages` says that it is there.
+    /// `.notFound` for a course without one.
+    case loadCourseImage(id: Int64)
     /// Whether Home is on screen; not until told. While it is, the files of the enabled courses are read in the
     /// background when a listing is missing (`HomeMaterials.swift`).
     case showHome(Bool)
@@ -165,6 +168,8 @@ public enum EngineEvent: Sendable, Equatable {
     case choices
     /// The recordings changed: access, lists, progress, Watchlist (event 10). HOME, COURSE and TRAY show them too.
     case recordings
+    /// A picture asked for with `.loadCourseImage` can be taken (event 12). In no snapshot.
+    case courseImages
     case shutdownReady
 }
 
@@ -482,6 +487,8 @@ public actor BeepbarEngine {
     var folderWaiters: [UUID: (check: AgentFolderCheck, continuation: CheckedContinuation<Void, Never>)] = [:]
     var materialsRuntime = MaterialsRuntime()
     var homeMaterials = HomeMaterialsRuntime()
+    var courseImages = CourseImageRuntime()
+    let courseImageBox = CourseImageBox()
     var organizeRuntime = OrganizeRuntime()
     var moduleFoldersRuntime = ModuleFoldersRuntime()
     var recordingsRuntime = RecordingsRuntime()
@@ -667,6 +674,12 @@ public actor BeepbarEngine {
             guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
         case .resetCourseColors:
             guard box.read().account.state != .notConnected else { return .notSignedIn }
+        case .loadCourseImage(let id):
+            guard platform.courseAPI != nil else { return .unsupported }
+            guard id > 0 else { return .invalidArgument }
+            let current = box.read()
+            guard current.account.state == .connected else { return .notSignedIn }
+            guard current.courses.courses.contains(where: { $0.id == id && $0.imageURL != nil }) else { return .notFound }
         case .showHome:
             guard platform.materials != nil else { return .unsupported }
         case .showMaterials(let id):
@@ -994,6 +1007,8 @@ public actor BeepbarEngine {
         case .resetCourseColors:
             rejection = resetCourseColors().rejection
             event = .courses
+        case .loadCourseImage(let id):
+            rejection = loadCourseImage(id).rejection
         case .showHome(let visible):
             showHome(visible)
         case .showMaterials(let id):
@@ -1094,6 +1109,7 @@ public actor BeepbarEngine {
             // publishes while the engine still accepts it. `requestShutdown()` already cancelled it.
             runBox.cancelForShutdown()
             runtime.task?.cancel()
+            forgetCourseImages()
             courseRuntime.onShutdownWait?()
             await runtime.task?.value
             // A run superseded earlier may still be unwinding with the folder's lease.
@@ -1421,6 +1437,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .renameCourseFolder: "renameCourseFolder"
         case .setCourseColor: "setCourseColor"
         case .resetCourseColors: "resetCourseColors"
+        case .loadCourseImage: "loadCourseImage"
         case .showHome: "showHome"
         case .showMaterials: "showMaterials"
         case .listMaterials: "listMaterials"

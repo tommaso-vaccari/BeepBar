@@ -306,7 +306,7 @@ internal sealed partial class HomePreview
                     $"Moving {Moved()} {course.ShortName} files to their new folders.";
                 var summary = Wrap(step == 3 ? progress : selected == PreviewCourseLayout.WeBeep
                     ? S("the_folders_are_the_sections_of_the_course_page_01e900")
-                    : S("new_files_from_webeep_land_in_the_right_folder_o_3a9393"), "BbBodyTextStyle", true);
+                    : S("new_files_from_webeep_land_in_the_right_folder_o_5ecf63"), "BbBodyTextStyle", true);
                 summary.MaxWidth = 440;
                 summary.TextAlignment = TextAlignment.Center;
                 done.Children.Add(summary);

@@ -147,7 +147,7 @@ internal sealed partial class ShellView
             "sidebar.watchlist" => _watchlist,
             "sidebar.news" => _newsItem,
             "sidebar.courses" => _courses is [var first, ..] ? _items.GetValueOrDefault(ShellPage.Course(first.Id)) : null,
-            "sidebar.unsynced" => Navigation.MenuItems.OfType<NavigationViewItemHeader>().FirstOrDefault(header => AutomationProperties.GetAutomationId(header) == "nav.section[1]"),
+            "sidebar.unsynced" => Navigation.MenuItems.Contains(_unsyncedTitle) ? _unsyncedTitle : null,
             "course.lessons" => On("course.lessons"),
             "course.progressBar" => On("course.lessons.progress"),
             "course.filters" => On("course.lessons.filter"),

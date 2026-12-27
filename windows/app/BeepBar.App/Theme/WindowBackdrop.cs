@@ -14,7 +14,7 @@ namespace BeepBar.App;
 internal sealed partial class WindowBackdrop : Grid
 {
     /// <summary>Where each light is, how far it goes as a share of the window, and its strength and end in the light and in the dark theme.</summary>
-    private static readonly (string Tint, Point Centre, double Wide, double High, (double Strength, double End) Light, (double Strength, double End) Dark)[] Lights =
+    private static readonly (string Tint, Point Centre, double Wide, double High, (double Strength, double End) Light, (double Strength, double End) Dark)[] Corners =
     [
         ("Tint1", new(0, 0), .75, .6, (.8, .72), (.7, .7)),
         ("Tint2", new(1, 0), .6, .55, (.55, .7), (.55, .7)),
@@ -26,7 +26,7 @@ internal sealed partial class WindowBackdrop : Grid
     public WindowBackdrop()
     {
         IsHitTestVisible = false;
-        foreach (var _ in Lights) Children.Add(new Border());
+        foreach (var _ in Corners) Children.Add(new Border());
         Loaded += (_, _) => Draw();
         ActualThemeChanged += (_, _) => Draw();
     }
@@ -40,9 +40,9 @@ internal sealed partial class WindowBackdrop : Grid
         if (contrast || _drawn?.HasColoursOf(look) == true) return;
         _drawn = look;
         Background = look.Brush("Mica");
-        for (int i = 0; i < Lights.Length; i++)
+        for (int i = 0; i < Corners.Length; i++)
         {
-            var (tint, centre, wide, high, light, dark) = Lights[i];
+            var (tint, centre, wide, high, light, dark) = Corners[i];
             var (strength, end) = look.IsDark ? dark : light;
             var color = look.Brush(tint).Color;
             ((Border)Children[i]).Background = new RadialGradientBrush

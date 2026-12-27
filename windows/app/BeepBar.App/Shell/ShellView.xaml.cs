@@ -66,10 +66,17 @@ internal sealed partial class ShellView : UserControl
         ShowTheme(look.Theme);
 
         Bar.Title = "BeepBar";
-        _home = Item(ShellPage.Home, new FontIcon { Glyph = "\uE80F" }, text("home_e1cbe5"));
+        _home = Item(ShellPage.Home, ShellIcons.Home(), text("home_e1cbe5"));
         _watchlist = Item(new(ShellPageKind.Watchlist), ShellIcons.Bookmark(), text("watchlist_c24fbf"));
         _newsItem = Item(new(ShellPageKind.News), ShellIcons.Tray(), text("what_s_new_4e976d"));
-        _newsItem.Content = Look.Row(8, null, new TextBlock { Text = text("what_s_new_4e976d") }, _toResolve);
+        Grid.SetColumn(_toResolve, 1);
+        _newsItem.Content = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } },
+            Children = { new TextBlock { Text = text("what_s_new_4e976d"), VerticalAlignment = VerticalAlignment.Center }, _toResolve },
+        };
+        foreach (var badge in new[] { _toResolve, _newsCount, _watchlistCount }) Enlarge(badge);
+        _unsyncedTitle = UnsyncedTitle();
         ToolTipService.SetToolTip(_newsItem, text("what_s_new_4e976d")); // the control gives one only to a plain text
         _newsItem.InfoBadge = _newsCount;
         _watchlist.InfoBadge = _watchlistCount;
@@ -263,7 +270,7 @@ internal sealed partial class ShellView : UserControl
         if (_content is not { } content) return;
         long started = Stopwatch.GetTimestamp();
         var (model, look) = (content.Model, Look.Of(this));
-        Bar.IsBackButtonVisible = content.CanGoBack;
+        // The boards have no arrow in the title bar. Alt+Left goes back.
         Bar.IsBackButtonEnabled = content.CanGoBack;
         if (content.Page.Kind != ShellPageKind.Lesson) (PageTitle.Text, PageSubtitle.Text) = (content.Title, content.Subtitle); // a lecture says its own
 
@@ -358,6 +365,9 @@ internal sealed partial class ShellView : UserControl
     {
         Navigation.SelectedItem = null;
         Navigation.MenuItems.Clear();
+        var accent = look.Brush("Accent").Color;
+        var chosen = ((LinearGradientBrush)Navigation.Resources["NavigationViewItemBackgroundSelected"]).GradientStops;
+        (chosen[0].Color, chosen[1].Color) = look.IsDark ? (Wash(.2), Wash(.12)) : (Wash(.11), Wash(.06));
         _items.Clear();
         Add(ShellPage.Home, _home);
         if (model.HasWatchlist) Add(new(ShellPageKind.Watchlist), _watchlist);
@@ -373,25 +383,36 @@ internal sealed partial class ShellView : UserControl
             var item = Item(ShellPage.Course(course.Id),
                 CourseArtwork.Icon(look, course.Id, course.ShortName, course.Hue, 24, 6), course.ShortName);
             item.Content = Trimmed(course.ShortName);
-            item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 24.0;
+            HoldTile(item);
             AutomationProperties.SetName(item, course.Name);
             int digit = position++ + 4;
             ToolTipService.SetToolTip(item, digit < 10 ? $"{course.Name} (Ctrl+{digit})" : course.Name);
-            item.InfoBadge = new InfoBadge { Background = look.Brush("New"), Foreground = look.OnFill };
+            item.InfoBadge = Enlarge(new InfoBadge { Background = look.Brush("New"), Foreground = look.OnFill });
             item.ContextFlyout = _courseMenu;
             AddRevealKey(item, course.Id);
             Add(ShellPage.Course(course.Id), item);
         }
-        if (model.Unsynced.Count > 0) Section("not_synced_2daa6c", 1);
+        ImageSource? offTile = null;
+        if (model.Unsynced.Count > 0)
+        {
+            Navigation.MenuItems.Add(_unsyncedTitle);
+            offTile = ShellIcons.OffTile(look);
+        }
         foreach (var course in model.Unsynced)
         {
-            var item = Item(ShellPage.Course(course.Id), ShellIcons.CloudOff(), course.Name);
+            var item = Item(ShellPage.Course(course.Id), ShellIcons.Tile(offTile!), course.Name);
+            HoldTile(item);
             item.Content = Trimmed(course.Title);
             ToolTipService.SetToolTip(item, course.Name);
             (item.SelectsOnInvoked, item.Foreground, item.ContextFlyout) = (false, look.Brush("Secondary"), _courseMenu); // it has no page: a click asks whether to turn it on
             Number(item);
             Navigation.MenuItems.Add(item);
         }
+        foreach (var item in _items.Values) Mark(item);
+        DrawUnsynced();
+        PlaceIcons(Navigation.IsPaneOpen);
+
+        Windows.UI.Color Wash(double strength) => Windows.UI.Color.FromArgb((byte)Math.Round(255 * strength), accent.R, accent.G, accent.B);
 
         // The control cuts a plain string without a sign that more follows.
         static TextBlock Trimmed(string text) => new() { Text = text, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -403,12 +424,11 @@ internal sealed partial class ShellView : UserControl
             Navigation.MenuItems.Add(item);
         }
 
-        void Number(NavigationViewItem item) => AutomationProperties.SetAutomationId(item, $"nav.item[{Navigation.MenuItems.OfType<NavigationViewItem>().Count()}]");
+        void Number(NavigationViewItem item) => AutomationProperties.SetAutomationId(item, $"nav.item[{Navigation.MenuItems.Count(row => row is NavigationViewItem { Tag: ShellPage })}]");
 
         void Section(string key, int index)
         {
-            // The template shows a string only, 40 high; the rows here are 36.
-            var header = new NavigationViewItemHeader { Content = _text(key), Margin = new Thickness(0, -2, 0, -2) };
+            var header = new NavigationViewItemHeader { Content = _text(key), Style = (Style)Navigation.Resources["SectionHeaderStyle"] };
             AutomationProperties.SetAutomationId(header, $"nav.section[{index}]");
             Navigation.MenuItems.Add(header);
         }
@@ -418,7 +438,83 @@ internal sealed partial class ShellView : UserControl
     {
         var item = new NavigationViewItem { Tag = page, Icon = icon, Content = text };
         AutomationProperties.SetName(item, text);
+        // Read by the row's template, once: 18 high, and the words 48 from the edge of the window.
+        item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 18.0;
+        item.Resources["NavigationViewItemContentPresenterMargin"] = new Thickness(2, -1, 8, -1);
+        item.RegisterPropertyChangedCallback(NavigationViewItemBase.IsSelectedProperty, (_, _) => Mark(item));
         return item;
+    }
+
+    /// <summary>A row with a tile of 24 for its icon, and the words 54 from the edge.</summary>
+    private static void HoldTile(NavigationViewItem item)
+    {
+        item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 24.0;
+        item.Resources["NavigationViewItemContentPresenterMargin"] = new Thickness(8, -1, 8, -1);
+    }
+
+    /// <summary>The page on screen has strong words and an icon in the accent (.it.on in win.css).</summary>
+    private static void Mark(NavigationViewItem item)
+    {
+        item.FontWeight = item.IsSelected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        if (item.Icon is not PathIcon icon) return;
+        if (item.IsSelected) icon.Foreground = Look.Of(item).Brush("Accent");
+        else icon.ClearValue(IconElement.ForegroundProperty);
+    }
+
+    /// <summary>The control's own badge is 16 high, with words of 11.</summary>
+    private static InfoBadge Enlarge(InfoBadge badge)
+    {
+        badge.MinWidth = badge.MinHeight = badge.MaxHeight = 20;
+        badge.Resources["InfoBadgeValueFontSize"] = 12.0;
+        badge.Resources["ValueInfoBadgeTextMargin"] = new Thickness(5, 1, 5, 2);
+        badge.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        return badge;
+    }
+
+    /// <summary>The control puts every icon in the middle of the same 40. On the boards they start at the same place, 18 from the edge.</summary>
+    private void PlaceIcons(bool open)
+    {
+        foreach (var item in Navigation.MenuItems.OfType<NavigationViewItem>())
+        {
+            // An icon is drawn at 18 of its 24, and the move with it.
+            if (item.Icon is { } icon) icon.Translation = new(!open ? 0 : icon is PathIcon ? 1 / .75f : 4, 0, 0);
+        }
+        _unsyncedTitle.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnPaneMoves(NavigationView sender, object args) => PlaceIcons(open: args is not NavigationViewPaneClosingEventArgs);
+
+    // The courses that are not synced can be put away, as on the Mac: until the window closes.
+
+    private readonly NavigationViewItem _unsyncedTitle;
+    private readonly FontIcon _unsyncedArrow = new() { FontSize = 10 };
+    private bool _hidesUnsynced;
+
+    private NavigationViewItem UnsyncedTitle()
+    {
+        var words = new TextBlock { Text = _text("not_synced_2daa6c"), FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 17, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(_unsyncedArrow, 1);
+        var title = new NavigationViewItem
+        {
+            SelectsOnInvoked = false,
+            Content = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } }, Children = { words, _unsyncedArrow } },
+        };
+        // As high as the other title, with the words at the same place.
+        title.Resources["NavigationViewItemOnLeftMinHeight"] = 24.0;
+        title.Resources["NavigationViewItemButtonMargin"] = new Thickness(6, 12, 6, 0);
+        title.Resources["NavigationViewItemContentPresenterMargin"] = new Thickness(4, -1, 0, -1);
+        AutomationProperties.SetName(title, words.Text);
+        AutomationProperties.SetAutomationId(title, "nav.section[1]");
+        return title;
+    }
+
+    private void DrawUnsynced()
+    {
+        _unsyncedTitle.Foreground = Look.Of(this).Brush("Secondary");
+        _unsyncedArrow.Glyph = _hidesUnsynced ? "\uE76C" : "\uE70D";
+        AutomationProperties.SetItemStatus(_unsyncedTitle, _text(_hidesUnsynced ? "collapsed_8a8383" : "expanded_a16301"));
+        foreach (var row in Navigation.MenuItems.OfType<NavigationViewItem>())
+            if (row is { SelectsOnInvoked: false, Tag: ShellPage }) row.Visibility = _hidesUnsynced ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>The pages are their own issues (#481 to #486); each replaces its line here.</summary>
@@ -460,6 +556,12 @@ internal sealed partial class ShellView : UserControl
 
     private void OnItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
+        if (args.InvokedItemContainer == _unsyncedTitle)
+        {
+            _hidesUnsynced = !_hidesUnsynced;
+            DrawUnsynced();
+            return;
+        }
         if (args.InvokedItemContainer?.Tag is not ShellPage page) return;
         if (page.Kind == ShellPageKind.Course && _unsynced.Any(course => course.Id == page.CourseId)) AskToSync(page.CourseId);
         else _session.Go(page);

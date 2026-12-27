@@ -123,7 +123,8 @@ internal sealed partial class ShellView : UserControl
         AddShortcuts();
         Navigation.PaneOpening += (_, _) => FitAccount(open: true);
         Navigation.PaneClosing += (_, _) => FitAccount(open: false);
-        SizeChanged += (_, e) => Fit(e.NewSize.Width);
+        // After the layout: NavigationView can fail, and take the app down, when its mode changes inside one.
+        SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() => Fit(ActualWidth));
         ActualThemeChanged += (_, _) => Draw(redraw: true);
         session.Changed += content =>
         {

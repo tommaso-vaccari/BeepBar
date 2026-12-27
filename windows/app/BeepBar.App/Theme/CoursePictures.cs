@@ -31,6 +31,11 @@ internal sealed class CoursePictures<T>(Func<Engine?> engine, Func<byte[], Task<
     /// <summary>A picture came, or went (null).</summary>
     public event Action<long, T?>? Changed;
 
+#if DEBUG
+    /// <summary>Who hears <see cref="Changed"/>: this outlives the windows, so nobody of a closed one may.</summary>
+    internal string[] Listeners => [.. Changed?.GetInvocationList().Select(listener => listener.Method.DeclaringType!.FullName!) ?? []];
+#endif
+
     /// <summary>
     /// Whether anything that shows courses is on screen. What is drawn does not tell: the tray panel keeps its tiles
     /// while it is hidden. Until then nothing is read or loaded.

@@ -10,8 +10,9 @@ public sealed class AccountCommandTests
         var native = new FakeBeepbarNative();
         using var engine = Engine.Create(native, new FakeDispatcher(), TimeProvider.System, "{}", out _)!;
         engine.CompleteLogin("moodlemobile://token=QWJjKy8=");
+        engine.CompleteLogin("moodlemobile://token=QWJjKy8=", "[]");
         engine.SignOut();
-        Assert.Equal(["login moodlemobile://token=QWJjKy8=", "sign out"], native.Signals);
+        Assert.Equal(["login moodlemobile://token=QWJjKy8=", "login moodlemobile://token=QWJjKy8=[]", "sign out"], native.Signals);
         engine.Dispose();
         Assert.Equal((Status.State, Status.State), (engine.CompleteLogin("x"), engine.SignOut()));
     }

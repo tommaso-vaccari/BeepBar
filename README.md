@@ -19,7 +19,7 @@ Ultra-optimised for each platform: a native interface on each, over one shared S
 </p>
 
 <p align="center">
-  <a href="https://github.com/tommaso-vaccari/BeepBar/releases/latest"><img src="https://img.shields.io/github/v/release/tommaso-vaccari/BeepBar?label=Mac%20release" alt="Latest Mac release"></a>
+  <a href="https://github.com/tommaso-vaccari/BeepBar/releases/latest"><img src="https://img.shields.io/github/v/release/tommaso-vaccari/BeepBar?label=release" alt="Latest release"></a>
   <a href="https://github.com/tommaso-vaccari/BeepBar/releases"><img src="https://img.shields.io/github/downloads/tommaso-vaccari/BeepBar/total" alt="Downloads"></a>
   <a href="https://github.com/tommaso-vaccari/BeepBar/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/tommaso-vaccari/BeepBar/ci.yml?branch=main&event=push&label=CI" alt="CI status on main"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-black?logo=apple" alt="macOS 14 or later, Apple Silicon">

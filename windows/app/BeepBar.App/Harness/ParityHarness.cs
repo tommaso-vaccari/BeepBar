@@ -435,6 +435,7 @@ internal static partial class ParityHarness
     private static async Task LayAsync(ShellView view, FrameworkElement presenter, double x, double y)
     {
         var picture = new RenderTargetBitmap();
+        await picture.RenderAsync(presenter); // a menu makes room for its keys only after its first frame
         await picture.RenderAsync(presenter);
         var look = Look.Of(view);
         var over = new Border

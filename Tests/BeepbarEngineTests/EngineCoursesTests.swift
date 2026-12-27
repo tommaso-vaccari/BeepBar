@@ -745,10 +745,11 @@ struct EngineCoursesTests {
         for model in [ReadModelID.courses, .home, .tray] {
             let text = try #require(ReadModels.build(model, snapshot: snapshot)).compact()
             #expect(text.contains("\"shortName\":\"NAML\"") && text.contains("\"shortName\":\"X-2\""), "\(model)")
-            // The name without its code, its teachers and its year, which the wide titles draw; whole where nothing would be left.
-            #expect(text.contains("\"title\":\"Numerical Analysis for Machine Learning\""), "\(model)")
             #expect(!text.contains("865354"), "\(model)")
         }
+        // The name without its code and its year, as the Mac's headings; whole where nothing would be left.
+        let list = try #require(ReadModels.build(.courses, snapshot: snapshot)).compact()
+        #expect(list.contains("\"title\":\"NUMERICAL ANALYSIS FOR MACHINE LEARNING (ROSSI ADA)\"") && list.contains("\"title\":\"[2025-26]\""))
     }
 
     // MARK: budget

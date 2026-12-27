@@ -539,7 +539,7 @@ internal sealed partial class SettingsView : UserControl
             return (name, (FrameworkElement)new StackPanel { Width = 106, Spacing = 4, Children = { Picture(_palettes[page.Options.Palette], theme, 106, 60), label } });
         }), framed: true);
         var card = Card("theme_11ef4f", _text("SettingsThemeDetail"), themes);
-        card.Margin = new Thickness(0, -6, 0, 0);
+        (card.Margin, card.Padding) = (new Thickness(0, -4, 0, 0), new Thickness(18, 12, 18, 3)); // the list of the themes has a margin of its own below
 
         Title("palette_d22892");
         _body.Children.Add(Tiles("palette_d22892", "settings.palette", page => (int)page.Options.Palette, index => _session.SetPalette((Palette)index), _palettes.Select(entry =>

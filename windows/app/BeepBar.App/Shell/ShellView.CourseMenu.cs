@@ -13,6 +13,9 @@ namespace BeepBar.App;
 /// <summary>The menus of a course, in the navigation and on its page, and the questions they ask (#483).</summary>
 internal sealed partial class ShellView
 {
+    /// <summary>In place of a glyph: the icon of the courses that are not synced.</summary>
+    private const string CloudOff = "cloud-off";
+
     private readonly CourseMenuSession _menus;
 
     /// <summary>One for every course of the navigation: it reads the engine when it opens.</summary>
@@ -60,11 +63,11 @@ internal sealed partial class ShellView
             menu.Items.Add(picker);
         }
         menu.Items.Add(new MenuFlyoutSeparator());
-        Add("stop_syncing_296b92", "\uE753", () => AskToStop(id), canChange);
+        Add("stop_syncing_296b92", CloudOff, () => AskToStop(id), canChange);
 
         void Add(string key, string glyph, Action click, bool enabled = true, string keys = "")
         {
-            var item = new MenuFlyoutItem { Text = _text(key), Icon = new FontIcon { Glyph = glyph }, IsEnabled = enabled, KeyboardAcceleratorTextOverride = keys };
+            var item = new MenuFlyoutItem { Text = _text(key), Icon = glyph == CloudOff ? ShellIcons.CloudOff() : new FontIcon { Glyph = glyph }, IsEnabled = enabled, KeyboardAcceleratorTextOverride = keys };
             item.Click += (_, _) => { if (!IsDialogOpen) click(); };
             menu.Items.Add(item);
         }

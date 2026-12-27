@@ -240,9 +240,9 @@ internal sealed partial class LectureStage : UserControl
         _speed.Visibility = _mute.Visibility = size == LectureSize.Mini ? Visibility.Collapsed : Visibility.Visible;
         _options.Children.Clear();
         _options.Children.Add(_mute);
+        _options.Children.Add(_speed);
         _options.Children.Add(_audio);
         ShowAudio();
-        _options.Children.Add(_speed);
         switch (size)
         {
             case LectureSize.Page:

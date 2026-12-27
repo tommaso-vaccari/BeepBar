@@ -1,3 +1,5 @@
+using System.Text;
+using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Automation;
@@ -83,6 +85,23 @@ internal static class ShellIcons
         var icon = new ImageIcon { Source = picture, Width = 24, Height = 24 };
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
         return icon;
+    }
+
+    /// <summary>The cloud with a stroke through it, as on the tiles of the courses that are not synced.</summary>
+    public static PathIcon CloudOff()
+    {
+        var all = new StringBuilder();
+        for (int i = 0; i < Cloud.Length; i++) Line(Cloud[i], Cloud[(i + 1) % Cloud.Length]);
+        Line(new(4, 4), new(20, 20));
+        return Icon($"F1{all}");
+
+        // A line of 1.6 with a round start: a PathIcon only fills.
+        void Line(Vector2 from, Vector2 to)
+        {
+            var side = Vector2.Normalize(new(from.Y - to.Y, to.X - from.X)) * .8f;
+            var (a, b, c, d) = (from + side, to + side, to - side, from - side);
+            all.Append(CultureInfo.InvariantCulture, $"M{a.X:0.##},{a.Y:0.##}L{b.X:0.##},{b.Y:0.##}A.8,.8,0,0,0,{c.X:0.##},{c.Y:0.##}L{d.X:0.##},{d.Y:0.##}A.8,.8,0,0,0,{a.X:0.##},{a.Y:0.##}Z");
+        }
     }
 
     public static Viewbox Bookmark(double size, Brush ink)

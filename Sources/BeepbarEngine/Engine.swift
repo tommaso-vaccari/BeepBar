@@ -222,6 +222,9 @@ public struct EnginePlatform: Sendable {
     /// `CourseFiles.apply` asks again at once for every dropped listing, so each sync, automatic ones too, would
     /// read from disk every course listed since the launch instead of only the page on screen.
     public var dropsListingsAfterRun: Bool
+    /// Whether a new installation starts with the courses of the current academic year selected
+    /// (`CourseFolders.firstSelection`). `false` on macOS, where the user picks them.
+    public var selectsCurrentCoursesAtFirst: Bool
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
@@ -232,7 +235,7 @@ public struct EnginePlatform: Sendable {
         syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)? = nil, materials: (any MaterialsStore)? = nil,
         courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil, recordings: RecordingsPlatform? = nil,
         priorAccount: (@Sendable () -> PriorAccount?)? = nil, watchesNetworkForSchedule: Bool = true,
-        dropsListingsAfterRun: Bool = true
+        dropsListingsAfterRun: Bool = true, selectsCurrentCoursesAtFirst: Bool = false
     ) {
         self.clock = clock
         self.settings = settings
@@ -252,6 +255,7 @@ public struct EnginePlatform: Sendable {
         self.priorAccount = priorAccount
         self.watchesNetworkForSchedule = watchesNetworkForSchedule
         self.dropsListingsAfterRun = dropsListingsAfterRun
+        self.selectsCurrentCoursesAtFirst = selectsCurrentCoursesAtFirst
     }
 }
 

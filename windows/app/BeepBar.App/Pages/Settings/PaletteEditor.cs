@@ -65,7 +65,7 @@ internal sealed partial class PaletteEditor : UserControl
         _issue = new Border
         {
             Child = Look.Row(12, Look.Icon("\uE7BA", 16, look.Brush("WarnInk")), new StackPanel { Children = { _issueTitle, _issueText } }, fix), Padding = new Thickness(12, 8, 8, 8), CornerRadius = Look.SmallRadius,
-            Background = look.Brush("WarnBackground"), BorderBrush = look.Brush("Hairline"), BorderThickness = new Thickness(1),
+            Background = look.Brush("WarnBackground"), BorderBrush = look.Brush("Warn"), BorderThickness = new Thickness(3, 0, 0, 0),
         };
 
         _tone = Range("neutral_tone_dd4245", "palette.tone", -100, value => Draft with { Tone = value });
@@ -159,7 +159,7 @@ internal sealed partial class PaletteEditor : UserControl
         _dark.Show(dark, PaletteMaker.Wall(Draft.Wall, true, Draft.Intensity));
         var accent = PaletteMaker.Parse(Draft.Accent)!.Value;
         (_sample.Background, _hex.Text) = (new SolidColorBrush(Colour(accent)), Draft.Accent);
-        Tiles(_ramp, PaletteMaker.Ramp(accent).Select(step => step.Colour), 16, 3);
+        Tiles(_ramp, PaletteMaker.Ramp(accent).Select(step => step.Colour), 16, 3, accent);
         Tiles(_courses, Enumerable.Range(1, 10).Select(i => light[$"Course{i:00}"]).Concat(Enumerable.Range(1, 10).Select(i => dark[$"Course{i:00}"])), 14, 7);
 
         var (ratio, level) = _maker.Read(Draft, light, dark);
@@ -230,7 +230,7 @@ internal sealed partial class PaletteEditor : UserControl
 
     private GridView Choices(string key, string id, IEnumerable<(string Name, Brush Fill)> choices, double width, double height, bool spreads, Action<int> choose)
     {
-        var grid = new GridView { SelectionMode = ListViewSelectionMode.Single, IsMultiSelectCheckBoxEnabled = false, ItemContainerTransitions = null, Margin = new Thickness(-2, 0, -2, 0) };
+        var grid = new GridView { SelectionMode = ListViewSelectionMode.Single, IsMultiSelectCheckBoxEnabled = false, ItemContainerTransitions = null, Margin = new Thickness(-2, -5, -2, -8) };
         ScrollViewer.SetVerticalScrollMode(grid, ScrollMode.Disabled); // the page scrolls
         foreach (var (name, fill) in choices)
         {
@@ -259,9 +259,9 @@ internal sealed partial class PaletteEditor : UserControl
 
     private Border Card(FrameworkElement title, params UIElement[] parts)
     {
-        var stack = new StackPanel { Spacing = 6, Children = { title } };
+        var stack = new StackPanel { Spacing = 4, Children = { title } };
         foreach (var part in parts) stack.Children.Add(part);
-        return new Border { Child = stack, Padding = new Thickness(12, 8, 12, 10), CornerRadius = Look.SmallRadius, Background = _look.Brush("Surface"), BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1) };
+        return new Border { Child = stack, Padding = new Thickness(12, 6, 12, 8), CornerRadius = Look.SmallRadius, Background = _look.Brush("Surface"), BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1) };
     }
 
     private static Grid Pair(Border first, Border second)
@@ -283,13 +283,15 @@ internal sealed partial class PaletteEditor : UserControl
         return grid;
     }
 
-    private static void Tiles(StackPanel row, IEnumerable<Rgb> colours, double size, double radius)
+    private void Tiles(StackPanel row, IEnumerable<Rgb> colours, double size, double radius, Rgb? chosen = null)
     {
         int i = 0;
         foreach (var colour in colours)
         {
             if (i == row.Children.Count) row.Children.Add(new Border { Width = size, Height = size, CornerRadius = new CornerRadius(radius), Background = new SolidColorBrush() });
-            ((SolidColorBrush)((Border)row.Children[i++]).Background).Color = Colour(colour);
+            var tile = (Border)row.Children[i++];
+            ((SolidColorBrush)tile.Background).Color = Colour(colour);
+            (tile.BorderBrush, tile.BorderThickness) = (_look.Brush("Label"), new Thickness(chosen?.Hex == colour.Hex ? 1.5 : 0));
         }
     }
 }

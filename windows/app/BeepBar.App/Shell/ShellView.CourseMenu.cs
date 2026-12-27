@@ -170,7 +170,7 @@ internal sealed partial class ShellView
         var dialog = new ContentDialog
         {
             Title = title, Content = content, PrimaryButtonText = answer, CloseButtonText = _text("cancel_60cfce"), DefaultButton = ContentDialogButton.Primary,
-            Background = look.Brush(look.IsDark ? "Surface2" : "LayerSolid"), BorderBrush = look.Brush("Hairline"),
+            BorderBrush = look.Brush("Hairline"),
         };
         AutomationProperties.SetName(dialog, title);
         // The key that chose in the menu, still held down, is not an answer.

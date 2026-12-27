@@ -138,6 +138,7 @@
       <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#94FFFFFF"/>
       <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#D1FFFFFF"/>
       <SolidColorBrush x:Key="SolidBackgroundFillColorBaseBrush" Color="#FFF4EFF9"/>
+      <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="#FFFAF8FC"/>
       <SolidColorBrush x:Key="SystemFillColorSuccessBrush" Color="#FF2EAC89"/>
       <SolidColorBrush x:Key="SystemFillColorCautionBrush" Color="#FFF0A23A"/>
       <SolidColorBrush x:Key="SystemFillColorCriticalBrush" Color="#FFE24D78"/>
@@ -302,6 +303,7 @@
       <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#09D2BEFF"/>
       <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#0DD2BEFF"/>
       <SolidColorBrush x:Key="SolidBackgroundFillColorBaseBrush" Color="#FF1F1B31"/>
+      <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="#FF252138"/>
       <SolidColorBrush x:Key="SystemFillColorSuccessBrush" Color="#FF4FD1A8"/>
       <SolidColorBrush x:Key="SystemFillColorCautionBrush" Color="#FFF5B546"/>
       <SolidColorBrush x:Key="SystemFillColorCriticalBrush" Color="#FFF56C93"/>

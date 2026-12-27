@@ -10,7 +10,7 @@ namespace BeepBar.App;
 /// <summary>The page of a lecture (#490): the video, what it is, and the lessons after it.</summary>
 internal sealed partial class LectureView : UserControl
 {
-    private const double Gap = 12, SideWidth = 336, TwoColumns = 760, RowHeight = 52, HeaderHeight = 48;
+    private const double Gap = 12, SideWidth = 336, TwoColumns = 760, RowHeight = 50, HeaderHeight = 48;
 
     private readonly LectureSession _session;
     private readonly Func<string, string> _text;

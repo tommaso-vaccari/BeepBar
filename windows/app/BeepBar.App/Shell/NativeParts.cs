@@ -11,7 +11,11 @@ internal static class BarButtons
 {
     internal static void Fit(CommandBar bar)
     {
-        foreach (var button in bar.PrimaryCommands.OfType<AppBarButton>()) button.Loaded += (_, _) => Fit(button);
+        foreach (var button in bar.PrimaryCommands.OfType<AppBarButton>()) 
+        {
+            button.Loaded += (_, _) => Fit(button);
+            button.SizeChanged += (_, _) => Fit(button); // one that was hidden gets its parts when it is first seen
+        }
     }
 
     private static void Fit(AppBarButton button)
@@ -22,7 +26,7 @@ internal static class BarButtons
             else if (part.Name == "SubItemChevronPanel" && button.Flyout is not null)
             {
                 if (button.LabelPosition == CommandBarLabelPosition.Collapsed) part.MaxWidth = 0; // no arrow beside an icon alone
-                else part.Visibility = Visibility.Visible; // a button that was hidden at first has not shown it yet
+                else part.Visibility = Visibility.Visible;
             }
         }
     }

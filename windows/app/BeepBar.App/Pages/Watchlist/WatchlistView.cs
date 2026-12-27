@@ -11,7 +11,7 @@ namespace BeepBar.App;
 /// <summary>The page «Watchlist» (#490): the lessons to watch from all the courses, by group.</summary>
 internal sealed partial class WatchlistView : UserControl
 {
-    private const double Gap = 12, HeaderHeight = 54, RowHeight = 52, GroupHeight = 34;
+    private const double Gap = 12, HeaderHeight = 54, RowHeight = 50, GroupHeight = 32;
 
     private readonly WatchlistSession _session;
     private readonly Func<string, string> _text;

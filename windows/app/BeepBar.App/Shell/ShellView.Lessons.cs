@@ -49,6 +49,7 @@ internal sealed partial class ShellView
             (problem.Message, problem.IsOpen) = (refused ?? "", refused is not null);
             if (refused is not null) FrameworkElementAutomationPeer.CreatePeerForElement(problem).RaiseNotificationEvent(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.ImportantMostRecent, refused, "dialog.addLesson");
         };
+        dialog.Resources["ContentDialogMaxWidth"] = 520.0;
         ShowQuestion(dialog, Draw);
 
         void Draw() => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(address.Text);

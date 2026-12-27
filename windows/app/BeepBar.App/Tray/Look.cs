@@ -428,7 +428,7 @@ internal sealed class Look
     public static SelectorBarItem Segment(string name, object? tag = null, FrameworkElement? badge = null)
     {
         var label = Line(8, new TextBlock { Text = name, Style = (Style)Application.Current.Resources["BbBodyTextStyle"], VerticalAlignment = VerticalAlignment.Center }, badge);
-        (label.Margin, label.MinHeight) = (new Thickness(12, 2, 12, 4), 20); // the control gives its padding only to its own text
+        (label.Margin, label.MinHeight) = (new Thickness(12, 3, 12, 3), 20); // the control gives its padding only to its own text
         var item = new SelectorBarItem { Tag = tag, Child = label };
         AutomationProperties.SetName(item, name);
         return item;

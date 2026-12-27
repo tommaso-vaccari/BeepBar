@@ -56,7 +56,7 @@ blue exists only as `BbNew*` ("Nuovo"):
   ControlFillColorDefaultBrush=Control, ...SecondaryBrush=ControlHover, ...TertiaryBrush=ControlPressed
   ControlStrokeColorDefaultBrush=ControlBorder, DividerStrokeColorDefaultBrush=Hairline
   SubtleFillColorSecondaryBrush=Fill, SubtleFillColorTertiaryBrush=Fill2
-  LayerFillColorDefaultBrush=Layer, CardBackgroundFillColorDefaultBrush=Surface, SolidBackgroundFillColorBaseBrush=Mica
+  LayerFillColorDefaultBrush=Layer, CardBackgroundFillColorDefaultBrush=Surface, SolidBackgroundFillColorBaseBrush=Mica, ContentDialogTopOverlay=LayerSolid
   AccentButtonBackground, ListViewItemBackgroundSelected (and ...PointerOver, ...Pressed), MenuFlyoutItemBackgroundPointerOver =
   gradients of Accent (`.btn.prim`, `.row.sel`, `.mi:hover`); Look.Make writes the same ones for a palette of the user's
   SystemFillColorSuccessBrush=Ok, ...CautionBrush=Warn, ...CriticalBrush=Bad (+ ...BackgroundBrush = *Background)
@@ -95,7 +95,7 @@ OVERRIDES = [("AccentFillColorDefaultBrush", "Accent"), ("AccentFillColorSeconda
              ("ControlFillColorDefaultBrush", "Control"), ("ControlFillColorSecondaryBrush", "ControlHover"), ("ControlFillColorTertiaryBrush", "ControlPressed"),
              ("ControlStrokeColorDefaultBrush", "ControlBorder"), ("DividerStrokeColorDefaultBrush", "Hairline"),
              ("SubtleFillColorSecondaryBrush", "Fill"), ("SubtleFillColorTertiaryBrush", "Fill2"),
-             ("LayerFillColorDefaultBrush", "Layer"), ("CardBackgroundFillColorDefaultBrush", "Surface"), ("SolidBackgroundFillColorBaseBrush", "Mica"),
+             ("LayerFillColorDefaultBrush", "Layer"), ("CardBackgroundFillColorDefaultBrush", "Surface"), ("SolidBackgroundFillColorBaseBrush", "Mica"), ("ContentDialogTopOverlay", "LayerSolid"),
              ("SystemFillColorSuccessBrush", "Ok"), ("SystemFillColorCautionBrush", "Warn"), ("SystemFillColorCriticalBrush", "Bad"),
              ("SystemFillColorSuccessBackgroundBrush", "OkBackground"), ("SystemFillColorCautionBackgroundBrush", "WarnBackground"),
              ("SystemFillColorCriticalBackgroundBrush", "BadBackground")]

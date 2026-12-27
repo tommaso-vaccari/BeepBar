@@ -174,7 +174,7 @@ internal sealed partial class LectureStage : UserControl
         {
             string name = _text("enhanced_audio_36889d"), kind = _text(LectureAudio.Key(page.Audio?.Choice ?? AudioKind.Off));
             bool isOn = page.Audio is { Choice: not AudioKind.Off };
-            _audio.Content = _look.Text(isOn ? kind : name, "CaptionStrong");
+            _audio.Content = Look.Line(6, Look.Icon("\uE9D9", 14, _look.Brush("Label")), _look.Text(isOn ? kind : name, "CaptionStrong"));
             AutomationProperties.SetName(_audio, $"{name}: {kind}");
             ToolTipService.SetToolTip(_audio, $"{name}: {kind}");
             ShowAudio();

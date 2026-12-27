@@ -3,7 +3,7 @@ import Foundation
 
 /// The numeric ids of `docs/windows-c-api.md` (fixed, append-only).
 public enum ReadModelID: Int32, CaseIterable, Sendable {
-    case home = 1, courses, course, news, settings, tray, syncStatus, account, pendingChoices, tour, notifications, organize, moduleFolders, root, watchlist, playback
+    case home = 1, courses, course, news, settings, tray, syncStatus, account, pendingChoices, tour, notifications, organize, moduleFolders, root, watchlist, playback, sites
 
     /// The directory and schema name under `docs/windows/contract`.
     public var name: String {
@@ -24,6 +24,7 @@ public enum ReadModelID: Int32, CaseIterable, Sendable {
         case .root: "root"
         case .watchlist: "watchlist"
         case .playback: "playback"
+        case .sites: "sites"
         }
     }
 }
@@ -65,6 +66,7 @@ public enum ReadModels {
         case .root: root(snapshot)
         case .watchlist: watchlist(snapshot)
         case .playback: playback(snapshot)
+        case .sites: sites(snapshot)
         }
     }
 

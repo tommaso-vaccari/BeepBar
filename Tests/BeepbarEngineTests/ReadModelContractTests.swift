@@ -169,6 +169,20 @@ struct ReadModelContractTests {
         #expect(it.contains("Benvenuto in BeepBar") && en.contains("Welcome to BeepBar") && it != en)
     }
 
+    @Test func sitesAreTheWholeCatalogueInPickerOrder() throws {
+        let document = try JSONSerialization.jsonObject(with: Data(ReadModels.build(.sites, snapshot: Fx.snapshot())!.compact().utf8)) as? [String: Any]
+        let universities = try #require(document?["universities"] as? [[String: Any]])
+        #expect(universities.map { $0["id"] as? String } == MoodleUniversity.allCases.map(\.id))
+        let sites = try universities.flatMap { try #require($0["sites"] as? [[String: Any]]) }
+        #expect(Set(sites.compactMap { $0["id"] as? String }) == Set(MoodleSite.all.map(\.id)) && sites.count == MoodleSite.all.count)
+        let medicine = try #require(sites.first { $0["baseUrl"] as? String == "https://elearning.unito.it/medicina" })
+        #expect(medicine["loginUrl"] as? String == "https://elearning.unito.it/medicina/login/index.php")
+        #expect((medicine["landingPaths"] as? [String])?.contains("/medicina/my") == true)
+        #expect(medicine["needsNewSessionToStartAgain"] as? Bool == true)
+        let polimi = try #require(sites.first)
+        #expect(polimi["landingPaths"] as? [String] == ["/my"] && polimi["needsNewSessionToStartAgain"] as? Bool == false)
+    }
+
     @Test func notificationsComeFromTheSnapshotWithoutEngineInternals() {
         let s = Fx.snapshot(language: .english) { $0.notifications.items = [Fx.notification(4, .newMaterials, "x", "3 new files")]; $0.notifications.lastID = 9 }
         let json = ReadModels.build(.notifications, snapshot: s)!.compact()

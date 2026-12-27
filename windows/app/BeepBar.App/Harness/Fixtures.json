@@ -431,6 +431,7 @@
   "boards": {
     "SelfTest": {"tray": {"icon": "syncing", "shellState": "syncing", "canStop": true, "progress": 0.5}},
     "WinTray": {},
+    "WinSettingsSignedOut": {"like": "WinHome", "account": {"state": "notConnected", "displayName": null, "userId": null}, "settings": {"moodleSite": "unito-medicina"}},
     "WinHome": {
       "tray": {"icon": "needsYou", "shellState": "pending", "pendingChoices": 3},
       "syncStatus": {"phase": "conflicts", "conflictCount": 3},

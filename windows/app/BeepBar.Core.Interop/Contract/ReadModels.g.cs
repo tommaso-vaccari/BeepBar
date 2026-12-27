@@ -541,6 +541,29 @@ public sealed record SettingsModel(
     static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.SettingsModel(json);
 }
 
+public sealed record SitesModel(
+    int SchemaVersion,
+    ulong Generation,
+    SitesUniversity[] Universities) : IReadModel
+{
+    public static int ModelId => Model.Sites;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.SitesModel(json);
+}
+
+public sealed record SitesSite(
+    string Id,
+    string? Area,
+    string Platform,
+    string BaseUrl,
+    string LoginUrl,
+    string[] LandingPaths,
+    bool NeedsNewSessionToStartAgain);
+
+public sealed record SitesUniversity(
+    string Id,
+    string Name,
+    SitesSite[] Sites);
+
 public enum SyncStatusPhase { Starting, LoginRequired, NeedsFolder, Ready, Checking, Syncing, Cancelling, Synced, Conflicts, Partial, Failed, RecoveryBlocked }
 
 public sealed record SyncStatusProgress(
@@ -1468,6 +1491,25 @@ internal static partial class ReadModelReader
         Flag(json.GetProperty("credentialExpired"u8)),
         Items(json.GetProperty("enabledCourseIds"u8), Long),
         SettingsRecordings(json.GetProperty("recordings"u8)));
+
+    internal static SitesModel SitesModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        Items(json.GetProperty("universities"u8), SitesUniversity));
+
+    internal static SitesSite SitesSite(JsonElement json) => new(
+        Text(json.GetProperty("id"u8)),
+        json.GetProperty("area"u8) is { ValueKind: not JsonValueKind.Null } areaValue ? Text(areaValue) : null,
+        Text(json.GetProperty("platform"u8)),
+        Text(json.GetProperty("baseUrl"u8)),
+        Text(json.GetProperty("loginUrl"u8)),
+        Items(json.GetProperty("landingPaths"u8), Text),
+        Flag(json.GetProperty("needsNewSessionToStartAgain"u8)));
+
+    internal static SitesUniversity SitesUniversity(JsonElement json) => new(
+        Text(json.GetProperty("id"u8)),
+        Text(json.GetProperty("name"u8)),
+        Items(json.GetProperty("sites"u8), SitesSite));
 
     private static SyncStatusPhase SyncStatusPhase(JsonElement json) => Text(json) switch
     {

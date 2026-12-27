@@ -171,6 +171,7 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         context.Folders = null;
 
         await Account(commands);
+        await Universities();
 
         session.Show(SettingsTab.Advanced);
         await Later();
@@ -320,6 +321,46 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         await Later();
         Expect(Find("settings.study.retry") is null, "the rows go when the files are gone");
         context.Folders = null;
+    }
+
+    /// <summary>Without an account another university can be chosen here too.</summary>
+    private async Task Universities()
+    {
+        Expect(Find("settings.site.university") is null, "with an account the university is what it is");
+        var (account, settings) = (context.Documents[(AccountModel.ModelId, 0)], context.Documents[(SettingsModel.ModelId, 0)]);
+        void Edit(int model, string key, string value)
+        {
+            var document = JsonNode.Parse(context.Documents[(model, 0)])!;
+            document[key] = value;
+            context.Documents[(model, 0)] = document.ToJsonString();
+        }
+        context.SetSite = site => { Edit(SettingsModel.ModelId, "moodleSite", site); session.Published(EngineEventKind.Settings); return Status.Ok; };
+        Edit(AccountModel.ModelId, "state", "notConnected");
+        session.Published(EngineEventKind.Account);
+        await Later();
+        ComboBox List() => (ComboBox)Find("settings.site.university")!;
+        Expect((string)List().SelectedItem == "Politecnico di Milano" && ((ComboBox)Find("settings.site.area")!).Visibility == Visibility.Collapsed, "the university of the engine is chosen");
+        List().Focus(FocusState.Keyboard);
+        List().SelectedItem = "Università di Padova";
+        await Later();
+        Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), List()) && (string)List().SelectedItem == "Università di Padova", "another one is chosen, and the keyboard stays on the list");
+        await Keyboard.PressAsync(view, Windows.System.VirtualKey.Down);
+        await Later();
+        Expect(List().IsDropDownOpen && (string)List().SelectedItem == "Università di Padova", "an arrow on the closed list opens it: a choice would forget the courses");
+        List().IsDropDownOpen = false;
+        await Later();
+        List().SelectedItem = "Università di Torino";
+        await Later();
+        var areas = (ComboBox)Find("settings.site.area")!;
+        Expect(areas is { Visibility: Visibility.Visible, SelectedIndex: 0 }, "the areas follow the university");
+        areas.SelectedIndex = 1;
+        await Later();
+        Expect(session.Shown!.Account!.Site!.University.Id == "unito" && Look.Below(view).OfType<TextBlock>().Any(text => text.Text == session.Shown.Account.Name), $"the area is the name of the account, not {session.Shown.Account.Name}");
+        context.SetSite = null;
+        (context.Documents[(AccountModel.ModelId, 0)], context.Documents[(SettingsModel.ModelId, 0)]) = (account, settings);
+        session.Published(EngineEventKind.Settings);
+        session.Published(EngineEventKind.Account);
+        await Later();
     }
 
     /// <summary>Presses the button and waits until its question is open.</summary>

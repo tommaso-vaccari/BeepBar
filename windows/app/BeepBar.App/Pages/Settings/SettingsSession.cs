@@ -37,6 +37,8 @@ internal sealed class SettingsHost
     public required Func<Task<bool>> NotificationsBlocked { get; init; }
     public required Action OpenWindowsNotifications { get; init; }
     public required Action<MoodleSite> SignIn { get; init; }
+    /// <summary>Another university: the page of the one before goes away.</summary>
+    public required Action LeaveSignIn { get; init; }
     /// <summary>The page of a course, with the files that are left out.</summary>
     public required Action<long> ShowExcluded { get; init; }
     /// <summary>The page of a course, and «Organizza le cartelle» over it.</summary>
@@ -47,7 +49,8 @@ internal sealed class SettingsHost
 }
 
 /// <param name="SignIn">What the button to sign in says, null when there is nothing to sign in to.</param>
-internal sealed record SettingsAccount(string Platform, string Name, string Detail, AccountState State, bool IsBusy, string? SignIn, bool CanSignOut);
+/// <param name="Site">Null when this version does not know it.</param>
+internal sealed record SettingsAccount(string Platform, string Name, string Detail, AccountState State, bool IsBusy, string? SignIn, bool CanSignOut, MoodleSite? Site);
 
 /// <summary>A course that is synced.</summary>
 internal sealed record SettingsCourse(long Id, string ShortName, string Name, long Hue);
@@ -97,8 +100,10 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     private string? _root, _rootError;
     /// <summary>The last folder the user picked, what its command answered if not OK, and the reason of the engine that was already seen.</summary>
     private string? _picked, _notTaken, _seen;
-    private MoodleSite _site = MoodleSite.With(null);
+    private MoodleSite? _site;
     private bool _loginFailed, _signOutHeld, _signInFailed, _picking, _blocked, _refreshHeld;
+    /// <summary>Why the engine refused the last university.</summary>
+    private int _siteRefused;
     private SyncStatusPhase? _phase;
     /// <summary>The engine's address as last seen, and what the field holds.</summary>
     private string _email = "", _draft = "";
@@ -115,7 +120,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
 
     public void Open(Action<SettingsPage> draw)
     {
-        (_draw, _shown, _loginFailed, _signOutHeld) = (draw, null, false, false); // a sign-in may have failed before the page was there
+        (_draw, _shown, _loginFailed, _signOutHeld, _siteRefused) = (draw, null, false, false, Status.Ok); // a sign-in may have failed before the page was there
         ForgetPick();
         ForgetDraft();
         _unconfirmed = false;
@@ -159,8 +164,12 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         if (kind is not (EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.PendingChoices or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
         if (kind == EngineEventKind.RunEnded) _signOutHeld = false;
         if (kind is EngineEventKind.RunEnded or EngineEventKind.PendingChoices && _notTaken == FolderBusy) _notTaken = null;
-        if (kind == EngineEventKind.Account) _signInFailed = false;
-        if (kind is EngineEventKind.Courses or EngineEventKind.RunEnded) _refreshHeld = false;
+        if (kind == EngineEventKind.Account) (_signInFailed, _siteRefused) = (false, Status.Ok);
+        if (kind is EngineEventKind.Courses or EngineEventKind.RunEnded)
+        {
+            _refreshHeld = false;
+            if (_siteRefused == Status.Busy) _siteRefused = Status.Ok;
+        }
         ReadRoot();
         Refresh();
     }
@@ -177,7 +186,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
 
     public void Show(SettingsTab tab)
     {
-        (Tab, _loginFailed, _signOutHeld, _signInFailed, _refreshHeld) = (tab, false, false, false, false);
+        (Tab, _loginFailed, _signOutHeld, _signInFailed, _siteRefused, _refreshHeld) = (tab, false, false, false, Status.Ok, false);
         ForgetPick();
         ForgetDraft();
         _unconfirmed = false;
@@ -241,10 +250,25 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     /// <summary>From the panel too, before the page has read anything.</summary>
     public void SignIn()
     {
-        _signInFailed = false;
+        (_signInFailed, _siteRefused) = (false, Status.Ok);
         ReadRoot();
         Refresh();
-        host.SignIn(_site);
+        if (_site is { } site) host.SignIn(site);
+        else SignInFailed();
+    }
+
+    public IReadOnlyList<MoodleUniversity> Universities => MoodleSites.Of(engine());
+
+    /// <summary>False when the engine keeps the site it has, as it does with an account; otherwise it publishes the new one.</summary>
+    public bool ChooseSite(string id)
+    {
+        if (_site?.Id == id) return true;
+        int? status = engine()?.SetMoodleSite(id);
+        (_signInFailed, _siteRefused) = (false, status ?? Status.Ok); // without an engine there is no reason to give
+        Refresh();
+        if (status != Status.Ok) return false;
+        host.LeaveSignIn();
+        return true;
     }
 
     /// <summary>The browser did not start, or the engine refused what it brought.</summary>
@@ -427,7 +451,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
 
     private SettingsLessons? ReadLessons()
     {
-        if (Read<SettingsModel>() is not { } settings || MoodleSite.With(settings.MoodleSite).Id != "polimi") return null;
+        if (Read<SettingsModel>() is not { } settings || Universities.With(settings.MoodleSite)?.IsPolimi != true) return null;
         var recordings = settings.Recordings;
         var access = recordings.Access;
         TimeSpan? left = access == SettingsRecordingsAccess.Ready && DateTimeOffset.TryParse(recordings.SessionExpiresAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var end) ? end - text.Now : null;
@@ -450,7 +474,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
 
     private SettingsPolimi? ReadPolimi()
     {
-        if (Read<SettingsModel>() is not { } settings || MoodleSite.With(settings.MoodleSite).Id != "polimi") return null;
+        if (Read<SettingsModel>() is not { } settings || Universities.With(settings.MoodleSite)?.IsPolimi != true) return null;
         var recordings = settings.Recordings;
         // Off with the recordings on: Moodle has not said yet whose account it is, and the engine refuses to read it.
         bool unconfirmed = recordings.Access == SettingsRecordingsAccess.Off;
@@ -531,12 +555,15 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         bool busy = account?.IsAuthenticating == true;
         string detail = busy ? Text("signing_in_d218b2")
             : _signOutHeld ? Text("wait_for_sync_to_finish_before_signing_out_b8e75b")
+            : _siteRefused == Status.Busy ? Text("another_operation_is_running_on_the_folder_try_a_8fbae6")
+            : _siteRefused == Status.State ? Text("beepbar_can_t_save_or_read_the_local_credential_3d29dd") // as on the Mac: the saved credential cannot be read
             : _signInFailed ? Text("SettingsSignInFailed")
             : account?.Feedback is { Length: > 0 } feedback ? feedback // always something that went wrong, a sign-out included
             : Text(state switch { AccountState.Connected => "connected_726f71", AccountState.Expired => "sign_in_expired_dd5e20", _ => "no_account_connected_2b935b" });
-        string name = state == AccountState.NotConnected ? _site.Name : account?.DisplayName is { Length: > 0 } user ? user : _site.Platform;
+        string platform = _site?.Platform ?? "Moodle";
+        string name = state == AccountState.NotConnected ? _site?.Name ?? "" : account?.DisplayName is { Length: > 0 } user ? user : platform;
         string? signIn = state switch { AccountState.Connected => null, AccountState.Expired => Text("sign_in_again_3f7896"), _ => Text("sign_in_30c4f4") };
-        return new(_site.Platform, name, detail, state, busy, signIn, state != AccountState.NotConnected);
+        return new(platform, name, detail, state, busy, signIn, state != AccountState.NotConnected, _site);
     }
 
     private string Short(string path) => path.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? path[(home.Length + 1)..] : path;
@@ -547,7 +574,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         CoursesModel? courses = null;
         try { engine()?.Read(0, out model); engine()?.Read(0, out courses); }
         catch (JsonException error) { Debug.WriteLine(error); }
-        (_root, _rootError, _site) = (model?.RootPath, courses?.RootError, MoodleSite.With(model?.MoodleSite));
+        (_root, _rootError, _site) = (model?.RootPath, courses?.RootError, MoodleSites.Chosen(engine(), model));
         if (_rootError != _seen) _seen = null;
     }
 }

@@ -31,6 +31,7 @@ public class ContractTests
         Check<PlaybackModel>("playback");
         Check<RootModel>("root");
         Check<WatchlistModel>("watchlist");
+        Check<SitesModel>("sites");
 
         Assert.Equal(Directory.GetFiles(FixtureRoot, "*.json", SearchOption.AllDirectories).Order(), checkedPaths.Order());
 
@@ -93,6 +94,7 @@ public class ContractTests
         Check<PlaybackModel>("playback");
         Check<RootModel>("root");
         Check<WatchlistModel>("watchlist");
+        Check<SitesModel>("sites");
         Assert.True(accepted > 100 && rejected > 1000, $"{accepted} accepted, {rejected} rejected");
 
         void Check<T>(string folder) where T : IReadModel

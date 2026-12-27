@@ -18,7 +18,7 @@ public static class Status
 public static class Model
 {
     public const int Home = 1, Courses = 2, Course = 3, News = 4, Settings = 5, Tray = 6, SyncStatus = 7,
-        Account = 8, PendingChoices = 9, Tour = 10, Notifications = 11, Organize = 12, ModuleFolders = 13, Root = 14, Watchlist = 15, Playback = 16;
+        Account = 8, PendingChoices = 9, Tour = 10, Notifications = 11, Organize = 12, ModuleFolders = 13, Root = 14, Watchlist = 15, Playback = 16, Sites = 17;
 }
 
 /// <summary>BEEPBAR_LAYOUT_*.</summary>

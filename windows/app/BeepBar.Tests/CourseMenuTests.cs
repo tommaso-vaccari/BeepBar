@@ -103,6 +103,9 @@ public sealed class CourseMenuTests : IDisposable
         Change(Model.Settings, settings => settings["moodleSite"] = "unipd-law");
         _menus.OpenSite(101);
         Assert.Equal(["https://giuri.elearning.unipd.it/course/view.php?id=101"], _opened);
+        Change(Model.Settings, settings => settings["moodleSite"] = "a-university-of-tomorrow");
+        _menus.OpenSite(101);
+        Assert.Single(_opened); // the course has no page on another site
     }
 
     [Fact]

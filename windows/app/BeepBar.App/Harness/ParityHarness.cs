@@ -550,6 +550,8 @@ internal static partial class ParityHarness
             return true;
         }
 
+        // An error in a callback closes the process with only a code: say which one it was.
+        Application.Current.UnhandledException += (_, e) => Console.Error.WriteLine($"{board} closed with 0x{e.Exception.HResult:X8}: {e.Message}\n{e.Exception}");
         try { window = Show(board, page, snapshot); }
         catch (Exception error)
         {

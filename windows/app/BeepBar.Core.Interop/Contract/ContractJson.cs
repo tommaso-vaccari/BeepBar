@@ -29,11 +29,28 @@ public static class ContractJson
 
     public static T Parse<T>(string json) where T : IVersioned => Parse<T>(json, Strict);
 
-    internal static T ParseReadModel<T>(string json) where T : IReadModel => Parse<T>(json, Runtime);
+    /// <summary>The same rules as <see cref="Runtime"/>, read directly. The serializer compiles thousands of small
+    /// methods the first time it meets each model and enum, 4 to 40 ms on the UI thread for each page.</summary>
+    internal static T ParseReadModel<T>(string json) where T : IReadModel
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            return Checked((T)T.Read(document.RootElement));
+        }
+        catch (Exception error) when (error is InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            throw new JsonException("the document does not match the model", error);
+        }
+    }
 
     private static T Parse<T>(string json, JsonSerializerOptions options) where T : IVersioned
     {
-        var doc = JsonSerializer.Deserialize<T>(json, options) ?? throw new JsonException("null document");
+        return Checked(JsonSerializer.Deserialize<T>(json, options) ?? throw new JsonException("null document"));
+    }
+
+    private static T Checked<T>(T doc) where T : IVersioned
+    {
         if (doc.SchemaVersion != SchemaVersion) throw new JsonException($"unsupported schemaVersion {doc.SchemaVersion}");
         return doc;
     }
@@ -44,6 +61,27 @@ public interface IVersioned { int SchemaVersion { get; } }
 public interface IReadModel : IVersioned
 {
     static abstract int ModelId { get; }
+    internal static abstract IReadModel Read(JsonElement json);
+}
+
+/// <summary>The readers of the plain types; the generator writes those of the models and of the enums.</summary>
+internal static partial class ReadModelReader
+{
+    private static string Text(JsonElement json) => json.GetString() ?? throw new JsonException("a text is missing");
+    private static bool Flag(JsonElement json) => json.GetBoolean();
+    private static int Int(JsonElement json) => json.GetInt32();
+    private static long Long(JsonElement json) => json.GetInt64();
+    private static ulong Unsigned(JsonElement json) => json.GetUInt64();
+    private static double Number(JsonElement json) => json.GetDouble();
+    private static DateTimeOffset Date(JsonElement json) => UtcDateTimeOffsetConverter.Parse(Text(json));
+
+    private static T[] Items<T>(JsonElement json, Func<JsonElement, T> read)
+    {
+        var items = new T[json.GetArrayLength()];
+        int next = 0;
+        foreach (var item in json.EnumerateArray()) items[next++] = read(item);
+        return items;
+    }
 }
 
 /// <summary>Enum as its camelCase name, exact case: no integers, no comma lists, no other casing.</summary>
@@ -75,7 +113,11 @@ internal sealed class UtcDateTimeOffsetConverter : JsonConverter<DateTimeOffset>
 
     public override DateTimeOffset Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
     {
-        var s = r.TokenType == JsonTokenType.String ? r.GetString() : null;
+        return Parse(r.TokenType == JsonTokenType.String ? r.GetString() : null);
+    }
+
+    internal static DateTimeOffset Parse(string? s)
+    {
         if (s is null || !DateTimeOffset.TryParseExact(s, Formats, System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var d))
             throw new JsonException("date must be ISO-8601 UTC with Z");

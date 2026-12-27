@@ -2,6 +2,8 @@
 
 #nullable enable
 
+using System.Text.Json;
+
 namespace BeepBar.Core.Interop.Contract;
 
 public enum AccountState { Connected, NotConnected, Expired }
@@ -16,6 +18,7 @@ public sealed record AccountModel(
     long? UserId) : IReadModel
 {
     public static int ModelId => Model.Account;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.AccountModel(json);
 }
 
 public enum CourseCountsStatus { CaughtUp, AlmostCaughtUp, ABitBehind, Behind }
@@ -57,6 +60,7 @@ public sealed record CourseModel(
     CourseRecordings Recordings) : IReadModel
 {
     public static int ModelId => Model.Course;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.CourseModel(json);
 }
 
 public enum CourseMaterialsStatusProblemKind { ConfirmExtension, Failed }
@@ -142,6 +146,7 @@ public sealed record CoursesModel(
     CoursesCourseCard[] Courses) : IReadModel
 {
     public static int ModelId => Model.Courses;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.CoursesModel(json);
 }
 
 public sealed record CoursesCourseCard(
@@ -211,6 +216,7 @@ public sealed record HomeModel(
     HomeOtherFileRowsItem[] OtherFileRows) : IReadModel
 {
     public static int ModelId => Model.Home;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.HomeModel(json);
 }
 
 public sealed record HomeLesson(
@@ -279,6 +285,7 @@ public sealed record ModuleFoldersModel(
     ModuleFoldersSheet? Sheet) : IReadModel
 {
     public static int ModelId => Model.ModuleFolders;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.ModuleFoldersModel(json);
 }
 
 public sealed record NewsCounts(
@@ -305,6 +312,7 @@ public sealed record NewsModel(
     NewsItemsItem[] Items) : IReadModel
 {
     public static int ModelId => Model.News;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.NewsModel(json);
 }
 
 public enum NotificationsItemsItemKind { Conflicts, NewMaterials, ExcludedUpdates, AgentKeptBoth, AuthenticationExpired, ServiceUnavailable, IncompatibleResponse, PartialSync, NewRecordings, RecordingsSignInExpired }
@@ -327,6 +335,7 @@ public sealed record NotificationsModel(
     NotificationsItemsItem[] Items) : IReadModel
 {
     public static int ModelId => Model.Notifications;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.NotificationsModel(json);
 }
 
 public enum OrganizeSheetStep { Choose, Preview, Moving, Done }
@@ -393,6 +402,7 @@ public sealed record OrganizeModel(
     OrganizeSheet? Sheet) : IReadModel
 {
     public static int ModelId => Model.Organize;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.OrganizeModel(json);
 }
 
 public enum PendingChoicesItemsItemKind { Conflict, RemoteRemoved, RemoteMoved, RemoteReuploaded }
@@ -421,6 +431,7 @@ public sealed record PendingChoicesModel(
     string? Feedback) : IReadModel
 {
     public static int ModelId => Model.PendingChoices;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.PendingChoicesModel(json);
 }
 
 public enum PlaybackPlaybackAudio { Original, Preparing, Enhanced, Failed }
@@ -454,6 +465,7 @@ public sealed record PlaybackModel(
     PlaybackLink? Link) : IReadModel
 {
     public static int ModelId => Model.Playback;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.PlaybackModel(json);
 }
 
 public enum RootState { NoRoot, Unverified, Authorized, NeedsConfirmation, DifferentOwner, ConflictingEvidence, Unusable, Unavailable }
@@ -479,6 +491,7 @@ public sealed record RootModel(
     RootPrompt? Prompt) : IReadModel
 {
     public static int ModelId => Model.Root;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.RootModel(json);
 }
 
 public enum SettingsLanguage { It, En }
@@ -525,6 +538,7 @@ public sealed record SettingsModel(
     SettingsRecordings Recordings) : IReadModel
 {
     public static int ModelId => Model.Settings;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.SettingsModel(json);
 }
 
 public enum SyncStatusPhase { Starting, LoginRequired, NeedsFolder, Ready, Checking, Syncing, Cancelling, Synced, Conflicts, Partial, Failed, RecoveryBlocked }
@@ -593,6 +607,7 @@ public sealed record SyncStatusModel(
     SyncStatusRecentRunsItem[] RecentRuns) : IReadModel
 {
     public static int ModelId => Model.SyncStatus;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.SyncStatusModel(json);
 }
 
 public enum TourStepsItemScene { Home, Course, Lecture, News, SettingsLook, HelpMenu }
@@ -646,6 +661,7 @@ public sealed record TourModel(
     TourStepsItem[] Steps) : IReadModel
 {
     public static int ModelId => Model.Tour;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.TourModel(json);
 }
 
 public enum TrayIcon { Idle, Syncing, Cancelling, NeedsYou, Retrying, Dimmed }
@@ -691,6 +707,7 @@ public sealed record TrayModel(
     TrayPause? Pause) : IReadModel
 {
     public static int ModelId => Model.Tray;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.TrayModel(json);
 }
 
 public enum WatchlistAccess { Off, Ready, SigningIn, NeedsSignIn }
@@ -708,6 +725,7 @@ public sealed record WatchlistModel(
     WatchlistWatchlistLesson[] Lessons) : IReadModel
 {
     public static int ModelId => Model.Watchlist;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.WatchlistModel(json);
 }
 
 public enum WatchlistWatchlistLessonGroup { Continuing, Queued, Added }
@@ -737,3 +755,1033 @@ public sealed record WatchlistLesson(
     bool InWatchlist,
     bool IsAdded,
     double? Progress);
+
+internal static partial class ReadModelReader
+{
+    private static AccountState AccountState(JsonElement json) => Text(json) switch
+    {
+        "connected" => Contract.AccountState.Connected,
+        "notConnected" => Contract.AccountState.NotConnected,
+        "expired" => Contract.AccountState.Expired,
+        _ => throw new JsonException("unknown AccountState value"),
+    };
+
+    internal static AccountModel AccountModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        AccountState(json.GetProperty("state"u8)),
+        json.GetProperty("displayName"u8) is { ValueKind: not JsonValueKind.Null } displayNameValue ? Text(displayNameValue) : null,
+        Flag(json.GetProperty("isAuthenticating"u8)),
+        json.GetProperty("feedback"u8) is { ValueKind: not JsonValueKind.Null } feedbackValue ? Text(feedbackValue) : null,
+        json.GetProperty("userId"u8) is { ValueKind: not JsonValueKind.Null } userIdValue ? Long(userIdValue) : null);
+
+    private static CourseCountsStatus CourseCountsStatus(JsonElement json) => Text(json) switch
+    {
+        "caughtUp" => Contract.CourseCountsStatus.CaughtUp,
+        "almostCaughtUp" => Contract.CourseCountsStatus.AlmostCaughtUp,
+        "aBitBehind" => Contract.CourseCountsStatus.ABitBehind,
+        "behind" => Contract.CourseCountsStatus.Behind,
+        _ => throw new JsonException("unknown CourseCountsStatus value"),
+    };
+
+    internal static CourseCounts CourseCounts(JsonElement json) => new(
+        Long(json.GetProperty("total"u8)),
+        Flag(json.GetProperty("countsKnown"u8)),
+        json.GetProperty("done"u8) is { ValueKind: not JsonValueKind.Null } doneValue ? Long(doneValue) : null,
+        json.GetProperty("toWatch"u8) is { ValueKind: not JsonValueKind.Null } toWatchValue ? Long(toWatchValue) : null,
+        json.GetProperty("hoursLeft"u8) is { ValueKind: not JsonValueKind.Null } hoursLeftValue ? Long(hoursLeftValue) : null,
+        json.GetProperty("status"u8) is { ValueKind: not JsonValueKind.Null } statusValue ? CourseCountsStatus(statusValue) : null,
+        Long(json.GetProperty("files"u8)),
+        Long(json.GetProperty("newFiles"u8)));
+
+    private static CourseRecordingsAccess CourseRecordingsAccess(JsonElement json) => Text(json) switch
+    {
+        "off" => Contract.CourseRecordingsAccess.Off,
+        "ready" => Contract.CourseRecordingsAccess.Ready,
+        "signingIn" => Contract.CourseRecordingsAccess.SigningIn,
+        "needsSignIn" => Contract.CourseRecordingsAccess.NeedsSignIn,
+        _ => throw new JsonException("unknown CourseRecordingsAccess value"),
+    };
+
+    internal static CourseRecordings CourseRecordings(JsonElement json) => new(
+        Flag(json.GetProperty("isEnabled"u8)),
+        CourseRecordingsAccess(json.GetProperty("access"u8)),
+        Flag(json.GetProperty("hasArchive"u8)),
+        Flag(json.GetProperty("isListed"u8)),
+        Flag(json.GetProperty("isLoading"u8)),
+        json.GetProperty("problem"u8) is { ValueKind: not JsonValueKind.Null } problemValue ? Text(problemValue) : null,
+        json.GetProperty("updatedAt"u8) is { ValueKind: not JsonValueKind.Null } updatedAtValue ? Date(updatedAtValue) : null,
+        Flag(json.GetProperty("canAddLessons"u8)),
+        Flag(json.GetProperty("canMarkAll"u8)),
+        Flag(json.GetProperty("allDone"u8)));
+
+    internal static CourseModel CourseModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        CourseCourseCard(json.GetProperty("course"u8)),
+        CourseCounts(json.GetProperty("counts"u8)),
+        Items(json.GetProperty("lessons"u8), CourseLesson),
+        Items(json.GetProperty("files"u8), CourseMaterial),
+        CourseMaterialsStatus(json.GetProperty("materials"u8)),
+        json.GetProperty("targetLessonId"u8) is { ValueKind: not JsonValueKind.Null } targetLessonIdValue ? Text(targetLessonIdValue) : null,
+        json.GetProperty("markTargetLessonId"u8) is { ValueKind: not JsonValueKind.Null } markTargetLessonIdValue ? Text(markTargetLessonIdValue) : null,
+        CourseRecordings(json.GetProperty("recordings"u8)));
+
+    private static CourseMaterialsStatusProblemKind CourseMaterialsStatusProblemKind(JsonElement json) => Text(json) switch
+    {
+        "confirmExtension" => Contract.CourseMaterialsStatusProblemKind.ConfirmExtension,
+        "failed" => Contract.CourseMaterialsStatusProblemKind.Failed,
+        _ => throw new JsonException("unknown CourseMaterialsStatusProblemKind value"),
+    };
+
+    internal static CourseMaterialsStatusProblem CourseMaterialsStatusProblem(JsonElement json) => new(
+        CourseMaterialsStatusProblemKind(json.GetProperty("kind"u8)),
+        Text(json.GetProperty("text"u8)));
+
+    internal static CourseMaterialsStatusUndo CourseMaterialsStatusUndo(JsonElement json) => new(
+        Text(json.GetProperty("text"u8)),
+        Long(json.GetProperty("depth"u8)));
+
+    internal static CourseMaterialsStatus CourseMaterialsStatus(JsonElement json) => new(
+        Flag(json.GetProperty("isLoaded"u8)),
+        Flag(json.GetProperty("isLoading"u8)),
+        Flag(json.GetProperty("isBusy"u8)),
+        json.GetProperty("problem"u8) is { ValueKind: not JsonValueKind.Null } problemValue ? CourseMaterialsStatusProblem(problemValue) : null,
+        json.GetProperty("undo"u8) is { ValueKind: not JsonValueKind.Null } undoValue ? CourseMaterialsStatusUndo(undoValue) : null);
+
+    internal static CourseCourseCard CourseCourseCard(JsonElement json) => new(
+        Long(json.GetProperty("id"u8)),
+        Text(json.GetProperty("shortName"u8)),
+        Text(json.GetProperty("displayName"u8)),
+        Text(json.GetProperty("folder"u8)),
+        Flag(json.GetProperty("isEnabled"u8)),
+        json.GetProperty("isVisible"u8) is { ValueKind: not JsonValueKind.Null } isVisibleValue ? Flag(isVisibleValue) : null,
+        json.GetProperty("startDate"u8) is { ValueKind: not JsonValueKind.Null } startDateValue ? Date(startDateValue) : null,
+        json.GetProperty("endDate"u8) is { ValueKind: not JsonValueKind.Null } endDateValue ? Date(endDateValue) : null,
+        json.GetProperty("imageUrl"u8) is { ValueKind: not JsonValueKind.Null } imageUrlValue ? Text(imageUrlValue) : null,
+        Long(json.GetProperty("hueIndex"u8)));
+
+    internal static CourseLesson CourseLesson(JsonElement json) => new(
+        Text(json.GetProperty("id"u8)),
+        Long(json.GetProperty("courseId"u8)),
+        json.GetProperty("number"u8) is { ValueKind: not JsonValueKind.Null } numberValue ? Long(numberValue) : null,
+        Text(json.GetProperty("title"u8)),
+        Text(json.GetProperty("kind"u8)),
+        Date(json.GetProperty("date"u8)),
+        json.GetProperty("minutes"u8) is { ValueKind: not JsonValueKind.Null } minutesValue ? Long(minutesValue) : null,
+        Number(json.GetProperty("fraction"u8)),
+        Flag(json.GetProperty("isDone"u8)),
+        Flag(json.GetProperty("isNew"u8)),
+        Flag(json.GetProperty("checkboxVisible"u8)),
+        Flag(json.GetProperty("checkboxEnabled"u8)),
+        Flag(json.GetProperty("inWatchlist"u8)),
+        Flag(json.GetProperty("isAdded"u8)),
+        json.GetProperty("progress"u8) is { ValueKind: not JsonValueKind.Null } progressValue ? Number(progressValue) : null);
+
+    private static CourseMaterialIconKey CourseMaterialIconKey(JsonElement json) => Text(json) switch
+    {
+        "pdf" => Contract.CourseMaterialIconKey.Pdf,
+        "notebook" => Contract.CourseMaterialIconKey.Notebook,
+        "zip" => Contract.CourseMaterialIconKey.Zip,
+        "md" => Contract.CourseMaterialIconKey.Md,
+        "doc" => Contract.CourseMaterialIconKey.Doc,
+        _ => throw new JsonException("unknown CourseMaterialIconKey value"),
+    };
+
+    private static CourseMaterialState CourseMaterialState(JsonElement json) => Text(json) switch
+    {
+        "synced" => Contract.CourseMaterialState.Synced,
+        "new" => Contract.CourseMaterialState.New,
+        "modified" => Contract.CourseMaterialState.Modified,
+        "personal" => Contract.CourseMaterialState.Personal,
+        "excluded" => Contract.CourseMaterialState.Excluded,
+        "trashed" => Contract.CourseMaterialState.Trashed,
+        _ => throw new JsonException("unknown CourseMaterialState value"),
+    };
+
+    internal static CourseMaterial CourseMaterial(JsonElement json) => new(
+        Text(json.GetProperty("id"u8)),
+        Text(json.GetProperty("path"u8)),
+        Text(json.GetProperty("name"u8)),
+        Text(json.GetProperty("folder"u8)),
+        Text(json.GetProperty("extension"u8)),
+        CourseMaterialIconKey(json.GetProperty("iconKey"u8)),
+        Date(json.GetProperty("modified"u8)),
+        Long(json.GetProperty("bytes"u8)),
+        CourseMaterialState(json.GetProperty("state"u8)),
+        Flag(json.GetProperty("updatedOnMoodle"u8)),
+        Flag(json.GetProperty("isLocallyModified"u8)));
+
+    private static CoursesFreshness CoursesFreshness(JsonElement json) => Text(json) switch
+    {
+        "unknown" => Contract.CoursesFreshness.Unknown,
+        "saved" => Contract.CoursesFreshness.Saved,
+        "current" => Contract.CoursesFreshness.Current,
+        _ => throw new JsonException("unknown CoursesFreshness value"),
+    };
+
+    internal static CoursesRenameErrorsItem CoursesRenameErrorsItem(JsonElement json) => new(
+        Long(json.GetProperty("courseId"u8)),
+        Text(json.GetProperty("message"u8)));
+
+    internal static CoursesModel CoursesModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        CoursesFreshness(json.GetProperty("freshness"u8)),
+        json.GetProperty("savedAt"u8) is { ValueKind: not JsonValueKind.Null } savedAtValue ? Date(savedAtValue) : null,
+        Flag(json.GetProperty("isLoading"u8)),
+        json.GetProperty("loadError"u8) is { ValueKind: not JsonValueKind.Null } loadErrorValue ? Text(loadErrorValue) : null,
+        json.GetProperty("renamingCourseId"u8) is { ValueKind: not JsonValueKind.Null } renamingCourseIdValue ? Long(renamingCourseIdValue) : null,
+        Items(json.GetProperty("renameErrors"u8), CoursesRenameErrorsItem),
+        Flag(json.GetProperty("recoveryBlocked"u8)),
+        json.GetProperty("rootError"u8) is { ValueKind: not JsonValueKind.Null } rootErrorValue ? Text(rootErrorValue) : null,
+        Items(json.GetProperty("courses"u8), CoursesCourseCard));
+
+    internal static CoursesCourseCard CoursesCourseCard(JsonElement json) => new(
+        Long(json.GetProperty("id"u8)),
+        Text(json.GetProperty("shortName"u8)),
+        Text(json.GetProperty("displayName"u8)),
+        Text(json.GetProperty("folder"u8)),
+        Flag(json.GetProperty("isEnabled"u8)),
+        json.GetProperty("isVisible"u8) is { ValueKind: not JsonValueKind.Null } isVisibleValue ? Flag(isVisibleValue) : null,
+        json.GetProperty("startDate"u8) is { ValueKind: not JsonValueKind.Null } startDateValue ? Date(startDateValue) : null,
+        json.GetProperty("endDate"u8) is { ValueKind: not JsonValueKind.Null } endDateValue ? Date(endDateValue) : null,
+        json.GetProperty("imageUrl"u8) is { ValueKind: not JsonValueKind.Null } imageUrlValue ? Text(imageUrlValue) : null,
+        Long(json.GetProperty("hueIndex"u8)));
+
+    private static HomeCardsItemStatus HomeCardsItemStatus(JsonElement json) => Text(json) switch
+    {
+        "caughtUp" => Contract.HomeCardsItemStatus.CaughtUp,
+        "almostCaughtUp" => Contract.HomeCardsItemStatus.AlmostCaughtUp,
+        "aBitBehind" => Contract.HomeCardsItemStatus.ABitBehind,
+        "behind" => Contract.HomeCardsItemStatus.Behind,
+        _ => throw new JsonException("unknown HomeCardsItemStatus value"),
+    };
+
+    internal static HomeCardsItemHistogramItem HomeCardsItemHistogramItem(JsonElement json) => new(
+        Number(json.GetProperty("watched"u8)),
+        Flag(json.GetProperty("isNew"u8)));
+
+    private static HomeCardsItemLessonsState HomeCardsItemLessonsState(JsonElement json) => Text(json) switch
+    {
+        "loaded" => Contract.HomeCardsItemLessonsState.Loaded,
+        "loading" => Contract.HomeCardsItemLessonsState.Loading,
+        "failed" => Contract.HomeCardsItemLessonsState.Failed,
+        _ => throw new JsonException("unknown HomeCardsItemLessonsState value"),
+    };
+
+    private static HomeCardsItemPlayAction HomeCardsItemPlayAction(JsonElement json) => Text(json) switch
+    {
+        "signIn" => Contract.HomeCardsItemPlayAction.SignIn,
+        "play" => Contract.HomeCardsItemPlayAction.Play,
+        _ => throw new JsonException("unknown HomeCardsItemPlayAction value"),
+    };
+
+    internal static HomeCardsItem HomeCardsItem(JsonElement json) => new(
+        Long(json.GetProperty("courseId"u8)),
+        Text(json.GetProperty("shortName"u8)),
+        Text(json.GetProperty("name"u8)),
+        Long(json.GetProperty("hueIndex"u8)),
+        Long(json.GetProperty("total"u8)),
+        Long(json.GetProperty("toWatch"u8)),
+        Long(json.GetProperty("hoursLeft"u8)),
+        Long(json.GetProperty("newLessons"u8)),
+        Long(json.GetProperty("newFiles"u8)),
+        HomeCardsItemStatus(json.GetProperty("status"u8)),
+        json.GetProperty("nextLessonId"u8) is { ValueKind: not JsonValueKind.Null } nextLessonIdValue ? Text(nextLessonIdValue) : null,
+        json.GetProperty("markTargetLessonId"u8) is { ValueKind: not JsonValueKind.Null } markTargetLessonIdValue ? Text(markTargetLessonIdValue) : null,
+        Flag(json.GetProperty("hasLessons"u8)),
+        json.GetProperty("lastFileName"u8) is { ValueKind: not JsonValueKind.Null } lastFileNameValue ? Text(lastFileNameValue) : null,
+        Items(json.GetProperty("histogram"u8), HomeCardsItemHistogramItem),
+        HomeCardsItemLessonsState(json.GetProperty("lessonsState"u8)),
+        Flag(json.GetProperty("isPending"u8)),
+        Flag(json.GetProperty("needsPlaySignIn"u8)),
+        json.GetProperty("playAction"u8) is { ValueKind: not JsonValueKind.Null } playActionValue ? HomeCardsItemPlayAction(playActionValue) : null,
+        Items(json.GetProperty("lessons"u8), HomeLesson));
+
+    internal static HomeFileRowsItem HomeFileRowsItem(JsonElement json) => new(
+        Long(json.GetProperty("courseId"u8)),
+        HomeMaterial(json.GetProperty("file"u8)));
+
+    internal static HomeOtherFileRowsItem HomeOtherFileRowsItem(JsonElement json) => new(
+        Long(json.GetProperty("courseId"u8)),
+        HomeMaterial(json.GetProperty("file"u8)));
+
+    internal static HomeModel HomeModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        Items(json.GetProperty("cards"u8), HomeCardsItem),
+        Long(json.GetProperty("toWatchTotal"u8)),
+        Long(json.GetProperty("hoursTotal"u8)),
+        Items(json.GetProperty("lessonRows"u8), HomeLesson),
+        Long(json.GetProperty("moreLessons"u8)),
+        Items(json.GetProperty("fileRows"u8), HomeFileRowsItem),
+        Long(json.GetProperty("newFilesTotal"u8)),
+        Long(json.GetProperty("toResolve"u8)),
+        Items(json.GetProperty("completedLessonIds"u8), Text),
+        Items(json.GetProperty("otherFileRows"u8), HomeOtherFileRowsItem));
+
+    internal static HomeLesson HomeLesson(JsonElement json) => new(
+        Text(json.GetProperty("id"u8)),
+        Long(json.GetProperty("courseId"u8)),
+        json.GetProperty("number"u8) is { ValueKind: not JsonValueKind.Null } numberValue ? Long(numberValue) : null,
+        Text(json.GetProperty("title"u8)),
+        Text(json.GetProperty("kind"u8)),
+        Date(json.GetProperty("date"u8)),
+        json.GetProperty("minutes"u8) is { ValueKind: not JsonValueKind.Null } minutesValue ? Long(minutesValue) : null,
+        Number(json.GetProperty("fraction"u8)),
+        Flag(json.GetProperty("isDone"u8)),
+        Flag(json.GetProperty("isNew"u8)),
+        Flag(json.GetProperty("checkboxVisible"u8)),
+        Flag(json.GetProperty("checkboxEnabled"u8)),
+        Flag(json.GetProperty("inWatchlist"u8)),
+        Flag(json.GetProperty("isAdded"u8)),
+        json.GetProperty("progress"u8) is { ValueKind: not JsonValueKind.Null } progressValue ? Number(progressValue) : null);
+
+    private static HomeMaterialIconKey HomeMaterialIconKey(JsonElement json) => Text(json) switch
+    {
+        "pdf" => Contract.HomeMaterialIconKey.Pdf,
+        "notebook" => Contract.HomeMaterialIconKey.Notebook,
+        "zip" => Contract.HomeMaterialIconKey.Zip,
+        "md" => Contract.HomeMaterialIconKey.Md,
+        "doc" => Contract.HomeMaterialIconKey.Doc,
+        _ => throw new JsonException("unknown HomeMaterialIconKey value"),
+    };
+
+    private static HomeMaterialState HomeMaterialState(JsonElement json) => Text(json) switch
+    {
+        "synced" => Contract.HomeMaterialState.Synced,
+        "new" => Contract.HomeMaterialState.New,
+        "modified" => Contract.HomeMaterialState.Modified,
+        "personal" => Contract.HomeMaterialState.Personal,
+        "excluded" => Contract.HomeMaterialState.Excluded,
+        "trashed" => Contract.HomeMaterialState.Trashed,
+        _ => throw new JsonException("unknown HomeMaterialState value"),
+    };
+
+    internal static HomeMaterial HomeMaterial(JsonElement json) => new(
+        Text(json.GetProperty("id"u8)),
+        Text(json.GetProperty("path"u8)),
+        Text(json.GetProperty("name"u8)),
+        Text(json.GetProperty("folder"u8)),
+        Text(json.GetProperty("extension"u8)),
+        HomeMaterialIconKey(json.GetProperty("iconKey"u8)),
+        Date(json.GetProperty("modified"u8)),
+        Long(json.GetProperty("bytes"u8)),
+        HomeMaterialState(json.GetProperty("state"u8)),
+        Flag(json.GetProperty("updatedOnMoodle"u8)),
+        Flag(json.GetProperty("isLocallyModified"u8)));
+
+    internal static ModuleFoldersSheetModulesItem ModuleFoldersSheetModulesItem(JsonElement json) => new(
+        Long(json.GetProperty("moduleId"u8)),
+        Text(json.GetProperty("name"u8)),
+        Text(json.GetProperty("type"u8)),
+        Text(json.GetProperty("detail"u8)),
+        json.GetProperty("folder"u8) is { ValueKind: not JsonValueKind.Null } folderValue ? Text(folderValue) : null,
+        Flag(json.GetProperty("isAvailable"u8)));
+
+    internal static ModuleFoldersSheetPlan ModuleFoldersSheetPlan(JsonElement json) => new(
+        Text(json.GetProperty("id"u8)),
+        Long(json.GetProperty("moduleId"u8)),
+        Text(json.GetProperty("name"u8)),
+        json.GetProperty("folder"u8) is { ValueKind: not JsonValueKind.Null } folderValue ? Text(folderValue) : null,
+        Long(json.GetProperty("movingFiles"u8)),
+        Text(json.GetProperty("summary"u8)),
+        Items(json.GetProperty("notes"u8), Text));
+
+    internal static ModuleFoldersSheet ModuleFoldersSheet(JsonElement json) => new(
+        Long(json.GetProperty("courseId"u8)),
+        Flag(json.GetProperty("isLoading"u8)),
+        Flag(json.GetProperty("isWorking"u8)),
+        Flag(json.GetProperty("canChange"u8)),
+        json.GetProperty("problem"u8) is { ValueKind: not JsonValueKind.Null } problemValue ? Text(problemValue) : null,
+        Items(json.GetProperty("modules"u8), ModuleFoldersSheetModulesItem),
+        json.GetProperty("plan"u8) is { ValueKind: not JsonValueKind.Null } planValue ? ModuleFoldersSheetPlan(planValue) : null);
+
+    internal static ModuleFoldersModel ModuleFoldersModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        json.GetProperty("sheet"u8) is { ValueKind: not JsonValueKind.Null } sheetValue ? ModuleFoldersSheet(sheetValue) : null);
+
+    internal static NewsCounts NewsCounts(JsonElement json) => new(
+        Long(json.GetProperty("all"u8)),
+        Long(json.GetProperty("lessons"u8)),
+        Long(json.GetProperty("files"u8)),
+        Long(json.GetProperty("toResolve"u8)));
+
+    private static NewsItemsItemKind NewsItemsItemKind(JsonElement json) => Text(json) switch
+    {
+        "lesson" => Contract.NewsItemsItemKind.Lesson,
+        "added" => Contract.NewsItemsItemKind.Added,
+        "updated" => Contract.NewsItemsItemKind.Updated,
+        "removed" => Contract.NewsItemsItemKind.Removed,
+        "moved" => Contract.NewsItemsItemKind.Moved,
+        "failed" => Contract.NewsItemsItemKind.Failed,
+        _ => throw new JsonException("unknown NewsItemsItemKind value"),
+    };
+
+    internal static NewsItemsItem NewsItemsItem(JsonElement json) => new(
+        Text(json.GetProperty("id"u8)),
+        Long(json.GetProperty("courseId"u8)),
+        NewsItemsItemKind(json.GetProperty("kind"u8)),
+        Text(json.GetProperty("title"u8)),
+        Text(json.GetProperty("folder"u8)),
+        Text(json.GetProperty("detail"u8)),
+        Date(json.GetProperty("date"u8)));
+
+    internal static NewsModel NewsModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        NewsCounts(json.GetProperty("counts"u8)),
+        Items(json.GetProperty("items"u8), NewsItemsItem));
+
+    private static NotificationsItemsItemKind NotificationsItemsItemKind(JsonElement json) => Text(json) switch
+    {
+        "conflicts" => Contract.NotificationsItemsItemKind.Conflicts,
+        "newMaterials" => Contract.NotificationsItemsItemKind.NewMaterials,
+        "excludedUpdates" => Contract.NotificationsItemsItemKind.ExcludedUpdates,
+        "agentKeptBoth" => Contract.NotificationsItemsItemKind.AgentKeptBoth,
+        "authenticationExpired" => Contract.NotificationsItemsItemKind.AuthenticationExpired,
+        "serviceUnavailable" => Contract.NotificationsItemsItemKind.ServiceUnavailable,
+        "incompatibleResponse" => Contract.NotificationsItemsItemKind.IncompatibleResponse,
+        "partialSync" => Contract.NotificationsItemsItemKind.PartialSync,
+        "newRecordings" => Contract.NotificationsItemsItemKind.NewRecordings,
+        "recordingsSignInExpired" => Contract.NotificationsItemsItemKind.RecordingsSignInExpired,
+        _ => throw new JsonException("unknown NotificationsItemsItemKind value"),
+    };
+
+    private static NotificationsItemsItemDestination NotificationsItemsItemDestination(JsonElement json) => Text(json) switch
+    {
+        "conflicts" => Contract.NotificationsItemsItemDestination.Conflicts,
+        "activity" => Contract.NotificationsItemsItemDestination.Activity,
+        "home" => Contract.NotificationsItemsItemDestination.Home,
+        "recordings" => Contract.NotificationsItemsItemDestination.Recordings,
+        _ => throw new JsonException("unknown NotificationsItemsItemDestination value"),
+    };
+
+    internal static NotificationsItemsItem NotificationsItemsItem(JsonElement json) => new(
+        Long(json.GetProperty("id"u8)),
+        NotificationsItemsItemKind(json.GetProperty("kind"u8)),
+        Text(json.GetProperty("title"u8)),
+        Text(json.GetProperty("body"u8)),
+        Items(json.GetProperty("actionIds"u8), Text),
+        NotificationsItemsItemDestination(json.GetProperty("destination"u8)),
+        Date(json.GetProperty("createdAt"u8)));
+
+    internal static NotificationsModel NotificationsModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        Long(json.GetProperty("lastId"u8)),
+        Items(json.GetProperty("items"u8), NotificationsItemsItem));
+
+    private static OrganizeSheetStep OrganizeSheetStep(JsonElement json) => Text(json) switch
+    {
+        "choose" => Contract.OrganizeSheetStep.Choose,
+        "preview" => Contract.OrganizeSheetStep.Preview,
+        "moving" => Contract.OrganizeSheetStep.Moving,
+        "done" => Contract.OrganizeSheetStep.Done,
+        _ => throw new JsonException("unknown OrganizeSheetStep value"),
+    };
+
+    private static OrganizeSheetCurrent OrganizeSheetCurrent(JsonElement json) => Text(json) switch
+    {
+        "webeep" => Contract.OrganizeSheetCurrent.Webeep,
+        "module" => Contract.OrganizeSheetCurrent.Module,
+        "week" => Contract.OrganizeSheetCurrent.Week,
+        _ => throw new JsonException("unknown OrganizeSheetCurrent value"),
+    };
+
+    private static OrganizeSheetTarget OrganizeSheetTarget(JsonElement json) => Text(json) switch
+    {
+        "webeep" => Contract.OrganizeSheetTarget.Webeep,
+        "module" => Contract.OrganizeSheetTarget.Module,
+        "week" => Contract.OrganizeSheetTarget.Week,
+        _ => throw new JsonException("unknown OrganizeSheetTarget value"),
+    };
+
+    private static OrganizeSheetChoicesItemLayout OrganizeSheetChoicesItemLayout(JsonElement json) => Text(json) switch
+    {
+        "webeep" => Contract.OrganizeSheetChoicesItemLayout.Webeep,
+        "module" => Contract.OrganizeSheetChoicesItemLayout.Module,
+        "week" => Contract.OrganizeSheetChoicesItemLayout.Week,
+        _ => throw new JsonException("unknown OrganizeSheetChoicesItemLayout value"),
+    };
+
+    internal static OrganizeSheetChoicesItem OrganizeSheetChoicesItem(JsonElement json) => new(
+        OrganizeSheetChoicesItemLayout(json.GetProperty("layout"u8)),
+        Flag(json.GetProperty("isCurrent"u8)),
+        Flag(json.GetProperty("isRecommended"u8)),
+        Flag(json.GetProperty("isEnabled"u8)));
+
+    private static OrganizeSheetPlanLayout OrganizeSheetPlanLayout(JsonElement json) => Text(json) switch
+    {
+        "webeep" => Contract.OrganizeSheetPlanLayout.Webeep,
+        "module" => Contract.OrganizeSheetPlanLayout.Module,
+        "week" => Contract.OrganizeSheetPlanLayout.Week,
+        _ => throw new JsonException("unknown OrganizeSheetPlanLayout value"),
+    };
+
+    internal static OrganizeSheetPlanBeforeItem OrganizeSheetPlanBeforeItem(JsonElement json) => new(
+        Text(json.GetProperty("name"u8)),
+        Long(json.GetProperty("count"u8)));
+
+    internal static OrganizeSheetPlanAfterItemFilesItem OrganizeSheetPlanAfterItemFilesItem(JsonElement json) => new(
+        Text(json.GetProperty("name"u8)),
+        Flag(json.GetProperty("isMoved"u8)));
+
+    internal static OrganizeSheetPlanAfterItem OrganizeSheetPlanAfterItem(JsonElement json) => new(
+        Text(json.GetProperty("name"u8)),
+        Long(json.GetProperty("count"u8)),
+        Items(json.GetProperty("files"u8), OrganizeSheetPlanAfterItemFilesItem),
+        Long(json.GetProperty("more"u8)));
+
+    internal static OrganizeSheetPlan OrganizeSheetPlan(JsonElement json) => new(
+        Long(json.GetProperty("id"u8)),
+        OrganizeSheetPlanLayout(json.GetProperty("layout"u8)),
+        Long(json.GetProperty("movingFiles"u8)),
+        Long(json.GetProperty("trackedFiles"u8)),
+        Text(json.GetProperty("summary"u8)),
+        Items(json.GetProperty("notes"u8), Text),
+        Items(json.GetProperty("before"u8), OrganizeSheetPlanBeforeItem),
+        Items(json.GetProperty("after"u8), OrganizeSheetPlanAfterItem));
+
+    private static OrganizeSheetPrevious OrganizeSheetPrevious(JsonElement json) => Text(json) switch
+    {
+        "webeep" => Contract.OrganizeSheetPrevious.Webeep,
+        "module" => Contract.OrganizeSheetPrevious.Module,
+        "week" => Contract.OrganizeSheetPrevious.Week,
+        _ => throw new JsonException("unknown OrganizeSheetPrevious value"),
+    };
+
+    internal static OrganizeSheet OrganizeSheet(JsonElement json) => new(
+        Long(json.GetProperty("courseId"u8)),
+        OrganizeSheetStep(json.GetProperty("step"u8)),
+        OrganizeSheetCurrent(json.GetProperty("current"u8)),
+        OrganizeSheetTarget(json.GetProperty("target"u8)),
+        Items(json.GetProperty("choices"u8), OrganizeSheetChoicesItem),
+        Items(json.GetProperty("moduleNames"u8), Text),
+        Flag(json.GetProperty("moveEditedFiles"u8)),
+        Flag(json.GetProperty("isLoading"u8)),
+        json.GetProperty("problem"u8) is { ValueKind: not JsonValueKind.Null } problemValue ? Text(problemValue) : null,
+        json.GetProperty("plan"u8) is { ValueKind: not JsonValueKind.Null } planValue ? OrganizeSheetPlan(planValue) : null,
+        Flag(json.GetProperty("canApply"u8)),
+        Long(json.GetProperty("movedFiles"u8)),
+        json.GetProperty("previous"u8) is { ValueKind: not JsonValueKind.Null } previousValue ? OrganizeSheetPrevious(previousValue) : null,
+        Flag(json.GetProperty("isCommitted"u8)));
+
+    internal static OrganizeModel OrganizeModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        json.GetProperty("sheet"u8) is { ValueKind: not JsonValueKind.Null } sheetValue ? OrganizeSheet(sheetValue) : null);
+
+    private static PendingChoicesItemsItemKind PendingChoicesItemsItemKind(JsonElement json) => Text(json) switch
+    {
+        "conflict" => Contract.PendingChoicesItemsItemKind.Conflict,
+        "remoteRemoved" => Contract.PendingChoicesItemsItemKind.RemoteRemoved,
+        "remoteMoved" => Contract.PendingChoicesItemsItemKind.RemoteMoved,
+        "remoteReuploaded" => Contract.PendingChoicesItemsItemKind.RemoteReuploaded,
+        _ => throw new JsonException("unknown PendingChoicesItemsItemKind value"),
+    };
+
+    private static PendingChoicesItemsItemOptionsItem PendingChoicesItemsItemOptionsItem(JsonElement json) => Text(json) switch
+    {
+        "keepLocal" => Contract.PendingChoicesItemsItemOptionsItem.KeepLocal,
+        "useRemote" => Contract.PendingChoicesItemsItemOptionsItem.UseRemote,
+        "moveMine" => Contract.PendingChoicesItemsItemOptionsItem.MoveMine,
+        "leaveHere" => Contract.PendingChoicesItemsItemOptionsItem.LeaveHere,
+        "keep" => Contract.PendingChoicesItemsItemOptionsItem.Keep,
+        "trash" => Contract.PendingChoicesItemsItemOptionsItem.Trash,
+        "replaceNewCopy" => Contract.PendingChoicesItemsItemOptionsItem.ReplaceNewCopy,
+        "keepBoth" => Contract.PendingChoicesItemsItemOptionsItem.KeepBoth,
+        _ => throw new JsonException("unknown PendingChoicesItemsItemOptionsItem value"),
+    };
+
+    internal static PendingChoicesItemsItem PendingChoicesItemsItem(JsonElement json) => new(
+        Text(json.GetProperty("id"u8)),
+        PendingChoicesItemsItemKind(json.GetProperty("kind"u8)),
+        json.GetProperty("courseId"u8) is { ValueKind: not JsonValueKind.Null } courseIdValue ? Long(courseIdValue) : null,
+        Text(json.GetProperty("path"u8)),
+        Text(json.GetProperty("name"u8)),
+        Text(json.GetProperty("directory"u8)),
+        Date(json.GetProperty("detectedAt"u8)),
+        Flag(json.GetProperty("isLocallyModified"u8)),
+        Items(json.GetProperty("options"u8), PendingChoicesItemsItemOptionsItem));
+
+    internal static PendingChoicesModel PendingChoicesModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        Long(json.GetProperty("count"u8)),
+        Items(json.GetProperty("items"u8), PendingChoicesItemsItem),
+        json.GetProperty("resolvingId"u8) is { ValueKind: not JsonValueKind.Null } resolvingIdValue ? Text(resolvingIdValue) : null,
+        Flag(json.GetProperty("isRecovering"u8)),
+        Flag(json.GetProperty("hasPendingModuleMoves"u8)),
+        json.GetProperty("feedback"u8) is { ValueKind: not JsonValueKind.Null } feedbackValue ? Text(feedbackValue) : null);
+
+    private static PlaybackPlaybackAudio PlaybackPlaybackAudio(JsonElement json) => Text(json) switch
+    {
+        "original" => Contract.PlaybackPlaybackAudio.Original,
+        "preparing" => Contract.PlaybackPlaybackAudio.Preparing,
+        "enhanced" => Contract.PlaybackPlaybackAudio.Enhanced,
+        "failed" => Contract.PlaybackPlaybackAudio.Failed,
+        _ => throw new JsonException("unknown PlaybackPlaybackAudio value"),
+    };
+
+    private static PlaybackPlaybackPhase PlaybackPlaybackPhase(JsonElement json) => Text(json) switch
+    {
+        "opening" => Contract.PlaybackPlaybackPhase.Opening,
+        "ready" => Contract.PlaybackPlaybackPhase.Ready,
+        "recovering" => Contract.PlaybackPlaybackPhase.Recovering,
+        "stopped" => Contract.PlaybackPlaybackPhase.Stopped,
+        "browser" => Contract.PlaybackPlaybackPhase.Browser,
+        _ => throw new JsonException("unknown PlaybackPlaybackPhase value"),
+    };
+
+    internal static PlaybackPlayback PlaybackPlayback(JsonElement json) => new(
+        Long(json.GetProperty("streamId"u8)),
+        Text(json.GetProperty("lessonId"u8)),
+        json.GetProperty("courseId"u8) is { ValueKind: not JsonValueKind.Null } courseIdValue ? Long(courseIdValue) : null,
+        Text(json.GetProperty("title"u8)),
+        Flag(json.GetProperty("keepsPlace"u8)),
+        PlaybackPlaybackAudio(json.GetProperty("audio"u8)),
+        PlaybackPlaybackPhase(json.GetProperty("phase"u8)),
+        json.GetProperty("streamUrl"u8) is { ValueKind: not JsonValueKind.Null } streamUrlValue ? Text(streamUrlValue) : null,
+        json.GetProperty("startAt"u8) is { ValueKind: not JsonValueKind.Null } startAtValue ? Number(startAtValue) : null,
+        json.GetProperty("duration"u8) is { ValueKind: not JsonValueKind.Null } durationValue ? Number(durationValue) : null,
+        json.GetProperty("browserUrl"u8) is { ValueKind: not JsonValueKind.Null } browserUrlValue ? Text(browserUrlValue) : null,
+        json.GetProperty("problem"u8) is { ValueKind: not JsonValueKind.Null } problemValue ? Text(problemValue) : null,
+        Items(json.GetProperty("fileIds"u8), Text));
+
+    internal static PlaybackLink PlaybackLink(JsonElement json) => new(
+        Text(json.GetProperty("lessonId"u8)),
+        json.GetProperty("url"u8) is { ValueKind: not JsonValueKind.Null } urlValue ? Text(urlValue) : null,
+        json.GetProperty("problem"u8) is { ValueKind: not JsonValueKind.Null } problemValue ? Text(problemValue) : null);
+
+    internal static PlaybackModel PlaybackModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        json.GetProperty("playback"u8) is { ValueKind: not JsonValueKind.Null } playbackValue ? PlaybackPlayback(playbackValue) : null,
+        json.GetProperty("link"u8) is { ValueKind: not JsonValueKind.Null } linkValue ? PlaybackLink(linkValue) : null);
+
+    private static RootState RootState(JsonElement json) => Text(json) switch
+    {
+        "noRoot" => Contract.RootState.NoRoot,
+        "unverified" => Contract.RootState.Unverified,
+        "authorized" => Contract.RootState.Authorized,
+        "needsConfirmation" => Contract.RootState.NeedsConfirmation,
+        "differentOwner" => Contract.RootState.DifferentOwner,
+        "conflictingEvidence" => Contract.RootState.ConflictingEvidence,
+        "unusable" => Contract.RootState.Unusable,
+        "unavailable" => Contract.RootState.Unavailable,
+        _ => throw new JsonException("unknown RootState value"),
+    };
+
+    private static RootPromptActionsItemKind RootPromptActionsItemKind(JsonElement json) => Text(json) switch
+    {
+        "confirm" => Contract.RootPromptActionsItemKind.Confirm,
+        "chooseAnotherFolder" => Contract.RootPromptActionsItemKind.ChooseAnotherFolder,
+        "chooseFolder" => Contract.RootPromptActionsItemKind.ChooseFolder,
+        "signInWithOriginalAccount" => Contract.RootPromptActionsItemKind.SignInWithOriginalAccount,
+        "retry" => Contract.RootPromptActionsItemKind.Retry,
+        _ => throw new JsonException("unknown RootPromptActionsItemKind value"),
+    };
+
+    internal static RootPromptActionsItem RootPromptActionsItem(JsonElement json) => new(
+        RootPromptActionsItemKind(json.GetProperty("kind"u8)),
+        Text(json.GetProperty("title"u8)));
+
+    internal static RootPrompt RootPrompt(JsonElement json) => new(
+        Text(json.GetProperty("title"u8)),
+        Text(json.GetProperty("message"u8)),
+        json.GetProperty("menuLine"u8) is { ValueKind: not JsonValueKind.Null } menuLineValue ? Text(menuLineValue) : null,
+        Items(json.GetProperty("actions"u8), RootPromptActionsItem),
+        json.GetProperty("confirmationId"u8) is { ValueKind: not JsonValueKind.Null } confirmationIdValue ? Long(confirmationIdValue) : null,
+        json.GetProperty("question"u8) is { ValueKind: not JsonValueKind.Null } questionValue ? Text(questionValue) : null);
+
+    internal static RootModel RootModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        RootState(json.GetProperty("state"u8)),
+        json.GetProperty("prompt"u8) is { ValueKind: not JsonValueKind.Null } promptValue ? RootPrompt(promptValue) : null);
+
+    private static SettingsLanguage SettingsLanguage(JsonElement json) => Text(json) switch
+    {
+        "it" => Contract.SettingsLanguage.It,
+        "en" => Contract.SettingsLanguage.En,
+        _ => throw new JsonException("unknown SettingsLanguage value"),
+    };
+
+    internal static SettingsAutoSync SettingsAutoSync(JsonElement json) => new(
+        Flag(json.GetProperty("enabled"u8)),
+        Long(json.GetProperty("intervalMinutes"u8)));
+
+    private static SettingsRecordingsAccess SettingsRecordingsAccess(JsonElement json) => Text(json) switch
+    {
+        "off" => Contract.SettingsRecordingsAccess.Off,
+        "ready" => Contract.SettingsRecordingsAccess.Ready,
+        "signingIn" => Contract.SettingsRecordingsAccess.SigningIn,
+        "needsSignIn" => Contract.SettingsRecordingsAccess.NeedsSignIn,
+        _ => throw new JsonException("unknown SettingsRecordingsAccess value"),
+    };
+
+    private static SettingsRecordingsEnhancedAudioChoice SettingsRecordingsEnhancedAudioChoice(JsonElement json) => Text(json) switch
+    {
+        "off" => Contract.SettingsRecordingsEnhancedAudioChoice.Off,
+        "levelled" => Contract.SettingsRecordingsEnhancedAudioChoice.Levelled,
+        "isolated" => Contract.SettingsRecordingsEnhancedAudioChoice.Isolated,
+        _ => throw new JsonException("unknown SettingsRecordingsEnhancedAudioChoice value"),
+    };
+
+    private static SettingsRecordingsEnhancedAudioKindsItem SettingsRecordingsEnhancedAudioKindsItem(JsonElement json) => Text(json) switch
+    {
+        "levelled" => Contract.SettingsRecordingsEnhancedAudioKindsItem.Levelled,
+        "isolated" => Contract.SettingsRecordingsEnhancedAudioKindsItem.Isolated,
+        _ => throw new JsonException("unknown SettingsRecordingsEnhancedAudioKindsItem value"),
+    };
+
+    internal static SettingsRecordingsEnhancedAudio SettingsRecordingsEnhancedAudio(JsonElement json) => new(
+        SettingsRecordingsEnhancedAudioChoice(json.GetProperty("choice"u8)),
+        Items(json.GetProperty("kinds"u8), SettingsRecordingsEnhancedAudioKindsItem));
+
+    internal static SettingsRecordings SettingsRecordings(JsonElement json) => new(
+        Flag(json.GetProperty("isEnabled"u8)),
+        SettingsRecordingsAccess(json.GetProperty("access"u8)),
+        json.GetProperty("signInProblem"u8) is { ValueKind: not JsonValueKind.Null } signInProblemValue ? Text(signInProblemValue) : null,
+        json.GetProperty("enhancedAudio"u8) is { ValueKind: not JsonValueKind.Null } enhancedAudioValue ? SettingsRecordingsEnhancedAudio(enhancedAudioValue) : null,
+        json.GetProperty("email"u8) is { ValueKind: not JsonValueKind.Null } emailValue ? Text(emailValue) : null,
+        json.GetProperty("sessionExpiresAt"u8) is { ValueKind: not JsonValueKind.Null } sessionExpiresAtValue ? Text(sessionExpiresAtValue) : null,
+        Flag(json.GetProperty("canForgetStudyData"u8)),
+        Flag(json.GetProperty("studyDeletionFailed"u8)),
+        Flag(json.GetProperty("sessionDeletionFailed"u8)));
+
+    internal static SettingsModel SettingsModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        SettingsLanguage(json.GetProperty("language"u8)),
+        SettingsAutoSync(json.GetProperty("autoSync"u8)),
+        Flag(json.GetProperty("dataSaver"u8)),
+        Flag(json.GetProperty("notificationsEnabled"u8)),
+        Flag(json.GetProperty("agentAccess"u8)),
+        Text(json.GetProperty("agentDownloadsDir"u8)),
+        json.GetProperty("moodleSite"u8) is { ValueKind: not JsonValueKind.Null } moodleSiteValue ? Text(moodleSiteValue) : null,
+        json.GetProperty("rootPath"u8) is { ValueKind: not JsonValueKind.Null } rootPathValue ? Text(rootPathValue) : null,
+        Flag(json.GetProperty("onboardingCompleted"u8)),
+        Flag(json.GetProperty("credentialExpired"u8)),
+        Items(json.GetProperty("enabledCourseIds"u8), Long),
+        SettingsRecordings(json.GetProperty("recordings"u8)));
+
+    private static SyncStatusPhase SyncStatusPhase(JsonElement json) => Text(json) switch
+    {
+        "starting" => Contract.SyncStatusPhase.Starting,
+        "loginRequired" => Contract.SyncStatusPhase.LoginRequired,
+        "needsFolder" => Contract.SyncStatusPhase.NeedsFolder,
+        "ready" => Contract.SyncStatusPhase.Ready,
+        "checking" => Contract.SyncStatusPhase.Checking,
+        "syncing" => Contract.SyncStatusPhase.Syncing,
+        "cancelling" => Contract.SyncStatusPhase.Cancelling,
+        "synced" => Contract.SyncStatusPhase.Synced,
+        "conflicts" => Contract.SyncStatusPhase.Conflicts,
+        "partial" => Contract.SyncStatusPhase.Partial,
+        "failed" => Contract.SyncStatusPhase.Failed,
+        "recoveryBlocked" => Contract.SyncStatusPhase.RecoveryBlocked,
+        _ => throw new JsonException("unknown SyncStatusPhase value"),
+    };
+
+    internal static SyncStatusProgress SyncStatusProgress(JsonElement json) => new(
+        Long(json.GetProperty("done"u8)),
+        Long(json.GetProperty("total"u8)),
+        json.GetProperty("currentCourseId"u8) is { ValueKind: not JsonValueKind.Null } currentCourseIdValue ? Long(currentCourseIdValue) : null);
+
+    internal static SyncStatusSummaryCoursesItem SyncStatusSummaryCoursesItem(JsonElement json) => new(
+        Long(json.GetProperty("courseId"u8)),
+        Long(json.GetProperty("added"u8)),
+        Long(json.GetProperty("updated"u8)),
+        Long(json.GetProperty("failures"u8)));
+
+    internal static SyncStatusSummary SyncStatusSummary(JsonElement json) => new(
+        Date(json.GetProperty("completedAt"u8)),
+        Long(json.GetProperty("added"u8)),
+        Long(json.GetProperty("updated"u8)),
+        Long(json.GetProperty("unchanged"u8)),
+        Long(json.GetProperty("preservedLocal"u8)),
+        Long(json.GetProperty("conflicts"u8)),
+        Long(json.GetProperty("failures"u8)),
+        Items(json.GetProperty("courses"u8), SyncStatusSummaryCoursesItem));
+
+    private static SyncStatusFailureKind SyncStatusFailureKind(JsonElement json) => Text(json) switch
+    {
+        "authenticationExpired" => Contract.SyncStatusFailureKind.AuthenticationExpired,
+        "connectivity" => Contract.SyncStatusFailureKind.Connectivity,
+        "serviceUnavailable" => Contract.SyncStatusFailureKind.ServiceUnavailable,
+        "incompatibleResponse" => Contract.SyncStatusFailureKind.IncompatibleResponse,
+        "credentialUnavailable" => Contract.SyncStatusFailureKind.CredentialUnavailable,
+        "partialSync" => Contract.SyncStatusFailureKind.PartialSync,
+        "local" => Contract.SyncStatusFailureKind.Local,
+        _ => throw new JsonException("unknown SyncStatusFailureKind value"),
+    };
+
+    internal static SyncStatusFailure SyncStatusFailure(JsonElement json) => new(
+        SyncStatusFailureKind(json.GetProperty("kind"u8)),
+        json.GetProperty("message"u8) is { ValueKind: not JsonValueKind.Null } messageValue ? Text(messageValue) : null);
+
+    private static SyncStatusSchedulePauseKind SyncStatusSchedulePauseKind(JsonElement json) => Text(json) switch
+    {
+        "hotspot" => Contract.SyncStatusSchedulePauseKind.Hotspot,
+        "lowDataMode" => Contract.SyncStatusSchedulePauseKind.LowDataMode,
+        "metered" => Contract.SyncStatusSchedulePauseKind.Metered,
+        _ => throw new JsonException("unknown SyncStatusSchedulePauseKind value"),
+    };
+
+    internal static SyncStatusSchedulePause SyncStatusSchedulePause(JsonElement json) => new(
+        SyncStatusSchedulePauseKind(json.GetProperty("kind"u8)),
+        Text(json.GetProperty("title"u8)),
+        Text(json.GetProperty("compactDetail"u8)),
+        Text(json.GetProperty("detail"u8)));
+
+    internal static SyncStatusSchedule SyncStatusSchedule(JsonElement json) => new(
+        Flag(json.GetProperty("isWanted"u8)),
+        Long(json.GetProperty("intervalSeconds"u8)),
+        Flag(json.GetProperty("retryPending"u8)),
+        json.GetProperty("pause"u8) is { ValueKind: not JsonValueKind.Null } pauseValue ? SyncStatusSchedulePause(pauseValue) : null);
+
+    private static SyncStatusRecentRunsItemTrigger SyncStatusRecentRunsItemTrigger(JsonElement json) => Text(json) switch
+    {
+        "manual" => Contract.SyncStatusRecentRunsItemTrigger.Manual,
+        "automatic" => Contract.SyncStatusRecentRunsItemTrigger.Automatic,
+        _ => throw new JsonException("unknown SyncStatusRecentRunsItemTrigger value"),
+    };
+
+    private static SyncStatusRecentRunsItemOutcome SyncStatusRecentRunsItemOutcome(JsonElement json) => Text(json) switch
+    {
+        "completed" => Contract.SyncStatusRecentRunsItemOutcome.Completed,
+        "pendingChoicesUnreadable" => Contract.SyncStatusRecentRunsItemOutcome.PendingChoicesUnreadable,
+        "cancelled" => Contract.SyncStatusRecentRunsItemOutcome.Cancelled,
+        "serviceFailure" => Contract.SyncStatusRecentRunsItemOutcome.ServiceFailure,
+        "localFailure" => Contract.SyncStatusRecentRunsItemOutcome.LocalFailure,
+        "unconfigured" => Contract.SyncStatusRecentRunsItemOutcome.Unconfigured,
+        "credentialUnavailable" => Contract.SyncStatusRecentRunsItemOutcome.CredentialUnavailable,
+        "pausedMidRun" => Contract.SyncStatusRecentRunsItemOutcome.PausedMidRun,
+        "deferredWhileBusy" => Contract.SyncStatusRecentRunsItemOutcome.DeferredWhileBusy,
+        _ => throw new JsonException("unknown SyncStatusRecentRunsItemOutcome value"),
+    };
+
+    internal static SyncStatusRecentRunsItem SyncStatusRecentRunsItem(JsonElement json) => new(
+        Text(json.GetProperty("operationId"u8)),
+        SyncStatusRecentRunsItemTrigger(json.GetProperty("trigger"u8)),
+        SyncStatusRecentRunsItemOutcome(json.GetProperty("outcome"u8)));
+
+    internal static SyncStatusModel SyncStatusModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        SyncStatusPhase(json.GetProperty("phase"u8)),
+        json.GetProperty("progress"u8) is { ValueKind: not JsonValueKind.Null } progressValue ? SyncStatusProgress(progressValue) : null,
+        json.GetProperty("summary"u8) is { ValueKind: not JsonValueKind.Null } summaryValue ? SyncStatusSummary(summaryValue) : null,
+        json.GetProperty("failure"u8) is { ValueKind: not JsonValueKind.Null } failureValue ? SyncStatusFailure(failureValue) : null,
+        Long(json.GetProperty("conflictCount"u8)),
+        Long(json.GetProperty("excludedUpdateCount"u8)),
+        json.GetProperty("nextAutomaticRun"u8) is { ValueKind: not JsonValueKind.Null } nextAutomaticRunValue ? Date(nextAutomaticRunValue) : null,
+        SyncStatusSchedule(json.GetProperty("schedule"u8)),
+        Items(json.GetProperty("recentRuns"u8), SyncStatusRecentRunsItem));
+
+    private static TourStepsItemScene TourStepsItemScene(JsonElement json) => Text(json) switch
+    {
+        "home" => Contract.TourStepsItemScene.Home,
+        "course" => Contract.TourStepsItemScene.Course,
+        "lecture" => Contract.TourStepsItemScene.Lecture,
+        "news" => Contract.TourStepsItemScene.News,
+        "settingsLook" => Contract.TourStepsItemScene.SettingsLook,
+        "helpMenu" => Contract.TourStepsItemScene.HelpMenu,
+        _ => throw new JsonException("unknown TourStepsItemScene value"),
+    };
+
+    private static TourStepsItemTagsItemSide TourStepsItemTagsItemSide(JsonElement json) => Text(json) switch
+    {
+        "left" => Contract.TourStepsItemTagsItemSide.Left,
+        "right" => Contract.TourStepsItemTagsItemSide.Right,
+        "neutral" => Contract.TourStepsItemTagsItemSide.Neutral,
+        _ => throw new JsonException("unknown TourStepsItemTagsItemSide value"),
+    };
+
+    internal static TourStepsItemTagsItem TourStepsItemTagsItem(JsonElement json) => new(
+        Text(json.GetProperty("title"u8)),
+        TourStepsItemTagsItemSide(json.GetProperty("side"u8)),
+        Long(json.GetProperty("order"u8)),
+        Text(json.GetProperty("target"u8)));
+
+    internal static TourStepsItemPhasesItem TourStepsItemPhasesItem(JsonElement json) => new(
+        Text(json.GetProperty("target"u8)),
+        Flag(json.GetProperty("hasCutOut"u8)));
+
+    private static TourStepsItemScriptItemAction TourStepsItemScriptItemAction(JsonElement json) => Text(json) switch
+    {
+        "syncNow" => Contract.TourStepsItemScriptItemAction.SyncNow,
+        "demoPaletteOn" => Contract.TourStepsItemScriptItemAction.DemoPaletteOn,
+        "demoPaletteOff" => Contract.TourStepsItemScriptItemAction.DemoPaletteOff,
+        _ => throw new JsonException("unknown TourStepsItemScriptItemAction value"),
+    };
+
+    internal static TourStepsItemScriptItem TourStepsItemScriptItem(JsonElement json) => new(
+        Long(json.GetProperty("at"u8)),
+        json.GetProperty("phase"u8) is { ValueKind: not JsonValueKind.Null } phaseValue ? Long(phaseValue) : null,
+        json.GetProperty("tag"u8) is { ValueKind: not JsonValueKind.Null } tagValue ? Long(tagValue) : null,
+        Flag(json.GetProperty("ripple"u8)),
+        Flag(json.GetProperty("notification"u8)),
+        json.GetProperty("action"u8) is { ValueKind: not JsonValueKind.Null } actionValue ? TourStepsItemScriptItemAction(actionValue) : null,
+        json.GetProperty("target"u8) is { ValueKind: not JsonValueKind.Null } targetValue ? Text(targetValue) : null);
+
+    private static TourStepsItemAnchor TourStepsItemAnchor(JsonElement json) => Text(json) switch
+    {
+        "leading" => Contract.TourStepsItemAnchor.Leading,
+        "center" => Contract.TourStepsItemAnchor.Center,
+        "trailing" => Contract.TourStepsItemAnchor.Trailing,
+        _ => throw new JsonException("unknown TourStepsItemAnchor value"),
+    };
+
+    internal static TourStepsItem TourStepsItem(JsonElement json) => new(
+        Long(json.GetProperty("index"u8)),
+        Text(json.GetProperty("id"u8)),
+        Text(json.GetProperty("title"u8)),
+        Text(json.GetProperty("body"u8)),
+        TourStepsItemScene(json.GetProperty("scene"u8)),
+        json.GetProperty("kicker"u8) is { ValueKind: not JsonValueKind.Null } kickerValue ? Text(kickerValue) : null,
+        Text(json.GetProperty("nextLabel"u8)),
+        Flag(json.GetProperty("interactive"u8)),
+        Flag(json.GetProperty("notification"u8)),
+        Items(json.GetProperty("tags"u8), TourStepsItemTagsItem),
+        Items(json.GetProperty("phases"u8), TourStepsItemPhasesItem),
+        Items(json.GetProperty("script"u8), TourStepsItemScriptItem),
+        TourStepsItemAnchor(json.GetProperty("anchor"u8)),
+        Number(json.GetProperty("dim"u8)));
+
+    internal static TourModel TourModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        Long(json.GetProperty("stepCount"u8)),
+        Long(json.GetProperty("finaleIndex"u8)),
+        Items(json.GetProperty("steps"u8), TourStepsItem));
+
+    private static TrayIcon TrayIcon(JsonElement json) => Text(json) switch
+    {
+        "idle" => Contract.TrayIcon.Idle,
+        "syncing" => Contract.TrayIcon.Syncing,
+        "cancelling" => Contract.TrayIcon.Cancelling,
+        "needsYou" => Contract.TrayIcon.NeedsYou,
+        "retrying" => Contract.TrayIcon.Retrying,
+        "dimmed" => Contract.TrayIcon.Dimmed,
+        _ => throw new JsonException("unknown TrayIcon value"),
+    };
+
+    private static TrayShellState TrayShellState(JsonElement json) => Text(json) switch
+    {
+        "ok" => Contract.TrayShellState.Ok,
+        "syncing" => Contract.TrayShellState.Syncing,
+        "pending" => Contract.TrayShellState.Pending,
+        "polimi" => Contract.TrayShellState.Polimi,
+        "webeep" => Contract.TrayShellState.Webeep,
+        "offline" => Contract.TrayShellState.Offline,
+        "saver" => Contract.TrayShellState.Saver,
+        "incomplete" => Contract.TrayShellState.Incomplete,
+        "nofolder" => Contract.TrayShellState.Nofolder,
+        "norec" => Contract.TrayShellState.Norec,
+        "caughtup" => Contract.TrayShellState.Caughtup,
+        _ => throw new JsonException("unknown TrayShellState value"),
+    };
+
+    internal static TrayNextLesson TrayNextLesson(JsonElement json) => new(
+        Long(json.GetProperty("courseId"u8)),
+        Text(json.GetProperty("lessonId"u8)),
+        json.GetProperty("number"u8) is { ValueKind: not JsonValueKind.Null } numberValue ? Long(numberValue) : null,
+        Text(json.GetProperty("title"u8)));
+
+    internal static TrayCoursesItem TrayCoursesItem(JsonElement json) => new(
+        Long(json.GetProperty("courseId"u8)),
+        Text(json.GetProperty("shortName"u8)),
+        Long(json.GetProperty("hueIndex"u8)),
+        Long(json.GetProperty("newCount"u8)),
+        Long(json.GetProperty("toWatch"u8)));
+
+    private static TrayPauseKind TrayPauseKind(JsonElement json) => Text(json) switch
+    {
+        "hotspot" => Contract.TrayPauseKind.Hotspot,
+        "lowDataMode" => Contract.TrayPauseKind.LowDataMode,
+        "metered" => Contract.TrayPauseKind.Metered,
+        _ => throw new JsonException("unknown TrayPauseKind value"),
+    };
+
+    internal static TrayPause TrayPause(JsonElement json) => new(
+        TrayPauseKind(json.GetProperty("kind"u8)),
+        Text(json.GetProperty("title"u8)),
+        Text(json.GetProperty("compactDetail"u8)),
+        Text(json.GetProperty("detail"u8)));
+
+    internal static TrayModel TrayModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        TrayIcon(json.GetProperty("icon"u8)),
+        json.GetProperty("progress"u8) is { ValueKind: not JsonValueKind.Null } progressValue ? Number(progressValue) : null,
+        TrayShellState(json.GetProperty("shellState"u8)),
+        Flag(json.GetProperty("canStop"u8)),
+        Long(json.GetProperty("pendingChoices"u8)),
+        Long(json.GetProperty("newFilesTotal"u8)),
+        Long(json.GetProperty("toWatchTotal"u8)),
+        Long(json.GetProperty("hoursTotal"u8)),
+        json.GetProperty("lastSyncAt"u8) is { ValueKind: not JsonValueKind.Null } lastSyncAtValue ? Date(lastSyncAtValue) : null,
+        json.GetProperty("nextAutomaticRun"u8) is { ValueKind: not JsonValueKind.Null } nextAutomaticRunValue ? Date(nextAutomaticRunValue) : null,
+        json.GetProperty("nextLesson"u8) is { ValueKind: not JsonValueKind.Null } nextLessonValue ? TrayNextLesson(nextLessonValue) : null,
+        Items(json.GetProperty("courses"u8), TrayCoursesItem),
+        json.GetProperty("pause"u8) is { ValueKind: not JsonValueKind.Null } pauseValue ? TrayPause(pauseValue) : null);
+
+    private static WatchlistAccess WatchlistAccess(JsonElement json) => Text(json) switch
+    {
+        "off" => Contract.WatchlistAccess.Off,
+        "ready" => Contract.WatchlistAccess.Ready,
+        "signingIn" => Contract.WatchlistAccess.SigningIn,
+        "needsSignIn" => Contract.WatchlistAccess.NeedsSignIn,
+        _ => throw new JsonException("unknown WatchlistAccess value"),
+    };
+
+    internal static WatchlistModel WatchlistModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        Flag(json.GetProperty("isEnabled"u8)),
+        WatchlistAccess(json.GetProperty("access"u8)),
+        json.GetProperty("signInProblem"u8) is { ValueKind: not JsonValueKind.Null } signInProblemValue ? Text(signInProblemValue) : null,
+        json.GetProperty("problem"u8) is { ValueKind: not JsonValueKind.Null } problemValue ? Text(problemValue) : null,
+        Flag(json.GetProperty("canEdit"u8)),
+        Flag(json.GetProperty("canAddLessons"u8)),
+        json.GetProperty("remainingText"u8) is { ValueKind: not JsonValueKind.Null } remainingTextValue ? Text(remainingTextValue) : null,
+        Items(json.GetProperty("lessons"u8), WatchlistWatchlistLesson));
+
+    private static WatchlistWatchlistLessonGroup WatchlistWatchlistLessonGroup(JsonElement json) => Text(json) switch
+    {
+        "continuing" => Contract.WatchlistWatchlistLessonGroup.Continuing,
+        "queued" => Contract.WatchlistWatchlistLessonGroup.Queued,
+        "added" => Contract.WatchlistWatchlistLessonGroup.Added,
+        _ => throw new JsonException("unknown WatchlistWatchlistLessonGroup value"),
+    };
+
+    internal static WatchlistWatchlistLesson WatchlistWatchlistLesson(JsonElement json) => new(
+        WatchlistLesson(json.GetProperty("lesson"u8)),
+        json.GetProperty("courseId"u8) is { ValueKind: not JsonValueKind.Null } courseIdValue ? Long(courseIdValue) : null,
+        Text(json.GetProperty("courseName"u8)),
+        WatchlistWatchlistLessonGroup(json.GetProperty("group"u8)),
+        json.GetProperty("addedAt"u8) is { ValueKind: not JsonValueKind.Null } addedAtValue ? Date(addedAtValue) : null,
+        Flag(json.GetProperty("isUnavailable"u8)),
+        Flag(json.GetProperty("canLeave"u8)));
+
+    internal static WatchlistLesson WatchlistLesson(JsonElement json) => new(
+        Text(json.GetProperty("id"u8)),
+        Long(json.GetProperty("courseId"u8)),
+        json.GetProperty("number"u8) is { ValueKind: not JsonValueKind.Null } numberValue ? Long(numberValue) : null,
+        Text(json.GetProperty("title"u8)),
+        Text(json.GetProperty("kind"u8)),
+        Date(json.GetProperty("date"u8)),
+        json.GetProperty("minutes"u8) is { ValueKind: not JsonValueKind.Null } minutesValue ? Long(minutesValue) : null,
+        Number(json.GetProperty("fraction"u8)),
+        Flag(json.GetProperty("isDone"u8)),
+        Flag(json.GetProperty("isNew"u8)),
+        Flag(json.GetProperty("checkboxVisible"u8)),
+        Flag(json.GetProperty("checkboxEnabled"u8)),
+        Flag(json.GetProperty("inWatchlist"u8)),
+        Flag(json.GetProperty("isAdded"u8)),
+        json.GetProperty("progress"u8) is { ValueKind: not JsonValueKind.Null } progressValue ? Number(progressValue) : null);
+}

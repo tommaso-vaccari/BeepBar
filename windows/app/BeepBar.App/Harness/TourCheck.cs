@@ -125,7 +125,7 @@ internal sealed class TourCheck
         await Quiet(view);
         Expect(_demos.SequenceEqual([true, false]) && settings.Shown!.Options.Palette == default, "the script shows another palette, and does not choose it");
         Expect(Find(view, "tour.tag[1]") is { Opacity: 1, Visibility: Visibility.Visible }, "the labels have come");
-        (view.FindName("HelpButton") as Control)!.Focus(FocusState.Programmatic);
+        (view.FindName("SettingsButton") as Control)!.Focus(FocusState.Programmatic);
         view.EndTour(back: true);
         await Quiet(view);
         _isCalm = true;

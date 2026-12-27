@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
@@ -66,8 +67,8 @@ internal sealed partial class ShellView : UserControl
 
         Bar.Title = "BeepBar";
         _home = Item(ShellPage.Home, new FontIcon { Glyph = "\uE80F" }, text("home_e1cbe5"));
-        _watchlist = Item(new(ShellPageKind.Watchlist), new FontIcon { Glyph = "\uE8A4" }, text("watchlist_c24fbf"));
-        _newsItem = Item(new(ShellPageKind.News), new FontIcon { Glyph = "\uE715" }, text("what_s_new_4e976d"));
+        _watchlist = Item(new(ShellPageKind.Watchlist), ShellIcons.Bookmark(), text("watchlist_c24fbf"));
+        _newsItem = Item(new(ShellPageKind.News), ShellIcons.Tray(), text("what_s_new_4e976d"));
         _newsItem.Content = Look.Row(8, null, new TextBlock { Text = text("what_s_new_4e976d") }, _toResolve);
         ToolTipService.SetToolTip(_newsItem, text("what_s_new_4e976d")); // the control gives one only to a plain text
         _newsItem.InfoBadge = _newsCount;
@@ -77,10 +78,10 @@ internal sealed partial class ShellView : UserControl
         SearchBox.PlaceholderText = text("search_dd9969");
         AutomationProperties.SetName(SearchBox, text("search_courses_lessons_and_files_fdc523"));
         Label(SettingsButton, "settings_456822", "Ctrl+,");
-        AutomationProperties.SetName(HelpButton, text("help_f89934"));
-        ToolTipService.SetToolTip(HelpButton, text("help_f89934"));
-        (TourItem.Text, ShortcutsItem.Text) = (text("beepbar_tour_b06d31"), text("keyboard_shortcuts_e627a0"));
-        ViewButton.Label = text("ShellView");
+        // An AppBarButton has no arrow for its menu, and its label takes only a string: the arrow is a letter of the icon font.
+        ViewButton.Label = text("ShellView") + "  \uE96E";
+        ViewButton.FontFamily = new FontFamily("Segoe UI Variable, Segoe UI, Segoe Fluent Icons, Segoe MDL2 Assets");
+        AutomationProperties.SetName(ViewButton, text("ShellView"));
         ShortcutsButton.Label = text("keyboard_shortcuts_e627a0");
         ToolTipService.SetToolTip(ShortcutsButton, $"{ShortcutsButton.Label} (Ctrl+/)");
 
@@ -128,7 +129,7 @@ internal sealed partial class ShellView : UserControl
     public void Attach(Window window)
     {
         _window = window;
-        _detach = Attach(window, this, Bar);
+        _detach = Attach(window, this, Bar, Backdrop);
         window.Closed += Closed;
     }
 
@@ -144,9 +145,9 @@ internal sealed partial class ShellView : UserControl
         _detach!();
     }
 
-    /// <summary>Gives the window this title bar and lets the desktop colour through.</summary>
+    /// <summary>Gives the window this title bar. Mica is what shows in a contrast theme, and while the window grows.</summary>
     /// <returns>Takes the view out of the events of the window.</returns>
-    internal static Action Attach(Window window, FrameworkElement view, TitleBar bar)
+    internal static Action Attach(Window window, FrameworkElement view, TitleBar bar, WindowBackdrop backdrop)
     {
         window.ExtendsContentIntoTitleBar = true;
         window.SetTitleBar(bar);
@@ -223,7 +224,9 @@ internal sealed partial class ShellView : UserControl
 
         void ColourSystemButtons()
         {
-            if (!isClosed && view.IsLoaded) ColourCaption(caption, view);
+            if (isClosed || !view.IsLoaded) return;
+            ColourCaption(caption, view);
+            backdrop.Draw();
         }
     }
 
@@ -311,6 +314,8 @@ internal sealed partial class ShellView : UserControl
     private void DrawPageCommands(ShellPageKind page)
     {
         bool course = page == ShellPageKind.Course, lesson = page == ShellPageKind.Lesson;
+        // The settings have no commands on the boards. Their shortcuts, and the status in the account card, stay.
+        Commands.Visibility = page == ShellPageKind.Settings ? Visibility.Collapsed : Visibility.Visible;
         BrowserButton.Visibility = LinkButton.Visibility = PlaybackButton.Visibility = lesson ? Visibility.Visible : Visibility.Collapsed;
         OrganizeButton.Visibility = FolderButton.Visibility = CourseButton.Visibility = course ? Visibility.Visible : Visibility.Collapsed;
         var buttons = course ? new[] { OrganizeButton, FolderButton, ViewButton, CourseButton, SyncButton, ShortcutsButton } : lesson ? [BrowserButton, LinkButton, PlaybackButton, ViewButton, SyncButton, ShortcutsButton] : [ViewButton, SyncButton, ShortcutsButton];
@@ -366,8 +371,9 @@ internal sealed partial class ShellView : UserControl
         foreach (var course in model.Courses)
         {
             var item = Item(ShellPage.Course(course.Id),
-                CourseArtwork.Icon(look, course.Id, course.ShortName, course.Hue, 20, 6), course.ShortName);
-            item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 20.0;
+                CourseArtwork.Icon(look, course.Id, course.ShortName, course.Hue, 24, 6), course.ShortName);
+            item.Content = Trimmed(course.ShortName);
+            item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 24.0;
             AutomationProperties.SetName(item, course.Name);
             int digit = position++ + 4;
             ToolTipService.SetToolTip(item, digit < 10 ? $"{course.Name} (Ctrl+{digit})" : course.Name);
@@ -379,13 +385,16 @@ internal sealed partial class ShellView : UserControl
         if (model.Unsynced.Count > 0) Section("not_synced_2daa6c", 1);
         foreach (var course in model.Unsynced)
         {
-            var item = Item(ShellPage.Course(course.Id), new FontIcon { Glyph = "\uE753" }, course.Name);
-            item.Content = new TextBlock { Text = course.Name, TextTrimming = TextTrimming.CharacterEllipsis };
+            var item = Item(ShellPage.Course(course.Id), ShellIcons.CloudOff(), course.Name);
+            item.Content = Trimmed(course.Title);
             ToolTipService.SetToolTip(item, course.Name);
             (item.SelectsOnInvoked, item.Foreground, item.ContextFlyout) = (false, look.Brush("Secondary"), _courseMenu); // it has no page: a click asks whether to turn it on
             Number(item);
             Navigation.MenuItems.Add(item);
         }
+
+        // The control cuts a plain string without a sign that more follows.
+        static TextBlock Trimmed(string text) => new() { Text = text, TextTrimming = TextTrimming.CharacterEllipsis };
 
         void Add(ShellPage page, NavigationViewItem item)
         {
@@ -464,12 +473,68 @@ internal sealed partial class ShellView : UserControl
     private void OnCourseFolder(object sender, RoutedEventArgs e) => _course.OpenFolder();
     private void OnShortcuts(object sender, RoutedEventArgs e) => ShowShortcuts();
 
-    private void OnSearchOpened(object? sender, object e)
+    // Search. The field takes the place of its button in the title bar, and gives it back when the keyboard leaves it.
+
+    private void OnSearch(object sender, RoutedEventArgs e) => OpenSearch();
+
+    private void OpenSearch()
     {
-        SearchBox.Text = "";
-        SearchBox.ItemsSource = null;
+        if (SearchBox.Visibility == Visibility.Collapsed)
+        {
+            SearchBox.Text = "";
+            SearchBox.ItemsSource = null;
+            ShowSearch(open: true);
+            if (new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) GrowSearch();
+        }
         SearchBox.Focus(FocusState.Keyboard);
     }
+
+    /// <param name="focus">Whether the keyboard goes back to the button.</param>
+    private void CloseSearch(bool focus)
+    {
+        if (SearchBox.Visibility == Visibility.Collapsed) return;
+        SearchBox.IsSuggestionListOpen = false;
+        SearchButton.Visibility = Visibility.Visible;
+        if (focus) SearchButton.Focus(FocusState.Programmatic); // before the field goes, or WinUI looks for a place of its own
+        ShowSearch(open: false);
+    }
+
+    private void ShowSearch(bool open)
+    {
+        (SearchButton.Visibility, SearchBox.Visibility) = open ? (Visibility.Collapsed, Visibility.Visible) : (Visibility.Visible, Visibility.Collapsed);
+        // The title bar leaves clicks to its header only where the header was when it last looked.
+        Bar.UpdateLayout();
+        Bar.RecomputeDragRegions();
+    }
+
+    /// <summary>Uncovers the field from the button to the left. The compositor does it: nothing is laid out again.</summary>
+    private void GrowSearch()
+    {
+        var visual = ElementCompositionPreview.GetElementVisual(SearchBox);
+        var compositor = visual.Compositor;
+        var clip = compositor.CreateInsetClip((float)(SearchBox.Width - SearchButton.Width), 0, 0, 0);
+        var grow = compositor.CreateScalarKeyFrameAnimation();
+        grow.InsertKeyFrame(1, 0, compositor.CreateCubicBezierEasingFunction(new(.1f, .9f), new(.2f, 1)));
+        grow.Duration = TimeSpan.FromMilliseconds(250);
+        visual.Clip = clip;
+        clip.StartAnimation("LeftInset", grow);
+    }
+
+    private void OnSearchKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Escape) return;
+        e.Handled = true;
+        CloseSearch(focus: true);
+    }
+
+    private void OnSearchLeft(object sender, RoutedEventArgs e) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_isClosed || XamlRoot is null) return;
+        var focused = FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+        // The list of what was found is in a popup of its own.
+        if (IsIn(focused, SearchBox) || SearchBox.IsSuggestionListOpen && focused is ListViewItem) return;
+        CloseSearch(focus: false);
+    });
 
     private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
@@ -482,7 +547,7 @@ internal sealed partial class ShellView : UserControl
     private void OnSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
         if ((args.ChosenSuggestion as ShellCourse ?? _session.Search(args.QueryText).FirstOrDefault()) is not { } course) return;
-        SearchFlyout.Hide();
+        CloseSearch(focus: false);
         _session.Go(ShellPage.Course(course.Id));
     }
 
@@ -557,7 +622,7 @@ internal sealed partial class ShellView : UserControl
         const VirtualKey comma = (VirtualKey)0xBC, period = (VirtualKey)0xBE; // the same keys on every layout
         On(VirtualKey.R, ctrl, () => { if (_content?.Model.Sync is { ShowsStop: false, ButtonEnabled: true }) _perform(ShellCommand.Sync); });
         On(period, ctrl, () => { if (_content?.Model.Sync is { ShowsStop: true, ButtonEnabled: true }) _perform(ShellCommand.Stop); });
-        On(VirtualKey.F, ctrl, () => SearchFlyout.ShowAt(SearchButton));
+        On(VirtualKey.F, ctrl, OpenSearch);
         On(VirtualKey.Number1, ctrl, () => _session.Go(ShellPage.Home));
         On(VirtualKey.Number2, ctrl, () => { if (_content?.Model.HasWatchlist == true) _session.Go(new(ShellPageKind.Watchlist)); });
         On(VirtualKey.Number3, ctrl, () => _session.Go(new(ShellPageKind.News)));

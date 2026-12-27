@@ -219,9 +219,10 @@ internal sealed partial class HomeView : UserControl
         if (page.MoreLessons is { } more)
         {
             var text = _look.Text(more, "Caption", "Secondary");
-            text.Margin = new Thickness(10, 8, 10, 6);
-            rows.Children.Add(text);
+            text.Margin = new Thickness(19, 8, 19, 12);
+            _lessons.Bottom.Child = text; // always whole, also where the rows scroll
         }
+        else _lessons.Bottom.Child = null;
         _lessons.Scroll.Content = rows;
     }
 

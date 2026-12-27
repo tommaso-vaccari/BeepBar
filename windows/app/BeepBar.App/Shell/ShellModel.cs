@@ -4,7 +4,9 @@ using BeepBar.Core.Interop.Contract;
 namespace BeepBar.App;
 
 /// <summary>A course in the navigation. <see cref="New"/> counts lessons and files.</summary>
-internal sealed record ShellCourse(long Id, string ShortName, string Name, long Hue, long New)
+/// <param name="Name">In full, with the archive code and the year: two editions of a course differ only in that.</param>
+/// <param name="Title">Without them, for what is seen.</param>
+internal sealed record ShellCourse(long Id, string ShortName, string Name, string Title, long Hue, long New)
 {
     /// <summary>What the search list shows.</summary>
     public override string ToString() => Name;
@@ -35,7 +37,7 @@ internal sealed class ShellModelBuilder(EngineText text)
     {
         var (tray, courses, news, account, settings, watchlist) = source;
         var fresh = (tray?.Courses ?? []).ToDictionary(course => course.CourseId, course => course.NewCount);
-        ShellCourse Course(CoursesCourseCard card) => new(card.Id, card.ShortName, card.DisplayName, card.HueIndex, fresh.GetValueOrDefault(card.Id));
+        ShellCourse Course(CoursesCourseCard card) => new(card.Id, card.ShortName, card.DisplayName, card.Title, card.HueIndex, fresh.GetValueOrDefault(card.Id));
         string? name = account is { State: not AccountState.NotConnected, DisplayName: { Length: > 0 } known } ? known : null;
         return new ShellModel(Sync(tray), [.. (courses?.Courses ?? []).Where(card => card.IsEnabled).Select(Course)],
             [.. (courses?.Courses ?? []).Where(card => !card.IsEnabled).Select(Course)],
@@ -53,7 +55,7 @@ internal sealed class ShellModelBuilder(EngineText text)
         ShellPageKind.News => (text["what_s_new_4e976d"], EngineText.Join(
             model.News == 0 ? null : text.Format("since_the_last_sync_3bfdfd", model.News), model.ToResolve == 0 ? null : text.Format("to_resolve_ab4342", model.ToResolve))),
         ShellPageKind.Settings => (text["settings_456822"], ""),
-        _ => model.Courses.FirstOrDefault(course => course.Id == page.CourseId) is { } open ? (open.ShortName, open.Name) : ("", ""),
+        _ => model.Courses.FirstOrDefault(course => course.Id == page.CourseId) is { } open ? (open.ShortName, open.Title) : ("", ""),
     };
 
     /// <summary>The Mac's ShellSyncPresentation. Its owner keeps the dot yellow while files wait for a choice, where the boards have it green.</summary>

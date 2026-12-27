@@ -37,9 +37,6 @@ internal sealed partial class ShellView
     private (ShellPage Page, SettingsTab Tab, string Focus) _beforeTour;
     private ShellPage _tourPage;
 
-    // Not inside the click: the menu gives the keyboard back first.
-    private void OnTour(object sender, RoutedEventArgs e) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, StartTour);
-
     private void StartTour() => TryStartTour();
 
     /// <summary>Never over a question, a lecture on the whole screen, or in a window that is not there. False when it did not open.</summary>
@@ -50,7 +47,7 @@ internal sealed partial class ShellView
         // A lecture plays when its page opens: the tour comes back to its course.
         var page = _session.Page is { Kind: ShellPageKind.Lesson } lesson ? lesson.CourseId == 0 ? ShellPage.Home : ShellPage.Course(lesson.CourseId) : _session.Page;
         _beforeTour = (page, _settings.Tab, FocusManager.GetFocusedElement(XamlRoot) is DependencyObject at ? AutomationProperties.GetAutomationId(at) : "");
-        SearchFlyout.Hide();
+        CloseSearch(focus: false);
         var windows = new UISettings();
         _tour = new TourState(tour, host.Time, host.Ui, () => host.IsCalm?.Invoke() ?? !windows.AnimationsEnabled);
         _tourOverlay = new TourOverlay(_tour, (int)tour.FinaleIndex - 1, _text, Look.Of(this), TourTargets);
@@ -105,9 +102,9 @@ internal sealed partial class ShellView
         if (_settings.Tab != _beforeTour.Tab) _settings.Show(_beforeTour.Tab);
         _session.Replace(_beforeTour.Page);
         UpdateLayout();
-        // The page is a new one: the same control, or the menu that leads here again.
+        // The page is a new one: the same control, or the settings, which lead here again.
         var last = Look.Below(this).OfType<Control>().FirstOrDefault(control => _beforeTour.Focus.Length > 0 && AutomationProperties.GetAutomationId(control) == _beforeTour.Focus);
-        if (last?.Focus(FocusState.Programmatic) != true) HelpButton.Focus(FocusState.Programmatic);
+        if (last?.Focus(FocusState.Programmatic) != true) SettingsButton.Focus(FocusState.Programmatic);
         Layers.Children.Remove(overlay); // after the keyboard has left it, or WinUI looks for a place of its own
         TourChildrenChanged();
         DispatcherQueue.TryEnqueue(DrawSheets); // one may be waiting
@@ -165,7 +162,7 @@ internal sealed partial class ShellView
             "settings.themeAuto" => On("settings.theme[0]"),
             "settings.palettes" => On($"settings.palette[{(int)Palette.Carta}]"),
             "settings.courseColors" => On("settings.colours"),
-            "help.menu" or "help.tour" => HelpButton,
+            "help.menu" or "help.tour" => SettingsButton // the tour is in the settings: the title bar has no help menu,
             _ => null,
         };
     }

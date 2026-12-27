@@ -283,7 +283,7 @@ internal sealed partial class TourOverlay : Grid
         var rows = new StackPanel { Spacing = 8 };
         foreach (var (keys, does) in new[]
         {
-            (new[] { "Ctrl", "R" }, "sync_now_dabead"), (["Ctrl", "/"], "all_shortcuts_c5e124"), ([_text("help_f89934"), _text("beepbar_tour_b06d31")], "watch_this_tour_again_96d3d1"),
+            (new[] { "Ctrl", "R" }, "sync_now_dabead"), (["Ctrl", "/"], "all_shortcuts_c5e124"), ([_text("settings_456822"), _text("general_f38b54")], "watch_this_tour_again_96d3d1"),
         })
         {
             var caps = Look.Line(4, [.. keys.Select(_look.KeyCap)]);

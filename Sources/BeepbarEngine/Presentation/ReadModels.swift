@@ -218,7 +218,7 @@ public enum ReadModels {
 
     static func courseCard(_ c: CourseSnapshot, _ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON {
         .object([
-            ("id", .int(c.id)), ("shortName", .string(c.abbreviation)), ("displayName", .string(c.displayName)), ("folder", .string(c.folder)),
+            ("id", .int(c.id)), ("shortName", .string(c.abbreviation)), ("displayName", .string(c.displayName)), ("title", .string(c.title)), ("folder", .string(c.folder)),
             ("isEnabled", .bool(c.isEnabled)), ("isVisible", c.isVisible.map { .bool($0) } ?? .null),
             ("startDate", .date(c.startDate)), ("endDate", .date(c.endDate)),
             ("imageUrl", .string(c.imageURL?.absoluteString)), ("hueIndex", .int(c.hueIndex)),

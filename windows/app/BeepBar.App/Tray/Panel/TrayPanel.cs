@@ -148,7 +148,7 @@ internal sealed class TrayPanel
         {
             PanelTone.Ok => Status(Look.Check(11, _look.OnFill), "Ok"),
             PanelTone.Warning => Status(Exclamation(), "Warn"),
-            PanelTone.Paused => Status(Look.Icon("\uE769", 11, _look.Brush("Label")), "Fill2"),
+            PanelTone.Paused => Status(Look.Icon("\uE769", 11, _look.IsDark ? _look.Brush("Surface2") : _look.OnFill), "Secondary"),
             PanelTone.Syncing => new ProgressRing { Width = 24, Height = 24, MinWidth = 0, MinHeight = 0, Foreground = _look.Brush("New"), IsTabStop = false },
             _ => null,
         };
@@ -246,7 +246,7 @@ internal sealed class TrayPanel
         Look.Lift(play);
         ToolTipService.SetToolTip(play, lesson.Play.Label);
         // The picture and the title are the course: a click opens it, as on the Mac.
-        var open = _look.Plain(Look.Row(12, CourseArtwork.Tile(_look, lesson.CourseId, lesson.Course, lesson.Hue, 56, 8), heading, null), lesson.OpenLabel, "tray.next.open", () => _session.Perform(new(PanelCommand.OpenCourse, lesson.CourseId)));
+        var open = _look.Plain(Look.Row(12, CourseArtwork.Tile(_look, lesson.CourseId, lesson.Course, lesson.Hue, 56, 8, isPale: true), heading, null), lesson.OpenLabel, "tray.next.open", () => _session.Perform(new(PanelCommand.OpenCourse, lesson.CourseId)));
         open.MinHeight = 65;
         Stretch(open);
         var top = Look.Row(12, null, open, play);
@@ -367,7 +367,7 @@ internal sealed class TrayPanel
         var status = course.Status is { } state ? Look.Line(5, Look.Dot(6, _look.Brush(Tone(state))), Medium(_look.Text(course.StatusText, "Caption", "Secondary"))) : null;
         var texts = new StackPanel { Children = { name, Look.Line(7, _look.Text(course.Meta, "Caption", "Secondary"), status) } };
         var graph = Progress(course, progress, tile: false);
-        var row = Look.Row(12, CourseArtwork.Tile(_look, course.Id, course.ShortName, course.Hue, 38, 8), texts, Look.Line(13, graph, Look.Icon(open ? "\uE70D" : "\uE76C", 10, _look.Brush("Secondary"))));
+        var row = Look.Row(12, CourseArtwork.Tile(_look, course.Id, course.ShortName, course.Hue, 38, 8, isPale: true), texts, Look.Line(13, graph, Look.Icon(open ? "\uE70D" : "\uE76C", 10, _look.Brush("Secondary"))));
         row.SizeChanged += (_, e) =>
         {
             title.MaxWidth = Math.Max(40, texts.ActualWidth - (fresh is null ? 0 : fresh.ActualWidth + 6));
@@ -380,7 +380,7 @@ internal sealed class TrayPanel
 
     private Button CourseTile(PanelCourse course, int index, bool open, PanelProgress progress)
     {
-        var art = new Grid { Children = { CourseArtwork.Tile(_look, course.Id, course.ShortName, course.Hue, 28, 8) } };
+        var art = new Grid { Children = { CourseArtwork.Tile(_look, course.Id, course.ShortName, course.Hue, 28, 8, isPale: true) } };
         if (course.Updates > 0) art.Children.Add(_look.CountBadge(course.Updates));
         var meta = Look.Row(5, course.Status is { } state ? Look.Dot(6, _look.Brush(Tone(state))) : null, _look.Text(course.Meta, "Caption", "Secondary"), null);
         var tile = new StackPanel { Spacing = 7, Children = { Look.Row(8, art, _look.Text(course.Title, "BodyStrong"), null), meta } };

@@ -12,6 +12,11 @@
                 <ResourceDictionary Source="Theme/FileKinds.xaml" />
                 <ResourceDictionary Source="Theme/Palette.Politecnico.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <!-- WinUI draws the mark of an empty box too, in the colour of the words on the accent, and hides it only while it animates. -->
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundUnchecked" Color="Transparent" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundUncheckedPointerOver" Color="Transparent" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundUncheckedPressed" Color="Transparent" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundUncheckedDisabled" Color="Transparent" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

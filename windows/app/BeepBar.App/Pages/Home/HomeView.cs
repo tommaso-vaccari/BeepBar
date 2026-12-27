@@ -35,7 +35,7 @@ internal sealed partial class HomeView : UserControl
             Note.TextTrimming = TextTrimming.CharacterEllipsis;
             AutomationProperties.SetHeadingLevel(Title, AutomationHeadingLevel.Level2);
             var header = Look.Row(10, Title, Note, Trailing);
-            (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(19, 0, 19, 0));
+            (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(19, 0, 15, 6));
             var grid = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new(), new() { Height = GridLength.Auto } }, Children = { header, Scroll, Bottom } };
             Grid.SetRow(Scroll, 1);
             Grid.SetRow(Bottom, 2);
@@ -98,7 +98,6 @@ internal sealed partial class HomeView : UserControl
         _notices.SizeChanged += (_, _) => Arrange();
         _courses.Scroll.SizeChanged += (_, _) => FitCourses();
         _lessons.Scroll.VerticalAlignment = VerticalAlignment.Top;
-        _lessons.Root.SizeChanged += (_, _) => FitLessons();
         // Also said on the way into the window, where nothing changed, and out of it, where nobody looks.
         ActualThemeChanged += (_, _) => { if (IsLoaded && _shown is { } shown && !Look.Of(this).HasColoursOf(_look)) Draw(shown, redraw: true); };
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
@@ -136,7 +135,6 @@ internal sealed partial class HomeView : UserControl
         }
         // As tall as the window, so that each pane scrolls by itself.
         _page.Height = wide ? Math.Max(Shortest + _notices.ActualHeight, _scroll.ActualHeight - _page.Margin.Top - _page.Margin.Bottom) : double.NaN;
-        FitLessons();
         FitCourses();
 
         static void Place(Pane pane, int row, int column, int rows = 1, int columns = 1)
@@ -227,27 +225,13 @@ internal sealed partial class HomeView : UserControl
         for (int i = 0; i < page.Lessons.Count; i++) rows.Children.Add(Lesson(page.Lessons[i], i));
         if (page.MoreLessons is { } more)
         {
-            var text = _look.Text(more, "Caption", "Secondary");
-            text.Margin = new Thickness(19, 8, 19, 12);
-            _lessons.Bottom.Child = text; // always whole, also where the rows scroll
+            var text = _look.Text(more, "CaptionStrong", "Secondary");
+            text.Margin = new Thickness(10, 0, 10, 0);
+            AutomationProperties.SetAutomationId(text, "home.toWatch.more");
+            var link = _look.Plain(Coloured(_look.Text(_text("watchlist_10783e"), "CaptionStrong"), _look.Brush("NewInk")), _text("watchlist_c24fbf"), "home.toWatch.all", _session.OpenWatchlist);
+            rows.Children.Add(Look.Row(8, null, text, link));
         }
-        else _lessons.Bottom.Child = null;
         _lessons.Scroll.Content = rows;
-        FitLessons();
-    }
-
-    /// <summary>Only whole rows over the line that says how many more there are.</summary>
-    private void FitLessons()
-    {
-        double most = double.PositiveInfinity;
-        if (!double.IsNaN(_page.Height) && _lessons.Root.ActualHeight > 0 && _lessons.Bottom.Child is FrameworkElement more && _lessons.Scroll.Content is StackPanel { Children: [FrameworkElement first, ..] } rows)
-        {
-            more.Measure(new(_lessons.Root.ActualWidth, double.PositiveInfinity));
-            first.Measure(new(_lessons.Root.ActualWidth, double.PositiveInfinity));
-            double room = _lessons.Root.ActualHeight - 2 - HeaderHeight * _scale - more.DesiredSize.Height, step = first.DesiredSize.Height + rows.Spacing;
-            if (rows.Children.Count * step > room && room >= step) most = Math.Floor((room + rows.Spacing) / step) * step - rows.Spacing;
-        }
-        if (_lessons.Scroll.MaxHeight != most) _lessons.Scroll.MaxHeight = most;
     }
 
     private Button AddButton()

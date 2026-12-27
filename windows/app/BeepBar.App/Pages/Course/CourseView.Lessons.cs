@@ -120,7 +120,7 @@ internal sealed partial class CourseView
         menu.Items.Add(new MenuFlyoutSeparator());
         foreach (var (key, oldest) in new[] { ("newest_first_8f020a", false), ("oldest_first_c44083", true) })
         {
-            var item = new RadioMenuFlyoutItem { Text = _text(key), GroupName = "sort", IsChecked = _shown?.OldestFirst == oldest };
+            var item = new ChoiceItem { Text = _text(key), GroupName = "sort", IsChecked = _shown?.OldestFirst == oldest };
             item.Click += (_, _) => _session.SortLessons(oldest);
             menu.Items.Add(item);
         }

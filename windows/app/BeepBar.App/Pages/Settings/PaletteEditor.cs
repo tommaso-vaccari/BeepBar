@@ -108,7 +108,7 @@ internal sealed partial class PaletteEditor : UserControl
         var here = look.Text(text("custom_f460a6"), "PageTitle");
         AutomationProperties.SetHeadingLevel(here, AutomationHeadingLevel.Level1);
         var head = Look.Line(12, back, Look.Icon("\uE76C", 14, look.Brush("Secondary")), here);
-        head.Margin = new Thickness(32, 4, 32, 4);
+        head.Margin = new Thickness(32, 0, 32, 2);
 
         _save = new Button { Content = text("save_1e231f"), MinWidth = 106, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         Named(_save, "save_1e231f", "palette.save");
@@ -187,7 +187,7 @@ internal sealed partial class PaletteEditor : UserControl
     internal async Task PickAsync()
     {
         var accent = Colour(PaletteMaker.Parse(Draft.Accent)!.Value);
-        var picker = new ColorPicker { Color = accent, PreviousColor = accent, IsAlphaEnabled = false, IsMoreButtonVisible = false, IsColorChannelTextInputVisible = false };
+        var picker = new ColorPicker { Color = accent, PreviousColor = accent, IsAlphaEnabled = false, IsMoreButtonVisible = false, IsColorChannelTextInputVisible = false, ColorSpectrumComponents = ColorSpectrumComponents.SaturationValue };
         var scroll = new ScrollViewer { Content = picker, Padding = new(0, 0, 16, 0), Margin = new(0, 0, -16, 0) }; // the bar goes beside the picker, not over it
         var root = XamlRoot;
         Fit(root, null);
@@ -222,6 +222,7 @@ internal sealed partial class PaletteEditor : UserControl
     private Slider Range(string key, string id, double least, Func<double, CustomPalette> change)
     {
         var slider = new Slider { Minimum = least, Maximum = 100, StepFrequency = 1, SmallChange = 5 };
+        (slider.Resources["SliderHorizontalHeight"], slider.Resources["SliderPreContentMargin"], slider.Resources["SliderPostContentMargin"]) = (22.0, 9.0, 9.0); // or the last card falls below the edge
         Named(slider, key, id);
         slider.ValueChanged += (_, e) => { if (!_isShowing) Change(change(e.NewValue / 100)); };
         return slider;
@@ -233,7 +234,7 @@ internal sealed partial class PaletteEditor : UserControl
         ScrollViewer.SetVerticalScrollMode(grid, ScrollMode.Disabled); // the page scrolls
         foreach (var (name, fill) in choices)
         {
-            var item = new GridViewItem { Content = new Border { Width = width, Height = height, CornerRadius = Look.SmallRadius, Background = fill }, MinWidth = 0, MinHeight = 0, Padding = new Thickness(4), Margin = new Thickness(2) };
+            var item = new GridViewItem { Content = new Border { Width = width, Height = height, CornerRadius = Look.SmallRadius, Background = fill }, MinWidth = 0, MinHeight = 0, Padding = new Thickness(3), Margin = new Thickness(1) };
             AutomationProperties.SetAutomationId(item, $"{id}[{grid.Items.Count}]");
             AutomationProperties.SetName(item, name);
             ToolTipService.SetToolTip(item, name);

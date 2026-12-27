@@ -359,7 +359,7 @@ internal sealed partial class LectureStage : UserControl
         if (_page?.Audio is not { } audio) yield break;
         foreach (var kind in audio.Kinds.Prepend(AudioKind.Off))
         {
-            var item = new RadioMenuFlyoutItem { Text = _text(LectureAudio.Key(kind)), GroupName = "Audio", IsChecked = kind == audio.Choice };
+            var item = new ChoiceItem { Text = _text(LectureAudio.Key(kind)), GroupName = "Audio", IsChecked = kind == audio.Choice };
             AutomationProperties.SetName(item, $"{_text("enhanced_audio_36889d")}: {item.Text}");
             item.Click += (_, _) => _session.SetAudio(kind);
             yield return item;
@@ -371,7 +371,7 @@ internal sealed partial class LectureStage : UserControl
         menu.Items.Clear();
         foreach (double speed in _session.Speeds)
         {
-            var item = new RadioMenuFlyoutItem { Text = PlayerPreferences.Label(speed, CultureInfo.CurrentCulture), GroupName = "Speed", IsChecked = speed == _clock?.Speed };
+            var item = new ChoiceItem { Text = PlayerPreferences.Label(speed, CultureInfo.CurrentCulture), GroupName = "Speed", IsChecked = speed == _clock?.Speed };
             item.Click += (_, _) => _session.SetSpeed(speed);
             menu.Items.Add(item);
         }

@@ -53,7 +53,7 @@ internal sealed partial class NewsView : UserControl
         var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
         foreach (var filter in Enum.GetValues<NewsFilter>())
         {
-            var item = new RadioMenuFlyoutItem { Text = text(NewsBuilder.Key(filter)), Tag = filter, GroupName = "NewsFilter" };
+            var item = new ChoiceItem { Text = text(NewsBuilder.Key(filter)), Tag = filter, GroupName = "NewsFilter" };
             item.Click += (_, _) => _session.SetFilter(filter);
             menu.Items.Add(item);
         }

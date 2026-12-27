@@ -48,7 +48,7 @@ internal sealed partial class SettingsView : UserControl
         (_session, _text, _look, _tour) = (session, text, Look.Of(this), tour);
         foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Sync, "sync_1ea3b9"), (SettingsTab.Lessons, "lessons_fd7e5a"), (SettingsTab.Account, "account_ea4b7f"), (SettingsTab.Advanced, "advanced_f6d201") })
         {
-            var item = new SelectorBarItem { Text = text(key), Tag = tab };
+            var item = new TabItem { Text = text(key), Tag = tab };
             AutomationProperties.SetAutomationId(item, $"settings.tab[{(int)tab}]");
             _tabs.Items.Add(item);
         }
@@ -72,6 +72,11 @@ internal sealed partial class SettingsView : UserControl
         if (_asked is { } asked && asked.User != page.User) asked.Dialog.Hide();
         if (_editor is not null && page.Tab != SettingsTab.Look) Close();
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
+        foreach (var tab in _tabs.Items)
+        {
+            bool isShown = tab == _tabs.SelectedItem;
+            (tab.FontWeight, tab.Foreground) = (isShown ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal, _look.Brush(isShown ? "Label" : "Secondary"));
+        }
         // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
         var turned = before?.Sync is { } was && page.Sync is { } now ? now with { NotificationsBlocked = was.NotificationsBlocked } : null;
         // On the tab of the lessons only what the rows say changes, unless there are other kinds of audio to choose from.
@@ -242,9 +247,11 @@ internal sealed partial class SettingsView : UserControl
         if (signOut is not null) signOut.IsEnabled = !account.IsBusy;
         var busy = account.IsBusy ? new ProgressRing { Width = 20, Height = 20, MinWidth = 0, MinHeight = 0 } : null;
         var dot = Look.Dot(8, _look.Brush(account.State switch { AccountState.Connected => "Ok", AccountState.Expired => "Warn", _ => "Tertiary" }));
-        var picture = new PersonPicture { Width = 40, Height = 40, Initials = account.State == AccountState.NotConnected ? "" : ShellModelBuilder.Initials(account.Name) };
+        var picture = new PersonPicture { Width = 36, Height = 36, Initials = account.State == AccountState.NotConnected ? "" : ShellModelBuilder.Initials(account.Name) };
         AutomationProperties.SetAccessibilityView(picture, AccessibilityView.Raw);
-        Card(null, account.Detail, Look.Line(12, busy, signOut, signIn), account.Name, picture, dot);
+        var ring = new Microsoft.UI.Xaml.Shapes.Ellipse();
+        _look.Portrait(picture, ring);
+        Card(null, account.Detail, Look.Line(12, busy, signOut, signIn), account.Name, new Grid { Width = 40, Height = 40, Children = { ring, picture } }, dot);
         if (lessons is not null && _shown!.Polimi is { } polimi) Polimi(lessons, polimi);
         if (_shown!.Leftovers is { } leftovers) Leftovers(leftovers);
     }
@@ -289,6 +296,7 @@ internal sealed partial class SettingsView : UserControl
 
         Title("study_data_c28b6d");
         var forget = Button("forget_6e47fa", "settings.study.forget", ConfirmForget);
+        foreach (string state in new[] { "", "PointerOver", "Pressed" }) forget.Resources["ButtonForeground" + state] = _look.Brush("BadInk"); // deletes, as on the Mac
         void Offer(SettingsPolimi now)
         {
             forget.IsEnabled = now.CanForget;

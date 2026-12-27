@@ -66,6 +66,8 @@ internal sealed partial class ShellView : UserControl
         ShowTheme(look.Theme);
 
         Bar.Title = "BeepBar";
+        // The control writes it in the regular weight and has nothing to change that.
+        Bar.Loaded += (_, _) => { if (Look.Below(Bar).OfType<TextBlock>().FirstOrDefault(words => words.Text == Bar.Title) is { } name) name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; };
         _home = Item(ShellPage.Home, ShellIcons.Home(), text("home_e1cbe5"));
         _watchlist = Item(new(ShellPageKind.Watchlist), ShellIcons.Bookmark(), text("watchlist_c24fbf"));
         _newsItem = Item(new(ShellPageKind.News), ShellIcons.Tray(), text("what_s_new_4e976d"));
@@ -469,7 +471,7 @@ internal sealed partial class ShellView : UserControl
 
     private NavigationViewItem Item(ShellPage page, IconElement icon, string text)
     {
-        var item = new NavigationViewItem { Tag = page, Icon = icon, Content = text };
+        var item = new NavigationViewItem { Tag = page, Icon = icon, Content = text, BorderThickness = new Thickness(1) };
         AutomationProperties.SetName(item, text);
         // Read by the row's template, once: 18 high, and the words 48 from the edge of the window.
         item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 18.0;
@@ -739,7 +741,7 @@ internal sealed partial class ShellView : UserControl
             Header(title);
             foreach (var (value, key) in all)
             {
-                var item = new RadioMenuFlyoutItem { Text = _text(key), GroupName = group, IsChecked = EqualityComparer<T>.Default.Equals(value, now) };
+                var item = new ChoiceItem { Text = _text(key), GroupName = group, IsChecked = EqualityComparer<T>.Default.Equals(value, now) };
                 AutomationProperties.SetName(item, $"{_text(title)}: {item.Text}"); // the keyboard passes over the title
                 item.Click += (_, _) => choose(value);
                 ViewMenu.Items.Add(item);

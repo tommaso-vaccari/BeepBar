@@ -396,7 +396,7 @@ internal sealed partial class ShellView : UserControl
         if (model.Unsynced.Count > 0)
         {
             Navigation.MenuItems.Add(_unsyncedTitle);
-            offTile = ShellIcons.OffTile(look);
+            offTile = ShellIcons.OffTile(look, XamlRoot?.RasterizationScale ?? 1);
         }
         foreach (var course in model.Unsynced)
         {
@@ -488,7 +488,7 @@ internal sealed partial class ShellView : UserControl
 
     private readonly NavigationViewItem _unsyncedTitle;
     private readonly FontIcon _unsyncedArrow = new() { FontSize = 10 };
-    private bool _hidesUnsynced;
+    private bool _hidesUnsynced, _togglesUnsynced;
 
     private NavigationViewItem UnsyncedTitle()
     {
@@ -506,6 +506,21 @@ internal sealed partial class ShellView : UserControl
         AutomationProperties.SetName(title, words.Text);
         AutomationProperties.SetAutomationId(title, "nav.section[1]");
         return title;
+    }
+
+    /// <summary>
+    /// Later, and once for one click: a click from Narrator selects the row, which the control takes back, and it
+    /// reports the row both times.
+    /// </summary>
+    private void ToggleUnsynced()
+    {
+        if (_togglesUnsynced) return;
+        _togglesUnsynced = DispatcherQueue.TryEnqueue(() =>
+        {
+            _togglesUnsynced = false;
+            _hidesUnsynced = !_hidesUnsynced;
+            DrawUnsynced();
+        });
     }
 
     private void DrawUnsynced()
@@ -558,8 +573,7 @@ internal sealed partial class ShellView : UserControl
     {
         if (args.InvokedItemContainer == _unsyncedTitle)
         {
-            _hidesUnsynced = !_hidesUnsynced;
-            DrawUnsynced();
+            ToggleUnsynced();
             return;
         }
         if (args.InvokedItemContainer?.Tag is not ShellPage page) return;

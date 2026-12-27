@@ -24,6 +24,13 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         ListViewItem FirstRow() => (ListViewItem)((CourseList)Find("course.materials.list")!).ContainerFromIndex(((ItemsStackPanel)((CourseList)Find("course.materials.list")!).ItemsPanelRoot).FirstVisibleIndex);
         string before = context.Documents[Course];
         await Later(); // the rows follow the page
+        if (session.Shown is { LessonsLoading: true, FilesLoading: true })
+        {
+            Expect(Below(view).OfType<Grid>().Count(grid => grid.ActualHeight > 200 && AutomationProperties.GetName(grid) == "Caricamento") == 2, "both lists show the shape of their rows while they load, and say so");
+            Expect(Find("course.lessons.row[0]") is null && Find("course.materials.row[0]") is null, "a list that loads has no rows");
+            Report();
+            return;
+        }
         var (lessons, files) = ((CourseList)Find("course.lessons.list")!, (CourseList)Find("course.materials.list")!);
         Expect(Find("course.lessons.row[0]") is ListViewItem && Find("course.materials.row[0]") is ListViewItem, "both lists have rows");
         await new PictureCheck(view, context, Expect).RunAsync(() => Find("course.cover.picture") is Border { Visibility: Visibility.Visible, ActualHeight: >= 148, Background: ImageBrush { ImageSource: WriteableBitmap cover } } && PictureCheck.Shows(cover), "WinCourse.picture.png");
@@ -178,7 +185,7 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         }
         Expect(Alive() <= 1, $"a page that was left is freed: {Alive()} of {pages.Count} are still there");
         Console.Error.WriteLine($"Course: made in {string.Join(", ", times.Select(time => time.ToString("0")))} ms, rows in {string.Join(", ", rest.Select(time => time.ToString("0")))} ms");
-        if (_failures.Count > 0) throw new InvalidOperationException("The page of a course does not do this:\n" + string.Join('\n', _failures));
+        Report();
 
         object Row(int index) => session.Shown!.Files[index];
         void Track() => pages.Add(new WeakReference(Below(view).OfType<CourseView>().Single()));
@@ -728,6 +735,11 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         change(course);
         context.Documents[Course] = course.ToJsonString();
         session.Published(EngineEventKind.Courses);
+    }
+
+    private void Report()
+    {
+        if (_failures.Count > 0) throw new InvalidOperationException("The page of a course does not do this:\n" + string.Join('\n', _failures));
     }
 
     private void Expect(bool holds, string what)

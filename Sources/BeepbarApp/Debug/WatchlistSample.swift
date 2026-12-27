@@ -1,5 +1,6 @@
 #if DEBUG
 import BeepbarCore
+import BeepbarEngine
 import SwiftUI
 
 /// The prototype's Watchlist data (`wlGroups` in `docs/new-ui/design/Prototipo.dc.html`) for the

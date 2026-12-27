@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import BeepbarCore
+import BeepbarEngine
 
 // Settings › Aspetto (15 Dec design revision): theme thumbnails, the seven palette cards, the
 // per-course colour list and the custom palette editor. Colour decisions (contrast, distance from

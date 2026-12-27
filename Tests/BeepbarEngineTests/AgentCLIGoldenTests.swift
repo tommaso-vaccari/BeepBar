@@ -33,7 +33,7 @@ private func makeWorld() -> World {
     world.keepBothAnswer = .success(KeepBothResult(outcome: .kept(copies: [try! RelativePath("C/a (1).pdf")]), path: "C/a.pdf"))
     world.player = { _, _, _ in AgentCLIPlayedRecording(lessonID: "2026:058167:a", courseID: 1, title: "Lezione") }
     var courses = CoursesSnapshot()
-    courses.courses = [1, 2].map { CourseSnapshot(id: $0, shortName: "", displayName: "", folder: "", isEnabled: true, isVisible: true, startDate: nil, endDate: nil, imageURL: nil) }
+    courses.courses = [1, 2].map { CourseSnapshot(id: $0, shortName: "", abbreviation: "", displayName: "", folder: "", isEnabled: true, isVisible: true, startDate: nil, endDate: nil, imageURL: nil) }
     courses.freshness = .current
     let archive = EngineRecordingsTests.key
     var recordings = RecordingsSnapshot()

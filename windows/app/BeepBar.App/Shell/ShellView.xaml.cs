@@ -123,6 +123,8 @@ internal sealed partial class ShellView : UserControl
         };
 
         AddShortcuts();
+        // The control goes from one mode to the other by itself: PaneDisplayMode set from here fails now and then while the window is resized, and closes the app.
+        Navigation.ExpandedModeThresholdWidth = CompactWidth;
         Navigation.PaneOpening += (_, _) => FitAccount(open: true);
         Navigation.PaneClosing += (_, _) => FitAccount(open: false);
         // After the layout: NavigationView can fail, and take the app down, when its mode changes inside one.
@@ -588,7 +590,6 @@ internal sealed partial class ShellView : UserControl
         bool compact = width < CompactWidth;
         if (Bar.IsPaneToggleButtonVisible == compact) return;
         Bar.IsPaneToggleButtonVisible = compact;
-        Navigation.PaneDisplayMode = compact ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Left;
         Navigation.IsPaneOpen = !compact;
         // The account card has the same line.
         Status.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;

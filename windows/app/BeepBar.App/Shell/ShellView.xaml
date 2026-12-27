@@ -44,7 +44,7 @@
         </TitleBar>
 
         <NavigationView x:Name="Navigation" Grid.Row="1" IsSettingsVisible="False" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"
-                        PaneDisplayMode="Left" OpenPaneLength="272" ItemInvoked="OnItemInvoked" PaneOpening="OnPaneMoves" PaneClosing="OnPaneMoves" AutomationProperties.AutomationId="navigation">
+                        PaneDisplayMode="Auto" CompactModeThresholdWidth="0" OpenPaneLength="272" ItemInvoked="OnItemInvoked" PaneOpening="OnPaneMoves" PaneClosing="OnPaneMoves" AutomationProperties.AutomationId="navigation">
             <NavigationView.Resources>
                 <ResourceDictionary>
                 <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="Transparent" />

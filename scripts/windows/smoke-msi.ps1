@@ -71,6 +71,24 @@ Check ($app.WaitForExit(30000)) 'the old instance was closed'
 Check-Version $version
 Check-Files
 foreach ($file in $signIn) { Check ((Get-Content $file -ErrorAction SilentlyContinue) -eq 'mine') "an upgrade kept $file" }
+
+# WinUI ended the process with 0xC000027B when the quit came while the panel was on screen.
+Write-Host '--- quit with the tray panel open'
+# The taskbar of GitHub's arm64 runner refuses the icon of any program (E_FAIL), so there is no panel to open.
+$icons = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64'
+if (-not $icons) { Write-Host 'NOT CHECKED: the taskbar of this runner takes no icons' }
+foreach ($i in $icons ? 1..3 : @()) {
+    $env:BEEPBAR_STARTUP_LOG = Join-Path $logs "panel-$i.txt"
+    Remove-Item $env:BEEPBAR_STARTUP_LOG -ErrorAction SilentlyContinue # BeepBar appends to it
+    $quitting = Start-App
+    $null = Wait-Until { (Get-Content $env:BEEPBAR_STARTUP_LOG -ErrorAction SilentlyContinue) -match '^startup-to-tray' } 'the icon'
+    $null = [Smoke.Win32]::PostMessage((Find-HostWindow $quitting.Id), 0x8025, 0, 0x10400) # the icon, chosen with the keyboard
+    $null = Wait-Until { (Get-Content $env:BEEPBAR_STARTUP_LOG -ErrorAction SilentlyContinue) -match '^panel-open-to-first-frame' } 'the panel'
+    $null = [Smoke.Win32]::PostMessage((Find-HostWindow $quitting.Id), 0x0010, 0, 0) # WM_CLOSE: BeepBar quits
+    Check ($quitting.WaitForExit(30000)) 'BeepBar quits'
+    Check ($quitting.ExitCode -eq 0) ('it ends by itself (0x{0:X8})' -f $quitting.ExitCode)
+}
+$env:BEEPBAR_STARTUP_LOG = $null
 $upgraded = Start-App
 
 Write-Host "--- downgrade to $lower"

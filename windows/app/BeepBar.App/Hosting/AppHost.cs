@@ -714,7 +714,9 @@ internal sealed partial class AppHost
             if (_cli is not null) await _cli.DisposeAsync();
         }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
-        finally { _queue.TryEnqueue(() => Finish(hadWindow)); } // never inside the click or the window event that asked to quit
+        // Never inside the click or the window event that asked to quit, and only once WinUI has nothing left to do about the
+        // panel just hidden: Exit ran what it still had in the queue, and that ended the process with 0xC000027B.
+        finally { _queue.TryEnqueue(DispatcherQueuePriority.Low, () => Finish(hadWindow)); }
     }
 
     private void EndSession()
@@ -726,7 +728,7 @@ internal sealed partial class AppHost
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
         _cli?.DisposeAsync().AsTask().Wait(CliServer.DrainLimit); // nothing in it needs this thread
         _installer = null; // the session ends: nothing is installed or started
-        _queue.TryEnqueue(() => Finish(false)); // the Restart Manager (an update) waits for the process to go
+        _queue.TryEnqueue(DispatcherQueuePriority.Low, () => Finish(false)); // the Restart Manager (an update) waits for the process to go; Low as in Quit, which may have just hidden the panel
     }
 
     private void Finish(bool hadWindow)

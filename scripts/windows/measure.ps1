@@ -104,6 +104,8 @@ $running = [Collections.Generic.List[Diagnostics.Process]]::new()
 
 function Start-App([switch]$Background, [string]$Fixture) {
     $data = (New-Item -ItemType Directory (Join-Path $scratch ([guid]::NewGuid().ToString('N')))).FullName
+    # A user past the first run and the tour: or the window of the setup would open, and not the one that is measured.
+    '{"IsSetUp":true,"TourSeen":true}' | Set-Content (Join-Path $data 'look.json')
     $env:BEEPBAR_TEST_APP_DATA_DIR = $data
     $env:BEEPBAR_STARTUP_LOG = Join-Path $data 'startup.txt'
     $env:BEEPBAR_TEST_FIXTURE = $Fixture

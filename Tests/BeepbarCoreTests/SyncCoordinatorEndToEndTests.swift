@@ -620,17 +620,21 @@ private let courseFiles = 5
         defer { fixture.remove() }
         let files = 40
         fixture.upstream.populate(courses: 1, filesPerCourse: files)
-        fixture.upstream.setStatus(course: 1, file: 5, status: status)
+        fixture.upstream.setStatus(course: 1, file: 12, status: status)
         fixture.upstream.setRetryAfter(header)
 
         await #expect(throws: WeBeepAPIError.throttled(ServerThrottle(status: status, retryAfter: wait))) {
             try await fixture.synchronize(targets: [fixture.targets[0]])
         }
         #expect(fixture.upstream.downloadCount < files, "the files after the refusal are not asked for")
-        #expect(fixture.contents("Course 1/Lezioni/5.txt") == nil)
+        #expect(fixture.contents("Course 1/Lezioni/12.txt") == nil)
+        let installed = (0..<files).filter { fixture.contents("Course 1/Lezioni/\($0).txt") == "x" }
+        #expect(!installed.isEmpty, "what was installed before the refusal stays")
 
-        fixture.upstream.setStatus(course: 1, file: 5, status: 200)
-        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        fixture.upstream.setStatus(course: 1, file: 12, status: 200)
+        fixture.upstream.resetDownloadCount()
+        let rest = try await fixture.synchronize(targets: [fixture.targets[0]])
+        #expect(rest.added == files - installed.count && fixture.upstream.downloadCount == rest.added, "only the rest is asked for")
         for file in 0..<files { #expect(fixture.contents("Course 1/Lezioni/\(file).txt") == "x", "\(file)") }
     }
 

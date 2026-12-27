@@ -608,6 +608,8 @@ struct EngineScheduleTests {
         #expect(backoff(1, retryAfter: 86_400, jitter: 1).due.timeIntervalSince(now) == 103_680)
         #expect(backoff(1, retryAfter: 86_400).earliest.timeIntervalSince(now) == 86_400)
         #expect(backoff(1, retryAfter: 0.5, jitter: 0.3331).due.timeIntervalSince1970.truncatingRemainder(dividingBy: 1) == 0)
+        let later = ServerBackoff(after: backoff(1, retryAfter: 36_000), retryAfter: nil, interval: 1_800, jitter: 0, now: now.addingTimeInterval(60))
+        #expect(later.earliest == now.addingTimeInterval(36_000) && later.due >= later.earliest, "a second refusal does not cut the first one's Retry-After short")
         let held = backoff(1, retryAfter: 60)
         #expect(held.holds(at: now) && !held.holds(at: now.addingTimeInterval(60)))
         #expect(!held.holds(at: now.addingTimeInterval(-1)), "a clock set back ends the wait")
@@ -639,6 +641,8 @@ struct EngineScheduleTests {
         h.runner.script { _, _ in FakeSyncRunner.progress(unchanged: 3) }
         await h.runToEnd(ends: 2)
         #expect(h.runner.requests.count == 2)
+        #expect(h.next == clock.now().addingTimeInterval(1_800), "a host that waits for the date must not wait for the old one")
+        clock.advance(by: 1_800)
         #expect(await h.tick() == .ok)
         await h.untilRuns(3)
         #expect(h.next == clock.now().addingTimeInterval(1_800))

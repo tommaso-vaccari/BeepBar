@@ -53,12 +53,14 @@ private final class WindowsHTTPTask: HTTPTransportTask, @unchecked Sendable {
             beepbar_http_perform(url.absoluteString, request.httpMethod ?? "GET", headers,
                                  bytes.bindMemory(to: UInt8.self).baseAddress, length, timeout,
                                  cancellation, Unmanaged.passUnretained(self).toOpaque(),
-                                 { context, status, contentType, location, contentRange, length in
+                                 { context, status, contentType, location, contentRange, retryAfter, date, length in
                 let task = Unmanaged<WindowsHTTPTask>.fromOpaque(context!).takeUnretainedValue()
                 var headers: [String: String] = [:]
                 if let contentType { headers["Content-Type"] = String(cString: contentType) }
                 if let location { headers["Location"] = String(cString: location) }
                 if let contentRange { headers["Content-Range"] = String(cString: contentRange) }
+                if let retryAfter { headers["Retry-After"] = String(cString: retryAfter) }
+                if let date { headers["Date"] = String(cString: date) }
                 if length >= 0 { headers["Content-Length"] = String(length) }
                 guard let url = task.request.url,
                       let response = HTTPURLResponse(url: url, statusCode: Int(status), httpVersion: nil, headerFields: headers)

@@ -149,8 +149,11 @@ struct ServerBackoff: Equatable {
         refusedAt = now
         let doubled = min(TimeInterval(interval) * pow(2, Double(refusals - 1)), Self.maximumWait)
         let held = refusals > 1 ? doubled - TimeInterval(interval) / 2 : 0
-        earliest = now.addingTimeInterval(max(held, retryAfter ?? 0))
-        let wait = max(doubled, retryAfter ?? 0) * (1 + 0.2 * jitter)
+        // What an earlier refusal asked for still stands: "Sync now" can be refused in the meantime.
+        let promised = previous.map { $0.refusedAt <= now ? $0.earliest.timeIntervalSince(now) : 0 } ?? 0
+        let asked = max(retryAfter ?? 0, promised)
+        earliest = now.addingTimeInterval(max(held, asked))
+        let wait = max(doubled, asked) * (1 + 0.2 * jitter)
         due = Date(timeIntervalSince1970: (now.timeIntervalSince1970 + wait).rounded(.up))
     }
 
@@ -271,16 +274,7 @@ extension BeepbarEngine {
         guard state.sync.schedule.isWanted, !state.isShutDown else { return .rejected(.state) }
         // A second tick (the host's timer and a network return can both fire) while one is going.
         if isAutomaticRunActive || scheduleRuntime.pendingTick != nil { return .rejected(.busy) }
-        // Before the time the server was promised (a network return, or a host with a timer of its own, as
-        // macOS): nothing starts, and the date says when to come back.
-        if let backoff = scheduleRuntime.backoff, backoff.holds(at: platform.clock.now()) {
-            platform.log.log(.info, "automatic sync deferred reason=server-throttled")
-            stopNetworkWatch()
-            state.sync.schedule.retryPending = false
-            state.sync.nextAutomaticRun = backoff.due
-            return CourseOutcome()
-        }
-        guard state.settings.dataSaver, automaticDecision() == .run else { return decideTick(network: nil) }
+        guard state.settings.dataSaver, !isHeldForServer, automaticDecision() == .run else { return decideTick(network: nil) }
         scheduleRuntime.lastTickID += 1
         let id = scheduleRuntime.lastTickID
         let network = platform.network
@@ -329,7 +323,18 @@ extension BeepbarEngine {
         finishSchedule(generation: tick.generation, deferred: false, watchNetwork: false)
     }
 
+    private var isHeldForServer: Bool { scheduleRuntime.backoff?.holds(at: platform.clock.now()) == true }
+
     private func decideTick(network: NetworkSnapshot?) -> CourseOutcome {
+        // Before the time the server was promised (a network return, or a host with a timer of its own, as
+        // macOS): nothing starts, and the date says when to come back.
+        if let backoff = scheduleRuntime.backoff, isHeldForServer {
+            platform.log.log(.info, "automatic sync deferred reason=server-throttled")
+            stopNetworkWatch()
+            state.sync.schedule.retryPending = false
+            state.sync.nextAutomaticRun = backoff.due
+            return CourseOutcome()
+        }
         let generation = scheduleRuntime.generation
         // 4.0.x: the callback started, so the estimate is gone until it ends.
         state.sync.nextAutomaticRun = nil
@@ -414,6 +419,14 @@ extension BeepbarEngine {
             after: scheduleRuntime.backoff, retryAfter: retryAfter, interval: state.sync.schedule.intervalSeconds,
             jitter: .random(in: 0...1), now: platform.clock.now())
         holdNextRunForServer()
+    }
+
+    /// The server served a run of either trigger: the usual interval is back, from now.
+    func endServerBackoff() {
+        guard scheduleRuntime.backoff != nil else { return }
+        scheduleRuntime.backoff = nil
+        guard state.sync.nextAutomaticRun != nil else { return }
+        state.sync.nextAutomaticRun = platform.clock.now().addingTimeInterval(TimeInterval(state.sync.schedule.intervalSeconds))
     }
 
     /// Moves an estimate that falls inside the server's wait to its end.

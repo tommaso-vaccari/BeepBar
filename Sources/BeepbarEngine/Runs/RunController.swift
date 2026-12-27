@@ -366,7 +366,7 @@ extension BeepbarEngine {
         let generation = runtime.scheduleGeneration
         let interruptedRestore = runtime.interruptedRestore
         endRun()
-        if case .completed? = outcome { scheduleRuntime.backoff = nil }
+        if case .completed? = outcome { endServerBackoff() }
         if let outcome {
             state.sync.recentRuns.append(RunEnd(
                 operationID: operationID, trigger: trigger, outcome: outcome, generation: state.generation + 1, summary: summary,

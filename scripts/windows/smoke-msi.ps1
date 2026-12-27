@@ -74,10 +74,10 @@ foreach ($file in $signIn) { Check ((Get-Content $file -ErrorAction SilentlyCont
 
 # WinUI ended the process with 0xC000027B when the quit came while the panel was on screen.
 Write-Host '--- quit with the tray panel open'
-# The arm64 runner has no taskbar, so no icon and no panel.
-$taskbar = [Smoke.Win32]::FindWindowEx([IntPtr]::Zero, [IntPtr]::Zero, 'Shell_TrayWnd', [NullString]::Value) -ne [IntPtr]::Zero
-if (-not $taskbar) { Write-Host 'NOT CHECKED: no taskbar on this machine' }
-foreach ($i in $taskbar ? 1..3 : @()) {
+# The taskbar of GitHub's arm64 runner refuses the icon of any program (E_FAIL), so there is no panel to open.
+$icons = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64'
+if (-not $icons) { Write-Host 'NOT CHECKED: the taskbar of this runner takes no icons' }
+foreach ($i in $icons ? 1..3 : @()) {
     $env:BEEPBAR_STARTUP_LOG = Join-Path $logs "panel-$i.txt"
     Remove-Item $env:BEEPBAR_STARTUP_LOG -ErrorAction SilentlyContinue # BeepBar appends to it
     $quitting = Start-App

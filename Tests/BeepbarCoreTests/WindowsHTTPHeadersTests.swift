@@ -14,7 +14,6 @@ import WinSDK
         defer { WSACleanup() }
         let listener = socket(AF_INET, SOCK_STREAM, 0)
         try #require(listener != INVALID_SOCKET)
-        defer { closesocket(listener) }
         var address = sockaddr_in()
         address.sin_family = ADDRESS_FAMILY(AF_INET)
         address.sin_addr.S_un.S_addr = UInt32(0x7F00_0001).bigEndian
@@ -36,6 +35,7 @@ import WinSDK
         await #expect(throws: expected) {
             try await BoundedMetadataResponse(limit: 16).run(request, using: WindowsHTTPTransport(defaultTimeout: 30))
         }
+        closesocket(listener) // ends an accept that no request ever reached
         await served.value
     }
 }

@@ -159,7 +159,17 @@ public class ContractTests
     public void A_document_that_is_not_a_model_is_rejected(string json) =>
         Assert.ThrowsAny<JsonException>(() => ContractJson.ParseReadModel<AccountModel>(json));
 
-    /// <summary>The one rule the serializer does not keep: it puts a null in a list that cannot hold one.</summary>
+    /// <summary>The generated reader refuses what the serializer let through here: a repeated member it does not know, and a
+    /// null in a list that cannot hold one.</summary>
+    [Theory]
+    [InlineData("\"later\":1,\"later\":2")]
+    [InlineData("\"later\":{\"a\":1,\"a\":2}")]
+    public void A_repeated_unknown_member_is_rejected(string members)
+    {
+        string json = JsonNode.Parse(Fixture("account", "SettingsAccount"))!.ToJsonString();
+        Assert.ThrowsAny<JsonException>(() => ContractJson.ParseReadModel<AccountModel>($"{{{members},{json[1..]}"));
+    }
+
     [Fact]
     public void A_null_in_a_list_is_rejected()
     {

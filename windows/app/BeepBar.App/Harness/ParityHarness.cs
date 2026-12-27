@@ -297,7 +297,7 @@ internal static partial class ParityHarness
             else modules.Open(101);
             await shown.Task;
         };
-        else if (page?.Kind == ShellPageKind.Course && !shortcuts) context.Ready = async () =>
+        else if (page?.Kind is ShellPageKind.Course or ShellPageKind.News && !shortcuts) context.Ready = async () =>
         {
             if (excluded) course.ToggleExcluded();
             // The rows follow the page, and a capture made in the same moment would not have them.

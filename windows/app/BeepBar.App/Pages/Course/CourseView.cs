@@ -495,8 +495,11 @@ internal sealed partial class CourseView : UserControl
         var fresh = file.State == CourseMaterialState.New;
         FrameworkElement said = file.IsRenaming ? Field(file) : _look.Text(file.Name, fresh ? "BodyStrong" : "Body", away ? "Secondary" : "Label");
         if (file.Detail.Length > 0) said = new StackPanel { Children = { said, _look.Text(file.Detail, "Caption", "Secondary") } };
-        var name = Look.Row(10, icon, said, file.IsRenaming ? null : Look.Line(6, file.Badge.Length > 0 ? _look.Pill(file.Badge, _look.Brush(fresh ? "NewBackground" : "Fill2"), fresh ? _look.NewInk : _look.Brush("Secondary")) : null,
-                file.Note.Length > 0 ? _look.Pill(file.Note, _look.Brush("NewBackground"), _look.NewInk) : null));
+        var marks = file.IsRenaming ? null : Look.Line(6, file.Badge.Length > 0 ? _look.Pill(file.Badge, _look.Brush(fresh ? "NewBackground" : "Fill2"), fresh ? _look.NewInk : _look.Brush("Secondary")) : null,
+            file.Note.Length > 0 ? _look.Pill(file.Note, _look.Brush("NewBackground"), _look.NewInk) : null);
+        var name = Look.Row(10, icon, said, marks);
+        // In a small window the name comes first: the badge stays in the tooltip and in what a screen reader says.
+        if (marks is { Children.Count: > 0 }) name.SizeChanged += (_, e) => marks.Visibility = e.NewSize.Width < (fresh ? 170 : 220) * _scale ? Visibility.Collapsed : Visibility.Visible;
         name.Margin = new Thickness((folder ? 6 : 10) + 20 * file.Depth, 0, 0, 0);
         var cells = away ? [name] : new FrameworkElement[] { name, Right(file.Time), Right(file.Size) };
         var row = Columns(cells);
@@ -511,7 +514,7 @@ internal sealed partial class CourseView : UserControl
             row.Children.Add(button);
         }
         else if (!folder && !file.IsRenaming) AddButtons(row, file, cells[1..]);
-        ToolTipService.SetToolTip(row, file.Name);
+        ToolTipService.SetToolTip(row, string.Join(" · ", new[] { file.Name, file.Badge, file.Note }.Where(part => part.Length > 0)));
         AutomationProperties.SetAutomationId(row, folder ? "course.materials.folder" : "course.materials.file"); // the tour points at them
         return row;
 

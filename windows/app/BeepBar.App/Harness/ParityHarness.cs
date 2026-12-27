@@ -70,6 +70,7 @@ internal static partial class ParityHarness
         ["HomeLarge"] = Shell(state: "WinHome", fill: home => HomeFixtures.Fill(home, courses: 7, perCourse: 80)),
         // Names as they are on the site of a university, and a new account without courses.
         ["HomeLongNames"] = Shell(state: "WinHome", fill: HomeFixtures.LongNames),
+        ["CourseNarrow"] = Shell(state: "WinCourse", page: ShellPage.Course(101)) with { Width = 900 },
         ["CourseLongNames"] = Shell(state: "WinCourse", page: ShellPage.Course(101), fill: HomeFixtures.LongNames),
         ["HomeEmpty"] = Shell(state: "WinHome", fill: HomeFixtures.Empty),
         ["WinCarta_Home"] = Shell(state: "WinHome", palette: Palette.Carta),

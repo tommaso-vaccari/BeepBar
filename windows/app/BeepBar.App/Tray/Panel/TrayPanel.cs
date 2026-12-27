@@ -243,9 +243,10 @@ internal sealed class TrayPanel
         var heading = new StackPanel { Spacing = 2, Children = { Look.Line(6, _look.Text(lesson.Eyebrow, "CaptionStrong", "Secondary"), chip), title } };
         var play = Look.Filled(Look.Icon(lesson.Fraction is null ? "\uE77B" : "\uF5B0", lesson.Fraction is null ? 16 : 13, _look.OnFill), lesson.Play.Label, "tray.next.play", fill, () => _session.Perform(lesson.Play.Action));
         Look.Round(play, 48);
+        Look.Lift(play);
         ToolTipService.SetToolTip(play, lesson.Play.Label);
         // The picture and the title are the course: a click opens it, as on the Mac.
-        var open = _look.Plain(Look.Row(12, CourseArtwork.Tile(_look, lesson.CourseId, lesson.Course, lesson.Hue, 46, 12), heading, null), lesson.OpenLabel, "tray.next.open", () => _session.Perform(new(PanelCommand.OpenCourse, lesson.CourseId)));
+        var open = _look.Plain(Look.Row(12, CourseArtwork.Tile(_look, lesson.CourseId, lesson.Course, lesson.Hue, 56, 8), heading, null), lesson.OpenLabel, "tray.next.open", () => _session.Perform(new(PanelCommand.OpenCourse, lesson.CourseId)));
         open.MinHeight = 65;
         Stretch(open);
         var top = Look.Row(12, null, open, play);
@@ -366,7 +367,7 @@ internal sealed class TrayPanel
         var status = course.Status is { } state ? Look.Line(5, Look.Dot(6, _look.Brush(Tone(state))), Medium(_look.Text(course.StatusText, "Caption", "Secondary"))) : null;
         var texts = new StackPanel { Children = { name, Look.Line(7, _look.Text(course.Meta, "Caption", "Secondary"), status) } };
         var graph = Progress(course, progress, tile: false);
-        var row = Look.Row(12, CourseArtwork.Tile(_look, course.Id, course.ShortName, course.Hue, 28, 8), texts, Look.Line(13, graph, Look.Icon(open ? "\uE70D" : "\uE76C", 10, _look.Brush("Secondary"))));
+        var row = Look.Row(12, CourseArtwork.Tile(_look, course.Id, course.ShortName, course.Hue, 38, 8), texts, Look.Line(13, graph, Look.Icon(open ? "\uE70D" : "\uE76C", 10, _look.Brush("Secondary"))));
         row.SizeChanged += (_, e) =>
         {
             title.MaxWidth = Math.Max(40, texts.ActualWidth - (fresh is null ? 0 : fresh.ActualWidth + 6));
@@ -473,7 +474,7 @@ internal sealed class TrayPanel
         var glow = new RadialGradientBrush { Center = new(1, 0), GradientOrigin = new(1, 0), RadiusX = 1.2, RadiusY = 1.4 };
         glow.GradientStops.Add(new GradientStop { Offset = 0, Color = Look.Fade(tint, .30) });
         glow.GradientStops.Add(new GradientStop { Offset = .64, Color = Look.Fade(tint, 0) });
-        return new Border
+        var card = new Border
         {
             Background = ground, CornerRadius = Look.Radius,
             Child = new Border
@@ -482,6 +483,8 @@ internal sealed class TrayPanel
                 CornerRadius = Look.Radius, Padding = padding, Child = child,
             },
         };
+        Look.Lift(card);
+        return card;
     }
 
     /// <summary>«Fatta», «In aula» or «Annulla».</summary>

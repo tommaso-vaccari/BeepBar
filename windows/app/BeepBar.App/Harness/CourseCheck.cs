@@ -350,7 +350,7 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         Expect(Open().Length == 0, $"a folder of that menu opens, not {Open()}");
         view.Margin = default;
 
-        var order = (DropDownButton)Find("course.materials.sort")!;
+        var order = (Button)Find("course.materials.sort")!;
         order.Focus(FocusState.Keyboard);
         session.Sort(FileSort.Name);
         Expect(ReferenceEquals(Focused(), order) && AutomationProperties.GetItemStatus(order).Length > 0, "the order keeps the keyboard when it turns round");

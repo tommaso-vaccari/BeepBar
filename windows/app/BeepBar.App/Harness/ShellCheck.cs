@@ -84,6 +84,18 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         await Press("nav.section[1]");
         Expect(Unsynced() == unsynced, "another click brings them back");
 
+        var bar = (TitleBar)view.FindName("Bar");
+        Expect(bar.IsPaneToggleButtonVisible && Navigation().IsPaneOpen, "a wide window opens with the sidebar, and the button that puts it away");
+        var toggle = Below(bar).OfType<Button>().FirstOrDefault(button => button.Name == "PART_PaneToggleButton");
+        Expect(toggle is { ActualWidth: > 0 }, "that button is on the title bar");
+        foreach (bool open in new[] { false, true })
+        {
+            if (toggle is not null) ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(toggle).GetPattern(PatternInterface.Invoke)).Invoke();
+            await Settled();
+            Expect(Navigation().IsPaneOpen == open, open ? "another click opens the sidebar again" : "a click makes the sidebar small");
+        }
+        Expect(new[] { "titlebar.status", "titlebar.sync", "titlebar.shortcuts", "titlebar.search" }.All(id => Find(id) is FrameworkElement { ActualWidth: > 0 } part && Below(bar).Contains(part)), "the status, the sync and the shortcuts are beside the search");
+
         await Press("titlebar.search");
         Expect(Find("titlebar.search.input") is AutoSuggestBox { Visibility: Visibility.Visible, ActualWidth: 320 } && ((UIElement)view.FindName("SearchButton")).Visibility == Visibility.Collapsed, "the search opens in place of its button");
         ((Control)view.FindName("SettingsButton")).Focus(FocusState.Programmatic);

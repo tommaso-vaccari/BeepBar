@@ -4,6 +4,10 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 ## Unreleased
 
+- The time of the last sync, “Sync” and the keyboard shortcuts are now in the title bar, beside the search, on every page.
+- A button at the top left makes the sidebar small and opens it again, whatever the width of the window.
+- The notification area icon is the graduation cap alone, without the dark square: dark on a light taskbar, white on a dark one. While syncing, it fills with blue.
+- One arrow instead of two beside the order of the materials, and none beside “View”.
 - The window looks like the design: soft lights of the palette behind the pages, the same icons, sizes and spacing in the sidebar, and the open page marked in the palette's colour. Settings, menus, dialogs, lists, the player and the tray panel follow the same measures and colours.
 - The end of the first tour has “Keep BeepBar in sight”: a button opens Windows' taskbar settings, where the icon can be kept next to the clock.
 - “Not synced” in the sidebar can be closed and opened with a click on its title.

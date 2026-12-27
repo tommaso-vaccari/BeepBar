@@ -22,6 +22,7 @@ internal sealed partial class ShellView : UserControl
 {
     /// <summary>Below this width the navigation shows only its icons, or the page would have no room.</summary>
     private const double CompactWidth = 1024;
+    private bool? _isCompact;
 
     private readonly ShellSession _session;
     private readonly HomeSession _homePage;
@@ -91,8 +92,7 @@ internal sealed partial class ShellView : UserControl
         // An AppBarButton has no arrow for its menu, and its label takes only a string: the arrow is a letter of the icon font.
         ViewButton.Label = text("ShellView");
         AutomationProperties.SetName(ViewButton, text("ShellView"));
-        ShortcutsButton.Label = text("keyboard_shortcuts_e627a0");
-        ToolTipService.SetToolTip(ShortcutsButton, $"{ShortcutsButton.Label} (Ctrl+/)");
+        Label(ShortcutsButton, "keyboard_shortcuts_e627a0", "Ctrl+/");
 
         (OrganizeButton.Label, FolderButton.Label) = (text("organize_538a0f"), text("open_folder_b4b8f7"));
         ToolTipService.SetToolTip(OrganizeButton, text("organize_folders_4e1909"));
@@ -311,7 +311,8 @@ internal sealed partial class ShellView : UserControl
         if (_stops != model.Sync.ShowsStop)
         {
             _stops = model.Sync.ShowsStop;
-            SyncButton.Label = _text(model.Sync.ShowsStop ? "ShellStop" : "sync_36d337");
+            SyncLabel.Text = _text(model.Sync.ShowsStop ? "ShellStop" : "sync_36d337");
+            AutomationProperties.SetName(SyncButton, SyncLabel.Text);
             SyncIcon.Glyph = model.Sync.ShowsStop ? "\uE73B" : "\uE895";
             ToolTipService.SetToolTip(SyncButton, _text(model.Sync.ShowsStop ? "stop_syncing_bdfb67" : "sync_now_dabead") + (model.Sync.ShowsStop ? " (Ctrl+.)" : " (Ctrl+R)"));
         }
@@ -350,11 +351,11 @@ internal sealed partial class ShellView : UserControl
     private void DrawPageCommands(ShellPageKind page)
     {
         bool course = page == ShellPageKind.Course, lesson = page == ShellPageKind.Lesson;
-        // The settings have no commands on the boards. Their shortcuts, and the status in the account card, stay.
+        // The settings have no commands of their own.
         Commands.Visibility = page == ShellPageKind.Settings ? Visibility.Collapsed : Visibility.Visible;
         BrowserButton.Visibility = LinkButton.Visibility = PlaybackButton.Visibility = lesson ? Visibility.Visible : Visibility.Collapsed;
         OrganizeButton.Visibility = FolderButton.Visibility = CourseButton.Visibility = course ? Visibility.Visible : Visibility.Collapsed;
-        var buttons = course ? new[] { OrganizeButton, FolderButton, ViewButton, CourseButton, SyncButton, ShortcutsButton } : lesson ? [BrowserButton, LinkButton, PlaybackButton, ViewButton, SyncButton, ShortcutsButton] : [ViewButton, SyncButton, ShortcutsButton];
+        var buttons = course ? new[] { OrganizeButton, FolderButton, ViewButton, CourseButton } : lesson ? [BrowserButton, LinkButton, PlaybackButton, ViewButton] : [ViewButton];
         for (int i = 0; i < buttons.Length; i++) AutomationProperties.SetAutomationId(buttons[i], $"page.commandBar.button[{i}]");
     }
 
@@ -589,15 +590,24 @@ internal sealed partial class ShellView : UserControl
 
     private void Fit(double width)
     {
+        FitStatus();
         bool compact = width < CompactWidth;
-        if (Bar.IsPaneToggleButtonVisible == compact) return;
-        Bar.IsPaneToggleButtonVisible = compact;
+        if (_isCompact == compact) return;
+        _isCompact = compact;
         Navigation.IsPaneOpen = !compact;
         PlaceIcons(open: !compact);
-        // The account card has the same line.
-        Status.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         FitAccount(open: !compact);
     }
+
+    /// <summary>The line about the last sync goes first when the title bar is short of room: the search field is as wide as it.</summary>
+    private void FitStatus()
+    {
+        double needed = SearchBox.Visibility == Visibility.Visible ? CompactWidth : 720;
+        Status.Visibility = ActualWidth >= needed ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>The control leaves the clicks of its header to the page only where the header was when it last looked.</summary>
+    private void OnBarCommandsSized(object sender, SizeChangedEventArgs e) => Bar.RecomputeDragRegions();
 
     /// <summary>The closed pane has room for the settings button only.</summary>
     private void FitAccount(bool open)
@@ -658,6 +668,7 @@ internal sealed partial class ShellView : UserControl
     {
         (SearchButton.Visibility, SearchBox.Visibility) = open ? (Visibility.Collapsed, Visibility.Visible) : (Visibility.Visible, Visibility.Collapsed);
         // The title bar leaves clicks to its header only where the header was when it last looked.
+        FitStatus();
         Bar.UpdateLayout();
         Bar.RecomputeDragRegions();
     }

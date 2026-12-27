@@ -65,6 +65,7 @@ internal sealed partial class ShellView : UserControl
         InitializeComponent();
         ShowTheme(look.Theme);
 
+        BarButtons.Fit(Commands);
         Bar.Title = "BeepBar";
         // The control writes it in the regular weight and has nothing to change that.
         Bar.Loaded += (_, _) => { if (Look.Below(Bar).OfType<TextBlock>().FirstOrDefault(words => words.Text == Bar.Title) is { } name) name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; };
@@ -471,7 +472,7 @@ internal sealed partial class ShellView : UserControl
 
     private NavigationViewItem Item(ShellPage page, IconElement icon, string text)
     {
-        var item = new NavigationViewItem { Tag = page, Icon = icon, Content = text, BorderThickness = new Thickness(1) };
+        var item = new NavigationViewItem { Tag = page, Icon = icon, Content = text };
         AutomationProperties.SetName(item, text);
         // Read by the row's template, once: 18 high, and the words 48 from the edge of the window.
         item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 18.0;

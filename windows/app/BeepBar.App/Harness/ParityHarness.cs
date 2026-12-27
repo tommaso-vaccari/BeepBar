@@ -102,7 +102,7 @@ internal static partial class ParityHarness
         ["WinSheetOrganizeDark"] = Shell(dark: true, state: "WinSheetOrganize", page: ShellPage.Course(101), sheet: true),
         ["WinOrganize2"] = Shell(page: ShellPage.Course(101), sheet: true),
         ["WinOrganize2Dark"] = Shell(dark: true, state: "WinOrganize2", page: ShellPage.Course(101), sheet: true),
-        ["WinOrganize3"] = Shell(page: ShellPage.Course(101), sheet: true),
+        ["WinOrganize3"] = Shell(dark: true, page: ShellPage.Course(101), sheet: true),
         ["WinOrganize4"] = Shell(page: ShellPage.Course(101), sheet: true),
         ["WinOrganize4Dark"] = Shell(dark: true, state: "WinOrganize4", page: ShellPage.Course(101), sheet: true),
         ["ModuleFolders"] = Shell(page: ShellPage.Course(101), sheet: true),

@@ -31,7 +31,7 @@
             </TitleBar.IconSource>
             <TitleBar.RightHeader>
                 <!-- The button opens into the field, in its place (.wtitle .asb in win.css). -->
-                <Grid Margin="0,4,0,0">
+                <Grid Translation="0,4,0">
                     <Button x:Name="SearchButton" Width="36" Height="32" MinHeight="0" Padding="0" BorderThickness="0" CornerRadius="{StaticResource BbRadiusControl}" Background="Transparent" HorizontalAlignment="Right"
                             Click="OnSearch" AutomationProperties.AutomationId="titlebar.search">
                         <FontIcon Glyph="&#xE721;" FontSize="{StaticResource BbTypeHeadingSize}" />
@@ -144,7 +144,7 @@
                 </Grid.RowDefinitions>
                 <!-- The settings have a ground of their own (.setw in win.css). The code gives it the colours of the palette. -->
                 <Border x:Name="SettingsGround" Grid.RowSpan="3" Visibility="Collapsed" />
-                <Grid x:Name="PageHeader" Padding="20,10,20,2" AutomationProperties.AutomationId="page.header">
+                <Grid x:Name="PageHeader" Padding="20,6,20,6" AutomationProperties.AutomationId="page.header">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -163,52 +163,52 @@
                             <!-- The thin arrow of the boards, a little larger than the control's. -->
                             <x:String x:Key="AppBarButtonFlyoutGlyph">&#xE70D;</x:String>
                             <x:Double x:Key="AppBarButtonSubItemChevronFontSize">10</x:Double>
-                            <Thickness x:Key="AppBarButtonSubItemChevronLabelOnRightMargin">-4,19,12,0</Thickness>
+                            <Thickness x:Key="AppBarButtonSubItemChevronLabelOnRightMargin">-4,20,12,0</Thickness>
                         </CommandBar.Resources>
-                        <local:BarButton x:Name="OrganizeButton" Visibility="Collapsed" Click="OnOrganize">
-                            <local:BarButton.Icon>
+                        <AppBarButton x:Name="OrganizeButton" Visibility="Collapsed" Click="OnOrganize">
+                            <AppBarButton.Icon>
                                 <FontIcon Glyph="&#xF246;" />
-                            </local:BarButton.Icon>
-                        </local:BarButton>
-                        <local:BarButton x:Name="FolderButton" Visibility="Collapsed" Click="OnCourseFolder">
-                            <local:BarButton.Icon>
+                            </AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton x:Name="FolderButton" Visibility="Collapsed" Click="OnCourseFolder">
+                            <AppBarButton.Icon>
                                 <FontIcon Glyph="&#xE838;" />
-                            </local:BarButton.Icon>
-                        </local:BarButton>
-                        <local:BarButton x:Name="BrowserButton" Width="36" Visibility="Collapsed" LabelPosition="Collapsed" Click="OnLectureInBrowser">
-                            <local:BarButton.Icon>
+                            </AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton x:Name="BrowserButton" Width="36" Visibility="Collapsed" LabelPosition="Collapsed" Click="OnLectureInBrowser">
+                            <AppBarButton.Icon>
                                 <FontIcon Glyph="&#xE774;" />
-                            </local:BarButton.Icon>
-                        </local:BarButton>
-                        <local:BarButton x:Name="LinkButton" Width="36" Visibility="Collapsed" LabelPosition="Collapsed" Click="OnCopyLectureLink">
-                            <local:BarButton.Icon>
+                            </AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton x:Name="LinkButton" Width="36" Visibility="Collapsed" LabelPosition="Collapsed" Click="OnCopyLectureLink">
+                            <AppBarButton.Icon>
                                 <FontIcon x:Name="LinkIcon" Glyph="&#xE71B;" />
-                            </local:BarButton.Icon>
-                        </local:BarButton>
-                        <local:BarButton x:Name="PlaybackButton" Visibility="Collapsed">
-                            <local:BarButton.Icon>
+                            </AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton x:Name="PlaybackButton" Visibility="Collapsed">
+                            <AppBarButton.Icon>
                                 <FontIcon Glyph="&#xE768;" />
-                            </local:BarButton.Icon>
-                            <local:BarButton.Flyout>
+                            </AppBarButton.Icon>
+                            <AppBarButton.Flyout>
                                 <MenuFlyout x:Name="PlaybackMenu" Placement="BottomEdgeAlignedRight" />
-                            </local:BarButton.Flyout>
-                        </local:BarButton>
-                        <local:BarButton x:Name="ViewButton" AutomationProperties.AutomationId="page.commandBar.button[0]">
-                            <local:BarButton.Icon>
+                            </AppBarButton.Flyout>
+                        </AppBarButton>
+                        <AppBarButton x:Name="ViewButton" AutomationProperties.AutomationId="page.commandBar.button[0]">
+                            <AppBarButton.Icon>
                                 <FontIcon Glyph="&#xE890;" />
-                            </local:BarButton.Icon>
-                            <local:BarButton.Flyout>
+                            </AppBarButton.Icon>
+                            <AppBarButton.Flyout>
                                 <MenuFlyout x:Name="ViewMenu" Placement="BottomEdgeAlignedRight" Opening="OnViewMenu" />
-                            </local:BarButton.Flyout>
-                        </local:BarButton>
-                        <local:BarButton x:Name="CourseButton" Width="36" Visibility="Collapsed" LabelPosition="Collapsed">
-                            <local:BarButton.Icon>
+                            </AppBarButton.Flyout>
+                        </AppBarButton>
+                        <AppBarButton x:Name="CourseButton" Width="36" Visibility="Collapsed" LabelPosition="Collapsed">
+                            <AppBarButton.Icon>
                                 <FontIcon Glyph="&#xE712;" />
-                            </local:BarButton.Icon>
-                            <local:BarButton.Flyout>
+                            </AppBarButton.Icon>
+                            <AppBarButton.Flyout>
                                 <MenuFlyout x:Name="CourseMenu" Placement="BottomEdgeAlignedRight" />
-                            </local:BarButton.Flyout>
-                        </local:BarButton>
+                            </AppBarButton.Flyout>
+                        </AppBarButton>
                         <AppBarSeparator />
                         <AppBarElementContainer VerticalContentAlignment="Center" IsTabStop="False">
                             <StackPanel x:Name="Status" Orientation="Horizontal" Spacing="8" Margin="8,0" AutomationProperties.AutomationId="page.commandBar.status">
@@ -217,16 +217,16 @@
                                            AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
                         </AppBarElementContainer>
-                        <local:BarButton x:Name="SyncButton" Click="OnSync" AutomationProperties.AutomationId="page.commandBar.button[1]">
-                            <local:BarButton.Icon>
+                        <AppBarButton x:Name="SyncButton" Click="OnSync" AutomationProperties.AutomationId="page.commandBar.button[1]">
+                            <AppBarButton.Icon>
                                 <FontIcon x:Name="SyncIcon" Margin="2" />
-                            </local:BarButton.Icon>
-                        </local:BarButton>
-                        <local:BarButton x:Name="ShortcutsButton" Width="36" LabelPosition="Collapsed" Click="OnShortcuts" AutomationProperties.AutomationId="page.commandBar.button[2]">
-                            <local:BarButton.Icon>
+                            </AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton x:Name="ShortcutsButton" Width="36" LabelPosition="Collapsed" Click="OnShortcuts" AutomationProperties.AutomationId="page.commandBar.button[2]">
+                            <AppBarButton.Icon>
                                 <FontIcon Glyph="&#xE765;" />
-                            </local:BarButton.Icon>
-                        </local:BarButton>
+                            </AppBarButton.Icon>
+                        </AppBarButton>
                     </CommandBar>
                 </Grid>
                 <InfoBar x:Name="FolderBar" Grid.Row="1" Margin="20,0,20,8" Severity="Warning" IsClosable="False" Visibility="Collapsed" AutomationProperties.AutomationId="page.folder">

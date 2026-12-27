@@ -48,7 +48,7 @@ internal sealed partial class SettingsView : UserControl
         (_session, _text, _look, _tour) = (session, text, Look.Of(this), tour);
         foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Sync, "sync_1ea3b9"), (SettingsTab.Lessons, "lessons_fd7e5a"), (SettingsTab.Account, "account_ea4b7f"), (SettingsTab.Advanced, "advanced_f6d201") })
         {
-            var item = new TabItem { Text = text(key), Tag = tab };
+            var item = Tabs.Tab(text(key), tab);
             AutomationProperties.SetAutomationId(item, $"settings.tab[{(int)tab}]");
             _tabs.Items.Add(item);
         }

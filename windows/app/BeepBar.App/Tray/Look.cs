@@ -208,7 +208,13 @@ internal sealed class Look
     public Border CoursePill(string name, long hue)
     {
         var pill = Pill(name, new SolidColorBrush(Course(hue).Color) { Opacity = .15 }, Course(hue));
-        pill.MinWidth = 52;
+        return AsCourse(pill);
+    }
+
+    /// <summary>As wide for five letters as for two, so that the titles in a list are one under the other.</summary>
+    public static Border AsCourse(Border pill)
+    {
+        (pill.MinWidth, pill.MaxWidth) = (58, 120);
         return pill;
     }
 

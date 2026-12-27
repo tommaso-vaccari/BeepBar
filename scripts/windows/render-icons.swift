@@ -13,6 +13,7 @@
 //     viewBox; badges scale with the tile.
 //   * `data-px-stroke="N"` elements (the 1 px tile border) get an N device-pixel stroke on pixel centres.
 //   * `data-glyph` strokes never get thinner than `glyphMinPx` device pixels at small sizes.
+//   * `data-small-X="v"` sets attribute X to v up to `smallMax` px (app icon: bigger cap, simpler details).
 //   * `data-fill="P"` (syncing fill level) moves the fill edge to a whole pixel, at least 1 px for P > 0.
 import AppKit
 import Compression
@@ -27,6 +28,7 @@ let traySizes = [16, 20, 24, 32, 40, 48]
 let appSizes = [16, 20, 24, 32, 40, 48, 64, 256]
 let trayTile: [Int: Int] = [16: 14, 20: 18, 24: 20, 32: 28, 40: 34, 48: 42]
 let glyphMinPx: [Int: Double] = [16: 1.0, 20: 1.0, 24: 1.0]
+let smallMax = 24
 
 // MARK: - SVG text hinting
 
@@ -58,6 +60,14 @@ func applyHints(_ svg0: String, size: Int, scale s: Double, viewBox: (Double, Do
         var t = setAttr(tag, "width", "\(size)")
         t = setAttr(t, "height", "\(size)")
         return setAttr(t, "viewBox", "\(g(viewBox.0)) \(g(viewBox.1)) \(g(viewBox.2)) \(g(viewBox.2))")
+    }
+    if size <= smallMax {
+        let small = try! NSRegularExpression(pattern: "data-small-([a-z-]+)=\"([^\"]*)\"")
+        svg = mapTags(svg, containing: "data-small-") { tag in
+            small.matches(in: tag, range: NSRange(tag.startIndex..., in: tag)).reduce(tag) { t, m in
+                setAttr(t, String(tag[Range(m.range(at: 1), in: tag)!]), String(tag[Range(m.range(at: 2), in: tag)!]))
+            }
+        }
     }
     svg = mapTags(svg, containing: "data-px-stroke") { tag in
         let k = Double(attr(tag, "data-px-stroke")!)! / s

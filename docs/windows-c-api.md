@@ -303,7 +303,7 @@ Any command can also return:
 | `beepbar_recovery_retry(e)` | yes | `STATE` (nothing to recover, or blocked while signed out or with the folder of another account: sign in, or follow `ROOT.prompt`), `BUSY` (as `choice_resolve`, and while the course list loads) | `PENDING_CHOICES`, `SYNC_STATUS`, `COURSES` |
 | `beepbar_recovery_abandon_moves(e)` | yes | as `recovery_retry`; `STATE` also without `PENDING_CHOICES.hasPendingModuleMoves` | as `recovery_retry` |
 | `beepbar_settings_set_*` (below) | yes | `STATE` (moodle site only), `BUSY` (the two auto sync setters while a sync runs; the moodle site also while a root change is pending) | `SETTINGS`, only if the value changed |
-| `beepbar_host_tick(e)` | yes | `STATE` (no schedule wanted); a tick during an automatic run returns OK and is dropped | the events of any run it starts |
+| `beepbar_host_tick(e)` | yes | `STATE` (no schedule wanted); a tick during an automatic run, or before the time a server that refused the last run gave (`nextAutomaticRun` then says when, #866), returns OK and is dropped | the events of any run it starts |
 | `beepbar_host_set_network(e, reachable, metered)` | yes | — | `SYNC_STATUS`, if it changes |
 | `beepbar_host_set_power(e, low_power)` | yes | — | none |
 | `beepbar_host_set_page(e, callback, context)` | yes | — | none |

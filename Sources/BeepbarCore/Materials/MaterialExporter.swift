@@ -394,6 +394,7 @@ public actor MaterialExporter {
         case .unsafeURL: return .failed(.unsafeURL)
         case .unexpectedRedirect: return .failed(.unexpectedRedirect)
         case .transport(let code): return .failed(.server(code))
+        case .throttled(let throttle): return .failed(.server(throttle.status))
         case .network(let failure): return .failed(.network(failure))
         case .invalidResponse, .unsupportedFile: return .failed(.invalidResponse)
         case .tooLarge: return .failed(.tooLarge)

@@ -125,8 +125,43 @@ struct TickAnswer: Sendable {
     var network: NetworkSnapshot
 }
 
+/// How long automatic runs leave a server that refused one alone (#866). Kept in memory only: a launch
+/// waits a whole interval before its first automatic run anyway.
+struct ServerBackoff: Equatable {
+    /// The longest interval in Settings, so a refusal never makes sync rarer than the user could ask for.
+    static let maximumWait = TimeInterval(EngineSettings.automaticIntervals.max()!)
+
+    /// Runs refused in a row.
+    let refusals: Int
+    let refusedAt: Date
+    /// Ticks before this start nothing. `Retry-After` counts in full. The doubled interval counts less half an
+    /// interval: macOS times its own ticks, one about every interval, and one that is a little early must not
+    /// cost a whole interval more. After one refusal without `Retry-After` nothing is held.
+    let earliest: Date
+    /// When the next automatic run is due: the interval doubled at each refusal in a row, or `Retry-After`
+    /// when that is longer, plus up to a fifth of it. The extra (`jitter`, 0...1) keeps the clients a server
+    /// refused together from coming back together. Whole seconds, as the read models carry dates: a host
+    /// with a timer must not come back a fraction early.
+    let due: Date
+
+    init(after previous: ServerBackoff?, retryAfter: TimeInterval?, interval: Int, jitter: Double, now: Date) {
+        refusals = (previous?.refusals ?? 0) + 1
+        refusedAt = now
+        let doubled = min(TimeInterval(interval) * pow(2, Double(refusals - 1)), Self.maximumWait)
+        let held = refusals > 1 ? doubled - TimeInterval(interval) / 2 : 0
+        earliest = now.addingTimeInterval(max(held, retryAfter ?? 0))
+        let wait = max(doubled, retryAfter ?? 0) * (1 + 0.2 * jitter)
+        due = Date(timeIntervalSince1970: (now.timeIntervalSince1970 + wait).rounded(.up))
+    }
+
+    /// A clock set back before the refusal ends the wait: it must not last until that date comes round again.
+    func holds(at now: Date) -> Bool { refusedAt <= now && now < earliest }
+}
+
 /// Engine-private schedule bookkeeping; none of it is published.
 struct ScheduleRuntime {
+    /// Set while the last run the server answered was refused; cleared by one it served, and with the account.
+    var backoff: ServerBackoff?
     var configuration: ScheduleConfiguration?
     /// Bumped whenever the schedule is rebuilt (4.0.x `schedulerGeneration`): a run that started under
     /// an older one does not touch the new schedule's dates when it ends.
@@ -180,6 +215,7 @@ extension BeepbarEngine {
         if settings.enabledCourses != scheduleRuntime.selection || state.account.accountEpoch != scheduleRuntime.accountEpoch {
             if settings.enabledCourses != scheduleRuntime.selection { scheduleRuntime.selectionSerial += 1 }
             scheduleRuntime.selection = settings.enabledCourses
+            if state.account.accountEpoch != scheduleRuntime.accountEpoch { scheduleRuntime.backoff = nil }
             scheduleRuntime.accountEpoch = state.account.accountEpoch
             state.sync.schedule.pause = nil
         }
@@ -208,6 +244,7 @@ extension BeepbarEngine {
             // The rebuilt schedule drops a running automatic run (#188); a manual run is never its business.
             if state.sync.activeOperationID != nil, runtime.trigger == .automatic, !blocksNow, !expiresNow { runtime.task?.cancel() }
             Self.apply(configuration, to: &state.sync, now: platform.clock.now())
+            holdNextRunForServer()
         }
         return scheduleBefore != state.sync.schedule || nextBefore != state.sync.nextAutomaticRun
     }
@@ -234,6 +271,15 @@ extension BeepbarEngine {
         guard state.sync.schedule.isWanted, !state.isShutDown else { return .rejected(.state) }
         // A second tick (the host's timer and a network return can both fire) while one is going.
         if isAutomaticRunActive || scheduleRuntime.pendingTick != nil { return .rejected(.busy) }
+        // Before the time the server was promised (a network return, or a host with a timer of its own, as
+        // macOS): nothing starts, and the date says when to come back.
+        if let backoff = scheduleRuntime.backoff, backoff.holds(at: platform.clock.now()) {
+            platform.log.log(.info, "automatic sync deferred reason=server-throttled")
+            stopNetworkWatch()
+            state.sync.schedule.retryPending = false
+            state.sync.nextAutomaticRun = backoff.due
+            return CourseOutcome()
+        }
         guard state.settings.dataSaver, automaticDecision() == .run else { return decideTick(network: nil) }
         scheduleRuntime.lastTickID += 1
         let id = scheduleRuntime.lastTickID
@@ -351,7 +397,30 @@ extension BeepbarEngine {
             stopNetworkWatch()
             state.sync.schedule.retryPending = false
             state.sync.nextAutomaticRun = platform.clock.now().addingTimeInterval(TimeInterval(state.sync.schedule.intervalSeconds))
+            holdNextRunForServer()
         }
+    }
+
+    /// A run of either trigger failed: a refusal lengthens the wait before the next automatic one. A 503 that
+    /// says nothing counts too, once it stopped a whole run.
+    func noteServerRefusal(_ error: WeBeepAPIError) {
+        let retryAfter: TimeInterval?
+        switch error {
+        case .throttled(let throttle): retryAfter = throttle.retryAfter
+        case .transport(503): retryAfter = nil
+        default: return
+        }
+        scheduleRuntime.backoff = ServerBackoff(
+            after: scheduleRuntime.backoff, retryAfter: retryAfter, interval: state.sync.schedule.intervalSeconds,
+            jitter: .random(in: 0...1), now: platform.clock.now())
+        holdNextRunForServer()
+    }
+
+    /// Moves an estimate that falls inside the server's wait to its end.
+    private func holdNextRunForServer() {
+        guard let backoff = scheduleRuntime.backoff, backoff.refusedAt <= platform.clock.now(),
+              let next = state.sync.nextAutomaticRun else { return }
+        state.sync.nextAutomaticRun = max(next, backoff.due)
     }
 
     /// How an automatic run's ending moves the schedule: deferred (`.deferred` in 4.0.x), and whether a

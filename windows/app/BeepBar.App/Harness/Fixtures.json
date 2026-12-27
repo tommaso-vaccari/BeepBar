@@ -46,8 +46,8 @@
           "lastFileName": "Lecture 24 - Graph neural networks.pdf",
           "histogram": [{"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 0.62, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": true}],
           "lessons": [
-            {"id": "l101-15", "courseId": 101, "number": 15, "title": "Gradient descent and momentum", "kind": "Lezione", "date": "2026-11-24T08:15:00Z", "minutes": 94, "fraction": 0.62, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": 0.62},
-            {"id": "l101-24", "courseId": 101, "number": 24, "title": "Graph neural networks", "kind": "Lezione", "date": "2026-12-01T08:15:00Z", "minutes": 94, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": null}
+            {"id": "l101-15", "courseId": 101, "number": 15, "title": "Gradient descent and variants", "kind": "Lezione", "date": "2026-11-05T08:15:00Z", "minutes": 94, "fraction": 0.62, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": 0.62},
+            {"id": "l101-24", "courseId": 101, "number": 24, "title": "Graph neural networks", "kind": "Lezione", "date": "2026-12-01T08:15:00Z", "minutes": 96, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "isAdded": false, "progress": null}
           ],
           "lessonsState": "loaded",
           "isPending": false,
@@ -71,8 +71,8 @@
           "lastFileName": null,
           "histogram": [{"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 0.38, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": true}],
           "lessons": [
-            {"id": "l102-17", "courseId": 102, "number": 17, "title": "MPI collective operations", "kind": "Lezione", "date": "2026-11-24T08:15:00Z", "minutes": 104, "fraction": 0.38, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": 0.38},
-            {"id": "l102-20", "courseId": 102, "number": 20, "title": "Hybrid MPI and OpenMP", "kind": "Lezione", "date": "2026-12-01T08:15:00Z", "minutes": 104, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": null}
+            {"id": "l102-17", "courseId": 102, "number": 17, "title": "MPI collective operations", "kind": "Lezione", "date": "2026-11-19T08:15:00Z", "minutes": 110, "fraction": 0.38, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": 0.38},
+            {"id": "l102-20", "courseId": 102, "number": 20, "title": "Testing and CI", "kind": "Lezione", "date": "2026-11-30T08:15:00Z", "minutes": 104, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "isAdded": false, "progress": null}
           ],
           "lessonsState": "loaded",
           "isPending": false,
@@ -97,7 +97,7 @@
           "histogram": [{"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}],
           "lessons": [
             {"id": "l103-21", "courseId": 103, "number": 21, "title": "CUDA streams", "kind": "Lezione", "date": "2026-11-24T08:15:00Z", "minutes": 91, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": null},
-            {"id": "l103-22", "courseId": 103, "number": 22, "title": "Performance portability", "kind": "Lezione", "date": "2026-12-01T08:15:00Z", "minutes": 91, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": null}
+            {"id": "l103-22", "courseId": 103, "number": 22, "title": "Multi-GPU", "kind": "Lezione", "date": "2026-11-27T08:15:00Z", "minutes": 92, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": null}
           ],
           "lessonsState": "loaded",
           "isPending": false,
@@ -121,8 +121,8 @@
           "lastFileName": null,
           "histogram": [{"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": true}],
           "lessons": [
-            {"id": "l104-5", "courseId": 104, "number": 5, "title": "Finite elements in 1D", "kind": "Lezione", "date": "2026-11-24T08:15:00Z", "minutes": 102, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": null},
-            {"id": "l104-16", "courseId": 104, "number": 16, "title": "Time discretization", "kind": "Lezione", "date": "2026-12-01T08:15:00Z", "minutes": 102, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": null}
+            {"id": "l104-5", "courseId": 104, "number": 5, "title": "Finite elements in 1D", "kind": "Lezione", "date": "2026-10-15T08:15:00Z", "minutes": 102, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": null},
+            {"id": "l104-16", "courseId": 104, "number": 16, "title": "Navier–Stokes", "kind": "Lezione", "date": "2026-11-30T08:15:00Z", "minutes": 104, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": null}
           ],
           "lessonsState": "loaded",
           "isPending": false,

@@ -1,0 +1,81 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using BeepBar.Core.Interop;
+
+namespace BeepBar.App;
+
+/// <summary>
+/// The HOME of a board with every lesson of its courses, which Fixtures.json leaves out for all but two: each course has
+/// its days of the week, and the lessons go back from 1 December 2026, the day before <see cref="ParityClock"/>.
+/// </summary>
+internal static class HomeFixtures
+{
+    private static readonly DateOnly Latest = new(2026, 12, 1);
+    private static readonly DayOfWeek[][] Weekdays =
+    [
+        [DayOfWeek.Tuesday, DayOfWeek.Thursday], [DayOfWeek.Monday, DayOfWeek.Wednesday], [DayOfWeek.Tuesday, DayOfWeek.Friday], [DayOfWeek.Monday, DayOfWeek.Thursday],
+        [DayOfWeek.Wednesday, DayOfWeek.Friday], [DayOfWeek.Monday, DayOfWeek.Friday], [DayOfWeek.Tuesday, DayOfWeek.Wednesday],
+    ];
+    private static readonly (string Short, string Name)[] More = [("QP", "Quantum Physics"), ("SE", "Software Engineering 2"), ("DB", "Data Bases 2")];
+
+    /// <param name="courses">Those of the board, then up to three more.</param>
+    /// <param name="perCourse">Null for as many lessons as the board says.</param>
+    public static void Fill(Dictionary<(int Model, long Argument), string> documents, int courses = 4, int? perCourse = null, bool caughtUp = false, bool recordings = true)
+    {
+        var home = JsonNode.Parse(documents[(Model.Home, 0)])!.AsObject();
+        var cards = home["cards"]!.AsArray();
+        for (int i = cards.Count; i < courses; i++)
+        {
+            var card = cards[i % 4]!.DeepClone().AsObject();
+            (card["courseId"], card["shortName"], card["name"], card["hueIndex"], card["newLessons"], card["newFiles"]) = (101L + i, More[i - 4].Short, More[i - 4].Name, i, 0, 0);
+            card["lessons"] = new JsonArray();
+            cards.Add(card);
+        }
+        while (cards.Count > courses) cards.RemoveAt(cards.Count - 1);
+        var known = home["lessonRows"]!.AsArray().Concat(cards.SelectMany(card => card!["lessons"]!.AsArray()))
+            .GroupBy(lesson => (string)lesson!["id"]!).ToDictionary(group => group.Key, group => group.First()!.DeepClone().AsObject());
+        for (int i = 0; i < cards.Count; i++) Fill(cards[i]!.AsObject(), Weekdays[i], known, perCourse, caughtUp);
+
+        var left = cards.SelectMany(card => card!["lessons"]!.AsArray()).Where(lesson => !(bool)lesson!["isDone"]!)
+            .OrderByDescending(lesson => (string)lesson!["date"]!, StringComparer.Ordinal).ToArray();
+        (home["lessonRows"], home["moreLessons"]) = (new JsonArray([.. left.Take(8).Select(lesson => lesson!.DeepClone())]), Math.Max(0L, left.Length - 8));
+        (home["toWatchTotal"], home["hoursTotal"]) = (cards.Sum(card => (long)card!["toWatch"]!), cards.Sum(card => (long)card!["hoursLeft"]!));
+        documents[(Model.Home, 0)] = home.ToJsonString();
+        if (recordings) return;
+        var tray = JsonNode.Parse(documents[(Model.Tray, 0)])!;
+        tray["shellState"] = "norec";
+        documents[(Model.Tray, 0)] = tray.ToJsonString();
+    }
+
+    private static void Fill(JsonObject card, DayOfWeek[] weekdays, Dictionary<string, JsonObject> known, int? count, bool caughtUp)
+    {
+        long id = (long)card["courseId"]!;
+        var bars = card["histogram"]!.AsArray();
+        int total = count ?? bars.Count;
+        var lessons = new JsonObject[total];
+        var day = Latest;
+        for (int i = total - 1; i >= 0; i--, day = day.AddDays(-1))
+        {
+            while (!weekdays.Contains(day.DayOfWeek)) day = day.AddDays(-1);
+            double watched = caughtUp ? 1 : (double)bars[i * bars.Count / total]!["watched"]!;
+            string name = $"l{id}-{i + 1}";
+            var lesson = known.GetValueOrDefault(name) ?? new JsonObject
+            {
+                ["id"] = name, ["courseId"] = id, ["number"] = i + 1, ["title"] = $"Topic {i + 1}", ["kind"] = "Lezione", ["minutes"] = 90L + i * 7 % 20,
+                ["checkboxVisible"] = true, ["checkboxEnabled"] = true, ["inWatchlist"] = false, ["isAdded"] = false,
+            };
+            lesson["date"] = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "T08:15:00Z";
+            (lesson["fraction"], lesson["progress"], lesson["isDone"]) = (watched, watched is > 0 and < 1 ? watched : null, watched >= 1);
+            lesson["isNew"] = !caughtUp && (bool)bars[i * bars.Count / total]!["isNew"]! && i == total - 1;
+            lessons[i] = lesson;
+        }
+        var left = lessons.Where(lesson => !(bool)lesson["isDone"]!).ToArray();
+        var next = left.FirstOrDefault(lesson => (double)lesson["fraction"]! > 0) ?? left.FirstOrDefault();
+        double minutes = left.Sum(lesson => (long)lesson["minutes"]! * (1 - (double)lesson["fraction"]!));
+        (card["total"], card["toWatch"], card["hoursLeft"]) = ((long)total, (long)left.Length, (long)Math.Round(minutes / 60));
+        (card["nextLessonId"], card["markTargetLessonId"]) = ((string?)next?["id"], (string?)left.LastOrDefault()?["id"]);
+        if (caughtUp) (card["status"], card["newLessons"]) = ("caughtUp", 0);
+        card["histogram"] = new JsonArray([.. lessons.Select(lesson => new JsonObject { ["watched"] = (double)lesson["fraction"]!, ["isNew"] = (bool)lesson["isNew"]! })]);
+        card["lessons"] = new JsonArray([.. lessons]);
+    }
+}

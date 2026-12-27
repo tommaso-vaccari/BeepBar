@@ -238,7 +238,8 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
     private PanelLink UndoLink(PanelAction undo) =>
         new(text("undo_524dfc"), text("undo_the_last_lesson_marked_as_done_985595"), undo);
 
-    internal static string Title(CourseLesson lesson) => lesson.Number is { } number ? $"L{number} · {lesson.Title}" : lesson.Title;
+    internal static string Title(CourseLesson lesson) => Title(lesson.Number, lesson.Title);
+    internal static string Title(long? number, string title) => number is null ? title : $"L{number} · {title}";
 
     /// <summary>A name of one or two words says more than its initials («Parallel Computing»); a longer one is shortened («NAML»), as on the Mac.</summary>
     internal static string Title(HomeCardsItem card)
@@ -249,7 +250,8 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
     }
 
     /// <summary>How much of a lesson that is not finished was watched, 0 when untouched.</summary>
-    internal static int Percent(CourseLesson lesson) => (int)Math.Round((lesson.Progress ?? 0) * 100) is > 0 and < 100 and var percent ? percent : 0;
+    internal static int Percent(CourseLesson lesson) => Percent(lesson.Progress);
+    internal static int Percent(double? progress) => (int)Math.Round((progress ?? 0) * 100) is > 0 and < 100 and var percent ? percent : 0;
 
     internal static string Duration(long minutes) => minutes >= 60 ? $"{minutes / 60} h {minutes % 60:00}" : $"{minutes} min";
 

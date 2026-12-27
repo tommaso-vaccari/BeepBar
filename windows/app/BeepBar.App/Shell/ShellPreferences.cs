@@ -4,8 +4,8 @@ namespace BeepBar.App;
 
 internal enum ShellTheme { System, Light, Dark }
 
-/// <summary>The course pane of Home, as the boards of Windows have it. The Mac has three others beside the column.</summary>
-internal enum HomeLayout { Column, Strip, Rows, Grid }
+/// <summary>The course pane of Home. The file keeps the number: 1 to 3 were layouts that are gone, and read as the column.</summary>
+internal enum HomeLayout { Column = 0, Week = 4, Mosaic = 5, Semester = 6 }
 
 /// <summary>The colours the app ships, in the Mac's order, and the user's own. The names are those of the Theme/Palette.*.xaml files.</summary>
 internal enum Palette { Politecnico, Classica, Carta, Nebbia, Nitido, Aurora, Custom }

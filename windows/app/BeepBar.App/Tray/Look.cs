@@ -1,6 +1,9 @@
+using System.Globalization;
+using System.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.UI;
@@ -176,6 +179,14 @@ internal sealed class Look
     {
         if (child is not null) (child.HorizontalAlignment, child.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
         return new() { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = color, Child = child, VerticalAlignment = VerticalAlignment.Center };
+    }
+
+    /// <summary>A title over the items of a menu that follow, which is only read.</summary>
+    public MenuFlyoutItem MenuTitle(string text)
+    {
+        var item = new MenuFlyoutItem { Text = text, IsEnabled = false, FontSize = (double)Application.Current.Resources["BbTypeCaptionSize"], FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, MinHeight = 0 };
+        item.Resources["MenuFlyoutItemForegroundDisabled"] = Brush("Secondary");
+        return item;
     }
 
     /// <summary>A key as it looks on the keyboard.</summary>
@@ -362,33 +373,47 @@ internal sealed class Look
         return ring;
     }
 
-    /// <summary>One bar per lesson, filled as far as it was watched. Three shapes however many lessons, as a row of elements would take longer to make than the rest of the panel.</summary>
+    /// <summary>One bar per lesson with round corners, filled as far as it was watched. Three shapes however many lessons, as a row of elements would take longer to make than the rest of the panel.</summary>
     /// <param name="bars">Share watched and whether the lesson is new, oldest first.</param>
+    /// <param name="outlined">A new lesson has a blue edge, as on the cards; without, the bar itself is blue.</param>
     /// <param name="widest">Few lessons leave the rest of the line empty.</param>
-    public Canvas Histogram(IReadOnlyList<(double Watched, bool IsNew)> bars, Brush color, double height, double gap, double widest = double.PositiveInfinity)
+    public Canvas Histogram(IReadOnlyList<(double Watched, bool IsNew)> bars, Brush color, double height, double gap, double widest = double.PositiveInfinity, bool outlined = false)
     {
+        const double Edge = 1.5;
         var fresh = Brush("New");
-        var (empty, watched, added) = (Shape(Brush("Fill2")), Shape(color), Shape(new SolidColorBrush(fresh.Color) { Opacity = IsDark ? .6 : .5 }));
+        var (empty, watched, added) = (Shape(Brush("Fill2")), Shape(color), outlined ? new Path { Stroke = fresh, StrokeThickness = Edge } : Shape(new SolidColorBrush(fresh.Color) { Opacity = IsDark ? .6 : .5 }));
         var canvas = new Canvas { Height = height, Children = { empty, watched, added } };
         canvas.SizeChanged += (_, size) =>
         {
             // Whole pixels: a bar is two or three of them, and a blurred edge would show.
             double scale = canvas.XamlRoot?.RasterizationScale ?? 1;
             double Snap(double value) => Math.Round(value * scale) / scale;
-            var (emptyBars, watchedBars, addedBars) = (new GeometryGroup(), new GeometryGroup(), new GeometryGroup());
+            var (emptyBars, watchedBars, addedBars) = (new StringBuilder(), new StringBuilder(), new StringBuilder());
             double step = Math.Min((size.NewSize.Width + gap) / bars.Count, widest + gap);
             for (int i = 0; i < bars.Count; i++)
             {
                 double left = Snap(i * step), right = Math.Max(left + 1 / scale, Snap((i + 1) * step - gap));
                 var (share, isNew) = bars[i];
-                double top = isNew ? 0 : Snap(height * (1 - Math.Clamp(share, 0, 1)));
-                if (top > 0) emptyBars.Children.Add(new RectangleGeometry { Rect = new(left, 0, right - left, top) });
-                if (top < height) (isNew ? addedBars : watchedBars).Children.Add(new RectangleGeometry { Rect = new(left, top, right - left, height - top) });
+                double top = isNew && !outlined ? height : Snap(height * (1 - Math.Clamp(share, 0, 1)));
+                if (top > 0 && !(isNew && !outlined)) Bar(emptyBars, left, 0, right, height, 0);
+                if (top < height) Bar(watchedBars, left, top, right, height, 0);
+                if (isNew) Bar(addedBars, left, 0, right, height, outlined ? Edge / 2 : 0);
             }
-            (empty.Data, watched.Data, added.Data) = (emptyBars, watchedBars, addedBars);
+            (empty.Data, watched.Data, added.Data) = (Read(emptyBars), Read(watchedBars), Read(addedBars));
         };
         return canvas;
 
         static Path Shape(Brush fill) => new() { Fill = fill };
+
+        // One string for all the bars: an object for every corner would cost more than the rest of the card.
+        static void Bar(StringBuilder all, double left, double top, double right, double bottom, double inset)
+        {
+            (left, top, right, bottom) = (left + inset, top + inset, right - inset, bottom - inset);
+            if (right <= left || bottom <= top) return;
+            double r = Math.Min(2 - inset, Math.Min(right - left, bottom - top) / 2);
+            all.Append(CultureInfo.InvariantCulture, $"M{left + r:0.##},{top:0.##}H{right - r:0.##}A{r:0.##},{r:0.##},0,0,1,{right:0.##},{top + r:0.##}V{bottom - r:0.##}A{r:0.##},{r:0.##},0,0,1,{right - r:0.##},{bottom:0.##}H{left + r:0.##}A{r:0.##},{r:0.##},0,0,1,{left:0.##},{bottom - r:0.##}V{top + r:0.##}A{r:0.##},{r:0.##},0,0,1,{left + r:0.##},{top:0.##}Z");
+        }
+
+        static Geometry? Read(StringBuilder bars) => bars.Length == 0 ? null : (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), bars.ToString());
     }
 }

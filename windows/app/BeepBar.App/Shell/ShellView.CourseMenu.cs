@@ -41,7 +41,7 @@ internal sealed partial class ShellView
         Add("rename_folder_2b27c5", "\uE70F", () => RenameFolder(id), canChange);
         if (onPage)
         {
-            Add("organize_folders_4e1909", "\uE8DE", () => _organize.Open(id, restore: false));
+            Add("organize_folders_4e1909", "\uF246", () => _organize.Open(id, restore: false));
             Add("OrganizeRestoreLayout", "\uE7A7", () => _organize.Open(id, restore: true));
         }
         Add("module_folders_c81e73", "\uE8B7", () => _modules.Open(id), canChange);
@@ -53,7 +53,7 @@ internal sealed partial class ShellView
         }
         if (!onPage && course is not null)
         {
-            menu.Items.Add(new MenuFlyoutItem { Text = _text("colour_397c5f"), IsEnabled = false });
+            menu.Items.Add(Look.Of(this).MenuTitle(_text("colour_397c5f")));
             var picker = new HuePicker(Look.Of(this), _text, course.ShortName, course.Hue);
             AutomationProperties.SetAutomationId(picker, "menu.colours");
             picker.Click += (_, _) => _menus.SetColour(id, picker.Hue);

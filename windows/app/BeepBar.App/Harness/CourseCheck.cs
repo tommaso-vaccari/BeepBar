@@ -212,7 +212,7 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         Expect(Find("course.problem") is not InfoBar { Visibility: Visibility.Visible }, "the reason can be put away");
 
         var words = page.Menu(File("l22"))!.Items.OfType<MenuFlyoutItem>().Select(item => item.Text).ToArray();
-        Expect(words is ["Apri", "Mostra in Esplora file", "Rinomina", "Sposta in", "Cartella del corso", "Esercitazioni", "Problem set", "Esami", "I tuoi file", "Copia il percorso", "Sposta nel Cestino"], $"the menu of a file, not {string.Join(" | ", words)}");
+        Expect(words is ["Anteprima", "Apri", "Mostra in Esplora file", "Rinomina", "Sposta in", "Cartella del corso", "Esercitazioni", "Problem set", "Esami", "I tuoi file", "Copia il percorso", "Sposta nel Cestino"], $"the menu of a file, not {string.Join(" | ", words)}");
         var folder = session.Shown!.Files.First(file => file is { Id: null, Name: "Esercitazioni" });
         Expect(page.DropOn(File("l22"), folder) is { Key: "folder Esercitazioni", Caption: "Sposta in Esercitazioni" } && page.DropOn(File("l22"), File("l23")) is null, "a file can be dropped on another folder, not on its own");
         files.Mark(page.DropOn(File("l22"), folder));

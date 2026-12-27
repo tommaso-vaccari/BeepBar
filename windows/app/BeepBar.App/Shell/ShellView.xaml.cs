@@ -733,7 +733,7 @@ internal sealed partial class ShellView : UserControl
                 ViewMenu.Items.Add(item);
             }
         }
-        void Header(string key) => ViewMenu.Items.Add(new MenuFlyoutItem { Text = _text(key), IsEnabled = false });
+        void Header(string key) => ViewMenu.Items.Add(Look.Of(this).MenuTitle(_text(key)));
         void Add(string key, string? keys, Action click)
         {
             var item = new MenuFlyoutItem { Text = _text(key), KeyboardAcceleratorTextOverride = keys ?? "" };

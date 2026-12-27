@@ -70,11 +70,11 @@ internal sealed partial class HomeView
 
     private Grid ColumnContent(HomeCard card, int index)
     {
-        var header = Look.Row(12, CourseArtwork.Tile(_look, card.Id, card.ShortName, card.Hue, 34, 9, showLabel: true),
+        var header = Look.Row(12, CourseArtwork.Tile(_look, card.Id, card.ShortName, card.Hue, 44, 10, showLabel: true),
             new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _look.Text(card.Title, "BodyStrongLarge"), _look.Text(card.Meta, "Caption", "Secondary") } },
             Look.Line(12, New(card), Chevron()));
         var state = Look.Line(8, Status(card), Files(card));
-        FrameworkElement middle = card.Histogram.Count > 0 ? Look.Row(10, null, _look.Histogram(card.Histogram, _look.Course(card.Hue), 18, 2, widest: 10), state)
+        FrameworkElement middle = card.Histogram.Count > 0 ? Look.Row(10, null, _look.Histogram(card.Histogram, _look.Course(card.Hue), 18, 2, widest: 10, outlined: true), state)
             : Look.Row(10, null, _look.Text(card.PendingNote ?? card.LastFile ?? "", "Caption", "Secondary"), state);
         // A narrow card keeps its lessons and gives up the words, which the card says to a screen reader anyway.
         middle.SizeChanged += (_, e) => state.Visibility = e.NewSize.Width < 250 ? Visibility.Collapsed : Visibility.Visible;

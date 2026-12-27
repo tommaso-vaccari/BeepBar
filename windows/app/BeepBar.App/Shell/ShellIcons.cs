@@ -85,5 +85,12 @@ internal static class ShellIcons
         return icon;
     }
 
+    public static Viewbox Bookmark(double size, Brush ink)
+    {
+        var icon = Bookmark();
+        icon.Foreground = ink;
+        return new Viewbox { Width = size, Height = size, Child = icon };
+    }
+
     private static PathIcon Icon(string data) => new() { Width = 24, Height = 24, Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), data) };
 }

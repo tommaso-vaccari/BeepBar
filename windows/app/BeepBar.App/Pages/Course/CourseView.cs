@@ -474,7 +474,7 @@ internal sealed partial class CourseView : UserControl
             AutomationProperties.SetAutomationId(track, "course.lessons.progress"); // the tour points at it
         }
         var row = Look.Row(Gap, box, new StackPanel { Children = { _look.Text(lesson.Title, "BodyStrong", lesson.IsDone ? "Secondary" : "Label"), _look.Text(lesson.Detail, "Caption", "Secondary") } },
-            Look.Line(Gap, track, lesson.InWatchlist ? Look.Icon("\uE8A4", 12, _look.Brush("Secondary")) : null, lesson.Amount.Length > 0 ? _look.Text(lesson.Amount, "Caption", "Secondary") : null));
+            Look.Line(Gap, track, lesson.InWatchlist ? ShellIcons.Bookmark(14, _look.Brush("Secondary")) : null, lesson.Amount.Length > 0 ? _look.Text(lesson.Amount, "Caption", "Secondary") : null));
         (row.MinHeight, row.Padding) = (LessonHeight + 2, new Thickness(8, 0, 8, 0));
         ToolTipService.SetToolTip(row, lesson.Title);
         return row;

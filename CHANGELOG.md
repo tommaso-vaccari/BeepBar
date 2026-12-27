@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Improved
+
+- The menu bar panel has the same background as the other macOS menus, in light and dark, instead of a tint from the app theme.
+
 ## 2026-12-26
 
 ### Release highlights

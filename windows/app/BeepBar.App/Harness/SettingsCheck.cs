@@ -68,7 +68,7 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         Expect(options().Palette == used && ((GridView)Find("settings.palette")!).SelectedIndex == (int)used && ((FrameworkElement)view.FindName("PageHeader")).Visibility == Visibility.Visible, "and leaving it changes nothing");
         ((Control)Find("settings.palette.edit")!).Focus(FocusState.Keyboard);
         Below<SettingsView>().Single().Edit(new("Mia", Palette.Politecnico, "#2F8AF0", -.8, Palette.Politecnico));
-        await Later();
+        await Until(() => FocusManager.GetFocusedElement(view.XamlRoot) is TextBox name && ReferenceEquals(name, Find("palette.name"))); // or it takes the keyboard back later
         var save = (Button)Find("palette.save")!;
         Expect(!save.IsEnabled, "a colour that cannot be read is not saved");
         Press("palette.fix");
@@ -83,9 +83,7 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         tone.Focus(FocusState.Keyboard);
         var before = view.ActualTheme;
         session.SetTheme(before == ElementTheme.Dark ? ShellTheme.Light : ShellTheme.Dark);
-        await Later();
-        view.UpdateLayout();
-        await Later();
+        await Until(() => !ReferenceEquals(Find("palette.tone"), tone) && ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), Find("palette.tone")));
         Expect(view.ActualTheme != before && !ReferenceEquals(Find("palette.tone"), tone) && ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), Find("palette.tone")), $"another theme leaves the keyboard where it was, not on {FocusManager.GetFocusedElement(view.XamlRoot)}");
         var editor = Below<PaletteEditor>().Single();
         Expect(Math.Abs(editor.Draft.Tone - .49) < .001 && options().Custom is null, "nothing changes until it is saved");
@@ -110,9 +108,9 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         var course = (Button)Find("settings.colours.course[0]")!;
         course.Focus(FocusState.Keyboard);
         course.Flyout.ShowAt(course);
-        await Later();
-        var picker = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).SelectMany(popup => Look.Below(popup.Child)).OfType<HuePicker>().SingleOrDefault();
-        Expect(picker is not null, "a course opens the ten colours");
+        HuePicker? Picker() => VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).SelectMany(popup => Look.Below(popup.Child)).OfType<HuePicker>().SingleOrDefault();
+        await Until(() => Picker() is not null);
+        Expect(Picker() is not null, "a course opens the ten colours");
         course.Flyout.Hide();
         await Later();
         var (said, dot) = (AutomationProperties.GetName(course), Look.Below(course).OfType<Border>().First(border => border.Width == 22));
@@ -155,6 +153,7 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         await Later();
         Expect(shell.Page == ShellPage.Course(first) && Below<CourseView>().Any(), "choosing one opens its page");
         await Later();
+        await Until(() => Find("course.materials.excluded.title") is not null);
         Expect(Find("course.materials.excluded.title") is not null, "with the files that are left out");
         context.Documents[(CourseModel.ModelId, first)] = whole;
         shell.Go(new(ShellPageKind.Settings));
@@ -392,6 +391,13 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
     private Windows.UI.Color Picture() => ((SolidColorBrush)Look.Below(Find("settings.theme[1]")!).OfType<Border>().First(border => border.Child is Canvas).Background).Color;
     private Windows.UI.Color Ink() => ((SolidColorBrush)Look.Below(Find("settings.row[0]")!).OfType<TextBlock>().First().Foreground).Color;
     private Windows.UI.Color Colour(string key) => ((SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[view.ActualTheme == ElementTheme.Dark ? "Dark" : "Light"])[key]).Color;
+
+    /// <summary>What a frame has to make first does not come at a known turn.</summary>
+    private async Task Until(Func<bool> holds)
+    {
+        long begun = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (!holds() && System.Diagnostics.Stopwatch.GetElapsedTime(begun).TotalSeconds < 3) await Later();
+    }
 
     private Task Later()
     {

@@ -24,7 +24,7 @@ internal sealed partial class OnboardingView : UserControl
     private readonly WindowBackdrop _backdrop = new();
     private readonly HyperlinkButton _guide = new() { Height = ButtonHeight, Padding = new Thickness(8, 0, 8, 0) };
     private readonly HyperlinkButton _privacy = new() { Height = ButtonHeight, Padding = new Thickness(8, 0, 8, 0), Visibility = Visibility.Collapsed };
-    private readonly SelectorBar _language = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly SelectorBar _language = Look.Segments();
     private readonly StackPanel _body = new() { Spacing = 14 };
     private readonly ScrollViewer _scroll;
     private readonly Border _footer = new() { BorderThickness = new Thickness(0, 1, 0, 0) };
@@ -104,6 +104,7 @@ internal sealed partial class OnboardingView : UserControl
         AutomationProperties.SetName(_language, _text("lingua_language_cc91af"));
         ((SelectorBarItem)_language.Items[0]).Text = _text("en_8c4e02");
         ((SelectorBarItem)_language.Items[1]).Text = _text("it_783ee5");
+        _look.Color(_language);
         SelectLanguage();
 
         // The new step comes in from the side it is on. Windows leaves it out when animations are off.

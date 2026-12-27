@@ -311,6 +311,10 @@ internal sealed partial class ShellView : UserControl
         }
 
         DrawSheets(); // one may wait for a dialog from elsewhere
+        // As a chosen row of the navigation, whose place the settings do not have.
+        bool settings = content.Page.Kind == ShellPageKind.Settings;
+        SettingsButton.Background = settings ? look.Brush("RowSelected") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        SettingsButton.Foreground = look.Brush(settings ? "Accent" : "Label");
         if (_page == content.Page) return;
         if (_page?.Kind == ShellPageKind.Watchlist) _watched.Close();
         if (_page?.Kind == ShellPageKind.News) _news.Close();
@@ -319,11 +323,21 @@ internal sealed partial class ShellView : UserControl
         if (_page?.Kind == ShellPageKind.Settings) _settings.Close();
         if (_page?.Kind == ShellPageKind.Lesson) LeaveLecture(content.Page);
         _page = content.Page;
+        FitHeader();
         DrawPageCommands(content.Page.Kind);
         PageHost.Content = Page(content.Page);
         SettingsGround.Visibility = content.Page.Kind == ShellPageKind.Settings && !WindowBackdrop.IsContrast ? Visibility.Visible : Visibility.Collapsed;
         EnterLecture();
         StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
+    }
+
+    /// <summary>The settings have no line under their title, which starts where their cards do. The palette editor has a title of its own.</summary>
+    private void FitHeader(bool isShown = true)
+    {
+        bool settings = _page?.Kind == ShellPageKind.Settings;
+        PageHeader.Visibility = isShown ? Visibility.Visible : Visibility.Collapsed;
+        PageHeader.Padding = new Thickness(settings ? 32 : 20, settings ? 8 : 12, 20, 0);
+        HeaderRow.Height = new GridLength(!isShown ? 8 : settings ? 48 : 80);
     }
 
     /// <summary>The buttons are numbered as on the boards, where only the pages of a course and of a lecture have the first ones.</summary>
@@ -557,7 +571,7 @@ internal sealed partial class ShellView : UserControl
         ShellPageKind.Home => new HomeView(_homePage, _text, _layout, ShowLayout, () => _content?.Model.HasWatchlist == true && _watched.CanAdd, AddLesson),
         ShellPageKind.Watchlist => new WatchlistView(_watched, _text, AddLesson),
         ShellPageKind.News => new NewsView(_news, _text),
-        ShellPageKind.Settings => new SettingsView(_settings, _text, StartTour),
+        ShellPageKind.Settings => new SettingsView(_settings, _text, StartTour) { Titled = FitHeader },
         ShellPageKind.Course => new CourseView(_course, page.CourseId, _text, AddLesson),
         ShellPageKind.Lesson => LecturePageOf(page),
         _ => new TextBlock
@@ -731,7 +745,7 @@ internal sealed partial class ShellView : UserControl
                 ViewMenu.Items.Add(item);
             }
         }
-        void Header(string key) => ViewMenu.Items.Add(new MenuFlyoutItem { Text = _text(key), IsEnabled = false });
+        void Header(string key) => ViewMenu.Items.Add(Look.Of(this).MenuTitle(_text(key)));
         void Add(string key, string? keys, Action click)
         {
             var item = new MenuFlyoutItem { Text = _text(key), KeyboardAcceleratorTextOverride = keys ?? "" };

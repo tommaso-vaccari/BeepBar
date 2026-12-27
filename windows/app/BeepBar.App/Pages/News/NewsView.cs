@@ -22,7 +22,7 @@ internal sealed partial class NewsView : UserControl
 
     private readonly NewsSession _session;
     private readonly Func<string, string> _text;
-    private readonly SelectorBar _tabs = new() { Padding = new Thickness(3), CornerRadius = Look.Radius, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly SelectorBar _tabs = Look.Segments();
     private readonly Dictionary<NewsTab, InfoBadge> _counts = [];
     private readonly ContentControl _lastSync = new() { IsTabStop = false, VerticalAlignment = VerticalAlignment.Center };
     private readonly DropDownButton _filter = new() { VerticalAlignment = VerticalAlignment.Center };
@@ -43,12 +43,7 @@ internal sealed partial class NewsView : UserControl
         foreach (var tab in Enum.GetValues<NewsTab>())
         {
             var count = _counts[tab] = new InfoBadge { Visibility = Visibility.Collapsed };
-            var name = new TextBlock { Text = text(NewsBuilder.Key(tab)), Style = (Style)Application.Current.Resources["BbBodyTextStyle"], VerticalAlignment = VerticalAlignment.Center };
-            var label = Look.Line(8, name, count);
-            (label.Margin, label.MinHeight) = (new Thickness(12, 2, 12, 4), 20); // the control gives its padding only to its own text
-            var item = new SelectorBarItem { Tag = tab, Child = label };
-            AutomationProperties.SetName(item, name.Text);
-            _tabs.Items.Add(item);
+            _tabs.Items.Add(Look.Segment(text(NewsBuilder.Key(tab)), tab, count));
         }
         AutomationProperties.SetAutomationId(_tabs, "news.filter");
         AutomationProperties.SetName(_tabs, text("what_s_new_4e976d"));
@@ -118,8 +113,7 @@ internal sealed partial class NewsView : UserControl
         if (redraw)
         {
             _look = Look.Of(this);
-            _look.Segment(_tabs);
-            _tabs.BorderBrush = _look.Brush("Hairline");
+            _look.Color(_tabs);
             _look.Frame(_list, _look.Pane);
             _cards.Children.Clear();
             _shownCards.Clear();

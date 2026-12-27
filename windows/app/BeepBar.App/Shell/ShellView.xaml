@@ -138,7 +138,7 @@
 
             <Grid>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="80" />
+                    <RowDefinition x:Name="HeaderRow" Height="80" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
@@ -161,7 +161,7 @@
                                 AutomationProperties.AutomationId="page.commandBar">
                         <AppBarButton x:Name="OrganizeButton" Visibility="Collapsed" Click="OnOrganize">
                             <AppBarButton.Icon>
-                                <FontIcon Glyph="&#xE8DE;" />
+                                <FontIcon Glyph="&#xF246;" />
                             </AppBarButton.Icon>
                         </AppBarButton>
                         <AppBarButton x:Name="FolderButton" Visibility="Collapsed" Click="OnCourseFolder">

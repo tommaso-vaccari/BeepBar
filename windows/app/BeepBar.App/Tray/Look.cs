@@ -1,6 +1,9 @@
+using System.Globalization;
+using System.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.UI;
@@ -184,22 +187,6 @@ internal sealed class Look
     /// <summary>What is chosen: the accent laid lightly, paler to the right (--acc-wash in win.css).</summary>
     private static LinearGradientBrush AccentWash(Color accent, bool isDark) => Gradient(new(0, 0), new(1, 0), (0, Fade(accent, isDark ? .20 : .11)), (1, Fade(accent, isDark ? .12 : .06)));
 
-    /// <summary>The ground of a bar whose chosen item is raised (.seg).</summary>
-    public void Segment(SelectorBar bar)
-    {
-        (bar.Background, bar.Padding, bar.CornerRadius) = (Brush("Fill2"), new Thickness(3), Radius);
-        var raised = IsDark ? Fade(White, .14) : Brush("Surface2").Color;
-        // A control that is on screen has already read its resources: the brush stays, in Tag, and changes its colour.
-        // Resources.TryGetValue would also find the ones of WinUI, which every control shares.
-        if (bar.Tag is SolidColorBrush known) known.Color = raised;
-        else
-        {
-            var brush = new SolidColorBrush(raised);
-            bar.Tag = brush;
-            foreach (string state in new[] { "", "PointerOver", "Pressed" }) bar.Resources["SelectorBarItemBackgroundSelected" + state] = brush;
-        }
-    }
-
     /// <summary>The line around a card, with the light that falls on its top edge (--hl in win.css).</summary>
     public LinearGradientBrush Edge(Color line) => FirstPixel(Over(line, Shared<Color>(IsDark ? "RimDarkColor" : "RimLightColor")), line);
     public LinearGradientBrush Edge() => Edge(Brush("Hairline").Color);
@@ -232,7 +219,7 @@ internal sealed class Look
         }
         var (from, to) = ((Color)_palette["SystemAccentColor"], (Color)_palette["SystemAccentColorDark1"]);
         if (IsDark) (from, to) = (Mix(Black, from, .8), Mix(Black, to, .9));
-        if (face.Tag is LinearGradientBrush known) (known.GradientStops[0].Color, known.GradientStops[1].Color) = (from, to); // as in Segment
+        if (face.Tag is LinearGradientBrush known) (known.GradientStops[0].Color, known.GradientStops[1].Color) = (from, to); // as in Color(SelectorBar)
         else (face.Tag, face.Resources[keys[1]]) = (face.Resources[keys[0]] = Gradient(new(.25, .07), new(.75, .93), (0, from), (1, to)), OnFill); // 150 degrees
         (ring.Fill, ring.Stroke, ring.StrokeThickness) = (Brush("Surface2"), new SolidColorBrush(Fade(Brush("Accent").Color, .24)), 1);
     }
@@ -305,6 +292,19 @@ internal sealed class Look
         return new() { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = color, Child = child, VerticalAlignment = VerticalAlignment.Center };
     }
 
+    /// <summary>A title over the items of a menu that follow, which is only read. The template of WinUI would cut a long one to leave room for the keys of the other items.</summary>
+    public MenuFlyoutItem MenuTitle(string text) => new()
+    {
+        Text = text, IsEnabled = false, Foreground = Brush("Secondary"), FontSize = (double)Application.Current.Resources["BbTypeCaptionSize"], FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        Template = _menuTitle ??= (ControlTemplate)XamlReader.Load("""
+            <ControlTemplate TargetType="MenuFlyoutItem" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+                <Grid Padding="12,8,12,6"><TextBlock Text="{TemplateBinding Text}" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}" TextTrimming="CharacterEllipsis" /></Grid>
+            </ControlTemplate>
+            """),
+    };
+
+    private static ControlTemplate? _menuTitle;
+
     /// <summary>A key as it looks on the keyboard.</summary>
     public Border KeyCap(string key) => new()
     {
@@ -328,7 +328,13 @@ internal sealed class Look
     public Border CoursePill(string name, long hue)
     {
         var pill = Pill(name, CourseBadge(hue), CourseInk(hue));
-        pill.MinWidth = 52;
+        return AsCourse(pill);
+    }
+
+    /// <summary>As wide for five letters as for two, so that the titles in a list are one under the other.</summary>
+    public static Border AsCourse(Border pill)
+    {
+        (pill.MinWidth, pill.MaxWidth) = (58, 120);
         return pill;
     }
 
@@ -416,6 +422,33 @@ internal sealed class Look
         return button;
     }
 
+    /// <summary>The boards' segmented control: a SelectorBar in a track. <see cref="Color"/> paints it.</summary>
+    public static SelectorBar Segments() => new() { Padding = new Thickness(3), CornerRadius = Radius, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+
+    public static SelectorBarItem Segment(string name, object? tag = null, FrameworkElement? badge = null)
+    {
+        var label = Line(8, new TextBlock { Text = name, Style = (Style)Application.Current.Resources["BbBodyTextStyle"], VerticalAlignment = VerticalAlignment.Center }, badge);
+        (label.Margin, label.MinHeight) = (new Thickness(12, 2, 12, 4), 20); // the control gives its padding only to its own text
+        var item = new SelectorBarItem { Tag = tag, Child = label };
+        AutomationProperties.SetName(item, name);
+        return item;
+    }
+
+    public void Color(SelectorBar segments)
+    {
+        (segments.Background, segments.BorderBrush) = (Brush("Fill2"), Brush("Hairline"));
+        var raised = IsDark ? Fade(White, .14) : Brush("Surface2").Color;
+        // A control that is on screen has already read its resources: the brush stays, in Tag, and changes its colour.
+        // Resources.TryGetValue would also find the ones of WinUI, which every control shares.
+        if (segments.Tag is SolidColorBrush known) known.Color = raised;
+        else
+        {
+            var brush = new SolidColorBrush(raised);
+            segments.Tag = brush;
+            foreach (string state in new[] { "", "PointerOver", "Pressed" }) segments.Resources["SelectorBarItemBackgroundSelected" + state] = brush;
+        }
+    }
+
     public static void Round(Button button, double size) => (button.Width, button.Height, button.CornerRadius) = (size, size, new CornerRadius(size / 2));
 
     /// <summary>The content has its own colours, so the disabled ones of WinUI would not show.</summary>
@@ -484,42 +517,47 @@ internal sealed class Look
         return ring;
     }
 
-    /// <summary>One bar per lesson, filled as far as it was watched. Three shapes however many lessons, as a row of elements would take longer to make than the rest of the panel.</summary>
+    /// <summary>One bar per lesson with round corners, filled as far as it was watched. Three shapes however many lessons, as a row of elements would take longer to make than the rest of the panel.</summary>
     /// <param name="bars">Share watched and whether the lesson is new, oldest first.</param>
+    /// <param name="outlined">A new lesson has a blue edge, as on the cards; without, the bar itself is blue.</param>
     /// <param name="widest">Few lessons leave the rest of the line empty.</param>
-    /// <param name="isOutlined">A new lesson is an empty bar with a blue line; the small bars of the panel are half blue instead (.hb.nw in win.css).</param>
-    public Canvas Histogram(IReadOnlyList<(double Watched, bool IsNew)> bars, Brush color, double height, double gap, double widest = double.PositiveInfinity, bool isOutlined = false)
+    public Canvas Histogram(IReadOnlyList<(double Watched, bool IsNew)> bars, Brush color, double height, double gap, double widest = double.PositiveInfinity, bool outlined = false)
     {
+        const double Edge = 1.5;
         var fresh = Brush("New");
-        var (empty, watched, added) = (Shape(Brush("Fill2")), Shape(color), Shape(isOutlined ? fresh : new SolidColorBrush(fresh.Color) { Opacity = .5 }));
+        var (empty, watched, added) = (Shape(Brush("Fill2")), Shape(color), outlined ? new Path { Stroke = fresh, StrokeThickness = Edge } : Shape(new SolidColorBrush(fresh.Color) { Opacity = .5 }));
         var canvas = new Canvas { Height = height, Children = { empty, watched, added } };
         canvas.SizeChanged += (_, size) =>
         {
             // Whole pixels: a bar is two or three of them, and a blurred edge would show.
             double scale = canvas.XamlRoot?.RasterizationScale ?? 1;
             double Snap(double value) => Math.Round(value * scale) / scale;
-            var (emptyBars, watchedBars, addedBars) = (new GeometryGroup(), new GeometryGroup(), new GeometryGroup());
+            var (emptyBars, watchedBars, addedBars) = (new StringBuilder(), new StringBuilder(), new StringBuilder());
             double step = Math.Min((size.NewSize.Width + gap) / bars.Count, widest + gap);
             for (int i = 0; i < bars.Count; i++)
             {
                 double left = Snap(i * step), right = Math.Max(left + 1 / scale, Snap((i + 1) * step - gap));
                 var (share, isNew) = bars[i];
-                double top = isNew ? 0 : Snap(height * (1 - Math.Clamp(share, 0, 1)));
-                double line = Math.Max(1, Math.Round(1.5 * scale)) / scale;
-                if (isNew && isOutlined && right - left > 2 * line)
-                {
-                    emptyBars.Children.Add(new RectangleGeometry { Rect = new(left, 0, right - left, height) });
-                    addedBars.Children.Add(new RectangleGeometry { Rect = new(left, 0, right - left, height) });
-                    addedBars.Children.Add(new RectangleGeometry { Rect = new(left + line, line, right - left - 2 * line, height - 2 * line) }); // a hole: the group is even-odd
-                    continue;
-                }
-                if (top > 0) emptyBars.Children.Add(new RectangleGeometry { Rect = new(left, 0, right - left, top) });
-                if (top < height) (isNew ? addedBars : watchedBars).Children.Add(new RectangleGeometry { Rect = new(left, top, right - left, height - top) });
+                double top = isNew && !outlined ? height : Snap(height * (1 - Math.Clamp(share, 0, 1)));
+                if (top > 0 && !(isNew && !outlined)) Bar(emptyBars, left, 0, right, height, 0);
+                if (top < height) Bar(watchedBars, left, top, right, height, 0);
+                if (isNew) Bar(addedBars, left, 0, right, height, outlined ? Edge / 2 : 0);
             }
-            (empty.Data, watched.Data, added.Data) = (emptyBars, watchedBars, addedBars);
+            (empty.Data, watched.Data, added.Data) = (Read(emptyBars), Read(watchedBars), Read(addedBars));
         };
         return canvas;
 
         static Path Shape(Brush fill) => new() { Fill = fill };
+
+        // One string for all the bars: an object for every corner would cost more than the rest of the card.
+        static void Bar(StringBuilder all, double left, double top, double right, double bottom, double inset)
+        {
+            (left, top, right, bottom) = (left + inset, top + inset, right - inset, bottom - inset);
+            if (right <= left || bottom <= top) return;
+            double r = Math.Min(2 - inset, Math.Min(right - left, bottom - top) / 2);
+            all.Append(CultureInfo.InvariantCulture, $"M{left + r:0.##},{top:0.##}H{right - r:0.##}A{r:0.##},{r:0.##},0,0,1,{right:0.##},{top + r:0.##}V{bottom - r:0.##}A{r:0.##},{r:0.##},0,0,1,{right - r:0.##},{bottom:0.##}H{left + r:0.##}A{r:0.##},{r:0.##},0,0,1,{left:0.##},{bottom - r:0.##}V{top + r:0.##}A{r:0.##},{r:0.##},0,0,1,{left + r:0.##},{top:0.##}Z");
+        }
+
+        static Geometry? Read(StringBuilder bars) => bars.Length == 0 ? null : (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), bars.ToString());
     }
 }

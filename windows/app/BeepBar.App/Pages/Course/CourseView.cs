@@ -119,10 +119,10 @@ internal sealed partial class CourseView : UserControl
             else if (row is CourseFileRow file) _session.OpenFile(file);
         };
 
-        _lessons = new Pane("course.lessons", text("lessons_fd7e5a"), Look.Line(4, _lessonFilter, SetUpLessons(add)), _lessonList);
+        _lessons = new Pane("course.lessons", text("lessons_fd7e5a"), Look.Line(8, _lessonFilter, SetUpLessons(add)), _lessonList);
         _lessons.Add(_lessonBars, 1);
         _lessons.Add(_selection, 3);
-        _files = new Pane("course.materials", text("materials_c1d7e8"), Look.Line(6, MaterialLayoutPicker(), _fileFilter), _fileList);
+        _files = new Pane("course.materials", text("materials_c1d7e8"), Look.Line(8, MaterialLayoutPicker(), _fileFilter), _fileList);
         _files.Add(_columns, 1);
         _files.Add(_footer, 3);
         _files.Add(_stage, 2);
@@ -215,7 +215,8 @@ internal sealed partial class CourseView : UserControl
             _scale = TextSettings.TextScaleFactor;
             _lessons.Color(_look);
             _files.Color(_look);
-            foreach (var bar in new[] { _lessonFilter, _fileFilter }) _look.Segment(bar);
+            _look.Color(_lessonFilter);
+            _look.Color(_fileFilter);
             _columns.Background = _footer.Background = _look.Brush("Fill");
             _columns.BorderBrush = _footer.BorderBrush = _look.Brush("Hairline");
         }
@@ -479,7 +480,7 @@ internal sealed partial class CourseView : UserControl
             AutomationProperties.SetAutomationId(track, "course.lessons.progress"); // the tour points at it
         }
         var row = Look.Row(Gap, box, new StackPanel { Children = { _look.Text(lesson.Title, "BodyStrong", lesson.IsDone ? "Secondary" : "Label"), _look.Text(lesson.Detail, "Caption", "Secondary") } },
-            Look.Line(Gap, track, lesson.InWatchlist ? Look.Icon("\uE8A4", 12, _look.Brush("Secondary")) : null, lesson.Amount.Length > 0 ? _look.Text(lesson.Amount, "Caption", "Secondary") : null));
+            Look.Line(Gap, track, lesson.InWatchlist ? ShellIcons.Bookmark(14, _look.Brush("Secondary"), isFilled: true) : null, lesson.Amount.Length > 0 ? _look.Text(lesson.Amount, "Caption", "Secondary") : null));
         (row.MinHeight, row.Padding) = (LessonHeight + 2, new Thickness(8, 0, 8, 0));
         ToolTipService.SetToolTip(row, lesson.Title);
         return row;
@@ -593,8 +594,8 @@ internal sealed partial class CourseView : UserControl
 
     private SelectorBar Filter<T>(string id, string name, params (T Value, string Key)[] items) where T : struct, Enum
     {
-        var bar = new SelectorBar { VerticalAlignment = VerticalAlignment.Center };
-        foreach (var (value, key) in items) bar.Items.Add(new SelectorBarItem { Text = _text(key), Tag = value });
+        var bar = Look.Segments();
+        foreach (var (value, key) in items) bar.Items.Add(Look.Segment(_text(key), value));
         AutomationProperties.SetAutomationId(bar, id);
         AutomationProperties.SetName(bar, _text(name));
         return bar;

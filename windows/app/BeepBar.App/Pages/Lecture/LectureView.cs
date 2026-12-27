@@ -63,7 +63,7 @@ internal sealed partial class LectureView : UserControl
         Unloaded += (_, _) => _preview?.Close();
 
         foreach (var part in new UIElement[] { _slot, _problem, _about, _materials }) _left.Children.Add(part);
-        _scroll = new ScrollViewer { Content = _left, Padding = new Thickness(0, 0, 0, 20), IsTabStop = false };
+        _scroll = new ScrollViewer { Content = _left, Padding = new Thickness(0, 0, Gap, 20), Margin = new Thickness(0, 0, -Gap, 0), IsTabStop = false }; // the bar is between the panes, not over the video
 
         _list = new CourseList("lecture.next.list", _sideTitle.Text, row => Row((LectureRow)row)) { SelectionMode = ListViewSelectionMode.Single };
         _list.Clicked += row => session.Go((LectureRow)row);
@@ -172,7 +172,7 @@ internal sealed partial class LectureView : UserControl
         Look.Enable(done, page.CanCheck);
         ToolTipService.SetToolTip(done, $"{_text(page.IsDone ? "mark_as_to_do_220f3d" : "mark_as_done_fa58b8")} ({_text("KeyShift")}+F)");
         string watching = _text(page.InWatchlist ? "remove_from_watchlist_5cc2b2" : "add_to_watchlist_d43743");
-        var watch = _look.Raised(Look.Line(8, Look.Icon("\uE8A4", 14, _look.Brush(page.InWatchlist ? "Accent" : "Label")), _look.Text(_text(page.InWatchlist ? "in_watchlist_7f5322" : "watchlist_c24fbf"), "Body")), watching, "lecture.watchlist", _session.Watch);
+        var watch = _look.Raised(Look.Line(8, ShellIcons.Bookmark(16, _look.Brush(page.InWatchlist ? "Accent" : "Label"), page.InWatchlist), _look.Text(_text(page.InWatchlist ? "in_watchlist_7f5322" : "watchlist_c24fbf"), "Body")), watching, "lecture.watchlist", _session.Watch);
         Look.Enable(watch, page.CanWatch);
         ToolTipService.SetToolTip(watch, $"{watching} (Ctrl+D)");
         foreach (var each in new[] { done, watch }) (each.Height, each.Padding) = (32, new Thickness(12, 0, 12, 0));

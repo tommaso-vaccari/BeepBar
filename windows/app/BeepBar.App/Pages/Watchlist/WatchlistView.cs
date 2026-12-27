@@ -135,7 +135,7 @@ internal sealed partial class WatchlistView : UserControl
             return group;
         }
         var check = LessonCheck.Of(row.Title, row.IsDone, row.HasCheckbox, row.CanCheck, "watchlist.check", _text, () => _session.Tick(row));
-        var pill = row.Hue is { } hue ? _look.CoursePill(row.Course, hue) : _look.Pill(row.Course, _look.Brush("Fill2"), _look.Brush("Secondary"));
+        var pill = row.Hue is { } hue ? _look.CoursePill(row.Course, hue) : Look.AsCourse(_look.Pill(row.Course, _look.Brush("Fill2"), _look.Brush("Secondary")));
         Grid? track = null;
         if (row is { Progress: { } share, Hue: { } colour })
         {

@@ -68,6 +68,10 @@ internal static partial class ParityHarness
         ["HomeSemesterOff"] = Shell(state: "WinHome", layout: HomeLayout.Semester, fill: home => HomeFixtures.Fill(home, recordings: false)),
         // The largest Home there is a budget for: seven courses with eighty lessons each.
         ["HomeLarge"] = Shell(state: "WinHome", fill: home => HomeFixtures.Fill(home, courses: 7, perCourse: 80)),
+        // Names as they are on the site of a university, and a new account without courses.
+        ["HomeLongNames"] = Shell(state: "WinHome", fill: HomeFixtures.LongNames),
+        ["CourseLongNames"] = Shell(state: "WinCourse", page: ShellPage.Course(101), fill: HomeFixtures.LongNames),
+        ["HomeEmpty"] = Shell(state: "WinHome", fill: HomeFixtures.Empty),
         ["WinCarta_Home"] = Shell(state: "WinHome", palette: Palette.Carta),
         ["WinCarta_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Carta),
         ["WinNebbia_Home"] = Shell(state: "WinHome", palette: Palette.Nebbia),
@@ -431,6 +435,7 @@ internal static partial class ParityHarness
     private static async Task LayAsync(ShellView view, FrameworkElement presenter, double x, double y)
     {
         var picture = new RenderTargetBitmap();
+        await picture.RenderAsync(presenter); // a menu makes room for its keys only after its first frame
         await picture.RenderAsync(presenter);
         var look = Look.Of(view);
         var over = new Border

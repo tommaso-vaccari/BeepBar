@@ -12,10 +12,11 @@ namespace BeepBar.App;
 internal sealed partial class PaletteEditor : UserControl
 {
     private const double Wide = 860;
+    private const int Across = 8;
     private readonly PaletteMaker _maker = Look.Maker;
     private readonly Func<string, string> _text;
     private readonly Look _look;
-    private readonly PalettePreview _light = new(false), _dark = new(true);
+    private readonly PalettePreview _light, _dark;
     private readonly TextBlock _level, _ratio, _hex, _issueTitle, _issueText;
     private readonly ProgressBar _bar = new() { Maximum = 100, Margin = new Thickness(0, 6, 0, 0) };
     private readonly Border _sample, _dot, _issue;
@@ -38,6 +39,7 @@ internal sealed partial class PaletteEditor : UserControl
     public PaletteEditor(CustomPalette start, Look look, Func<string, string> text, Action<CustomPalette?> done, string focused = "palette.name")
     {
         (Draft, _look, _text) = (start, look, text);
+        (_light, _dark) = (new(false, text), new(true, text));
         var palettes = Enum.GetValues<Palette>().Where(palette => palette != Palette.Custom).ToArray();
         string[] names = [.. palettes.Select(palette => palette == Palette.Classica ? text("classic_c4f52c") : palette.ToString())];
 
@@ -48,7 +50,7 @@ internal sealed partial class PaletteEditor : UserControl
         Named(_name, "name_aa7f99", "palette.name");
         Named(_from, "start_from_8e7340", "palette.from");
 
-        _accents = Choices("action_colour_2c347a", "palette.accent", _maker.Accents.Select(hex => (hex, (Brush)new SolidColorBrush(Colour(PaletteMaker.Parse(hex)!.Value)))), 28, 28, index => Change(Draft with { Accent = _maker.Accents[index] }));
+        _accents = Choices("action_colour_2c347a", "palette.accent", _maker.Accents.Select(hex => (hex, (Brush)new SolidColorBrush(Colour(PaletteMaker.Parse(hex)!.Value)))), 28, 28, spreads: true, choose: index => Change(Draft with { Accent = _maker.Accents[index] }));
         _sample = new Border { Width = 14, Height = 14, CornerRadius = Look.SmallRadius, VerticalAlignment = VerticalAlignment.Center };
         _hex = look.Text("", "Caption", "Secondary");
         var pick = new Button { Content = text("PaletteShowColours") };
@@ -74,7 +76,7 @@ internal sealed partial class PaletteEditor : UserControl
         {
             var wall = PaletteMaker.Wall(palette, false, .5);
             return (names[i], (Brush)Look.Gradient(new(0, 0), new(1, 1), (0, Colour(wall[0])), (.5, Colour(wall[4])), (1, Colour(wall[2]))));
-        }), 58, 36, index => Change(Draft with { Wall = palettes[index] }));
+        }), 58, 36, spreads: false, choose: index => Change(Draft with { Wall = palettes[index] }));
 
         var detail = look.Text(text("PaletteAccentDetail"), "Caption", "Secondary");
         detail.TextWrapping = TextWrapping.Wrap;
@@ -86,13 +88,13 @@ internal sealed partial class PaletteEditor : UserControl
                 Card("action_colour_2c347a", detail, _accents, Look.Row(10, pick, Look.Line(6, _sample, _hex), _ramp), _issue),
                 Pair(Card("neutral_tone_dd4245", _tone, Ends("cool_fa4966", "neutral_9866d4", "warm_c17b64")), Card("transparency_3b8898", _glass, Ends("more_solid_506229", null, "more_glass_1650da"))),
                 Card("wallpaper_11e4ba", _walls, Look.Row(12, look.Text(text("intensity_6695d7"), "Caption", "Secondary"), _intensity, null)),
-                Card("course_colours_b538cd", look.Text(text("saturation_ee6a49"), "Caption", "Secondary"), _saturation, Ends("pastel_b21d9f", null, "vivid_db956a"), _courses),
+                Card("course_colours_b538cd", Look.Row(12, Look.Line(16, look.Text(text("saturation_ee6a49"), "Caption", "Secondary"), look.Text(text("pastel_b21d9f"), "Caption", "Secondary")), _saturation, look.Text(text("vivid_db956a"), "Caption", "Secondary")), _courses),
             },
         };
 
         _dot = Look.Dot(8, look.Brush("Ok"));
         (_level, _ratio) = (look.Text("", "BodyStrong"), look.Text("", "Caption", "Secondary"));
-        var reading = Card("legibility_158113", Look.Row(8, Look.Line(6, _dot, _level), new Border(), _ratio), _bar);
+        var reading = Card(Look.Row(8, Look.Line(12, look.Text(text("legibility_158113"), "Body"), Look.Line(6, _dot, _level)), new Border(), _ratio), _bar);
         AutomationProperties.SetAccessibilityView(_bar, AccessibilityView.Raw);
         var right = new StackPanel { Spacing = 8, Children = { reading, look.Text(text("light_ed9da6"), "Body"), _light, look.Text(text("dark_3854a6"), "Body"), _dark } };
 
@@ -225,7 +227,7 @@ internal sealed partial class PaletteEditor : UserControl
         return slider;
     }
 
-    private GridView Choices(string key, string id, IEnumerable<(string Name, Brush Fill)> choices, double width, double height, Action<int> choose)
+    private GridView Choices(string key, string id, IEnumerable<(string Name, Brush Fill)> choices, double width, double height, bool spreads, Action<int> choose)
     {
         var grid = new GridView { SelectionMode = ListViewSelectionMode.Single, IsMultiSelectCheckBoxEnabled = false, ItemContainerTransitions = null, Margin = new Thickness(-2, 0, -2, 0) };
         ScrollViewer.SetVerticalScrollMode(grid, ScrollMode.Disabled); // the page scrolls
@@ -238,7 +240,8 @@ internal sealed partial class PaletteEditor : UserControl
             grid.Items.Add(item);
         }
         Named(grid, key, id);
-        grid.Loaded += (_, _) => { if (grid.ItemsPanelRoot is ItemsWrapGrid rows) rows.MaximumRowsOrColumns = 8; }; // one row of the design
+        grid.Loaded += (_, _) => { Spread(); if (grid.ItemsPanelRoot is ItemsWrapGrid rows) rows.MaximumRowsOrColumns = Across; };
+        if (spreads) grid.SizeChanged += (_, _) => Spread();
         grid.SelectionChanged += (_, _) => 
         {
             if (_isShowing) return;
@@ -246,11 +249,16 @@ internal sealed partial class PaletteEditor : UserControl
             else choose(grid.SelectedIndex);
         };
         return grid;
+
+        // One row of the design, over the whole card.
+        void Spread() { if (spreads && grid.ActualWidth > 0 && grid.ItemsPanelRoot is ItemsWrapGrid rows) rows.ItemWidth = Math.Floor(grid.ActualWidth / Across); }
     }
 
-    private Border Card(string key, params UIElement[] parts)
+    private Border Card(string key, params UIElement[] parts) => Card(_look.Text(_text(key), "Body"), parts);
+
+    private Border Card(FrameworkElement title, params UIElement[] parts)
     {
-        var stack = new StackPanel { Spacing = 6, Children = { _look.Text(_text(key), "Body") } };
+        var stack = new StackPanel { Spacing = 6, Children = { title } };
         foreach (var part in parts) stack.Children.Add(part);
         return new Border { Child = stack, Padding = new Thickness(12, 8, 12, 10), CornerRadius = Look.SmallRadius, Background = _look.Brush("Surface"), BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1) };
     }

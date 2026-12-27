@@ -240,9 +240,9 @@ internal sealed partial class LectureStage : UserControl
         _speed.Visibility = _mute.Visibility = size == LectureSize.Mini ? Visibility.Collapsed : Visibility.Visible;
         _options.Children.Clear();
         _options.Children.Add(_mute);
+        _options.Children.Add(_speed);
         _options.Children.Add(_audio);
         ShowAudio();
-        _options.Children.Add(_speed);
         switch (size)
         {
             case LectureSize.Page:
@@ -274,7 +274,7 @@ internal sealed partial class LectureStage : UserControl
         words.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         Grid.SetColumn(day, 1);
         words.Children.Add(day);
-        var watch = Chip(Look.Line(6, Look.Icon(page.InWatchlist ? "\uE8A4" : "\uE8A4", 14, _look.OnFill), Ink(_text(page.InWatchlist ? "in_watchlist_7f5322" : "watchlist_c24fbf"))),
+        var watch = Chip(Look.Line(6, ShellIcons.Bookmark(16, _look.OnFill, page.InWatchlist), Ink(_text(page.InWatchlist ? "in_watchlist_7f5322" : "watchlist_c24fbf"))),
             _text(page.InWatchlist ? "remove_from_watchlist_5cc2b2" : "add_to_watchlist_d43743"), "player.watchlist", page.InWatchlist ? _look.CourseFill(page.Hue) : null);
         watch.IsEnabled = page.CanWatch;
         watch.Click += (_, _) => _session.Watch();

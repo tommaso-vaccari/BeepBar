@@ -39,6 +39,8 @@ internal sealed partial class SettingsView : UserControl
     /// <summary>A question is fully open: a button pressed earlier answers nothing.</summary>
     internal Action? QuestionOpened { get; set; }
     private bool _coloursOpen;
+    /// <summary>Told whether the page is under the title of the settings: the editor of a palette has its own.</summary>
+    internal Action<bool>? Titled { get; init; }
 
     /// <param name="tour">Opens the guided tour.</param>
     public SettingsView(SettingsSession session, Func<string, string> text, Action tour)
@@ -68,7 +70,7 @@ internal sealed partial class SettingsView : UserControl
         var before = _shown;
         _shown = page;
         if (_asked is { } asked && asked.User != page.User) asked.Dialog.Hide();
-        if (_editor is not null && page.Tab != SettingsTab.Look) (_editor, Content) = (null, _page);
+        if (_editor is not null && page.Tab != SettingsTab.Look) Close();
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
         // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
         var turned = before?.Sync is { } was && page.Sync is { } now ? now with { NotificationsBlocked = was.NotificationsBlocked } : null;
@@ -119,7 +121,7 @@ internal sealed partial class SettingsView : UserControl
         Card("open_beepbar_at_login_4b4c8a", page.LoginDetail, page.LoginNeedsWindows ? Look.Line(12, Button("SettingsOpenWindows", "settings.login.windows", _session.OpenWindowsStartup), login) : login);
 
         // Each language in its own name, for who cannot read this one.
-        var language = new ComboBox { MinWidth = 180, ItemsSource = new[] { "Italiano", "English" }, SelectedIndex = (int?)page.Language ?? -1, IsEnabled = page.Language is not null };
+        var language = new ComboBox { MinWidth = 120, ItemsSource = new[] { "Italiano", "English" }, SelectedIndex = (int?)page.Language ?? -1, IsEnabled = page.Language is not null };
         AutomationProperties.SetName(language, _text("language_ac3c6a"));
         AutomationProperties.SetAutomationId(language, LanguageId);
         language.SelectionChanged += (_, _) => { if (language.SelectedIndex >= 0 && language.SelectedIndex != (int?)_shown!.Language) _session.SetLanguage((SettingsLanguage)language.SelectedIndex); };
@@ -130,7 +132,7 @@ internal sealed partial class SettingsView : UserControl
         var choose = Button(page.Folder is null ? "choose_folder_73a02e" : "change_1a6c2e", "settings.folder.choose", _session.ChooseFolder);
         AutomationProperties.SetHelpText(choose, page.FolderDetail);
         _choose = choose;
-        var folder = Card(null, page.FolderDetail, page.Folder is null ? choose : Look.Line(8, Button("show_fe2dfe", "settings.folder.show", _session.ShowFolder), choose), page.Folder ?? _text("no_folder_chosen_2e61c6"));
+        var folder = Card(null, page.FolderDetail, page.Folder is null ? choose : Look.Line(8, Button("show_fe2dfe", "settings.folder.show", _session.ShowFolder), choose), page.Folder ?? _text("no_folder_chosen_2e61c6"), Look.Icon("\uE8B7", 20, _look.Brush("Secondary")));
         ToolTipService.SetToolTip(folder, page.FolderPath);
 
         Title("SettingsPanel");
@@ -538,14 +540,35 @@ internal sealed partial class SettingsView : UserControl
             var title = Look.Line(8, _look.Text(name, "BodyStrong"), entry.Key == default ? _look.Text(_text("SettingsPaletteDefault"), "Caption", "Secondary") : null);
             var words = new StackPanel { Spacing = 2, Margin = new Thickness(4, 6, 4, 4), Children = { title, _look.Text(detail, "Caption", "Secondary") } };
             return ($"{name}, {detail}", (FrameworkElement)new StackPanel { Width = PictureWidth, Children = { Picture(entry.Value, ShellTheme.System, PictureWidth, PictureHeight), words } });
-        })));
+        }), page.Options.Custom is null ? NewPalette() : null, EditOwn));
         _body.Children.Add(new Border { Height = 12 });
-        Card("custom_f460a6", _text("PaletteCustomDetail"), Button(page.Options.Custom is null ? "create_yours_05cb1d" : "edit_3d4a15", "settings.palette.edit",
-            () => Edit(_shown!.Options.Custom ?? Look.Maker.Start(_shown.Options.Palette, _text("PaletteName")))));
+        if (page.Options.Custom is not null) Card("custom_f460a6", _text("PaletteCustomDetail"), Button("edit_3d4a15", "settings.palette.edit", EditOwn));
         _body.Children.Add(Colours());
         var note = _look.Text(_text("blue_is_reserved_for_new_status_colours_always_c_083876"), "Caption", "Secondary");
         (note.TextWrapping, note.Margin) = (TextWrapping.Wrap, new Thickness(0, 24, 0, 0));
         _body.Children.Add(note);
+    }
+
+    private void EditOwn() => Edit(_shown!.Options.Custom ?? Look.Maker.Start(_shown.Options.Palette, _text("PaletteName")));
+
+    /// <summary>The place of a palette of one's own, among the others until there is one.</summary>
+    private GridViewItem NewPalette()
+    {
+        var create = _look.Text(_text("create_yours_05cb1d"), "Body");
+        var ground = new Grid
+        {
+            Width = PictureWidth, Height = PictureHeight,
+            Children =
+            {
+                new Rectangle { RadiusX = 4, RadiusY = 4, Fill = _look.Brush("Fill"), Stroke = _look.Brush("Tertiary"), StrokeThickness = 1, StrokeDashArray = [4, 3] },
+                new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { Look.Icon("\uE710", 16, _look.Brush("Label")), create } },
+            },
+        };
+        var words = new StackPanel { Spacing = 2, Margin = new Thickness(4, 6, 4, 4), Children = { _look.Text(_text("custom_f460a6"), "BodyStrong"), _look.Text(_text("PaletteCustomDetail"), "Caption", "Secondary") } };
+        var item = new GridViewItem { Content = new StackPanel { Width = PictureWidth, Children = { ground, words } } };
+        AutomationProperties.SetName(item, $"{create.Text}, {_text("PaletteCustomDetail")}");
+        AutomationProperties.SetAutomationId(item, "settings.palette.edit");
+        return item;
     }
 
     /// <summary>Opens the editor in place of the page.</summary>
@@ -553,12 +576,19 @@ internal sealed partial class SettingsView : UserControl
     {
         Content = _editor = new PaletteEditor(start, Look.Of(this), _text, saved =>
         {
-            (_editor, Content) = (null, _page);
+            Close();
             if (saved is not null) _session.SaveCustom(saved);
             UpdateLayout();
-            Look.Below(_body).OfType<Button>().FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "settings.palette.edit")?.Focus(FocusState.Programmatic);
+            Look.Below(_body).OfType<Control>().FirstOrDefault(control => AutomationProperties.GetAutomationId(control) == "settings.palette.edit")?.Focus(FocusState.Programmatic);
         }, focused is { Length: > 0 } ? focused : "palette.name");
+        Titled?.Invoke(false);
         return _editor;
+    }
+
+    private void Close()
+    {
+        (_editor, Content) = (null, _page);
+        Titled?.Invoke(true);
     }
 
     /// <summary>The window in small. With the theme of Windows its lower right half is dark.</summary>
@@ -571,7 +601,7 @@ internal sealed partial class SettingsView : UserControl
         {
             // Only the page shows on this side: the navigation stays in the light half.
             Fill(palette.Dark.Layer, new(width, 0), new(width, height), new(0, height));
-            Box(palette.Dark.Course(1), width * .62, height * .5, width * .3, bar);
+            for (int i = 0; i < 2; i++) Row(palette.Dark, i, inDark: true);
             Box(palette.Dark.Accent, width * .7, height * .74, width * .22, height * .1);
         }
         return new Border { Child = canvas, Width = width, Height = height, CornerRadius = Look.SmallRadius, Background = (theme == ShellTheme.Dark ? palette.Dark : palette.Light).Mica };
@@ -585,8 +615,21 @@ internal sealed partial class SettingsView : UserControl
                 Box(colors.Line, width * .09, top + height * (.15 + .14 * i), side * .5, bar);
             }
             Box(colors.Label, side + width * .05, top + height * .1, width * .16, bar * 1.4);
-            for (int i = 0; i < 2; i++) Box(colors.Line, side + width * .05, top + height * (.24 + .12 * i), width * .3, bar);
+            for (int i = 0; i < 2; i++) Row(colors, i, inDark: false);
             if (theme != ShellTheme.System) Box(colors.Accent, width * .7, height * .74, width * .22, height * .1);
+        }
+
+        // A course: its ground, its square, its name and what is new. The dark half has what is left of it, from the diagonal on.
+        void Row(Look.Swatch colors, int i, bool inDark)
+        {
+            double left = side + width * .05, right = width * .92, y = top + height * (.22 + .15 * i), high = height * .11;
+            var ground = new SolidColorBrush(((SolidColorBrush)colors.Course(1 - i)).Color) { Opacity = .16 };
+            double From(double at) => inDark ? Math.Max(left, width * (1 - at / height)) : left;
+            Fill(ground, new(From(y), y), new(right, y), new(right, y + high), new(From(y + high), y + high));
+            if (inDark || theme != ShellTheme.System) Box(colors.Course(1 - i), right - width * .13, y + high / 2 - bar / 2, width * .1, bar);
+            if (inDark) return;
+            Box(colors.Course(1 - i), left + width * .02, y + high / 2 - bar * .8, bar * 1.6, bar * 1.6);
+            Box(colors.Line, left + width * .06, y + high / 2 - bar / 2, width * (.22 - .05 * i), bar);
         }
 
         void Box(Brush brush, double x, double y, double w, double h)
@@ -605,29 +648,52 @@ internal sealed partial class SettingsView : UserControl
         }
     }
 
-    /// <summary>Pictures to choose one from.</summary>
-    private GridView Tiles(string name, string id, Func<SettingsPage, int> chosen, Action<int> choose, IEnumerable<(string Name, FrameworkElement Content)> tiles)
+    /// <summary>Pictures to choose one from. The last may be one that opens something instead.</summary>
+    private GridView Tiles(string name, string id, Func<SettingsPage, int> chosen, Action<int> choose, IEnumerable<(string Name, FrameworkElement Content)> tiles, GridViewItem? last = null, Action? open = null)
     {
         var grid = new GridView { SelectionMode = ListViewSelectionMode.Single, IsMultiSelectCheckBoxEnabled = false, ItemContainerTransitions = null, Margin = new Thickness(-4, 0, 0, -12) };
         ScrollViewer.SetVerticalScrollMode(grid, ScrollMode.Disabled); // the page scrolls
+        var marks = new List<Border>();
         foreach (var (label, content) in tiles)
         {
-            var item = new GridViewItem { Content = content, Padding = new Thickness(6), Margin = new Thickness(4, 0, 8, 12), Background = _look.Brush("Surface"), CornerRadius = Look.Radius };
+            // The mark of the chosen one, on its picture.
+            var mark = Look.Dot(18, _look.Brush("Accent"), Look.Check(9, _look.Brush("OnAccent")));
+            (mark.HorizontalAlignment, mark.VerticalAlignment, mark.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Top, new Thickness(0, 4, 4, 0));
+            marks.Add(mark);
+            var item = new GridViewItem { Content = new Grid { Children = { content, mark } } };
             AutomationProperties.SetName(item, label);
             AutomationProperties.SetAutomationId(item, $"{id}[{grid.Items.Count}]");
             grid.Items.Add(item);
         }
+        if (last is not null)
+        {
+            grid.Items.Add(last);
+            grid.SingleSelectionFollowsFocus = false; // or the arrows would open it on their way
+        }
+        foreach (var item in grid.Items.Cast<GridViewItem>()) (item.Padding, item.Margin, item.Background, item.CornerRadius) = (new Thickness(6), new Thickness(4, 0, 8, 12), _look.Brush("Surface"), Look.Radius);
         AutomationProperties.SetName(grid, _text(name));
         AutomationProperties.SetAutomationId(grid, id);
         grid.SelectedIndex = chosen(_shown!);
+        Mark();
         grid.SelectionChanged += (_, _) =>
         {
             // Ctrl and a click take the selection away, and one of them is always in use.
             if (grid.SelectedIndex < 0) grid.SelectedIndex = chosen(_shown!);
+            else if (last is not null && ReferenceEquals(grid.SelectedItem, last))
+            {
+                grid.SelectedIndex = chosen(_shown!);
+                open!();
+            }
             else if (grid.SelectedIndex != chosen(_shown!)) choose(grid.SelectedIndex);
+            Mark();
         };
         _follow += page => grid.SelectedIndex = chosen(page);
         return grid;
+
+        void Mark()
+        {
+            for (int i = 0; i < marks.Count; i++) marks[i].Visibility = i == grid.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     // ----- Parts -----
@@ -683,9 +749,9 @@ internal sealed partial class SettingsView : UserControl
 
     private SelectorBar Choice(string name, string id, Func<SettingsPage, int> chosen, Action<int> choose, params string[] keys)
     {
-        var bar = new SelectorBar();
-        _look.Segment(bar);
-        foreach (string key in keys) bar.Items.Add(new SelectorBarItem { Text = _text(key) });
+        var bar = Look.Segments();
+        _look.Color(bar);
+        foreach (string key in keys) bar.Items.Add(Look.Segment(_text(key)));
         AutomationProperties.SetName(bar, _text(name));
         AutomationProperties.SetAutomationId(bar, id);
         bar.SelectedItem = bar.Items[chosen(_shown!)];

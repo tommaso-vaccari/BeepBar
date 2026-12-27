@@ -674,7 +674,11 @@ enum AccountPresentation {
 
     /// Sign In / Sign Out visibility, mirroring Settings' Account section exactly.
     nonisolated static func showsSignIn(accountState: AccountState) -> Bool { accountState != .connected }
-    nonisolated static func showsSignOut(hasStoredCredential: Bool) -> Bool { hasStoredCredential }
+    /// With a stored credential that cannot be read both show: nobody is signed in, and signing out
+    /// removes it (#857).
+    nonisolated static func showsSignOut(hasStoredCredential: Bool, credentialUnreadable: Bool) -> Bool {
+        hasStoredCredential || credentialUnreadable
+    }
 
     /// Sign Out is disabled while any of these is going on, as Settings always did.
     nonisolated static func signOutDisabled(isSyncActive: Bool, isLoadingCourses: Bool, isVerifying: Bool, isAuthenticating: Bool) -> Bool {

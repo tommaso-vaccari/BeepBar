@@ -46,7 +46,7 @@ enum AccountState: Equatable {
     //
     // `refreshMenuBarSnapshot()` is called from `didSet` on every stored property that feeds
     // `menuBarAction`/`menuBarTitle`/`menuBarActionTitle`/`menuBarDetail`/iconState/iconSyncSucceeded (currently: syncState,
-    // accountState, hasStoredCredential, recoveryBlocked, conflicts, rootURL, activeOperationID,
+    // accountState, hasStoredCredential, credentialUnreadable, recoveryBlocked, conflicts, rootURL, activeOperationID,
     // dataSaverPause). iconSyncSucceeded additionally compares stateBeforeSync, captured before
     // publishing checking/syncing and cleared after activeOperationID's end-of-run refresh, and
     // `setLanguage(_:)` calls it since every label depends on `AppLanguage.current`. The
@@ -173,6 +173,11 @@ enum AccountState: Equatable {
             }
             refreshMenuBarSnapshot()
         }
+    }
+    /// A token is stored that cannot be read: no account is shown, but there is one to sign out of
+    /// (#857). As `hasStoredCredential`, shown only once the launch has acted on the credential.
+    @Published var credentialUnreadable = false {
+        didSet { refreshMenuBarSnapshot() }
     }
     /// Refused or failed choices stay visible in Activity’s To resolve section until the next choice.
     @Published var conflictChoiceFeedback: BilingualText?
@@ -504,6 +509,8 @@ enum AccountState: Equatable {
         case .dataSaverEnabled(let value): if dataSaverEnabled != value { dataSaverEnabled = value }
         case .notificationsEnabled(let value): if notificationsEnabled != value { notificationsEnabled = value }
         case .accountState(let value): applyAccountState(value); rootFolder.refresh()
+        // Only that it is over: the launch shows that it began (`handleCredentialStorageError`).
+        case .credentialUnreadable(let value): if !value, credentialUnreadable { credentialUnreadable = false }
         case .userID, .accountFullName, .availableFunctions: applyAccountInfo()
         case .root:
             rootChanged()

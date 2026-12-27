@@ -331,6 +331,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         #expect(state.enabledCourseIDs == Upgrade402Fixture.enabledCourseIDs)
         #expect(state.rootID == Upgrade402Fixture.rootID)
         #expect(!state.credentialUnavailable)
+        #expect(!state.credentialUnreadable)
         // The saved list is read only when the window opens.
         #expect(state.courses.isEmpty)
         #expect(state.courseListFreshness == .unknown)
@@ -358,6 +359,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         #expect(harness.host.viewState.accountState == .notConnected)
         #expect(!harness.host.viewState.hasStoredCredential)
         #expect(harness.host.viewState.credentialUnavailable)
+        #expect(harness.host.viewState.credentialUnreadable)
 
         _ = harness.host.submit(.updateSettings([.dataSaver(false)]))
         await harness.wait { !$0.dataSaverEnabled }
@@ -492,6 +494,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         new.hasStoredCredential = true
         new.accountState = .connected
         new.credentialUnavailable = true
+        new.credentialUnreadable = true
         new.isAuthenticating = true
         new.authenticationFeedback = text
         new.accountFullName = "Nome Finto"
@@ -516,7 +519,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         #expect(new.changes(from: old) == [
             .language(.english), .selectedSite(site), .needsOnboarding(true), .automaticSyncEnabled(true),
             .automaticSyncInterval(1_800), .dataSaverEnabled(true), .notificationsEnabled(false), .hasStoredCredential(true),
-            .accountState(.connected), .credentialUnavailable(true), .isAuthenticating(true), .authenticationFeedback(text), .accountFullName("Nome Finto"),
+            .accountState(.connected), .credentialUnavailable(true), .credentialUnreadable(true), .isAuthenticating(true), .authenticationFeedback(text), .accountFullName("Nome Finto"),
             .root(id: Upgrade402Fixture.rootID, url: url, authorization: .authorized), .rootMessage(text), .rootPrompt(prompt), .rootError(text), .recoveryBlocked(true),
             .enabledCourseIDs([1]), .courseFolders([1: "a"]), .courses([course]), .courseListFreshness(.current),
             .isLoadingCourses(true), .courseLoadError(text), .courseRenameErrors([1: text]), .renamingCourseID(1), .courseHues([1: 3]),

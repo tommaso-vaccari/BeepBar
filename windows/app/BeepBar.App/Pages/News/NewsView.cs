@@ -148,10 +148,20 @@ internal sealed partial class NewsView : UserControl
             _list.Child = Empty(empty);
             return;
         }
+        // The rows take as long as the rest of the page: the click shows the page first (B6, #440) and they follow, as on the page of a course.
+        if (before is null) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (_list.Child is null && _page is { Empty: null } shown) ShowLines(shown); // unless a change has drawn them meanwhile
+        });
+        else ShowLines(page);
+        if (before is not null && before.Tab != page.Tab) _scroll.ChangeView(null, 0, null, disableAnimation: true);
+    }
+
+    private void ShowLines(NewsPage page)
+    {
         int row = 0;
         _lines.ItemsSource = page.Lines.Select(line => new Line(line, line is NewsRow ? row++ : -1)).ToList();
         _list.Child = _lines;
-        if (before is not null && before.Tab != page.Tab) _scroll.ChangeView(null, 0, null, disableAnimation: true);
     }
 
     private void Count(NewsTab tab, long count)

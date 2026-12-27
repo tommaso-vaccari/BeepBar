@@ -152,13 +152,13 @@ internal sealed partial class ShellView : UserControl
         _detach!();
     }
 
-    /// <summary>Gives the window this title bar. Mica is what shows in a contrast theme, and while the window grows.</summary>
+    /// <summary>Gives the window this title bar. It has Mica only in a contrast theme: elsewhere the backdrop would cover it, and both would be paid for.</summary>
     /// <returns>Takes the view out of the events of the window.</returns>
     internal static Action Attach(Window window, FrameworkElement view, TitleBar bar, WindowBackdrop backdrop)
     {
         window.ExtendsContentIntoTitleBar = true;
         window.SetTitleBar(bar);
-        window.SystemBackdrop = new MicaBackdrop();
+        FitMica();
         if (!AppWindowTitleBar.IsCustomizationSupported()) return () => { };
         var caption = window.AppWindow.TitleBar;
         // Lives as long as the window, through this handler. It says when a contrast theme comes or goes.
@@ -234,6 +234,13 @@ internal sealed partial class ShellView : UserControl
             if (isClosed || !view.IsLoaded) return;
             ColourCaption(caption, view);
             backdrop.Draw();
+            FitMica();
+        }
+
+        void FitMica()
+        {
+            bool contrast = WindowBackdrop.IsContrast;
+            if (contrast != window.SystemBackdrop is MicaBackdrop) window.SystemBackdrop = contrast ? new MicaBackdrop() : null;
         }
     }
 
@@ -412,7 +419,7 @@ internal sealed partial class ShellView : UserControl
         DrawUnsynced();
         PlaceIcons(Navigation.IsPaneOpen);
 
-        Windows.UI.Color Wash(double strength) => Windows.UI.Color.FromArgb((byte)Math.Round(255 * strength), accent.R, accent.G, accent.B);
+        Windows.UI.Color Wash(double strength) => Look.Fade(accent, strength);
 
         // The control cuts a plain string without a sign that more follows.
         static TextBlock Trimmed(string text) => new() { Text = text, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -492,7 +499,7 @@ internal sealed partial class ShellView : UserControl
 
     private NavigationViewItem UnsyncedTitle()
     {
-        var words = new TextBlock { Text = _text("not_synced_2daa6c"), FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 17, VerticalAlignment = VerticalAlignment.Center };
+        var words = new TextBlock { Text = _text("not_synced_2daa6c"), FontSize = (double)Application.Current.Resources["BbTypeCaptionStrongSize"], FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 17, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(_unsyncedArrow, 1);
         var title = new NavigationViewItem
         {

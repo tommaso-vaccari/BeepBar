@@ -2,7 +2,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
-using Windows.UI;
 using Windows.UI.ViewManagement;
 
 namespace BeepBar.App;
@@ -31,10 +30,13 @@ internal sealed partial class WindowBackdrop : Grid
         ActualThemeChanged += (_, _) => Draw();
     }
 
+    /// <summary>Windows has the background, and this shows nothing.</summary>
+    public static bool IsContrast => new AccessibilitySettings().HighContrast;
+
     /// <summary>Also asked for when a contrast theme comes or goes, which need not change the theme of the app.</summary>
     public void Draw()
     {
-        bool contrast = new AccessibilitySettings().HighContrast;
+        bool contrast = IsContrast;
         Visibility = contrast ? Visibility.Collapsed : Visibility.Visible;
         var look = Look.Of(this);
         if (contrast || _drawn?.HasColoursOf(look) == true) return;
@@ -50,8 +52,8 @@ internal sealed partial class WindowBackdrop : Grid
                 Center = centre, GradientOrigin = centre, RadiusX = wide, RadiusY = high,
                 GradientStops =
                 {
-                    new GradientStop { Offset = 0, Color = Color.FromArgb((byte)Math.Round(255 * strength), color.R, color.G, color.B) },
-                    new GradientStop { Offset = end, Color = Color.FromArgb(0, color.R, color.G, color.B) },
+                    new GradientStop { Offset = 0, Color = Look.Fade(color, strength) },
+                    new GradientStop { Offset = end, Color = Look.Fade(color, 0) },
                 },
             };
         }

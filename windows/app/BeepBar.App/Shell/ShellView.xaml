@@ -32,9 +32,9 @@
             <TitleBar.RightHeader>
                 <!-- The button opens into the field, in its place (.wtitle .asb in win.css). -->
                 <Grid>
-                    <Button x:Name="SearchButton" Width="36" Height="32" MinHeight="0" Padding="0" BorderThickness="0" CornerRadius="6" Background="Transparent" HorizontalAlignment="Right"
+                    <Button x:Name="SearchButton" Width="36" Height="32" MinHeight="0" Padding="0" BorderThickness="0" CornerRadius="{StaticResource BbRadiusControl}" Background="Transparent" HorizontalAlignment="Right"
                             Click="OnSearch" AutomationProperties.AutomationId="titlebar.search">
-                        <FontIcon Glyph="&#xE721;" FontSize="16" />
+                        <FontIcon Glyph="&#xE721;" FontSize="{StaticResource BbTypeHeadingSize}" />
                     </Button>
                     <AutoSuggestBox x:Name="SearchBox" Width="320" Height="32" Visibility="Collapsed" QueryIcon="Find" UpdateTextOnSelect="False"
                                     AutomationProperties.AutomationId="titlebar.search.input" TextChanged="OnSearchChanged" QuerySubmitted="OnSearchSubmitted"
@@ -73,7 +73,7 @@
                                             </VisualState>
                                         </VisualStateGroup>
                                     </VisualStateManager.VisualStateGroups>
-                                    <TextBlock x:Name="HeaderText" Margin="18,17,12,0" FontSize="12" FontWeight="SemiBold" CharacterSpacing="17"
+                                    <TextBlock x:Name="HeaderText" Margin="18,17,12,0" FontSize="{StaticResource BbTypeCaptionStrongSize}" FontWeight="SemiBold" CharacterSpacing="17"
                                                Foreground="{ThemeResource NavigationViewItemHeaderForeground}" Text="{TemplateBinding Content}" TextWrapping="NoWrap" />
                                 </Grid>
                             </ControlTemplate>

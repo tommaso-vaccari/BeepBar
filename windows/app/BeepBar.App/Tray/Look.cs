@@ -125,6 +125,9 @@ internal sealed class Look
     public SolidColorBrush OnWarn => (SolidColorBrush)_light["BbLabelBrush"];
     private static string CourseName(long hue) => $"Course{(hue % 10 + 10) % 10 + 1:00}";
 
+    /// <summary>The colour with this much of it left, from 0 to 1.</summary>
+    public static Color Fade(Color color, double strength) => color with { A = (byte)Math.Round(255 * strength) };
+
     public static Color Mix(Color surface, Color tint, double strength)
     {
         byte Channel(byte from, byte to) => (byte)Math.Round(from + (to - from) * strength);

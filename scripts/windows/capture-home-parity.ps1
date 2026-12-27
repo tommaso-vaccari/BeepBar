@@ -4,7 +4,8 @@
 Captures the app's screens next to their mockups and writes the comparison report (#477).
 .DESCRIPTION
 One command for one board (-Boards WinTray) or for every board the app can show (no -Boards; the list is
-parity-app-boards.txt). The app must be a Debug build. An unknown board fails; a low score does not: people judge
+parity-app-boards.txt). The app must be a Debug build. HomeWeek, HomeMosaic and HomeSemester have no mockup: they
+are only clicked through. An unknown board fails; a low score does not: people judge
 the side-by-side in <RunDirectory>/report/report.html.
 -SelfTest checks the harness instead: the app draws a page of known colours and positions, and any difference fails.
 #>
@@ -27,10 +28,11 @@ $run = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($
 $captures = Join-Path $run 'app'
 [IO.Directory]::CreateDirectory($captures) | Out-Null
 
+$unpaired = 'HomeWeek', 'HomeMosaic', 'HomeSemester' # no mockup to compare them with
 if ($SelfTest) { $Boards = @('SelfTest') }
 else {
     $reference = (Resolve-Path -LiteralPath $ReferenceDirectory).Path
-    $supported = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'parity-app-boards.txt') | Where-Object { $_ -and $_ -notlike '#*' })
+    $supported = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'parity-app-boards.txt') | Where-Object { $_ -and $_ -notlike '#*' }) + $unpaired
     if (-not $Boards) { $Boards = $supported }
     $unknown = @($Boards | Where-Object { $_ -cnotin $supported })
     if ($unknown) { throw "The app has no screen for: $($unknown -join ', '). See scripts/windows/parity-app-boards.txt." }
@@ -82,13 +84,13 @@ $capture = {
     finally { if ($process) { $process.Dispose() } }
 }
 # These also click through the page. Another window that opens meanwhile takes the focus and closes their flyouts.
-$interactive = 'WinHome', 'WinCourse', 'WinOnboarding1', 'WinShortcuts', 'WinNews', 'WinSheetOrganize', 'WinTray', 'WinLecture', 'WinWatchlist'
+$interactive = 'WinHome', 'WinCourse', 'WinOnboarding1', 'WinShortcuts', 'WinNews', 'WinSheetOrganize', 'WinTray', 'WinLecture', 'WinWatchlist', 'HomeWeek', 'HomeMosaic', 'HomeSemester'
 $failures = @($Boards | Where-Object { $_ -cin $interactive } | ForEach-Object -ThrottleLimit 1 -Parallel $capture)
 $failures += @($Boards | Where-Object { $_ -cnotin $interactive } | ForEach-Object -ThrottleLimit $Parallel -Parallel $capture)
 
 # The boards that worked get their report also when another one failed.
 if ($SelfTest) { if (-not $failures) { & $Python (Join-Path $PSScriptRoot 'parity.py') --run $run --self-test } }
-elseif ($failures.Count -lt $Boards.Count) { & $Python (Join-Path $PSScriptRoot 'parity.py') --run $run --boards ($Boards -join ',') --ref $reference }
+elseif (($compared = @($Boards | Where-Object { $_ -cnotin $unpaired })) -and $failures.Count -lt $Boards.Count) { & $Python (Join-Path $PSScriptRoot 'parity.py') --run $run --boards ($compared -join ',') --ref $reference }
 $comparison = Get-Variable LASTEXITCODE -ValueOnly -ErrorAction Ignore
 if ($failures) { throw "Capture failed for $($failures.Count) of $($Boards.Count) boards:`n$($failures -join "`n")" }
-if ($comparison -ne 0) { throw "The comparison failed (exit $comparison)." }
+if ($comparison) { throw "The comparison failed (exit $comparison)." }

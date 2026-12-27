@@ -54,6 +54,9 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
             (home.Width, home.Height) = (double.NaN, double.NaN);
         }
 
+        await new PictureCheck(view, context, Expect).RunAsync(() => Find("home.course.open[0]") is { } card && Below(card).OfType<Image>().Any(PictureCheck.Shows)
+            && !Below(card).OfType<TextBlock>().Any(text => text is { IsTextScaleFactorEnabled: false, Visibility: Visibility.Visible }), "WinHome.picture.png");
+
         var (first, file) = (Find("home.course.open[0]"), Find("home.newFiles.row[0]"));
         session.Published(EngineEventKind.Courses);
         Expect(ReferenceEquals(first, Find("home.course.open[0]")), "an event without news draws nothing");

@@ -61,7 +61,9 @@ internal sealed partial class CourseView : UserControl
 
     private readonly CourseSession _session;
     private readonly Func<string, string> _text;
-    private readonly Border _cover = new() { CornerRadius = Look.Radius, Padding = new Thickness(24, 16, 24, 20) };
+    private readonly Border _cover = new() { CornerRadius = Look.Radius };
+    /// <summary>The Moodle picture of the course under its shade, which keeps the title readable.</summary>
+    private readonly Border _picture = new() { CornerRadius = Look.Radius, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     private readonly InfoBar _problem = new() { Severity = InfoBarSeverity.Warning, IsClosable = true, Margin = new Thickness(0, Gap, 0, 0) };
     private readonly SelectorBar _lessonFilter, _fileFilter;
     private readonly CourseList _lessonList, _fileList;
@@ -112,6 +114,8 @@ internal sealed partial class CourseView : UserControl
         }
         AutomationProperties.SetAutomationId(_page, "course");
         AutomationProperties.SetAutomationId(_cover, "course.cover");
+        AutomationProperties.SetAutomationId(_picture, "course.cover.picture");
+        AutomationProperties.SetAccessibilityView(_picture, AccessibilityView.Raw);
         AutomationProperties.SetAutomationId(_split, "course.split");
         AutomationProperties.SetAutomationId(_footer, "course.materials.footer");
         AutomationProperties.SetAutomationId(_problem, "course.problem");
@@ -129,6 +133,7 @@ internal sealed partial class CourseView : UserControl
             _opened = true;
             session.Open(course, page => Draw(page, redraw: _shown is null));
         };
+        SetUpPicture(course);
     }
 
     // ----- Where the panes are -----
@@ -214,6 +219,45 @@ internal sealed partial class CourseView : UserControl
         _fileList.Show(FileRows(page), redraw: false, keepFocus: false);
     }
 
+    private void SetUpPicture(long course)
+    {
+        if (CourseArtwork.Photos is not { } photos) return;
+        CoursePicture? shown = null;
+        bool listens = false;
+        Loaded += (_, _) =>
+        {
+            if (!listens) photos.Changed += Changed;
+            listens = true;
+            Show(photos.Of(course));
+        };
+        Unloaded += (_, _) =>
+        {
+            if (IsLoaded) return;
+            photos.Changed -= Changed;
+            listens = false;
+        };
+
+        void Changed(long id, CoursePicture? picture)
+        {
+            if (id == course) Show(photos.Of(course));
+        }
+
+        void Show(CoursePicture? picture)
+        {
+            if (picture == shown) return;
+            shown = picture;
+            _picture.Visibility = picture is null ? Visibility.Collapsed : Visibility.Visible;
+            _picture.Background = picture is null ? null : new ImageBrush { ImageSource = CourseArtwork.Bitmap(picture), Stretch = Stretch.UniformToFill };
+            _picture.Child ??= new Border { CornerRadius = Look.Radius, Background = Shade() };
+        }
+
+        static Brush Shade()
+        {
+            return Look.Gradient(new(0, 0), new(1, 0), (0, Dark(.86)), (.55, Dark(.55)), (1, Dark(.1)));
+            static Windows.UI.Color Dark(double opacity) => Windows.UI.Color.FromArgb((byte)Math.Round(255 * opacity), 10, 8, 30); // win.css .cover::after, the same in all palettes
+        }
+    }
+
     private void DrawCover(CoursePage page)
     {
         var cover = page.Cover;
@@ -264,7 +308,9 @@ internal sealed partial class CourseView : UserControl
             Grid.SetRow(buttons, narrow ? 1 : 0);
             Grid.SetColumn(buttons, narrow ? 0 : 1);
         };
-        (_cover.Child, _cover.Background, _cover.MinHeight) = (row, _look.CourseFill(cover.Hue), CoverHeight);
+        row.Margin = new Thickness(24, 16, 24, 20);
+        ((Grid?)_cover.Child)?.Children.Clear();
+        (_cover.Child, _cover.Background, _cover.MinHeight) = (new Grid { Children = { _picture, row } }, _look.CourseFill(cover.Hue), CoverHeight);
 
         TextBlock White(TextBlock text)
         {

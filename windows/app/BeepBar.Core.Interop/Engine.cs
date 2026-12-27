@@ -166,6 +166,22 @@ public sealed unsafe class Engine : IDisposable
     /// <summary>Home is on screen: the files of its courses are read now and after every sync.</summary>
     public int ShowHome(bool visible) => _disposed ? Status.State : _native.HomeShow(_handle.DangerousGetHandle(), visible);
     /// <summary>The page of a course is on screen: its files are read now and after every sync. 0 when no page is, which drops an action still waiting for a sync.</summary>
+    /// <summary>Loads the Moodle picture of a course; <see cref="EngineEventKind.CourseImages"/> says when one can be taken.</summary>
+    public int LoadCourseImage(long courseId) => _disposed ? Status.State : _native.CourseLoadImage(_handle.DangerousGetHandle(), courseId);
+
+    /// <summary>The picture as Moodle sent it, once. Its type and its size are not checked. Null on error.</summary>
+    public int TakeCourseImage(long courseId, out byte[]? picture)
+    {
+        picture = null;
+        if (_disposed) return Status.State;
+        int status = _native.CourseTakeImage(_handle.DangerousGetHandle(), courseId, out nint buffer, out long count);
+        using var core = new CoreString(_native, buffer);
+        if (status != Status.Ok || core.IsInvalid) return status;
+        picture = new byte[checked((int)count)];
+        Marshal.Copy(buffer, picture, 0, picture.Length);
+        return status;
+    }
+
     public int ShowCourseFiles(long courseId) => _disposed ? Status.State : _native.CourseShowFiles(_handle.DangerousGetHandle(), courseId);
     /// <summary>Another extension comes back as the problem confirmExtension: ask, then send it again confirmed.</summary>
     public int RenameFile(long courseId, string fileId, string name, bool extensionConfirmed) => _disposed ? Status.State : _native.FileRename(_handle.DangerousGetHandle(), courseId, fileId, name, extensionConfirmed);

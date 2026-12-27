@@ -27,6 +27,8 @@ internal sealed record ParityContext(Engine Engine, TimeProvider Time, Func<stri
     public Func<Task>? Ready { get; set; }
     /// <summary>What a page that is a whole window does with it.</summary>
     public Action<Window>? Attach { get; set; }
+    /// <summary>The Moodle pictures the engine has loaded.</summary>
+    public Dictionary<long, byte[]> Images { get; init; } = [];
 }
 
 /// <summary>
@@ -488,8 +490,10 @@ internal static partial class ParityHarness
         var documents = FixtureNative.Documents(page.State ?? board);
         var clock = new ParityClock();
         ParityContext? context = null;
-        var engine = Engine.Create(new FixtureNative(documents) { Resolve = (id, option) => context?.Resolve?.Invoke(id, option) ?? Status.Ok, Folders = (name, arguments) => context?.Folders?.Invoke(name, arguments) ?? Status.Ok, SetLanguage = language => context?.SetLanguage?.Invoke(language) ?? Status.Ok }, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
-        context = new ParityContext(engine, clock, HomePreview.ItalianTexts(), documents);
+        var images = new Dictionary<long, byte[]>();
+        var engine = Engine.Create(new FixtureNative(documents) { Images = images, Resolve = (id, option) => context?.Resolve?.Invoke(id, option) ?? Status.Ok, Folders = (name, arguments) => context?.Folders?.Invoke(name, arguments) ?? Status.Ok, SetLanguage = language => context?.SetLanguage?.Invoke(language) ?? Status.Ok }, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
+        context = new ParityContext(engine, clock, HomePreview.ItalianTexts(), documents) { Images = images };
+        CourseArtwork.Photos = new(() => engine, CourseArtwork.DecodeAsync, CourseArtwork.Clear);
         var content = page.Build(context);
         content.RequestedTheme = page.Dark ? ElementTheme.Dark : ElementTheme.Light;
         content.Width = page.Width;

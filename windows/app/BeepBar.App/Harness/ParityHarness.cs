@@ -406,10 +406,13 @@ internal static partial class ParityHarness
         flyout.AreOpenCloseAnimationsEnabled = false;
         var shown = new TaskCompletionSource();
         flyout.Opened += (_, _) => shown.TrySetResult();
+        bool taken = false;
+        flyout.Closing += (_, e) => e.Cancel = !taken; // on a slow machine the window gets the focus after the menu is there, which would close it before its picture
         flyout.ShowAt(view, new Windows.Foundation.Point(x, y));
         await shown.Task;
         var presenter = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<MenuFlyoutPresenter>().Single();
         await LayAsync(view, presenter, x, y);
+        taken = true;
         flyout.Hide();
     }
 

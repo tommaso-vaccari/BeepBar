@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
@@ -64,11 +65,21 @@ internal sealed partial class ShellView : UserControl
         InitializeComponent();
         ShowTheme(look.Theme);
 
+        BarButtons.Fit(Commands);
         Bar.Title = "BeepBar";
-        _home = Item(ShellPage.Home, new FontIcon { Glyph = "\uE80F" }, text("home_e1cbe5"));
-        _watchlist = Item(new(ShellPageKind.Watchlist), new FontIcon { Glyph = "\uE8A4" }, text("watchlist_c24fbf"));
-        _newsItem = Item(new(ShellPageKind.News), new FontIcon { Glyph = "\uE715" }, text("what_s_new_4e976d"));
-        _newsItem.Content = Look.Row(8, null, new TextBlock { Text = text("what_s_new_4e976d") }, _toResolve);
+        // The control writes it in the regular weight and has nothing to change that.
+        Bar.Loaded += (_, _) => { if (Look.Below(Bar).OfType<TextBlock>().FirstOrDefault(words => words.Text == Bar.Title) is { } name) name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; };
+        _home = Item(ShellPage.Home, ShellIcons.Home(), text("home_e1cbe5"));
+        _watchlist = Item(new(ShellPageKind.Watchlist), ShellIcons.Bookmark(), text("watchlist_c24fbf"));
+        _newsItem = Item(new(ShellPageKind.News), ShellIcons.Tray(), text("what_s_new_4e976d"));
+        Grid.SetColumn(_toResolve, 1);
+        _newsItem.Content = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } },
+            Children = { new TextBlock { Text = text("what_s_new_4e976d"), VerticalAlignment = VerticalAlignment.Center }, _toResolve },
+        };
+        foreach (var badge in new[] { _toResolve, _newsCount, _watchlistCount }) Enlarge(badge);
+        _unsyncedTitle = UnsyncedTitle();
         ToolTipService.SetToolTip(_newsItem, text("what_s_new_4e976d")); // the control gives one only to a plain text
         _newsItem.InfoBadge = _newsCount;
         _watchlist.InfoBadge = _watchlistCount;
@@ -77,10 +88,9 @@ internal sealed partial class ShellView : UserControl
         SearchBox.PlaceholderText = text("search_dd9969");
         AutomationProperties.SetName(SearchBox, text("search_courses_lessons_and_files_fdc523"));
         Label(SettingsButton, "settings_456822", "Ctrl+,");
-        AutomationProperties.SetName(HelpButton, text("help_f89934"));
-        ToolTipService.SetToolTip(HelpButton, text("help_f89934"));
-        (TourItem.Text, ShortcutsItem.Text) = (text("beepbar_tour_b06d31"), text("keyboard_shortcuts_e627a0"));
+        // An AppBarButton has no arrow for its menu, and its label takes only a string: the arrow is a letter of the icon font.
         ViewButton.Label = text("ShellView");
+        AutomationProperties.SetName(ViewButton, text("ShellView"));
         ShortcutsButton.Label = text("keyboard_shortcuts_e627a0");
         ToolTipService.SetToolTip(ShortcutsButton, $"{ShortcutsButton.Label} (Ctrl+/)");
 
@@ -113,9 +123,14 @@ internal sealed partial class ShellView : UserControl
         };
 
         AddShortcuts();
+        // The control goes from one mode to the other by itself: PaneDisplayMode set from here fails now and then while the window is resized, and closes the app.
+        Navigation.ExpandedModeThresholdWidth = CompactWidth;
+        // It says nothing when it closes the pane with the window's width.
+        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => PlaceIcons(Navigation.IsPaneOpen));
         Navigation.PaneOpening += (_, _) => FitAccount(open: true);
         Navigation.PaneClosing += (_, _) => FitAccount(open: false);
-        SizeChanged += (_, e) => Fit(e.NewSize.Width);
+        // After the layout: NavigationView can fail, and take the app down, when its mode changes inside one.
+        SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() => Fit(ActualWidth));
         ActualThemeChanged += (_, _) => Draw(redraw: true);
         session.Changed += content =>
         {
@@ -128,7 +143,7 @@ internal sealed partial class ShellView : UserControl
     public void Attach(Window window)
     {
         _window = window;
-        _detach = Attach(window, this, Bar);
+        _detach = Attach(window, this, Bar, Backdrop);
         window.Closed += Closed;
     }
 
@@ -144,13 +159,13 @@ internal sealed partial class ShellView : UserControl
         _detach!();
     }
 
-    /// <summary>Gives the window this title bar and lets the desktop colour through.</summary>
+    /// <summary>Gives the window this title bar. It has Mica only in a contrast theme: elsewhere the backdrop would cover it, and both would be paid for.</summary>
     /// <returns>Takes the view out of the events of the window.</returns>
-    internal static Action Attach(Window window, FrameworkElement view, TitleBar bar)
+    internal static Action Attach(Window window, FrameworkElement view, TitleBar bar, WindowBackdrop backdrop)
     {
         window.ExtendsContentIntoTitleBar = true;
         window.SetTitleBar(bar);
-        window.SystemBackdrop = new MicaBackdrop();
+        FitMica();
         if (!AppWindowTitleBar.IsCustomizationSupported()) return () => { };
         var caption = window.AppWindow.TitleBar;
         // Lives as long as the window, through this handler. It says when a contrast theme comes or goes.
@@ -223,7 +238,16 @@ internal sealed partial class ShellView : UserControl
 
         void ColourSystemButtons()
         {
-            if (!isClosed && view.IsLoaded) ColourCaption(caption, view);
+            if (isClosed || !view.IsLoaded) return;
+            ColourCaption(caption, view);
+            backdrop.Draw();
+            FitMica();
+        }
+
+        void FitMica()
+        {
+            bool contrast = WindowBackdrop.IsContrast;
+            if (contrast != window.SystemBackdrop is MicaBackdrop) window.SystemBackdrop = contrast ? new MicaBackdrop() : null;
         }
     }
 
@@ -260,7 +284,7 @@ internal sealed partial class ShellView : UserControl
         if (_content is not { } content) return;
         long started = Stopwatch.GetTimestamp();
         var (model, look) = (content.Model, Look.Of(this));
-        Bar.IsBackButtonVisible = content.CanGoBack;
+        // The boards have no arrow in the title bar. Alt+Left goes back.
         Bar.IsBackButtonEnabled = content.CanGoBack;
         if (content.Page.Kind != ShellPageKind.Lesson) (PageTitle.Text, PageSubtitle.Text) = (content.Title, content.Subtitle); // a lecture says its own
 
@@ -269,7 +293,7 @@ internal sealed partial class ShellView : UserControl
         if (!ReferenceEquals(Navigation.SelectedItem, selected)) Navigation.SelectedItem = selected;
 
         AccountName.Text = model.AccountName;
-        Portrait.Initials = model.Initials;
+        PortraitFace.Initials = model.Initials;
         if (StatusLine.Text != model.Sync.Line)
         {
             AccountLine.Text = StatusLine.Text = model.Sync.Line;
@@ -293,6 +317,10 @@ internal sealed partial class ShellView : UserControl
         }
 
         DrawSheets(); // one may wait for a dialog from elsewhere
+        // As a chosen row of the navigation, whose place the settings do not have.
+        bool settings = content.Page.Kind == ShellPageKind.Settings;
+        SettingsButton.Background = settings ? look.Brush("RowSelected") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        SettingsButton.Foreground = look.Brush(settings ? "Accent" : "Label");
         if (_page == content.Page) return;
         if (_page?.Kind == ShellPageKind.Watchlist) _watched.Close();
         if (_page?.Kind == ShellPageKind.News) _news.Close();
@@ -301,16 +329,29 @@ internal sealed partial class ShellView : UserControl
         if (_page?.Kind == ShellPageKind.Settings) _settings.Close();
         if (_page?.Kind == ShellPageKind.Lesson) LeaveLecture(content.Page);
         _page = content.Page;
+        FitHeader();
         DrawPageCommands(content.Page.Kind);
         PageHost.Content = Page(content.Page);
+        SettingsGround.Visibility = content.Page.Kind == ShellPageKind.Settings && !WindowBackdrop.IsContrast ? Visibility.Visible : Visibility.Collapsed;
         EnterLecture();
         StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
+    }
+
+    /// <summary>The settings have no line under their title, which starts where their cards do. The palette editor has a title of its own.</summary>
+    private void FitHeader(bool isShown = true)
+    {
+        bool settings = _page?.Kind == ShellPageKind.Settings;
+        PageHeader.Visibility = isShown ? Visibility.Visible : Visibility.Collapsed;
+        PageHeader.Padding = new Thickness(settings ? 32 : 20, settings ? 3 : 6, 20, 0);
+        HeaderRow.Height = new GridLength(!isShown ? 8 : settings ? 48 : 80);
     }
 
     /// <summary>The buttons are numbered as on the boards, where only the pages of a course and of a lecture have the first ones.</summary>
     private void DrawPageCommands(ShellPageKind page)
     {
         bool course = page == ShellPageKind.Course, lesson = page == ShellPageKind.Lesson;
+        // The settings have no commands on the boards. Their shortcuts, and the status in the account card, stay.
+        Commands.Visibility = page == ShellPageKind.Settings ? Visibility.Collapsed : Visibility.Visible;
         BrowserButton.Visibility = LinkButton.Visibility = PlaybackButton.Visibility = lesson ? Visibility.Visible : Visibility.Collapsed;
         OrganizeButton.Visibility = FolderButton.Visibility = CourseButton.Visibility = course ? Visibility.Visible : Visibility.Collapsed;
         var buttons = course ? new[] { OrganizeButton, FolderButton, ViewButton, CourseButton, SyncButton, ShortcutsButton } : lesson ? [BrowserButton, LinkButton, PlaybackButton, ViewButton, SyncButton, ShortcutsButton] : [ViewButton, SyncButton, ShortcutsButton];
@@ -353,6 +394,11 @@ internal sealed partial class ShellView : UserControl
     {
         Navigation.SelectedItem = null;
         Navigation.MenuItems.Clear();
+        var accent = look.Brush("Accent").Color;
+        var chosen = ((LinearGradientBrush)Navigation.Resources["NavigationViewItemBackgroundSelected"]).GradientStops;
+        (chosen[0].Color, chosen[1].Color) = look.IsDark ? (Wash(.2), Wash(.12)) : (Wash(.11), Wash(.06));
+        ((SolidColorBrush)Navigation.Resources["NavigationViewItemBorderBrushSelected"]).Color = Wash(.1);
+        DrawGrounds(look);
         _items.Clear();
         Add(ShellPage.Home, _home);
         if (model.HasWatchlist) Add(new(ShellPageKind.Watchlist), _watchlist);
@@ -366,26 +412,41 @@ internal sealed partial class ShellView : UserControl
         foreach (var course in model.Courses)
         {
             var item = Item(ShellPage.Course(course.Id),
-                CourseArtwork.Icon(look, course.Id, course.ShortName, course.Hue, 20, 6), course.ShortName);
-            item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 20.0;
+                CourseArtwork.Icon(look, course.Id, course.ShortName, course.Hue, 24, 6), course.ShortName);
+            item.Content = Trimmed(course.ShortName);
+            HoldTile(item);
             AutomationProperties.SetName(item, course.Name);
             int digit = position++ + 4;
             ToolTipService.SetToolTip(item, digit < 10 ? $"{course.Name} (Ctrl+{digit})" : course.Name);
-            item.InfoBadge = new InfoBadge { Background = look.Brush("New"), Foreground = look.OnFill };
+            item.InfoBadge = Enlarge(new InfoBadge { Background = look.Brush("New"), Foreground = look.OnNew });
             item.ContextFlyout = _courseMenu;
             AddRevealKey(item, course.Id);
             Add(ShellPage.Course(course.Id), item);
         }
-        if (model.Unsynced.Count > 0) Section("not_synced_2daa6c", 1);
+        ImageSource? offTile = null;
+        if (model.Unsynced.Count > 0)
+        {
+            Navigation.MenuItems.Add(_unsyncedTitle);
+            offTile = ShellIcons.OffTile(look, XamlRoot?.RasterizationScale ?? 1);
+        }
         foreach (var course in model.Unsynced)
         {
-            var item = Item(ShellPage.Course(course.Id), new FontIcon { Glyph = "\uE753" }, course.Name);
-            item.Content = new TextBlock { Text = course.Name, TextTrimming = TextTrimming.CharacterEllipsis };
+            var item = Item(ShellPage.Course(course.Id), ShellIcons.Tile(offTile!), course.Name);
+            HoldTile(item);
+            item.Content = Trimmed(course.Title);
             ToolTipService.SetToolTip(item, course.Name);
             (item.SelectsOnInvoked, item.Foreground, item.ContextFlyout) = (false, look.Brush("Secondary"), _courseMenu); // it has no page: a click asks whether to turn it on
             Number(item);
             Navigation.MenuItems.Add(item);
         }
+        foreach (var item in _items.Values) Mark(item);
+        DrawUnsynced();
+        PlaceIcons(Navigation.IsPaneOpen);
+
+        Windows.UI.Color Wash(double strength) => Look.Fade(accent, strength);
+
+        // The control cuts a plain string without a sign that more follows.
+        static TextBlock Trimmed(string text) => new() { Text = text, TextTrimming = TextTrimming.CharacterEllipsis };
 
         void Add(ShellPage page, NavigationViewItem item)
         {
@@ -394,31 +455,129 @@ internal sealed partial class ShellView : UserControl
             Navigation.MenuItems.Add(item);
         }
 
-        void Number(NavigationViewItem item) => AutomationProperties.SetAutomationId(item, $"nav.item[{Navigation.MenuItems.OfType<NavigationViewItem>().Count()}]");
+        void Number(NavigationViewItem item) => AutomationProperties.SetAutomationId(item, $"nav.item[{Navigation.MenuItems.Count(row => row is NavigationViewItem { Tag: ShellPage })}]");
 
         void Section(string key, int index)
         {
-            // The template shows a string only, 40 high; the rows here are 36.
-            var header = new NavigationViewItemHeader { Content = _text(key), Margin = new Thickness(0, -2, 0, -2) };
+            var header = new NavigationViewItemHeader { Content = _text(key), Style = (Style)Navigation.Resources["SectionHeaderStyle"] };
             AutomationProperties.SetAutomationId(header, $"nav.section[{index}]");
             Navigation.MenuItems.Add(header);
         }
     }
 
-    private static NavigationViewItem Item(ShellPage page, IconElement icon, string text)
+    /// <summary>The account card, the portrait and the ground of the settings.</summary>
+    private void DrawGrounds(Look look)
+    {
+        look.Frame(AccountCard, look.Card);
+        look.Portrait(PortraitFace, PortraitRing);
+        SettingsGround.Background = look.SettingsGround();
+    }
+
+    private NavigationViewItem Item(ShellPage page, IconElement icon, string text)
     {
         var item = new NavigationViewItem { Tag = page, Icon = icon, Content = text };
         AutomationProperties.SetName(item, text);
+        // Read by the row's template, once: 18 high, and the words 48 from the edge of the window.
+        item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 18.0;
+        item.Resources["NavigationViewItemContentPresenterMargin"] = new Thickness(2, -1, 8, -1);
+        item.RegisterPropertyChangedCallback(NavigationViewItemBase.IsSelectedProperty, (_, _) => Mark(item));
         return item;
+    }
+
+    /// <summary>A row with a tile of 24 for its icon, and the words 54 from the edge.</summary>
+    private static void HoldTile(NavigationViewItem item)
+    {
+        item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 24.0;
+        item.Resources["NavigationViewItemContentPresenterMargin"] = new Thickness(8, -1, 8, -1);
+    }
+
+    /// <summary>The page on screen has strong words and an icon in the accent (.it.on in win.css).</summary>
+    private void Mark(NavigationViewItem item)
+    {
+        item.FontWeight = item.IsSelected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        if (item.Icon is not PathIcon icon) return;
+        if (item.IsSelected) icon.Foreground = Look.Of(this).Brush("Accent");
+        else icon.ClearValue(IconElement.ForegroundProperty);
+    }
+
+    /// <summary>The control's own badge is 16 high, with words of 11.</summary>
+    private static InfoBadge Enlarge(InfoBadge badge)
+    {
+        badge.MinWidth = badge.MinHeight = badge.MaxHeight = 20;
+        badge.Resources["InfoBadgeValueFontSize"] = 12.0;
+        badge.Resources["ValueInfoBadgeTextMargin"] = new Thickness(5, 1, 5, 2);
+        badge.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        return badge;
+    }
+
+    /// <summary>The control puts every icon in the middle of the same 40. On the boards they start at the same place, 18 from the edge.</summary>
+    private void PlaceIcons(bool open)
+    {
+        foreach (var item in Navigation.MenuItems.OfType<NavigationViewItem>())
+        {
+            // An icon is drawn at 18 of its 24, and the move with it.
+            if (item.Icon is { } icon) icon.Translation = new(!open ? 0 : icon is PathIcon ? 1 / .75f : 4, 0, 0);
+        }
+        _unsyncedTitle.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnPaneMoves(NavigationView sender, object args) => PlaceIcons(open: args is not NavigationViewPaneClosingEventArgs);
+
+    // The courses that are not synced can be put away, as on the Mac: until the window closes.
+
+    private readonly NavigationViewItem _unsyncedTitle;
+    private readonly FontIcon _unsyncedArrow = new() { FontSize = 10 };
+    private bool _hidesUnsynced, _togglesUnsynced;
+
+    private NavigationViewItem UnsyncedTitle()
+    {
+        var words = new TextBlock { Text = _text("not_synced_2daa6c"), FontSize = (double)Application.Current.Resources["BbTypeCaptionStrongSize"], FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 17, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(_unsyncedArrow, 1);
+        var title = new NavigationViewItem
+        {
+            SelectsOnInvoked = false,
+            Content = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } }, Children = { words, _unsyncedArrow } },
+        };
+        // As high as the other title, with the words at the same place.
+        title.Resources["NavigationViewItemOnLeftMinHeight"] = 24.0;
+        title.Resources["NavigationViewItemButtonMargin"] = new Thickness(6, 12, 6, 0);
+        title.Resources["NavigationViewItemContentPresenterMargin"] = new Thickness(4, -1, 0, -1);
+        AutomationProperties.SetName(title, words.Text);
+        AutomationProperties.SetAutomationId(title, "nav.section[1]");
+        return title;
+    }
+
+    /// <summary>
+    /// Later, and once for one click: a click from Narrator selects the row, which the control takes back, and it
+    /// reports the row both times.
+    /// </summary>
+    private void ToggleUnsynced()
+    {
+        if (_togglesUnsynced) return;
+        _togglesUnsynced = DispatcherQueue.TryEnqueue(() =>
+        {
+            _togglesUnsynced = false;
+            _hidesUnsynced = !_hidesUnsynced;
+            DrawUnsynced();
+        });
+    }
+
+    private void DrawUnsynced()
+    {
+        _unsyncedTitle.Foreground = Look.Of(this).Brush("Secondary");
+        _unsyncedArrow.Glyph = _hidesUnsynced ? "\uE76C" : "\uE70D";
+        AutomationProperties.SetItemStatus(_unsyncedTitle, _text(_hidesUnsynced ? "collapsed_8a8383" : "expanded_a16301"));
+        foreach (var row in Navigation.MenuItems.OfType<NavigationViewItem>())
+            if (row is { SelectsOnInvoked: false, Tag: ShellPage }) row.Visibility = _hidesUnsynced ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>The pages are their own issues (#481 to #486); each replaces its line here.</summary>
     private FrameworkElement Page(ShellPage page) => page.Kind switch
     {
-        ShellPageKind.Home => new HomeView(_homePage, _text, _layout, ShowLayout),
+        ShellPageKind.Home => new HomeView(_homePage, _text, _layout, ShowLayout, () => _content?.Model.HasWatchlist == true && _watched.CanAdd, AddLesson),
         ShellPageKind.Watchlist => new WatchlistView(_watched, _text, AddLesson),
         ShellPageKind.News => new NewsView(_news, _text),
-        ShellPageKind.Settings => new SettingsView(_settings, _text, StartTour),
+        ShellPageKind.Settings => new SettingsView(_settings, _text, StartTour) { Titled = FitHeader },
         ShellPageKind.Course => new CourseView(_course, page.CourseId, _text, AddLesson),
         ShellPageKind.Lesson => LecturePageOf(page),
         _ => new TextBlock
@@ -433,8 +592,8 @@ internal sealed partial class ShellView : UserControl
         bool compact = width < CompactWidth;
         if (Bar.IsPaneToggleButtonVisible == compact) return;
         Bar.IsPaneToggleButtonVisible = compact;
-        Navigation.PaneDisplayMode = compact ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Left;
         Navigation.IsPaneOpen = !compact;
+        PlaceIcons(open: !compact);
         // The account card has the same line.
         Status.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         FitAccount(open: !compact);
@@ -444,13 +603,18 @@ internal sealed partial class ShellView : UserControl
     private void FitAccount(bool open)
     {
         Portrait.Visibility = AccountTexts.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        (AccountCard.Padding, AccountGrid.ColumnSpacing) = open ? (new Thickness(10, 0, 8, 0), 10) : (new Thickness(0), 0);
+        (AccountCard.Padding, AccountGrid.ColumnSpacing) = open ? (new Thickness(9, 0, 7, 0), 10) : (new Thickness(0), 0);
     }
 
     // Clicks.
 
     private void OnItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
+        if (args.InvokedItemContainer == _unsyncedTitle)
+        {
+            ToggleUnsynced();
+            return;
+        }
         if (args.InvokedItemContainer?.Tag is not ShellPage page) return;
         if (page.Kind == ShellPageKind.Course && _unsynced.Any(course => course.Id == page.CourseId)) AskToSync(page.CourseId);
         else _session.Go(page);
@@ -464,12 +628,68 @@ internal sealed partial class ShellView : UserControl
     private void OnCourseFolder(object sender, RoutedEventArgs e) => _course.OpenFolder();
     private void OnShortcuts(object sender, RoutedEventArgs e) => ShowShortcuts();
 
-    private void OnSearchOpened(object? sender, object e)
+    // Search. The field takes the place of its button in the title bar, and gives it back when the keyboard leaves it.
+
+    private void OnSearch(object sender, RoutedEventArgs e) => OpenSearch();
+
+    private void OpenSearch()
     {
-        SearchBox.Text = "";
-        SearchBox.ItemsSource = null;
+        if (SearchBox.Visibility == Visibility.Collapsed)
+        {
+            SearchBox.Text = "";
+            SearchBox.ItemsSource = null;
+            ShowSearch(open: true);
+            if (new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) GrowSearch();
+        }
         SearchBox.Focus(FocusState.Keyboard);
     }
+
+    /// <param name="focus">Whether the keyboard goes back to the button.</param>
+    private void CloseSearch(bool focus)
+    {
+        if (SearchBox.Visibility == Visibility.Collapsed) return;
+        SearchBox.IsSuggestionListOpen = false;
+        SearchButton.Visibility = Visibility.Visible;
+        if (focus) SearchButton.Focus(FocusState.Programmatic); // before the field goes, or WinUI looks for a place of its own
+        ShowSearch(open: false);
+    }
+
+    private void ShowSearch(bool open)
+    {
+        (SearchButton.Visibility, SearchBox.Visibility) = open ? (Visibility.Collapsed, Visibility.Visible) : (Visibility.Visible, Visibility.Collapsed);
+        // The title bar leaves clicks to its header only where the header was when it last looked.
+        Bar.UpdateLayout();
+        Bar.RecomputeDragRegions();
+    }
+
+    /// <summary>Uncovers the field from the button to the left. The compositor does it: nothing is laid out again.</summary>
+    private void GrowSearch()
+    {
+        var visual = ElementCompositionPreview.GetElementVisual(SearchBox);
+        var compositor = visual.Compositor;
+        var clip = compositor.CreateInsetClip((float)(SearchBox.Width - SearchButton.Width), 0, 0, 0);
+        var grow = compositor.CreateScalarKeyFrameAnimation();
+        grow.InsertKeyFrame(1, 0, compositor.CreateCubicBezierEasingFunction(new(.1f, .9f), new(.2f, 1)));
+        grow.Duration = TimeSpan.FromMilliseconds(250);
+        visual.Clip = clip;
+        clip.StartAnimation("LeftInset", grow);
+    }
+
+    private void OnSearchKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Escape) return;
+        e.Handled = true;
+        CloseSearch(focus: true);
+    }
+
+    private void OnSearchLeft(object sender, RoutedEventArgs e) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_isClosed || XamlRoot is null) return;
+        var focused = FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+        // The list of what was found is in a popup of its own.
+        if (IsIn(focused, SearchBox) || SearchBox.IsSuggestionListOpen && focused is ListViewItem) return;
+        CloseSearch(focus: false);
+    });
 
     private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
@@ -482,7 +702,7 @@ internal sealed partial class ShellView : UserControl
     private void OnSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
         if ((args.ChosenSuggestion as ShellCourse ?? _session.Search(args.QueryText).FirstOrDefault()) is not { } course) return;
-        SearchFlyout.Hide();
+        CloseSearch(focus: false);
         _session.Go(ShellPage.Course(course.Id));
     }
 
@@ -525,13 +745,13 @@ internal sealed partial class ShellView : UserControl
             Header(title);
             foreach (var (value, key) in all)
             {
-                var item = new RadioMenuFlyoutItem { Text = _text(key), GroupName = group, IsChecked = EqualityComparer<T>.Default.Equals(value, now) };
+                var item = new ChoiceItem { Text = _text(key), GroupName = group, IsChecked = EqualityComparer<T>.Default.Equals(value, now) };
                 AutomationProperties.SetName(item, $"{_text(title)}: {item.Text}"); // the keyboard passes over the title
                 item.Click += (_, _) => choose(value);
                 ViewMenu.Items.Add(item);
             }
         }
-        void Header(string key) => ViewMenu.Items.Add(new MenuFlyoutItem { Text = _text(key), IsEnabled = false });
+        void Header(string key) => ViewMenu.Items.Add(Look.Of(this).MenuTitle(_text(key)));
         void Add(string key, string? keys, Action click)
         {
             var item = new MenuFlyoutItem { Text = _text(key), KeyboardAcceleratorTextOverride = keys ?? "" };
@@ -557,7 +777,7 @@ internal sealed partial class ShellView : UserControl
         const VirtualKey comma = (VirtualKey)0xBC, period = (VirtualKey)0xBE; // the same keys on every layout
         On(VirtualKey.R, ctrl, () => { if (_content?.Model.Sync is { ShowsStop: false, ButtonEnabled: true }) _perform(ShellCommand.Sync); });
         On(period, ctrl, () => { if (_content?.Model.Sync is { ShowsStop: true, ButtonEnabled: true }) _perform(ShellCommand.Stop); });
-        On(VirtualKey.F, ctrl, () => SearchFlyout.ShowAt(SearchButton));
+        On(VirtualKey.F, ctrl, OpenSearch);
         On(VirtualKey.Number1, ctrl, () => _session.Go(ShellPage.Home));
         On(VirtualKey.Number2, ctrl, () => { if (_content?.Model.HasWatchlist == true) _session.Go(new(ShellPageKind.Watchlist)); });
         On(VirtualKey.Number3, ctrl, () => _session.Go(new(ShellPageKind.News)));

@@ -33,6 +33,7 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         };
         foreach (var (id, where) in clicks) await Leads(id, where);
         if (Row(2) is { } row) await Leads("home.toWatch.row[2]", row);
+        if (Find("home.toWatch.all") is not null) await Leads("home.toWatch.all", new(ShellPageKind.Watchlist));
         await Leads("home.newFiles.banner", new(ShellPageKind.News));
         if (Find("home.newFiles.all") is not null) await Leads("home.newFiles.all", new(ShellPageKind.News));
 

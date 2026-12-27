@@ -47,6 +47,21 @@ internal static class HomeFixtures
         documents[(Model.Tray, 0)] = tray.ToJsonString();
     }
 
+    public static void LongNames(Dictionary<(int Model, long Argument), string> documents)
+    {
+        foreach (var key in documents.Keys.ToArray())
+            documents[key] = documents[key].Replace("Numerical Analysis for Machine Learning", "055697 - NUMERICAL ANALYSIS FOR MACHINE LEARNING (EDIE MIGLIO, FRANCESCO REGAZZONI) [2025-26]", StringComparison.Ordinal)
+                .Replace("\"AMSC\"", "\"Advanced Methods for Scientific Computing\"", StringComparison.Ordinal);
+    }
+
+    public static void Empty(Dictionary<(int Model, long Argument), string> documents)
+    {
+        var home = JsonNode.Parse(documents[(Model.Home, 0)])!.AsObject();
+        foreach (string list in new[] { "cards", "lessonRows", "fileRows", "otherFileRows" }) home[list] = new JsonArray();
+        (home["toResolve"], home["moreLessons"], home["toWatchTotal"], home["hoursTotal"], home["newFilesTotal"]) = (0, 0, 0, 0, 0);
+        documents[(Model.Home, 0)] = home.ToJsonString();
+    }
+
     private static void Fill(JsonObject card, DayOfWeek[] weekdays, Dictionary<string, JsonObject> known, int? count, bool caughtUp)
     {
         long id = (long)card["courseId"]!;

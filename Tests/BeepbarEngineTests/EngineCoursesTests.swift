@@ -758,6 +758,33 @@ struct EngineCoursesTests {
         #expect(courses.courses.first { $0.id == 2 }?.isVisible == nil)
     }
 
+    /// WeBeep's short name is the code and a cut name: both apps show «NAML», and the read models give it
+    /// as `shortName` (the Windows app draws that field in the sidebar, Home, the tray and every badge).
+    @Test func theReadModelsGiveTheAbbreviationAndNotMoodlesShortName() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let credential = CourseListSnapshot.credentialFingerprint(token: "A", siteID: "polimi")
+        let savedAt = install.fakes.clock.now().timeIntervalSince1970 - 3_600
+        let first = "{\"displayName\":\"055697 - NUMERICAL ANALYSIS FOR MACHINE LEARNING (ROSSI ADA) [2025-26]\",\"id\":1,\"shortName\":\"055697 - NUMERICAL ANALYSIS F... 865354\"}"
+        let second = "{\"displayName\":\"[2025-26]\",\"id\":2,\"shortName\":\"X-2\"}"  // no word to shorten
+        let identity = "{\"credential\":\"\(credential)\",\"rootID\":\"\(install.rootID.uuidString)\",\"siteID\":\"polimi\"}"
+        let json = "{\"courses\":[\(first),\(second)],\"identity\":\(identity),\"savedAt\":\(savedAt),\"version\":1}"
+        try FileManager.default.createDirectory(at: install.storeFolder, withIntermediateDirectories: true)
+        try Data(json.utf8).write(to: install.file)
+        let (engine, _) = await launch(install)
+        var snapshot = engine.snapshot()
+        #expect(snapshot.courses.courses.first { $0.id == 1 }?.shortName == "055697 - NUMERICAL ANALYSIS F... 865354")
+        for index in snapshot.courses.courses.indices { snapshot.courses.courses[index].isEnabled = true }
+        for model in [ReadModelID.courses, .home, .tray] {
+            let text = try #require(ReadModels.build(model, snapshot: snapshot)).compact()
+            #expect(text.contains("\"shortName\":\"NAML\"") && text.contains("\"shortName\":\"X-2\""), "\(model)")
+            #expect(!text.contains("865354"), "\(model)")
+        }
+        // The name without its code and its year, as the Mac's headings; whole where nothing would be left.
+        let list = try #require(ReadModels.build(.courses, snapshot: snapshot)).compact()
+        #expect(list.contains("\"title\":\"NUMERICAL ANALYSIS FOR MACHINE LEARNING (ROSSI ADA)\"") && list.contains("\"title\":\"[2025-26]\""))
+    }
+
     // MARK: budget
 
     /// Restore from disk for 30 courses: file read, decode, the database's folders, the published list.

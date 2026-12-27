@@ -56,7 +56,7 @@ internal sealed partial class CourseView : UserControl
 
         public void Color(Look look)
         {
-            (Root.Background, Root.BorderBrush) = (look.Brush("Surface"), look.Brush("Hairline"));
+            look.Frame(Root, look.Pane);
             (Title.Foreground, Note.Foreground) = (look.Brush("Label"), look.Brush("Secondary"));
         }
     }
@@ -119,10 +119,10 @@ internal sealed partial class CourseView : UserControl
             else if (row is CourseFileRow file) _session.OpenFile(file);
         };
 
-        _lessons = new Pane("course.lessons", text("lessons_fd7e5a"), Look.Line(4, _lessonFilter, SetUpLessons(add)), _lessonList);
+        _lessons = new Pane("course.lessons", text("lessons_fd7e5a"), Look.Line(8, _lessonFilter, SetUpLessons(add)), _lessonList);
         _lessons.Add(_lessonBars, 1);
         _lessons.Add(_selection, 3);
-        _files = new Pane("course.materials", text("materials_c1d7e8"), Look.Line(6, MaterialLayoutPicker(), _fileFilter), _fileList);
+        _files = new Pane("course.materials", text("materials_c1d7e8"), Look.Line(8, MaterialLayoutPicker(), _fileFilter), _fileList);
         _files.Add(_columns, 1);
         _files.Add(_footer, 3);
         _files.Add(_stage, 2);
@@ -215,6 +215,8 @@ internal sealed partial class CourseView : UserControl
             _scale = TextSettings.TextScaleFactor;
             _lessons.Color(_look);
             _files.Color(_look);
+            _look.Color(_lessonFilter);
+            _look.Color(_fileFilter);
             _columns.Background = _footer.Background = _look.Brush("Fill");
             _columns.BorderBrush = _footer.BorderBrush = _look.Brush("Hairline");
         }
@@ -341,7 +343,7 @@ internal sealed partial class CourseView : UserControl
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = Gap };
         if (cover.Play is { } play)
         {
-            var ink = _look.OnWarn; // dark in both themes, as on the boards
+            var ink = _look.OnWhite; // dark in both themes, as on the boards
             var label = _look.Text(play, "BodyStrong");
             label.Foreground = ink;
             var button = Look.Filled(Look.Line(8, Look.Dot(24, _look.CourseFill(cover.Hue), Look.Icon("\uF5B0", 9, white)), label), play, "course.cover.button[0]", white, _session.PlayNext);
@@ -373,7 +375,13 @@ internal sealed partial class CourseView : UserControl
         };
         row.Margin = new Thickness(24, 16, 24, 20);
         ((Grid?)_cover.Child)?.Children.Clear();
-        (_cover.Child, _cover.Background, _cover.MinHeight) = (new Grid { Children = { _picture, row } }, _look.CourseFill(cover.Hue), CoverHeight);
+        // The Mac's shade (`coverShade`): the title stays readable on any picture and course colour.
+        var night = Look.CoverShade;
+        var shade = new Border { Background = Look.Gradient(new(0, 0), new(1, 0), (0, Look.Fade(night, .86)), (.55, Look.Fade(night, .55)), (1, Look.Fade(night, .1))), CornerRadius = Look.Radius, IsHitTestVisible = false };
+        // Over the picture, which covers the whole of the cover.
+        var edge = new Border { BorderBrush = new SolidColorBrush(Look.Fade(white.Color, .14)), BorderThickness = new Thickness(1), CornerRadius = Look.Radius, IsHitTestVisible = false };
+        Look.Lift(_cover);
+        (_cover.Child, _cover.Background, _cover.MinHeight) = (new Grid { Children = { _picture, shade, edge, row } }, _look.CourseFill(cover.Hue), CoverHeight);
 
         TextBlock White(TextBlock text)
         {
@@ -472,7 +480,7 @@ internal sealed partial class CourseView : UserControl
             AutomationProperties.SetAutomationId(track, "course.lessons.progress"); // the tour points at it
         }
         var row = Look.Row(Gap, box, new StackPanel { Children = { _look.Text(lesson.Title, "BodyStrong", lesson.IsDone ? "Secondary" : "Label"), _look.Text(lesson.Detail, "Caption", "Secondary") } },
-            Look.Line(Gap, track, lesson.InWatchlist ? Look.Icon("\uE8A4", 12, _look.Brush("Secondary")) : null, lesson.Amount.Length > 0 ? _look.Text(lesson.Amount, "Caption", "Secondary") : null));
+            Look.Line(Gap, track, lesson.InWatchlist ? ShellIcons.Bookmark(14, _look.Brush("Secondary"), isFilled: true) : null, lesson.Amount.Length > 0 ? _look.Text(lesson.Amount, "Caption", "Secondary") : null));
         (row.MinHeight, row.Padding) = (LessonHeight + 2, new Thickness(8, 0, 8, 0));
         ToolTipService.SetToolTip(row, lesson.Title);
         return row;
@@ -487,8 +495,11 @@ internal sealed partial class CourseView : UserControl
         var fresh = file.State == CourseMaterialState.New;
         FrameworkElement said = file.IsRenaming ? Field(file) : _look.Text(file.Name, fresh ? "BodyStrong" : "Body", away ? "Secondary" : "Label");
         if (file.Detail.Length > 0) said = new StackPanel { Children = { said, _look.Text(file.Detail, "Caption", "Secondary") } };
-        var name = Look.Row(10, icon, said, file.IsRenaming ? null : Look.Line(6, file.Badge.Length > 0 ? _look.Pill(file.Badge, _look.Brush(fresh ? "NewBackground" : "Fill2"), _look.Brush(fresh ? "NewInk" : "Secondary")) : null,
-                file.Note.Length > 0 ? _look.Pill(file.Note, _look.Brush("NewBackground"), _look.Brush("NewInk")) : null));
+        var marks = file.IsRenaming ? null : Look.Line(6, file.Badge.Length > 0 ? _look.Pill(file.Badge, _look.Brush(fresh ? "NewBackground" : "Fill2"), fresh ? _look.NewInk : _look.Brush("Secondary")) : null,
+            file.Note.Length > 0 ? _look.Pill(file.Note, _look.Brush("NewBackground"), _look.NewInk) : null);
+        var name = Look.Row(10, icon, said, marks);
+        // In a small window the name comes first: the badge stays in the tooltip and in what a screen reader says.
+        if (marks is { Children.Count: > 0 }) name.SizeChanged += (_, e) => marks.Visibility = e.NewSize.Width < (fresh ? 170 : 220) * _scale ? Visibility.Collapsed : Visibility.Visible;
         name.Margin = new Thickness((folder ? 6 : 10) + 20 * file.Depth, 0, 0, 0);
         var cells = away ? [name] : new FrameworkElement[] { name, Right(file.Time), Right(file.Size) };
         var row = Columns(cells);
@@ -503,7 +514,7 @@ internal sealed partial class CourseView : UserControl
             row.Children.Add(button);
         }
         else if (!folder && !file.IsRenaming) AddButtons(row, file, cells[1..]);
-        ToolTipService.SetToolTip(row, file.Name);
+        ToolTipService.SetToolTip(row, string.Join(" · ", new[] { file.Name, file.Badge, file.Note }.Where(part => part.Length > 0)));
         AutomationProperties.SetAutomationId(row, folder ? "course.materials.folder" : "course.materials.file"); // the tour points at them
         return row;
 
@@ -586,8 +597,8 @@ internal sealed partial class CourseView : UserControl
 
     private SelectorBar Filter<T>(string id, string name, params (T Value, string Key)[] items) where T : struct, Enum
     {
-        var bar = new SelectorBar { VerticalAlignment = VerticalAlignment.Center };
-        foreach (var (value, key) in items) bar.Items.Add(new SelectorBarItem { Text = _text(key), Tag = value });
+        var bar = Look.Segments();
+        foreach (var (value, key) in items) bar.Items.Add(Look.Segment(_text(key), value));
         AutomationProperties.SetAutomationId(bar, id);
         AutomationProperties.SetName(bar, _text(name));
         return bar;

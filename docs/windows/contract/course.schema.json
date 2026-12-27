@@ -250,6 +250,7 @@
         "id",
         "shortName",
         "displayName",
+        "title",
         "folder",
         "isEnabled",
         "isVisible",
@@ -266,6 +267,9 @@
           "type": "string"
         },
         "displayName": {
+          "type": "string"
+        },
+        "title": {
           "type": "string"
         },
         "folder": {

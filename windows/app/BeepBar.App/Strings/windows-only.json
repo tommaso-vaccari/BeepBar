@@ -9,6 +9,16 @@
     "en": "BeepBar cannot start: the Core library is version {0}, but this app needs {1}. Reinstall BeepBar.",
     "comment": "{0=actual ABI major.minor, 1=expected ABI major.minor} Startup ABI check, version mismatch"
   },
+  "TourKeepInSight": {
+    "it": "Tieni BeepBar sempre visibile",
+    "en": "Keep BeepBar in sight",
+    "comment": "Last card of the tour, above the button that opens Windows' taskbar settings"
+  },
+  "TourKeepInSightDetail": {
+    "it": "Windows nasconde le icone nuove dietro la freccia accanto all’orologio. Nelle impostazioni della barra delle applicazioni attiva BeepBar tra le altre icone.",
+    "en": "Windows hides new icons behind the arrow next to the clock. In the taskbar settings, turn on BeepBar among the other icons.",
+    "comment": "Last card of the tour, under «Keep BeepBar in sight»"
+  },
   "TraySyncing": {
     "it": "BeepBar · sincronizzazione in corso, {0}%",
     "en": "BeepBar · syncing, {0}%",

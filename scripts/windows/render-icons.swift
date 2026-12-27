@@ -1,18 +1,18 @@
 // Rasterises the Windows icon masters (SVG) into ICO files and PNG tiles. macOS only: AppKit's own
 // SVG renderer, like scripts/release/render-app-icon.swift. Outputs are committed, so Windows builds need no renderer.
 //
-// Usage: swift scripts/windows/render-icons.swift <repo root> [--check] [--contact-sheet <reference dir>]
+// Usage: swift scripts/windows/render-icons.swift <repo root> [--check] [--contact-sheet]
 //   (no flag)       writes every ICO/PNG next to the masters
 //   --check         renders in memory and fails when a committed file differs by more than 2/255 per
 //                   channel (pixel comparison, not bytes, so OS PNG encoder changes do not matter)
-//   --contact-sheet writes Assets/contact-sheet.png; the directory holds WinTrayIcons.png and WinAppIcon.png
+//   --contact-sheet writes Assets/contact-sheet.png as well: every icon on light and dark taskbars
 //
-// Pixel hinting. The masters are drawn on a 24-unit tray canvas / 1024-unit app canvas. Before
-// rendering, the helper rewrites the SVG text for the target size so that edges land on whole pixels:
-//   * tray: the tile is snapped to an even whole-pixel size (`trayTile`) and centred, by adjusting the
-//     viewBox; badges scale with the tile.
+// Pixel hinting. The masters are drawn on a 24-unit tray canvas / 1024-unit app canvas, full-bleed. Before
+// rendering, the helper rewrites the SVG text for the target size:
+//   * `data-at="N ..."` elements show only at those sizes: the tray cap and badge are drawn per size on
+//     that size's pixel grid.
 //   * `data-px-stroke="N"` elements (the 1 px tile border) get an N device-pixel stroke on pixel centres.
-//   * `data-glyph` strokes never get thinner than `glyphMinPx` device pixels at small sizes.
+//   * `data-small-X="v"` sets attribute X to v up to `smallMax` px (app icon: bigger cap, simpler details).
 //   * `data-fill="P"` (syncing fill level) moves the fill edge to a whole pixel, at least 1 px for P > 0.
 import AppKit
 import Compression
@@ -20,13 +20,12 @@ import Compression
 let args = CommandLine.arguments
 let root = URL(fileURLWithPath: args[1], isDirectory: true)
 let checkMode = args.contains("--check")
-let sheetRef: URL? = args.firstIndex(of: "--contact-sheet").map { URL(fileURLWithPath: args[$0 + 1], isDirectory: true) }
+let sheetMode = args.contains("--contact-sheet")
 let assets = root.appendingPathComponent("windows/app/BeepBar.App/Assets", isDirectory: true)
 
 let traySizes = [16, 20, 24, 32, 40, 48]
 let appSizes = [16, 20, 24, 32, 40, 48, 64, 256]
-let trayTile: [Int: Int] = [16: 14, 20: 18, 24: 20, 32: 28, 40: 34, 48: 42]
-let glyphMinPx: [Int: Double] = [16: 1.0, 20: 1.0, 24: 1.0]
+let smallMax = 24
 
 // MARK: - SVG text hinting
 
@@ -59,6 +58,14 @@ func applyHints(_ svg0: String, size: Int, scale s: Double, viewBox: (Double, Do
         t = setAttr(t, "height", "\(size)")
         return setAttr(t, "viewBox", "\(g(viewBox.0)) \(g(viewBox.1)) \(g(viewBox.2)) \(g(viewBox.2))")
     }
+    if size <= smallMax {
+        let small = try! NSRegularExpression(pattern: "data-small-([a-z-]+)=\"([^\"]*)\"")
+        svg = mapTags(svg, containing: "data-small-") { tag in
+            small.matches(in: tag, range: NSRange(tag.startIndex..., in: tag)).reduce(tag) { t, m in
+                setAttr(t, String(tag[Range(m.range(at: 1), in: tag)!]), String(tag[Range(m.range(at: 2), in: tag)!]))
+            }
+        }
+    }
     svg = mapTags(svg, containing: "data-px-stroke") { tag in
         let k = Double(attr(tag, "data-px-stroke")!)! / s
         let edge = Double(attr(tag, "data-edge")!)!, side = Double(attr(tag, "data-size")!)!
@@ -68,17 +75,14 @@ func applyHints(_ svg0: String, size: Int, scale s: Double, viewBox: (Double, Do
         t = setAttr(t, "rx", g(max(rx - k / 2, 0)))
         return setAttr(t, "stroke-width", g(k))
     }
-    svg = mapTags(svg, containing: "data-glyph") { tag in
-        guard let minPx = glyphMinPx[size], let tr = attr(tag, "transform") else { return tag }
-        let gs = Double(tr.components(separatedBy: "scale(")[1].dropLast())!
-        let natural = 1.6 * gs * s
-        return natural >= minPx ? tag : setAttr(tag, "stroke-width", g(minPx / (gs * s)))
+    svg = mapTags(svg, containing: "data-at=") { tag in
+        attr(tag, "data-at")!.split(separator: " ").contains("\(size)") ? tag : setAttr(tag, "opacity", "0")
     }
     svg = mapTags(svg, containing: "data-fill") { tag in
         let p = Double(attr(tag, "data-fill")!)!
-        let tilePx = 20 * s
+        let tilePx = 24 * s
         let px = max((p / 100 * tilePx).rounded(), 1), h = px / s
-        return setAttr(setAttr(tag, "y", g(22 - h)), "height", g(h))
+        return setAttr(setAttr(tag, "y", g(24 - h)), "height", g(h))
     }
     return svg
 }
@@ -87,8 +91,7 @@ func trayMaster(_ name: String) -> String {
     try! String(contentsOf: assets.appendingPathComponent("Tray/\(name).svg"), encoding: .utf8)
 }
 func hintedTray(_ svg: String, size: Int) -> String {
-    let tile = Double(trayTile[size]!), s = tile / 20, m = Double(size - Int(tile)) / 2
-    return applyHints(svg, size: size, scale: s, viewBox: (2 - m / s, 2 - m / s, Double(size) / s))
+    applyHints(svg, size: size, scale: Double(size) / 24, viewBox: (0, 0, 24))
 }
 func hintedApp(_ svg: String, size: Int) -> String {
     applyHints(svg, size: size, scale: Double(size) / 1024, viewBox: (0, 0, 1024))
@@ -281,112 +284,34 @@ if checkMode {
 
 // MARK: - Contact sheet
 
-if let ref = sheetRef, !checkMode {
-    let W = 2540, H = 2780
-    let bmp = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: W, pixelsHigh: H, bitsPerSample: 8, samplesPerPixel: 4,
-                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-    NSGraphicsContext.saveGraphicsState()
-    let gc = NSGraphicsContext(bitmapImageRep: bmp)!
-    NSGraphicsContext.current = gc
-    gc.cgContext.translateBy(x: 0, y: CGFloat(H))
-    gc.cgContext.scaleBy(x: 1, y: -1)
-    let flipped = NSGraphicsContext(cgContext: gc.cgContext, flipped: true)
-    NSGraphicsContext.current = flipped
-    func rgb(_ hex: Int, _ a: CGFloat = 1) -> NSColor {
-        NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: a)
-    }
-    func fill(_ r: NSRect, _ c: NSColor) { c.setFill(); r.fill() }
-    func text(_ s: String, _ x: CGFloat, _ y: CGFloat, size: CGFloat = 14, color: NSColor, bold: Bool = false) {
-        let f = bold ? NSFont.boldSystemFont(ofSize: size) : NSFont.systemFont(ofSize: size)
-        NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: color]).draw(at: NSPoint(x: x, y: y))
-    }
-    func blit(_ r: Raster, x: CGFloat, y: CGFloat, zoom: CGFloat) {
-        flipped.imageInterpolation = .none
-        NSImage(cgImage: cgImage(r), size: NSSize(width: r.size, height: r.size))
-            .draw(in: NSRect(x: x, y: y, width: CGFloat(r.size) * zoom, height: CGFloat(r.size) * zoom),
-                  from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-    }
-    func crop(_ img: NSImage, _ src: NSRect, to dst: NSRect) {
-        flipped.imageInterpolation = .high
-        img.draw(in: dst, from: src, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-    }
-    let trayRef = NSImage(contentsOf: ref.appendingPathComponent("WinTrayIcons.png"))!
-    let appRef = NSImage(contentsOf: ref.appendingPathComponent("WinAppIcon.png"))!
-    // NSImage reports points; the PNGs are 2x, so source rects below are in the image's own point units.
-    let ptScale = CGFloat(trayRef.representations[0].pixelsWide) / trayRef.size.width
-    func src(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, of img: NSImage? = nil) -> NSRect {
-        // NSImage source rects have a bottom-left origin; the arguments here are top-left pixel coordinates.
-        NSRect(x: x / ptScale, y: (img ?? trayRef).size.height - (y + h) / ptScale, width: w / ptScale, height: h / ptScale)
-    }
-    fill(NSRect(x: 0, y: 0, width: W, height: H), rgb(0xf4f6fa))
-    text("BeepBar Windows icons: generated (bottom of each cell, actual pixels and 4x nearest-neighbour) vs design board (top of each cell, WinTrayIcons.png / WinAppIcon.png at 2x)",
-         40, 20, size: 20, color: rgb(0x1a2236), bold: true)
-    var y: CGFloat = 70
-    let cols: [(String, CGFloat)] = [("idle", 65), ("syncing-050", 559), ("needs-choice", 1053), ("retrying", 1548), ("offline", 2042)]
-    let titles = ["Tutto aggiornato / idle", "Sincronizzazione / syncing 50", "Serve una tua scelta / needs-choice", "Nuovo tentativo / retrying", "Senza connessione / offline"]
-    for (theme, band, tbk, refY) in [("light", 0xe6edf9, 0xeff4fc, CGFloat(152)), ("dark", 0x16181d, 0x141c30, CGFloat(885))] {
-        let bandH: CGFloat = 960
-        fill(NSRect(x: 0, y: y, width: CGFloat(W), height: bandH), rgb(band))
-        let ink = theme == "light" ? rgb(0x1a2236) : rgb(0xe8ecf4)
-        text("Tray icons, \(theme) taskbar", 40, y + 16, size: 22, color: ink, bold: true)
-        for (i, (st, rx)) in cols.enumerated() {
-            let cx = 40 + CGFloat(i) * 500
-            crop(trayRef, src(rx, refY, 452, 408), to: NSRect(x: cx, y: y + 56, width: 452, height: 408))
-            text(titles[i], cx, y + 470, size: 13, color: ink)
-            let py = y + 496
-            fill(NSRect(x: cx, y: py, width: 452, height: 296), rgb(tbk))
-            var x = cx + 12
-            for sz in traySizes { blit(cache["\(st).\(theme)@\(sz)"]!, x: x, y: py + 12, zoom: 1); x += CGFloat(sz) + 12 }
-            var zx = cx + 12
-            for sz in [16, 20, 24, 32] {
-                blit(cache["\(st).\(theme)@\(sz)"]!, x: zx, y: py + 80, zoom: 4)
-                text("\(sz)", zx, py + 80 + CGFloat(sz) * 4 + 4, size: 11, color: ink)
-                zx += CGFloat(sz) * 4 + 12
+// Actual pixels on the left, then 16 and 24 px at 4x nearest-neighbour; light taskbar above, dark below.
+if sheetMode && !checkMode {
+    let rowH = 112, bandH = rowH * (states.count + 1), W = 900, H = bandH * 2
+    let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+    ctx.interpolationQuality = .none
+    for (theme, back, ink, top) in [("light", 0xEE, NSColor.black, H), ("dark", 0x1C, NSColor.white, bandH)] {
+        let v = CGFloat(back) / 255
+        ctx.setFillColor(CGColor(srgbRed: v, green: v, blue: v, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: top - bandH, width: W, height: bandH))
+        for (row, st) in (states + ["app"]).enumerated() {
+            let y = top - (row + 1) * rowH + 8
+            NSAttributedString(string: st, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: ink])
+                .draw(at: NSPoint(x: 16, y: y + 40))
+            func icon(_ size: Int) -> Raster { st == "app" ? app(size) : cache["\(st).\(theme)@\(size)"]! }
+            var x = 140
+            func put(_ size: Int, zoom: Int) {
+                ctx.draw(cgImage(icon(size)), in: CGRect(x: x, y: y, width: size * zoom, height: size * zoom))
+                x += size * zoom + 16
             }
-            // 48 px at 2x next to the 4x row would overflow; show it on its own line.
-            blit(cache["\(st).\(theme)@40"]!, x: cx + 12, y: py + 80 + 150, zoom: 1)
-            blit(cache["\(st).\(theme)@48"]!, x: cx + 60, y: py + 80 + 150, zoom: 1)
-            text("\(st).\(theme).ico", cx, y + 796 + 4, size: 12, color: ink)
+            for size in traySizes { put(size, zoom: 1) }
+            put(16, zoom: 4); put(24, zoom: 4); put(32, zoom: 3)
+            if st == "app" { put(64, zoom: 1) }
         }
-        // Syncing frames strip.
-        text("Syncing frames 0 / 4 / 25 / 50 / 75 / 100 (16 and 24 px actual, 32 px at 3x)", 40, y + 826, size: 13, color: ink)
-        fill(NSRect(x: 40, y: y + 846, width: 1300, height: 104), rgb(tbk))
-        var fx: CGFloat = 52
-        for p in ["000", "004", "025", "050", "075", "100"] {
-            blit(cache["syncing-\(p).\(theme)@16"]!, x: fx, y: y + 858, zoom: 1)
-            blit(cache["syncing-\(p).\(theme)@24"]!, x: fx, y: y + 882, zoom: 1)
-            blit(cache["syncing-\(p).\(theme)@32"]!, x: fx + 36, y: y + 852, zoom: 3)
-            text(p, fx, y + 930, size: 11, color: ink)
-            fx += 36 + 96 + 24
-        }
-        y += bandH + 10
     }
-    // App icon band.
-    fill(NSRect(x: 0, y: y, width: CGFloat(W), height: 700), rgb(0xe6edf9))
-    let appInk = rgb(0x1a2236)
-    text("App icon (BeepBar.ico: 16, 20, 24, 32, 40, 48, 64, 256) and Start / taskbar tiles", 40, y + 16, size: 22, color: appInk, bold: true)
-    crop(appRef, src(60, 170, 1180, 430, of: appRef), to: NSRect(x: 40, y: y + 56, width: 1180, height: 430))
-    text("design board (WinAppIcon.png, 2x): 192 / 96 / 48 / 32 / 24 / 16 CSS px", 40, y + 492, size: 13, color: appInk)
-    for (k, (bg, label)) in [(0xeff4fc, "light taskbar"), (0x141c30, "dark taskbar")].enumerated() {
-        let px = 1260 + CGFloat(k) * 640
-        fill(NSRect(x: px, y: y + 56, width: 620, height: 640), rgb(bg))
-        let c = k == 0 ? rgb(0x1a2236) : rgb(0xe8ecf4)
-        text(label, px + 12, y + 62, size: 13, color: c)
-        var x = px + 12
-        for sz in [16, 20, 24, 32, 40, 48, 64] { blit(app(sz), x: x, y: y + 90, zoom: 1); x += CGFloat(sz) + 12 }
-        blit(app(256), x: px + 12, y: y + 170, zoom: 1)
-        let zx = px + 290
-        var zy = y + 170
-        for sz in [16, 20, 24, 32] {
-            blit(app(sz), x: zx, y: zy, zoom: 4)
-            text("\(sz)", zx + CGFloat(sz) * 4 + 6, zy, size: 11, color: c)
-            zy += CGFloat(sz) * 4 + 16
-        }
-        blit(app(44), x: px + 12, y: y + 450, zoom: 1)
-        blit(padded(app(88), canvas: 150), x: px + 70, y: y + 450 - 53 + 22, zoom: 1)
-        text("44 + 150 tile", px + 12, y + 610, size: 11, color: c)
-    }
-    NSGraphicsContext.restoreGraphicsState()
-    try! bmp.representation(using: .png, properties: [:])!.write(to: assets.appendingPathComponent("contact-sheet.png"), options: .atomic)
+    try! NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!
+        .write(to: assets.appendingPathComponent("contact-sheet.png"), options: .atomic)
     print("wrote contact-sheet.png")
 }

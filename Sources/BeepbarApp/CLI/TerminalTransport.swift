@@ -30,7 +30,7 @@ enum TerminalLimits {
     /// many courses, one request at a time.
     static func responseTimeout(_ arguments: [String]) -> Int {
         if arguments.contains("--wait") { return 3_600 }
-        return TerminalCommand(arguments) == nil && AgentCLI.isAgentOnly(arguments) ? 600 : 60
+        return (try? TerminalCommand(arguments)) == nil && AgentCLI.isAgentOnly(arguments) ? 600 : 60
     }
 }
 

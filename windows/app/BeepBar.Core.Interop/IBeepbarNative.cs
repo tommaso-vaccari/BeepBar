@@ -32,6 +32,8 @@ public unsafe interface IBeepbarNative
     int AccountSignOut(nint engine);
     int RootSet(nint engine, string absolutePath);
     int CourseRefresh(nint engine);
+    /// <summary>A list of courses is on screen: the engine shows the saved one, checks the folder and refreshes an old list.</summary>
+    int CourseSetListVisible(nint engine, bool visible);
     int SettingsSet(nint engine, EngineSetting setting, int value);
     int SettingsSetMoodleSite(nint engine, string site);
     int SettingsSetAgentDownloads(nint engine, string? path);

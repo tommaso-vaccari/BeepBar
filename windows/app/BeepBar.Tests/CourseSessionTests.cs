@@ -565,8 +565,7 @@ public sealed class CourseSessionTests : IDisposable
         session.Close();
         session.ShowExcluded(id + 1);
         Open();
-        session.Close();
-        Assert.False(session.Shown?.Choices.Excluded ?? false);
+        Assert.False(session.Shown!.Choices.Excluded); // asked for another course
     }
 
     [Fact]

@@ -73,10 +73,18 @@ public struct AgentCLIContext: Sendable, Equatable {
     public var root: AgentCLIRoot?
     /// The sync folder chosen in the app, authorised or not: downloads stay outside it.
     public var configuredRootPath: String?
+    /// The configured folder has not been checked against the account in this run of the app.
+    public var isFolderUnverified: Bool
+    /// The folder under the engine's read-only grant (`RootSnapshot.readOnlyUserID`): files to list
+    /// and read, never to change.
+    public var readOnlyRoot: AgentCLIRoot?
+    /// Where a command that only reads may look.
+    public var readableRoot: AgentCLIRoot? { root ?? readOnlyRoot }
 
     public init(
         language: AppLanguage, isAllowed: Bool, siteID: String, account: AccountState, accountEpoch: UInt64,
-        root: AgentCLIRoot?, configuredRootPath: String? = nil
+        root: AgentCLIRoot?, configuredRootPath: String? = nil, isFolderUnverified: Bool = false,
+        readOnlyRoot: AgentCLIRoot? = nil
     ) {
         self.language = language
         self.isAllowed = isAllowed
@@ -85,6 +93,8 @@ public struct AgentCLIContext: Sendable, Equatable {
         self.accountEpoch = accountEpoch
         self.root = root
         self.configuredRootPath = configuredRootPath
+        self.isFolderUnverified = isFolderUnverified
+        self.readOnlyRoot = readOnlyRoot
     }
 }
 
@@ -132,6 +142,11 @@ public struct AgentCLIDependencies: Sendable {
     public var recordings: @Sendable () -> (courses: CoursesSnapshot, recordings: RecordingsSnapshot)?
     /// `nil`: the host has no player to open.
     public var player: AgentCLIPlayer?
+    /// Asks for the read-only grant of an unverified folder: the database and the settings, no network.
+    public var openReadOnlyFolder: @Sendable () async -> Void
+    /// Checks an unverified folder for the account epoch given, and returns once there is an answer
+    /// or the engine's time limit passed. Throws `AgentCLIError` when the check could not be made.
+    public var checkFolder: @Sendable (UInt64) async throws -> Void
 
     public init(
         context: @escaping @Sendable () -> AgentCLIContext,
@@ -156,7 +171,9 @@ public struct AgentCLIDependencies: Sendable {
         loadJoined: @escaping @Sendable () -> Data? = { nil },
         saveJoined: @escaping @Sendable (Data) -> Void = { _ in },
         recordings: @escaping @Sendable () -> (courses: CoursesSnapshot, recordings: RecordingsSnapshot)? = { nil },
-        player: AgentCLIPlayer? = nil
+        player: AgentCLIPlayer? = nil,
+        openReadOnlyFolder: @escaping @Sendable () async -> Void = {},
+        checkFolder: @escaping @Sendable (UInt64) async throws -> Void = { _ in }
     ) {
         self.context = context
         self.token = token
@@ -181,6 +198,8 @@ public struct AgentCLIDependencies: Sendable {
         self.saveJoined = saveJoined
         self.recordings = recordings
         self.player = player
+        self.openReadOnlyFolder = openReadOnlyFolder
+        self.checkFolder = checkFolder
     }
 }
 
@@ -266,6 +285,12 @@ public actor AgentCLI {
         dropEnrolments()
     }
 
+    /// All forms accepted by the engine grammar.
+    public static let commandSyntax = AgentCLICommand.Form.allCases.map(\.usage)
+
+    /// Forms reached through the Mac's agent access switch.
+    public static let agentCommandSyntax = AgentCLICommand.Form.allCases.compactMap(\.macAgentUsage)
+
     /// For a host that already has a command set of its own (the Mac's 4.0 one): whether these
     /// arguments name something only the agent grammar has. Arguments the host's grammar accepts
     /// stay the host's, so it asks this after refusing them. Malformed ones count too: the engine
@@ -303,7 +328,9 @@ public actor AgentCLI {
                 if dependencies.enrolmentHost == nil { throw AgentCLIError.enrolmentUnavailable }
             default: break
             }
-            let current = try open(context)
+            var current = try open(context)
+            session = current
+            current = try await preparingFolder(for: command, in: current)
             session = current
             let response: AgentCLIResponse
             switch command {
@@ -340,6 +367,8 @@ public actor AgentCLI {
             }
             log(command, outcome: "exit \(response.exitCode)", context: context)
             return response
+        } catch let error as CLIArgumentError {
+            return .failure(error, language: context.language)
         } catch {
             var failure = AgentCLIError(error)
             if let session {
@@ -389,6 +418,34 @@ public actor AgentCLI {
         let client = api ?? dependencies.moodle(MoodleSite.site(id: context.siteID))
         api = client
         return Session(scope: next, context: context, token: token, api: client)
+    }
+
+    /// The session to run `command` in. Until something verifies it, which a Mac that has not opened
+    /// its window may never do, the folder refuses every command that needs it: such a command has it
+    /// checked first. Only `unverified` leads here; every other state keeps its refusal (#581).
+    private func preparingFolder(for command: AgentCLICommand, in session: Session) async throws -> Session {
+        guard session.context.isFolderUnverified else { return session }
+        switch command {
+        case .sync, .setSetting, .selectCourse, .keepBoth:
+            try await dependencies.checkFolder(session.scope.accountEpoch)
+        case .listConflicts, .materials, .download:
+            // The read-only grant answers these without the network.
+            await dependencies.openReadOnlyFolder()
+            if dependencies.context().readOnlyRoot == nil {
+                do { try await dependencies.checkFolder(session.scope.accountEpoch) } catch {
+                    // `materials` and `download` answered without the folder's files before, and still do.
+                    if case .listConflicts = command { throw error }
+                    if Task.isCancelled { throw error }
+                }
+            }
+        // `sync cancel` only stops a run, which needs no folder.
+        default: return session
+        }
+        guard !isShutDown else { throw AgentCLIError.cancelled }
+        try requireCurrent(session)
+        let context = dependencies.context()
+        guard context.configuredRootPath == session.context.configuredRootPath else { throw AgentCLIError.stateChanged }
+        return Session(scope: session.scope, context: context, token: session.token, api: session.api)
     }
 
     func requireCurrent(_ session: Session) throws {
@@ -563,10 +620,10 @@ public actor AgentCLI {
 
     /// Read from the database, so it answers during a sync too.
     private func conflictList(_ paging: AgentCLIPaging, in session: Session) async throws -> AgentCLIResponse {
-        guard let root = session.context.root else { throw AgentCLIError.notReady }
+        guard let root = session.context.readableRoot else { throw AgentCLIError.notReady }
         let conflicts: [AgentCLIConflict]
         do { conflicts = try await dependencies.conflicts(root) } catch { throw AgentCLIError.conflictFailed }
-        guard dependencies.context().root == root else { throw AgentCLIError.stateChanged }
+        guard dependencies.context().readableRoot == root else { throw AgentCLIError.stateChanged }
         let items: [[String: Any]] = conflicts
             .sorted { ($0.detectedAt, $0.id.uuidString) < ($1.detectedAt, $1.id.uuidString) }
             .dropFirst(paging.offset).prefix(paging.limit)
@@ -638,9 +695,9 @@ public actor AgentCLI {
     /// Where the listed files are in the sync folder, by row id: one database read, and one check
     /// per row shown. A folder that cannot be read only leaves `localPath` empty.
     private func localPaths(of rows: [MaterialRow], in session: Session) async -> [String: String] {
-        guard let root = session.context.root, rows.contains(where: { $0.remoteID != nil }),
+        guard let root = session.context.readableRoot, rows.contains(where: { $0.remoteID != nil }),
               let synced = try? await dependencies.syncedFiles(root),
-              dependencies.context().root == root else { return [:] }
+              dependencies.context().readableRoot == root else { return [:] }
         let folder = URL(fileURLWithPath: root.path, isDirectory: true)
         var paths: [String: String] = [:]
         for row in rows where !row.isAmbiguous {

@@ -359,6 +359,49 @@ class DevChannel(unittest.TestCase):
         self.assertEqual(re.findall(r'--target "\$(\w+)"', text), ["TARGET", "TARGET"])
         self.assertEqual(text.count("--target "), 2)
 
+    def test_a_public_release_must_hold_exactly_the_built_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            built, published = Path(directory, "dist"), Path(directory, "published")
+            for folder in (built, published):
+                folder.mkdir()
+                (folder / "BeepBar.msi").write_bytes(b"installer")
+                (folder / "appcast-windows.xml").write_bytes(b"feed")
+            arguments = ["check-published", "--published", str(published), "--built", str(built)]
+            wr.main(arguments)
+            # Same length, other bytes: a rebuilt installer the appcast would sign differently.
+            (published / "BeepBar.msi").write_bytes(b"INSTALLER")
+            self.assertEqual(wr.published_differences(published, built), ["BeepBar.msi"])
+            with self.assertRaises(SystemExit):
+                wr.main(arguments)
+            (published / "BeepBar.msi").unlink()
+            self.assertEqual(wr.published_differences(published, built), ["BeepBar.msi"])
+
+    def test_a_re_run_never_writes_to_a_public_release(self):
+        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
+        public = text.split("already public: only the feeds", 1)[1].split("\n          else\n", 1)[0]
+        self.assertIn("check-published", public)
+        for write in ("gh release create", "gh release upload", "gh release edit", "gh api -X"):
+            self.assertNotIn(write, public)
+
+    def test_every_release_artifact_can_be_uploaded_again(self):
+        # Artifacts are immutable within a run: without `overwrite` a re-run stops at the upload (#823).
+        for workflow, only in (("ci.yml", "Beepbar-dmg"), ("windows-release.yml", None), ("windows-ffmpeg.yml", None)):
+            text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+            steps = [step for step in re.split(r"\n(?=      - )", text) if "actions/upload-artifact@" in step]
+            if only:
+                steps = [step for step in steps if only in step]
+            self.assertTrue(steps, workflow)
+            for step in steps:
+                self.assertIn("overwrite: true", step, f"{workflow}: {step}")
+
+    def test_the_appcast_takes_no_artifact_but_the_msis(self):
+        # On a re-run the run still holds the earlier `windows-release`, with MSIs of the same names (#823).
+        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
+        job = text.split("\n  appcast:\n", 1)[1].split("\n  publish:\n", 1)[0]
+        downloads = [re.findall(r"^ +(name|pattern|artifact-ids): (.+)$", step, re.M)
+                     for step in re.split(r"\n(?=      - )", job) if "actions/download-artifact@" in step]
+        self.assertEqual(downloads, [[("pattern", "windows-{x64,arm64}")], [("name", "ffmpeg-windows-x64")]])
+
     def test_a_push_to_dev_publishes_for_everything_the_installer_packages(self):
         def push_paths(workflow):
             text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")

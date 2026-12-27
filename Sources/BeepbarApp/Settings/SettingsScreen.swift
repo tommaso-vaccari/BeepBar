@@ -658,7 +658,7 @@ struct SettingsScreen: View {
 
 /// "Allow agents" and the folder agents download into (#601). Both are changed here only, so the
 /// rows keep their own copy instead of observing the engine.
-private struct AgentSettingsRows: View {
+struct AgentSettingsRows: View {
     let host: EngineHost
     @State private var allowed: Bool
     @State private var folder: URL
@@ -693,11 +693,19 @@ private struct AgentSettingsRows: View {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.beginSheetModal(for: window) { response in
+        panel.beginSheetModal(for: window, completionHandler: Self.makeSheetHandler { response in
             guard response == .OK, let url = panel.url else { return }
             host.agentDownloadFolder = url.standardizedFileURL
             folder = host.agentDownloadFolder
-        }
+        })
+    }
+
+    /// Built outside the main actor: a closure written in a method of this view gets the runtime
+    /// executor check, which crashed AppKit callbacks after the Mac woke from sleep (#30, #241, #793).
+    nonisolated static func makeSheetHandler(
+        _ handle: @escaping @MainActor @Sendable (NSApplication.ModalResponse) -> Void
+    ) -> @Sendable (NSApplication.ModalResponse) -> Void {
+        { response in Task { @MainActor in handle(response) } }
     }
 }
 

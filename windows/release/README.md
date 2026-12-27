@@ -37,7 +37,7 @@ A release is tagged as in the table above and includes:
 | `BeepBar-<version>-windows-arm64.msi` | The same for ARM64 (not in most test builds) |
 | `appcast-windows.xml` | WinSparkle feed: one item per architecture (`sparkle:os="windows-x64"` / `"windows-arm64"`), each with `sparkle:edSignature` and `length` |
 
-Installed apps read the feed from `releases/download/<feed release>/appcast-windows.xml`. A feed release is a fixed pre-release holding only that file; publications replace it after the version's own release is public, and never with an older version. The first publication creates it. The feed URL is compiled into the app (`BeepBarUpdateFeed`); `scripts/windows/check-release-app.ps1` checks it against the channel.
+Installed apps read the feed from `releases/download/<feed release>/appcast-windows.xml`. A feed release is a fixed pre-release holding only that file; publications replace it after the version's own release is public, and never with an older version. The first publication creates it. If a publication fails after its release is public, use **Re-run failed jobs**: the release is left as it is and only the feeds are finished, after checking that it holds exactly the files of the run. **Re-run all jobs** builds different files and stops there. The feed URL is compiled into the app (`BeepBarUpdateFeed`); `scripts/windows/check-release-app.ps1` checks it against the channel.
 
 Each build job installs, launches, upgrades and uninstalls its MSI before uploading it. The update from one version to the next through WinSparkle is tested by `windows-installer.yml` (`scripts/windows/smoke-update.ps1`).
 

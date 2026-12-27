@@ -330,7 +330,10 @@ jobs:
           echo "Releasing $FULL_VERSION (previous: $PREVIOUS_TAG)"
           echo "FULL_VERSION=$FULL_VERSION" >> "$GITHUB_ENV"
       - name: Build arm64 Release app
-        run: xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=$FULL_VERSION CURRENT_PROJECT_VERSION=$FULL_VERSION
+        run: |
+          xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build \
+            CODE_SIGNING_ALLOWED=NO "MARKETING_VERSION=$FULL_VERSION" "CURRENT_PROJECT_VERSION=$FULL_VERSION" \
+            "BEEPBAR_COMMIT=$(git rev-parse --short=8 HEAD)"
       - name: Verify app
         run: |
           file build/Release/Beepbar.app/Contents/MacOS/Beepbar | grep -q 'arm64'
@@ -343,6 +346,9 @@ jobs:
           name: Beepbar-dmg
           path: build/00-Beepbar.dmg
           if-no-files-found: error
+          # A re-run of a job that failed after this step finds the first attempt's artifact still on the
+          # run, and without this the upload is refused (#823).
+          overwrite: true
       - name: Generate Sparkle appcast
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}

@@ -74,8 +74,8 @@ import os
         Task.detached { await pipeline.stop() }
     }
 
-    /// Where sessions keep their fragments, one folder each; a new session clears the others'
-    /// leftovers here. Tests pass their own: the app isn't sandboxed, so a test run would
+    /// Where sessions keep their fragments, one folder each; a new session and the app's launch
+    /// clear the leftovers here (`LiveAudioFolders`). Tests pass their own: the app isn't sandboxed, so a test run would
     /// otherwise share this folder with the installed app and delete a lecture it is playing.
     nonisolated static var defaultParent: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-LiveAudio", isDirectory: true)
@@ -85,6 +85,45 @@ import os
     nonisolated static func makeToken() -> String {
         var generator = SystemRandomNumberGenerator()
         return (0..<2).map { _ in String(format: "%016llx", generator.next() as UInt64) }.joined()
+    }
+}
+
+// MARK: - Folders
+
+/// The session folders under `LiveAudioSession.defaultParent`, which every BeepBar process of the
+/// user shares: the installed app, a trial build, a second instance. Each session holds a `flock`
+/// on a file of its folder while it lives, and nobody removes a folder whose lock is held. The
+/// kernel drops the lock when its process ends, however it ends, so what a quit or a crash left
+/// can be told from a lecture that is playing (#823).
+enum LiveAudioFolders {
+    nonisolated static let lockName = ".lock"
+    /// 4.0.x sessions wrote no lock: such a folder is left alone while it may still be in use,
+    /// that is while a file was made or removed in it within this time.
+    nonisolated static let unlockedAge: TimeInterval = 24 * 60 * 60
+
+    /// Creates `folder`'s lock and holds it until the descriptor is closed; nil when that failed.
+    /// Locked as it is opened (`O_EXLOCK`), so nobody sees the file unlocked in between.
+    nonisolated static func lock(_ folder: URL) -> Int32? {
+        let descriptor = open(folder.appendingPathComponent(lockName).path, O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0o600)
+        return descriptor < 0 ? nil : descriptor
+    }
+
+    /// Removes the folders in `parent` that no session holds, `keeping` aside. File work: never on
+    /// the main thread.
+    nonisolated static func removeLeftovers(in parent: URL, keeping: String? = nil, now: Date = Date()) {
+        let manager = FileManager.default
+        guard let entries = try? manager.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+        for entry in entries where entry.lastPathComponent != keeping {
+            let descriptor = open(entry.appendingPathComponent(lockName).path, O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC)
+            if descriptor >= 0 {
+                try? manager.removeItem(at: entry)
+                Darwin.close(descriptor)
+            } else if errno == ENOENT || errno == ENOTDIR,
+                      let changed = try? entry.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                      now.timeIntervalSince(changed) > unlockedAge {
+                try? manager.removeItem(at: entry)
+            }
+        }
     }
 }
 
@@ -455,6 +494,8 @@ actor LiveAudioPipeline {
     private let ffmpeg: URL
     private let folder: URL
     private let parent: URL
+    /// Held from the folder's creation to `stop` (`LiveAudioFolders`).
+    private var folderLock: Int32?
     private let fetcher: LiveAudioFetching
     private let runner: LiveAudioProcessRunning
     private let isolator: LiveAudioVoiceIsolating?
@@ -615,6 +656,8 @@ actor LiveAudioPipeline {
         provisionalKeypoints = []
         fetcher.close()
         try? FileManager.default.removeItem(at: folder)
+        if let folderLock { Darwin.close(folderLock) }
+        folderLock = nil
     }
 
     // MARK: Steps
@@ -648,11 +691,12 @@ actor LiveAudioPipeline {
 
     /// A fresh, private folder for this session; earlier sessions' leftovers (a crash) go.
     private func prepareFolder() throws {
-        let manager = FileManager.default
-        if let leftovers = try? manager.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil) {
-            for url in leftovers where url.lastPathComponent != folder.lastPathComponent { try? manager.removeItem(at: url) }
-        }
-        try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        // First: a session stopped while its playlist was on the way must leave the disk alone, or it
+        // would make a folder that nothing removes and clean up after its replacement started (#823).
+        try checkRunning()
+        LiveAudioFolders.removeLeftovers(in: parent, keeping: folder.lastPathComponent)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        if folderLock == nil { folderLock = LiveAudioFolders.lock(folder) }
         // A path with `|` would split ffmpeg's `concat:` input.
         if folder.path.contains("|") { throw LiveAudioFetchError.unexpected }
     }

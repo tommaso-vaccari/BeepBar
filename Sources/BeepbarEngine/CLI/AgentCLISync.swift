@@ -68,7 +68,9 @@ extension AgentCLI {
     }
 
     func cancelSync(_ id: UUID, in session: Session) async throws -> AgentCLIResponse {
-        guard session.context.root != nil else { throw AgentCLIError.notReady }
+        // Stopping a run changes nothing in the folder, and a run can be going while it is still
+        // being verified: no check, no network.
+        guard session.context.root != nil || session.context.isFolderUnverified else { throw AgentCLIError.notReady }
         try await dependencies.sync.cancel(id, session.scope.accountEpoch)
         return .success(["outcome": "cancelling", "runId": id.uuidString])
     }

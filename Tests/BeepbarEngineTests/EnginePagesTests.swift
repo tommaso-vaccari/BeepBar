@@ -297,9 +297,7 @@ extension EngineRecordingsTests {
             let waits = engine.snapshot().waitsCompleted
             #expect(engine.submit(.recordings(.offerSession(cookies: [Self.cookie("WEBEEP")], owner: owner))) == .ok)
             #expect(engine.submit(.wait(until: .distantPast)) == .ok)
-            while !Task.isCancelled, engine.snapshot().waitsCompleted == waits {
-                await recorder.waitForGeneration(engine.snapshot().generation + 1)
-            }
+            await untilSnapshot(engine, recorder) { $0.waitsCompleted > waits }
             #expect(engine.snapshot().recordings.access == .signingIn)
             gate.open()
             await engine.settleRecordings()
@@ -369,9 +367,7 @@ extension EngineRecordingsTests {
             setup.install.fakes.validator.answer("B", .success(FakeAccountValidator.info(userID: 22)))
             setup.install.api.answer("B", .success(Self.courses))
             #expect(engine.submit(.completeLogin(callbackURL: EngineCoursesTests().loginCallback("B"), cookies: [])) == .ok)
-            while !Task.isCancelled, engine.snapshot().account.userID != 22 {
-                await recorder.waitForGeneration(engine.snapshot().generation + 1)
-            }
+            await untilSnapshot(engine, recorder) { $0.account.userID == 22 }
             await engine.settleRecordings()
             #expect(setup.install.fakes.settings.value(RecordingsKey.resume) == nil)
         }

@@ -1,3 +1,4 @@
+import BeepbarEngine
 import Foundation
 import BeepbarCore
 
@@ -23,8 +24,9 @@ extension TerminalService {
                 command.id == nil || String($0.id) == command.id
             }.map { course in
                 let folder = snapshot.folders[course.id] ?? host.folder(for: course)
-                var row: [String: Any] = ["id": String(course.id), "name": course.displayName,
-                    "shortName": course.shortName, "selected": host.enabledCourseIDs.contains(course.id), "folder": folder]
+                // Names are cleaned as the agent commands clean them; ids and paths are answered as they are (#823).
+                var row: [String: Any] = ["id": String(course.id), "name": AgentCLI.displayName(course.displayName),
+                    "shortName": AgentCLI.displayName(course.shortName), "selected": host.enabledCourseIDs.contains(course.id), "folder": folder]
                 if let rootURL = host.rootURL { row["localPath"] = rootURL.appendingPathComponent(folder).path }
                 return row
             }
@@ -81,8 +83,8 @@ extension TerminalService {
                 catalog.append(coverage)
                 for recording in pageSlice(recordings) {
                     var row: [String: Any] = ["id": recording.id, "courseId": String(course.id),
-                        "title": recording.title, "recordedAt": TerminalOutput.date(recording.recordedAt),
-                        "kind": recording.kind, "duration": recording.duration, "source": "archive",
+                        "title": AgentCLI.displayName(recording.title), "recordedAt": TerminalOutput.date(recording.recordedAt),
+                        "kind": AgentCLI.displayName(recording.kind), "duration": recording.duration, "source": "archive",
                         "freshness": fresh ? "current" : "cached"]
                     if let size = recording.size { row["size"] = size }
                     if let date = listing.updatedAt { row["updatedAt"] = TerminalOutput.date(date) }
@@ -97,8 +99,8 @@ extension TerminalService {
             let linked = controller.manualLessons.lessons.filter { !hidden.contains($0.id) && (command.courseID == nil || command.courseID == $0.courseID) }
             for lesson in pageSlice(linked) {
                 let recording = lesson.recording
-                var row: [String: Any] = ["id": lesson.id, "title": recording.title, "source": "linked",
-                    "kind": recording.kind, "duration": recording.duration, "addedAt": TerminalOutput.date(lesson.addedAt),
+                var row: [String: Any] = ["id": lesson.id, "title": AgentCLI.displayName(recording.title), "source": "linked",
+                    "kind": AgentCLI.displayName(recording.kind), "duration": recording.duration, "addedAt": TerminalOutput.date(lesson.addedAt),
                     "freshness": "local", "watchlisted": lesson.isWatchlisted]
                 if let courseID = lesson.courseID { row["courseId"] = String(courseID) }
                 if let date = lesson.recordedAt { row["recordedAt"] = TerminalOutput.date(date) }

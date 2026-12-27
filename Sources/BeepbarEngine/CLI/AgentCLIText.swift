@@ -1,14 +1,14 @@
 import BeepbarCore
 import Foundation
 
-// Names written by others on the site, before they reach the confirmation dialog or an agent (#602).
+// Names written by others on the site, before they reach the confirmation dialog, an agent or a script (#602, #823).
 
 extension AgentCLI {
     /// One line of plain text: control, format (bidi overrides, zero-width, tags) and separator
     /// characters become a space, and runs of spaces collapse. A zero-width joiner or non-joiner stays
     /// between two non-ASCII characters, where emoji sequences, Persian and Indic scripts need it;
     /// anywhere else it only hides something. Flags spelled with tag characters lose their tags.
-    static func displayName(_ name: String) -> String {
+    public static func displayName(_ name: String) -> String {
         let scalars = Array(name.unicodeScalars)
         func isHidden(_ scalar: Unicode.Scalar) -> Bool {
             switch scalar.properties.generalCategory {

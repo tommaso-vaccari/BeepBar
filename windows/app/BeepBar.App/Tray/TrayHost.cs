@@ -44,6 +44,8 @@ internal sealed partial class TrayHost : IDisposable
     public event Action? PanelIdle;
     /// <summary>The panel is about to show, or was dismissed: its content follows the engine only in between.</summary>
     public event Action? PanelOpening, PanelClosed;
+    /// <summary>The user has the panel on screen, or no longer. Unlike <see cref="PanelOpening"/>, not raised when it is only made ready.</summary>
+    public event Action<bool>? PanelShown;
 
     public TrayHost(nint window, Func<string, string> text, Func<TrayHost, FrameworkElement> content, Action open, Action sync, Action quit, Func<string?> notice, Action ask)
     {
@@ -119,6 +121,7 @@ internal sealed partial class TrayHost : IDisposable
         Animate((FrameworkElement)panel.Content, opening: true);
         panel.Activate();
         SetForegroundWindow(WindowNative.GetWindowHandle(panel));
+        PanelShown?.Invoke(true);
         // B6 (#440): click to the first rendered frame.
         StartupLog.NextFrame("panel-open-to-first-frame", started);
     }
@@ -129,6 +132,7 @@ internal sealed partial class TrayHost : IDisposable
         _closing = true;
         _clicks.Dismissed();
         PanelClosed?.Invoke();
+        PanelShown?.Invoke(false);
         var panel = _panel!;
         Animate((FrameworkElement)panel.Content, opening: false, () =>
         {

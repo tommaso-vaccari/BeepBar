@@ -83,6 +83,8 @@ public sealed unsafe class Engine : IDisposable
     public int SetRoot(string absolutePath) => _disposed ? Status.State : _native.RootSet(_handle.DangerousGetHandle(), absolutePath);
     /// <summary>Reads the list of courses again. COURSES shows it, or why it could not be read.</summary>
     public int RefreshCourses() => _disposed ? Status.State : _native.CourseRefresh(_handle.DangerousGetHandle());
+    /// <summary>Through <c>CourseListVisibility</c> only, which knows every surface that lists courses.</summary>
+    public int SetCourseListVisible(bool visible) => _disposed ? Status.State : _native.CourseSetListVisible(_handle.DangerousGetHandle(), visible);
     /// <summary>SETTINGS shows the new value.</summary>
     public int Set(EngineSetting setting, int value) => _disposed ? Status.State : _native.SettingsSet(_handle.DangerousGetHandle(), setting, value);
     /// <summary>The Moodle site to sign in to. The engine refuses it while an account is connected.</summary>

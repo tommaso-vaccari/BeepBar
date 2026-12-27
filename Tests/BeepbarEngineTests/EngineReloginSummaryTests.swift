@@ -22,9 +22,7 @@ import Testing
             install.fakes.validator.answer(token, .success(FakeAccountValidator.info(userID: user)))
             let epoch = engine.snapshot().account.accountEpoch
             #expect(engine.submit(.completeLogin(callbackURL: callback(token), cookies: [])) == .ok)
-            while engine.snapshot().account.accountEpoch == epoch, !Task.isCancelled {
-                await recorder.waitForGeneration(engine.snapshot().generation + 1)
-            }
+            await EngineCoursesTests().until(engine, recorder) { $0.account.accountEpoch != epoch }
         }
     }
 

@@ -105,6 +105,15 @@ import Testing
         #expect(CourseOrganizeDecisions.notes(plan, platform: "WeBeep").isEmpty)
     }
 
+    /// The way back the last step names is one that exists: the button's «Organizza le cartelle…», then
+    /// the choice as the sheet titles it (#823).
+    @Test(arguments: ["WeBeep", "Moodle"]) func theLastStepNamesTheChoiceThatGoesBack(platform: String) {
+        let done = CourseOrganizeDecisions.doneText(layout: .module, platform: platform)
+        let choice = CourseOrganizeDecisions.choiceTitle(.webeep, platform: platform)
+        #expect(done.italian.contains("«Organizza le cartelle…» › «\(choice.italian)»"))
+        #expect(done.english.contains("“Organize Folders…” › “\(choice.english)”"))
+    }
+
     // MARK: Flow with a fake service
 
     @Test func reopeningWhileThePreviousSheetClosesKeepsTheNewFlow() async throws {

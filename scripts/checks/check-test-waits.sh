@@ -50,5 +50,11 @@ while IFS=: read -r file count; do
         fi
     fi
 done <<< "$counts"
+# A wait for "the next generation" must take it from the snapshot it checked: with a second read, a publish between
+# the two is waited for and never comes, and the test hangs until its time limit.
+if grep -rnE 'waitForGeneration\([^)]*snapshot\(\)\.generation[[:space:]]*\+' Tests --include='*.swift' >&2; then
+    echo "Read one snapshot per turn, as untilSnapshot does." >&2
+    status=1
+fi
 (( status == 0 )) && echo "Test waits within the allowlist."
 exit $status

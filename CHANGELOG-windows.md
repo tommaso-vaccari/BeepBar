@@ -11,5 +11,5 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - Enhanced audio for recorded lectures: “Levelled voice”, in the player and in Settings, evens out the teacher's voice. The lecture starts at once and the better audio takes over by itself.
 - BeepBar updates itself: it checks for a new version every 8 hours, installs it when you say so and starts again. A sync that is running is stopped first.
 - News, a course and Home open faster the first time.
-- When BeepBar cannot read the saved sign-in, Settings says so and offers “Sign out”.
+- When the file of the saved sign-in cannot be read, Settings says so and offers “Sign out”.
 - Quitting from the tray panel no longer ends in an error that Windows records as a crash.

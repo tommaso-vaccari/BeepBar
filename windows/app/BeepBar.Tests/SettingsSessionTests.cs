@@ -960,6 +960,11 @@ public sealed class SettingsSessionTests : IDisposable
         session.SignOut();
         Assert.Equal(1, calls);
 
+        Account("notConnected", feedback: "Impossibile eliminare il token."); // not deleted: it can be tried again
+        session.Published(EngineEventKind.Account);
+        Assert.Equal((true, "Impossibile eliminare il token."), (Shown.Account.CanSignOut, Shown.Account.Detail));
+
+        Account("notConnected");
         Change(Model.SyncStatus, "phase", "loginRequired"); // what the engine publishes once the token is gone
         Change(Model.SyncStatus, "failure", null);
         session.Published(EngineEventKind.Account);

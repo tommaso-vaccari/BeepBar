@@ -90,13 +90,14 @@ internal sealed class TourCheck
                 await Quiet(view);
                 Expect(Focused(view) == "settings.palette[3]", "the palettes can be reached");
                 var scroller = Look.Below((DependencyObject)view.FindName("PageHost")).OfType<ScrollViewer>().First(at => at.ScrollableHeight > 0);
-                foreach (double offset in new[] { 60, scroller.ScrollableHeight, 0 })
+                foreach (double offset in new[] { scroller.ScrollableHeight / 2, scroller.ScrollableHeight, 0 })
                 {
                     var moved = new TaskCompletionSource();
                     void OnMoved(object? sender, ScrollViewerViewChangedEventArgs e) { if (!e.IsIntermediate) moved.TrySetResult(); }
                     scroller.ViewChanged += OnMoved;
                     scroller.ChangeView(null, offset, null, disableAnimation: true);
-                    await moved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    try { await moved.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
+                    catch (TimeoutException) { throw new TimeoutException($"The page does not scroll to {offset} of {scroller.ScrollableHeight}: it is at {scroller.VerticalOffset}."); }
                     scroller.ViewChanged -= OnMoved;
                     await Quiet(view);
                     string? away = ((TourOverlay)Find(view, "tour")!).Adrift();

@@ -444,7 +444,10 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         await Arrow(VirtualKey.Down);
         Expect(Selected() is [var two] && two == "Slide/" + second && About() == second, $"Down goes to the next file, not to {string.Join(", ", Selected())}");
         var scroll = (ScrollViewer)Find("course.materials.columns")!;
-        Expect(Math.Abs(scroll.HorizontalOffset - scroll.ScrollableWidth) < 2, $"the end of the columns is in sight: at {scroll.HorizontalOffset:0} of {scroll.ScrollableWidth:0}");
+        // In a small window the column and the file do not fit together: the row with the keyboard stays in sight.
+        double left = Column(1).TransformToVisual(scroll).TransformPoint(new(0, 0)).X;
+        bool fits = Column(1).ActualWidth + ((FrameworkElement)Find("course.materials.info")!).ActualWidth <= scroll.ViewportWidth;
+        Expect(fits ? Math.Abs(scroll.HorizontalOffset - scroll.ScrollableWidth) < 2 : left is >= 0 and <= 21, $"the end of the columns is in sight: at {scroll.HorizontalOffset:0} of {scroll.ScrollableWidth:0}");
         opened.Clear();
         Column(1).Enter(session.Shown.Files[1]);
         Expect(opened.Count == 1, "Enter opens the file");

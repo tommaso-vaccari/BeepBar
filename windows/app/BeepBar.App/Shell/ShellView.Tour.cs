@@ -21,6 +21,8 @@ internal sealed class TourHost
     public required Action Opened { get; init; }
     /// <summary>Shows another palette without choosing it, or the chosen one again.</summary>
     public required Action<bool> Demo { get; init; }
+    /// <summary>Opens the taskbar page of Windows' settings.</summary>
+    public required Action OpenTaskbar { get; init; }
     public required IUiDispatcher Ui { get; init; }
     public TimeProvider Time { get; init; } = TimeProvider.System;
     /// <summary>Null asks Windows whether it shows animations.</summary>
@@ -50,7 +52,7 @@ internal sealed partial class ShellView
         CloseSearch(focus: false);
         var windows = new UISettings();
         _tour = new TourState(tour, host.Time, host.Ui, () => host.IsCalm?.Invoke() ?? !windows.AnimationsEnabled);
-        _tourOverlay = new TourOverlay(_tour, (int)tour.FinaleIndex - 1, _text, Look.Of(this), TourTargets);
+        _tourOverlay = new TourOverlay(_tour, (int)tour.FinaleIndex - 1, _text, Look.Of(this), TourTargets, host.OpenTaskbar);
         _tour.Changed += frame =>
         {
             if (_tourOverlay is not { } overlay) return;

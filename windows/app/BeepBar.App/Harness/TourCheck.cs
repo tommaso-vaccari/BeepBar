@@ -16,7 +16,7 @@ internal sealed class TourCheck
 {
     private readonly List<string> _failures = [];
     private readonly List<bool> _demos = [];
-    private int _opened;
+    private int _opened, _taskbars;
     private bool _isCalm = true;
     private readonly TaskCompletionSource _demoOver = new();
 
@@ -28,7 +28,7 @@ internal sealed class TourCheck
         context.Documents[(Model.Tour, 0)] = json.ReadToEnd();
         Host = new TourHost
         {
-            Read = () => context.Engine.Read<TourModel>(0, out var tour) == Status.Ok ? tour : null, Opened = () => _opened++, Demo = on => { demo(on); _demos.Add(on); if (!on) _demoOver.TrySetResult(); },
+            Read = () => context.Engine.Read<TourModel>(0, out var tour) == Status.Ok ? tour : null, Opened = () => _opened++, Demo = on => { demo(on); _demos.Add(on); if (!on) _demoOver.TrySetResult(); }, OpenTaskbar = () => _taskbars++,
             Ui = new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), Time = context.Time, IsCalm = () => _isCalm,
         };
     }
@@ -108,6 +108,12 @@ internal sealed class TourCheck
                 settings.SetPalette(default);
                 await Quiet(view);
                 Find(view, "tour.next")!.Focus(FocusState.Programmatic);
+            }
+            if (step == 8)
+            {
+                Click(view, "tour.taskbar");
+                await Quiet(view);
+                Expect(_taskbars == 1 && Find(view, "tour.card") is not null, "the taskbar settings open, and the tour stays");
             }
             Click(view, "tour.next");
         }

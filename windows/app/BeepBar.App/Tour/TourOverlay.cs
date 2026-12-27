@@ -43,6 +43,7 @@ internal sealed partial class TourOverlay : Grid
     private readonly int _steps;
     private readonly Func<string, string> _text;
     private readonly Func<Func<string, FrameworkElement?>> _scan;
+    private readonly Action _openTaskbar;
     private readonly Canvas _canvas = new();
     private readonly Path _veil = new(), _ring = new() { StrokeThickness = Ring, IsHitTestVisible = false };
     // Two: WinUI does not let the compositor move an element that has a transition of its own.
@@ -69,9 +70,10 @@ internal sealed partial class TourOverlay : Grid
 
     /// <param name="steps">How many have a number.</param>
     /// <param name="scan">Looks at the window as it is now, and finds the elements that the steps name in it.</param>
-    public TourOverlay(TourState tour, int steps, Func<string, string> text, Look look, Func<Func<string, FrameworkElement?>> scan)
+    /// <param name="openTaskbar">Opens the page of Windows where the user keeps the icon in sight.</param>
+    public TourOverlay(TourState tour, int steps, Func<string, string> text, Look look, Func<Func<string, FrameworkElement?>> scan, Action openTaskbar)
     {
-        (_tour, _steps, _text, _look, _scan) = (tour, steps, text, look, scan);
+        (_tour, _steps, _text, _look, _scan, _openTaskbar) = (tour, steps, text, look, scan, openTaskbar);
         AutomationProperties.SetAutomationId(this, "tour");
         AutomationProperties.SetAutomationId(_card, "tour.card");
         AutomationProperties.SetName(_card, text("beepbar_tour_b06d31"));
@@ -299,8 +301,20 @@ internal sealed partial class TourOverlay : Grid
         return new StackPanel
         {
             Spacing = 10, Padding = new Thickness(28, 24, 28, 20),
-            Children = { head, body, new Border { Child = rows, Background = _look.Brush("Fill"), CornerRadius = Look.Radius, Padding = new Thickness(12, 10, 12, 10) }, next },
+            Children = { head, body, Block(rows), Block(KeepInSight()), next },
         };
+    }
+
+    private Border Block(UIElement child) => new() { Child = child, Background = _look.Brush("Fill"), CornerRadius = Look.Radius, Padding = new Thickness(12, 10, 12, 10) };
+
+    /// <summary>Windows puts a new icon behind the arrow by the clock, and only the user can take it out: no app may do it by itself.</summary>
+    private StackPanel KeepInSight()
+    {
+        var open = new Button { Content = _text("SettingsOpenWindows"), Margin = new Thickness(0, 6, 0, 0) };
+        AutomationProperties.SetAutomationId(open, "tour.taskbar");
+        AutomationProperties.SetHelpText(open, _text("TourKeepInSightDetail"));
+        open.Click += (_, _) => _openTaskbar();
+        return new StackPanel { Spacing = 2, Children = { Wrapped(_text("TourKeepInSight"), "BodyStrong"), Wrapped(_text("TourKeepInSightDetail"), "Caption", "Secondary"), open } };
     }
 
     /// <summary>A label with a line to its element on each side; the placing shows the one it needs.</summary>

@@ -193,6 +193,7 @@
   <data name="ShellNoCourse" xml:space="preserve"><value>Nessun corso trovato</value><comment>Main window, search</comment></data>
   <data name="ShellPageMissing" xml:space="preserve"><value>Questa pagina non è ancora pronta.</value><comment>Main window, until the page is built (#481-#486)</comment></data>
   <data name="ShellShowInExplorer" xml:space="preserve"><value>Mostra in Esplora file</value><comment>Shortcuts (the Mac says Finder)</comment></data>
+  <data name="ShellSignIn" xml:space="preserve"><value>Accedi a WeBeep</value><comment>A page whose account is gone. As a whole text, so that another university reads the name of its own platform</comment></data>
   <data name="ShellStop" xml:space="preserve"><value>Ferma</value><comment>Main window, stops the running sync</comment></data>
   <data name="ShellTheme" xml:space="preserve"><value>Tema dell'app</value><comment>View menu</comment></data>
   <data name="ShellThemeSystem" xml:space="preserve"><value>Usa l'impostazione di sistema</value><comment>View menu</comment></data>

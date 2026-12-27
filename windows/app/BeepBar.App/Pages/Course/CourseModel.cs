@@ -139,7 +139,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
     {
         Status.Ok => problem is { Kind: CourseMaterialsStatusProblemKind.Failed } && problem != edits.Hidden && problem != edits.Old ? problem.Text : null,
         Status.NotFound => text["it_s_no_longer_where_beepbar_put_it_you_may_have_228011"],
-        Status.NotSignedIn => text.Format("sign_in_to_815ec5", "WeBeep"),
+        Status.NotSignedIn => text["ShellSignIn"],
         Status.State => text["choose_the_materials_folder_in_settings_91e53a"],
         _ => text["course_could_not_be_read_6c104a"],
     };

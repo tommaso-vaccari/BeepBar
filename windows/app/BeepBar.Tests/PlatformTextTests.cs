@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Xml.Linq;
 using BeepBar.App;
+using BeepBar.Core.Interop;
 
 namespace BeepBar.Tests;
 
@@ -30,6 +31,17 @@ public class PlatformTextTests
             Assert.Equal(string.Format(CultureInfo.InvariantCulture, texts[named], values), EngineText.Named(webeep, texts[webeep], EngineText.Platform("unito")));
             Assert.Equal(texts[webeep], EngineText.Named(webeep, texts[webeep], EngineText.Platform("polimi")));
         }
+    }
+
+    /// <summary>A name that a page puts in by itself does not go through <see cref="EngineText.Named"/>.</summary>
+    [Theory]
+    [InlineData("unito", "Accedi a Moodle")]
+    [InlineData("polimi", "Accedi a WeBeep")]
+    public void A_refused_page_asks_for_the_account_of_the_chosen_university(string site, string problem)
+    {
+        var (texts, platform) = (Texts("it"), EngineText.Platform(site));
+        var builder = new OrganizeBuilder(new EngineText(key => EngineText.Named(key, texts[key], platform), CultureInfo.GetCultureInfo("it-IT"), TimeProvider.System));
+        Assert.Equal(problem, builder.RefusedModules("Analisi 2", Status.NotSignedIn, recovering: false).Problem);
     }
 
     [Fact]

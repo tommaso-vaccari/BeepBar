@@ -100,7 +100,7 @@ internal sealed class OrganizeBuilder(EngineText text)
 
     private string Refusal(int status, bool recovering) => status switch
     {
-        Status.NotSignedIn => text.Format("sign_in_to_815ec5", "WeBeep"),
+        Status.NotSignedIn => text["ShellSignIn"],
         Status.State when recovering => text["beepbar_is_finishing_an_interrupted_operation_on_77eaa2"],
         Status.State => text["choose_the_materials_folder_in_settings_91e53a"],
         _ => text["course_could_not_be_read_6c104a"],

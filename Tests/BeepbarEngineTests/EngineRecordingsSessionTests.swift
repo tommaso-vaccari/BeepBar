@@ -238,6 +238,10 @@ extension EngineRecordingsTests {
             validator.release("A2")
             for await message in setup.install.fakes.log.messages where message.contains("stale login validation discarded") { break }
             #expect(await engine.signInCookies.map(\.name) == ["SECOND"])
+            // Nor do they outlive the account they came with.
+            #expect(engine.submit(.signOut) == .ok)
+            await until(engine, recorder) { !$0.canForgetStudyData }
+            #expect(await !engine.holdsSignInCookies)
         }
     }
 

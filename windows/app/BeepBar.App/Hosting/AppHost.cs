@@ -515,8 +515,9 @@ internal sealed partial class AppHost
             // The engine sends the token to the site it has now, and never may that be another university.
             (address, cookies) =>
             {
-                if (_quitting) return; // Leave took the browser away
-                if (!MoodleSites.IsChosen(LiveEngine, site) || LiveEngine?.CompleteLogin(address, cookies) != Status.Ok) SignInFailed();
+                // Leave took the browser away, or the university changed while the cookies were read: this sign-in is nobody's any more.
+                if (_quitting || !MoodleSites.IsChosen(LiveEngine, site)) return;
+                if (LiveEngine?.CompleteLogin(address, cookies) != Status.Ok) SignInFailed();
             }, SignInFailed);
         _signIn.Closed += (_, _) => _signIn = null;
         _signIn.Activate();

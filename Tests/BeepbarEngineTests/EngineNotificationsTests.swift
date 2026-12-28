@@ -19,7 +19,9 @@ extension RunHarness {
         await runToEnd(ends: count)
     }
 
+    /// A refused run holds the next tick back until it is due (#866): the tick here is later than that.
     func automaticRun(ends count: Int) async {
+        if let held = schedule.heldUntil { install.fakes.clock.advance(by: max(0, held.timeIntervalSince(install.fakes.clock.now()))) }
         await tick()
         await untilRuns(count)
     }
@@ -127,8 +129,6 @@ struct EngineNotificationsTests {
         #expect(await h.showAll() == [.serviceUnavailable])
         await h.automaticRun(ends: 2)
         #expect(await h.showAll() == [], "the same condition inside the cooldown is not repeated")
-        // Two refusals in a row hold the next tick back (#866).
-        h.fakes.clock.advance(by: 28_800)
         h.runner.script { _, _ in FakeSyncRunner.progress() }
         await h.automaticRun(ends: 3)
         h.runner.script { _, _ in throw WeBeepAPIError.transport(503) }

@@ -12,10 +12,11 @@ internal sealed class AutomaticSyncTimer : IDisposable
     /// <summary>When to offer a deferred run again. macOS picks this itself; the engine leaves it to the host.</summary>
     internal static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(15);
     /// <summary>
-    /// The longest interval is 8 hours: a date further away than this was counted before the clock was put back. It counts as
-    /// due, or automatic sync would stand still until then; a .NET timer does not even take more than about 49 days.
+    /// The longest wait the engine publishes: after a refusal, <c>Retry-After</c> (at most 24 h) plus up to a fifth, rounded
+    /// up to the second (#866, <c>ServerBackoff</c>). A date further away than this was counted before the clock was put back.
+    /// It counts as due, or automatic sync would stand still until then; a .NET timer does not even take more than about 49 days.
     /// </summary>
-    private static readonly TimeSpan LongestWait = TimeSpan.FromDays(1);
+    private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(86_400 * 6 / 5 + 1);
 
     private TimeSpan Left(DateTimeOffset due) => due - _time.GetUtcNow() is var left && left > TimeSpan.Zero && left <= LongestWait ? left : TimeSpan.Zero;
 

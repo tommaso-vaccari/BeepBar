@@ -24,7 +24,7 @@ internal sealed partial class ShellView
         var stage = new LectureStage(_lecture, _text, _video(), ResizeLecture, ShowShortcuts);
         return _lectureView = new LectureView(_lecture, page.LessonId!, page.CourseId, _text, stage, named =>
         {
-            if (_page?.Kind == ShellPageKind.Lesson) (PageTitle.Text, PageSubtitle.Text) = (named.Title, named.Day);
+            if (_page?.Kind == ShellPageKind.Lesson) ShowTitle(named.Title, named.Day);
         }, on => BrowserButton.IsEnabled = LinkButton.IsEnabled = on);
     }
 
@@ -91,13 +91,14 @@ internal sealed partial class ShellView
         view.Stage.Show(size);
         Grid.SetRowSpan(view.Stage, 2);
         Layers.Children.Add(view.Stage);
-        Bar.Visibility = Navigation.Visibility = Visibility.Collapsed; // nothing under it takes the keyboard or is drawn
+        Bar.Visibility = PageHeader.Visibility = Navigation.Visibility = Visibility.Collapsed; // nothing under it takes the keyboard or is drawn
     }
 
     private void RestoreWindow()
     {
         _lectureSize = LectureSize.Page;
-        Bar.Visibility = Navigation.Visibility = Visibility.Visible;
+        Bar.Visibility = PageHeader.Visibility = Navigation.Visibility = Visibility.Visible;
+        FitBar();
         if (_presenter is { } before) _window!.AppWindow.SetPresenter(before);
         _presenter = null;
         _window?.SetTitleBar(Bar);

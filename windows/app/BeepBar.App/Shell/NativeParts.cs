@@ -11,7 +11,7 @@ internal static class BarButtons
 {
     internal static void Fit(CommandBar bar)
     {
-        foreach (var button in bar.PrimaryCommands.OfType<AppBarButton>()) 
+        foreach (var button in bar.PrimaryCommands.OfType<AppBarButton>())
         {
             button.Loaded += (_, _) => Fit(button);
             button.SizeChanged += (_, _) => Fit(button); // one that was hidden gets its parts when it is first seen
@@ -23,11 +23,7 @@ internal static class BarButtons
         foreach (var part in Look.Below(button).OfType<FrameworkElement>())
         {
             if (part is TextBlock { Name: "TextLabel" } label) (label.FontSize, label.Translation) = (button.FontSize, new(0, -1.5f, 0)); // the larger line is lower than the icon by this much
-            else if (part.Name == "SubItemChevronPanel" && button.Flyout is not null)
-            {
-                if (button.LabelPosition == CommandBarLabelPosition.Collapsed) part.MaxWidth = 0; // no arrow beside an icon alone
-                else part.Visibility = Visibility.Visible;
-            }
+            else if (part.Name == "SubItemChevronPanel") part.MaxWidth = 0; // no arrow beside a button that opens a menu
         }
     }
 }

@@ -6,9 +6,9 @@ namespace BeepBar.App;
 
 /// <summary>
 /// The notification area icon, on a window of the calling UI thread, where its callbacks also arrive. It comes back
-/// after an Explorer restart and follows the taskbar's theme and scale; Windows is called only when the file or size changes.
+/// after an Explorer restart and follows the taskbar's theme and scale; Windows is called only when the picture or the tooltip changes.
 /// </summary>
-internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Action onToggle, Action onMenu, string iconName) : IDisposable
+internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Action onToggle, Action onMenu, TrayIconFrame frame = default) : IDisposable
 {
     private const uint IconId = 1;
     private const uint CallbackMessage = 0x8000 + 37;
@@ -24,11 +24,11 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
     private readonly Action menu = onMenu;
     private GCHandle instance;
     private bool version4;
-    private string iconName = iconName;
+    private TrayIconFrame frame = frame == default ? new(BeepBar.Core.Interop.Contract.TrayIcon.Idle) : frame;
     private string tooltip = name;
     private bool lightTaskbar;
     private int size;
-    private (string Path, int Size) shownIcon;
+    private (TrayIconFrame Frame, bool Light, int Size) shownIcon;
     private string? shownTip;
 
     internal bool IsRegistered { get; private set; }
@@ -66,30 +66,29 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
         return IsRegistered;
     }
 
-    internal void Show(string icon, string tip)
+    internal void Show(TrayIconFrame icon, string tip)
     {
-        iconName = icon;
+        frame = icon;
         tooltip = tip;
         if (!Refresh()) Lost?.Invoke();
     }
 
-    /// <summary>Sends only what changed: a percentage in the tooltip does not load the icon again. False when Windows did not take it.</summary>
+    /// <summary>Sends only what changed: a percentage in the tooltip does not draw the icon again. False when Windows did not take it.</summary>
     private bool Refresh()
     {
         if (!IsRegistered) return true; // Register sends everything
         var data = CreateData();
-        bool newIcon = shownIcon != (IconPath, size);
-        if (newIcon && !LoadIcon(ref data)) return false;
+        if (shownIcon != Picture && !DrawIcon(ref data)) return false;
         if (shownTip != tooltip) SetTip(ref data);
         if (data.Flags == 0) return true;
         data.Flags |= ShowTip; // version 4 hides the tooltip of a change without it
         bool taken = ShellNotify(Modify, ref data) != 0;
         if (data.Icon != 0) DestroyIcon(data.Icon);
-        if (taken) (shownIcon, shownTip) = ((IconPath, size), tooltip);
+        if (taken) (shownIcon, shownTip) = (Picture, tooltip);
         return taken;
     }
 
-    private string IconPath => Path.Combine(AppContext.BaseDirectory, "Assets", "Tray", "Icons", $"{iconName}.{(lightTaskbar ? "light" : "dark")}.ico");
+    private (TrayIconFrame Frame, bool Light, int Size) Picture => (frame.At(size), lightTaskbar, size);
 
     private void ReadTaskbar()
     {
@@ -97,13 +96,14 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
             @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
             "SystemUsesLightTheme", 1), 0);
         uint dpi = GetDpiForWindow(FindWindow("Shell_TrayWnd", null));
-        // SM_CXSMICON at the taskbar's scale: the exact 16, 20, 24 or 32 px image, never one the Shell has to resize.
+        // SM_CXSMICON at the taskbar's scale: drawn for it, never one the Shell has to resize.
         size = GetSystemMetricsForDpi(49, dpi == 0 ? GetDpiForSystem() : dpi);
     }
 
-    private bool LoadIcon(ref NotifyIconData data)
+    private bool DrawIcon(ref NotifyIconData data)
     {
-        data.Icon = LoadImage(0, IconPath, 1, size, size, 0x10); // IMAGE_ICON, LR_LOADFROMFILE
+        byte[] resource = TrayIconDrawing.Resource(frame.At(size), size, lightTaskbar);
+        data.Icon = CreateIcon(resource, (uint)resource.Length, 1, 0x00030000, size, size, 0);
         if (data.Icon != 0) data.Flags |= NotifyIcon;
         return data.Icon != 0;
     }
@@ -119,7 +119,7 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
         IsRegistered = false;
         ReadTaskbar();
         var data = CreateData();
-        if (!LoadIcon(ref data)) return;
+        if (!DrawIcon(ref data)) return;
         SetTip(ref data);
         data.Flags |= NotifyMessage;
         data.Callback = CallbackMessage;
@@ -127,7 +127,7 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
         {
             // A slow Explorer can answer "failed" to an icon it did add.
             IsRegistered = ShellNotify(Add, ref data) != 0 || ShellNotify(Modify, ref data) != 0;
-            if (IsRegistered) (shownIcon, shownTip) = ((IconPath, size), tooltip);
+            if (IsRegistered) (shownIcon, shownTip) = (Picture, tooltip);
         }
         finally { DestroyIcon(data.Icon); }
         data.Version = NotifyVersion;
@@ -314,8 +314,8 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
     private static partial int GetSystemMetricsForDpi(int index, uint dpi);
     [LibraryImport("user32.dll", EntryPoint = "RegisterWindowMessageW", StringMarshalling = StringMarshalling.Utf16)]
     private static partial uint RegisterWindowMessage(string name);
-    [LibraryImport("user32.dll", EntryPoint = "LoadImageW", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial nint LoadImage(nint instance, string name, uint type, int width, int height, uint flags);
+    [LibraryImport("user32.dll", EntryPoint = "CreateIconFromResourceEx")]
+    private static partial nint CreateIcon(byte[] resource, uint length, int isIcon, uint version, int width, int height, uint flags);
     [LibraryImport("user32.dll")]
     private static partial int DestroyIcon(nint icon);
     [LibraryImport("user32.dll")]

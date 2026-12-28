@@ -4,13 +4,20 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 ## Unreleased
 
+- The title of the page and its commands are in the title bar, as on the Mac: every page starts higher and has more room. In a narrow window the commands keep only their icons.
+- The time of the last sync, “Sync” and the keyboard shortcuts are there too, beside the search, on every page.
+- A button at the top left makes the sidebar small and opens it again, whatever the width of the window.
+- The notification area icon is the one of the Mac's menu bar: the outlined graduation cap, without a background, as wide as the icons next to it, dark on a light taskbar and white on a dark one. It moves as on the Mac: it fills with the progress of a sync, empties when you stop it and springs when it succeeds. A dot means that BeepBar needs you, a ring that it tries again on its own, a faint cap that it is paused or offline.
+- The title bar no longer has the app icon.
+- BeepBar no longer closes by itself when you change the palette, the theme or the courses to sync and then make the window or the sidebar narrower.
+- One arrow instead of two beside the order of the materials, and none beside “View”.
 - The window looks like the design: soft lights of the palette behind the pages, the same icons, sizes and spacing in the sidebar, and the open page marked in the palette's colour. Settings, menus, dialogs, lists, the player and the tray panel follow the same measures and colours.
 - The end of the first tour has “Keep BeepBar in sight”: a button opens Windows' taskbar settings, where the icon can be kept next to the clock.
 - “Not synced” in the sidebar can be closed and opened with a click on its title.
 - Search opens inside the title bar. The help button and the back arrow are no longer there: the tour is in Settings › General and Alt+Left goes back.
 - Courses have short names (“NAML”) in lists and badges and titles without code and year, as on the Mac.
 - Home has “From Webex link” next to the lectures to watch, and Settings no longer shows the page commands.
-- The app and notification area icons now show the same solid graduation cap as the Mac app, much easier to read at small sizes.
+- The app icon now shows the same solid graduation cap as the Mac app, much easier to read at small sizes.
 - Courses show their Moodle picture, in the lists, in the tray panel and at the top of the course page. A course without one keeps its colour and its cover.
 - With a university other than Politecnico, every screen says “Moodle” instead of “WeBeep”.
 - Courses now appear as soon as you open BeepBar or its tray panel, also right after the first sign-in: before, the list stayed empty until a sync or “Refresh courses”.

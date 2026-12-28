@@ -683,6 +683,7 @@ internal static partial class ParityHarness
         frame.Minimize();
         ShellCheck.Last = $"the window is minimised, and its system buttons have {caption.RightInset}";
         await Seen(false);
+        if (caption.RightInset >= 0) throw new InvalidOperationException($"The system buttons of a minimised window have {caption.RightInset}, so this checks nothing.");
         frame.Restore();
         await Seen(true);
         if (before <= 0 || Room() != before) throw new InvalidOperationException($"The system buttons had {before} of the title bar, and {Room()} after the window was minimised.");

@@ -24,6 +24,8 @@ public sealed class HomeSessionTests : IDisposable
     private int _answer = Status.Ok;
     private int _reads;
     private bool _running = true;
+    /// <summary>How a page is made away from the UI thread: at once, unless a test holds it.</summary>
+    private Func<Func<HomePage>, Task<HomePage>> _make = make => Task.FromResult(make());
 
     public HomeSessionTests() => _engine = Engine.Create(new FixtureNative(_documents)
     {
@@ -41,7 +43,7 @@ public sealed class HomeSessionTests : IDisposable
     {
         var texts = Texts(language);
         var builder = new HomeBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()));
-        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)));
+        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), make => _make(make));
         session.Open(_drawn.Add);
         return session;
     }
@@ -608,5 +610,93 @@ public sealed class HomeSessionTests : IDisposable
         Assert.Equal("10 to watch · ~15 h", Shown.Cards[0].Meta);
         Assert.Equal("Lesson 24 · Graph neural networks", Shown.Lessons[0].Title);
         Assert.Equal("5 since yesterday", Shown.FilesNote);
+    }
+
+    // ----- Away from the UI thread (#858) -----
+
+    /// <summary>Pages that are ready only when the test says so.</summary>
+    private Queue<Action> Held()
+    {
+        var waiting = new Queue<Action>();
+        _make = make =>
+        {
+            var made = new TaskCompletionSource<HomePage>(); // it goes on in the test's thread, inside SetResult
+            waiting.Enqueue(() => made.SetResult(make()));
+            return made.Task;
+        };
+        return waiting;
+    }
+
+    [Fact]
+    public void The_first_page_is_there_at_once_and_the_others_come_when_they_are_made()
+    {
+        var waiting = Held();
+        var session = Session();
+        Assert.Single(_drawn);
+        Assert.Empty(waiting);
+        Change(Model.Home, home => home["toResolve"] = 9);
+        session.Published(EngineEventKind.News);
+        Assert.Single(_drawn);
+        waiting.Dequeue()();
+        Assert.Equal(2, _drawn.Count);
+        Assert.StartsWith("9 ", Shown.ToResolve);
+    }
+
+    [Fact]
+    public void Changes_during_the_making_of_a_page_need_one_more_and_the_old_one_is_not_drawn()
+    {
+        var waiting = Held();
+        var session = Session();
+        session.Published(EngineEventKind.News);
+        Change(Model.Home, home => home["toResolve"] = 8);
+        session.Published(EngineEventKind.News);
+        Change(Model.Home, home => home["toResolve"] = 9);
+        session.Published(EngineEventKind.News);
+        session.Layout = HomeLayout.Week;
+        Assert.Single(waiting);
+        waiting.Dequeue()();
+        Assert.Single(_drawn);
+        Assert.Single(waiting);
+        waiting.Dequeue()();
+        Assert.Empty(waiting);
+        Assert.Equal((2, HomeLayout.Week), (_drawn.Count, Shown.Layout));
+        Assert.StartsWith("9 ", Shown.ToResolve);
+    }
+
+    [Fact]
+    public void What_was_done_to_a_lesson_does_not_wait_and_stays_on_the_page_that_comes()
+    {
+        var waiting = Held();
+        var session = Session();
+        Change(Model.Home, home => home["toResolve"] = 9);
+        session.Published(EngineEventKind.News);
+        session.Mark(Shown.Cards[0]);
+        Assert.True(Shown.Toast!.CanUndo);
+        Assert.Single(waiting);
+        waiting.Dequeue()();
+        Assert.StartsWith("9 ", Shown.ToResolve);
+        Assert.True(Shown.Toast!.CanUndo);
+    }
+
+    [Fact]
+    public void A_page_made_for_a_closed_home_is_dropped()
+    {
+        var waiting = Held();
+        var session = Session();
+        session.Published(EngineEventKind.News);
+        session.Close();
+        waiting.Dequeue()();
+        Assert.Single(_drawn);
+        Assert.Empty(waiting);
+
+        session.Open(_drawn.Add);
+        session.Published(EngineEventKind.News);
+        session.Close();
+        Change(Model.Home, home => home["toResolve"] = 9);
+        session.Open(_drawn.Add);
+        int drawn = _drawn.Count;
+        Assert.StartsWith("9 ", Shown.ToResolve);
+        while (waiting.TryDequeue(out var finish)) finish(); // the one from before is not drawn over it
+        Assert.Equal(drawn, _drawn.Count);
     }
 }

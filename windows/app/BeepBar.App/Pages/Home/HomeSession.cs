@@ -8,7 +8,8 @@ namespace BeepBar.App;
 /// <summary>Home without its controls: reads the engine while the page is open and passes the clicks on. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
-internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show)
+/// <param name="make">Makes a page away from the UI thread (#858).</param>
+internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, Func<Func<HomePage>, Task<HomePage>>? make = null)
 {
     private static readonly HomePage.Source Nothing = new(null, null, null, null, null);
 
@@ -18,6 +19,8 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     private HomeToast? _toast;
     /// <summary>The lesson that was marked last, which can be taken back.</summary>
     private string? _marked;
+    /// <summary>A page is being made, and since then something changed.</summary>
+    private bool _isMaking, _isStale;
     private bool _isVisible = true;
     /// <summary>What the engine knows.</summary>
     private bool _told;
@@ -42,7 +45,8 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         (_draw, _shown) = (draw, null);
         Tell(_isVisible);
         ReadAll();
-        Refresh();
+        _isStale = true;
+        Draw(builder.Build(_source, Layout)); // here: there is nothing else to show meanwhile
     }
 
     /// <summary>False while the window is minimised: the engine then reads no files for the page.</summary>
@@ -136,14 +140,14 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         if (!lesson.IsDone) { Mark(lesson.Id, builder.Marked(lesson)); return; }
         bool taken = engine()?.SetLessonDone(lesson.Id, false, leavesWatchlist: false) == Status.Ok;
         (_marked, _toast) = (null, taken ? null : builder.Refused);
-        Refresh();
+        DrawToast();
     }
 
     private void Mark(string lesson, HomeToast done)
     {
         bool taken = engine()?.SetLessonDone(lesson, true, leavesWatchlist: false) == Status.Ok;
         (_marked, _toast) = taken ? (lesson, done) : (null, builder.Refused);
-        Refresh();
+        DrawToast();
     }
 
     public void Undo()
@@ -155,7 +159,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     public void HideToast()
     {
         (_marked, _toast) = (null, null);
-        Refresh();
+        DrawToast();
     }
 
     public void OpenCourse(long id) => go(ShellPage.Course(id));
@@ -177,11 +181,34 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
 
     private void ReadAll() => _source = new(Read<HomeModel>(), Read<TrayModel>(), Read<CoursesModel>(), Read<SettingsModel>(), Read<AccountModel>());
 
-    private void Refresh()
+    /// <summary>One page at a time: what changes meanwhile asks for one more, and the old one is not drawn.</summary>
+    private async void Refresh()
     {
-        if (_draw is null) return;
-        var page = builder.Build(_source, Layout) with { Toast = _toast };
-        if (page == _shown) return;
+        _isStale = true;
+        if (_isMaking) return;
+        _isMaking = true;
+        try
+        {
+            while (_isStale && _draw is not null)
+            {
+                _isStale = false;
+                var (source, layout) = (_source, Layout);
+                var page = await (make ?? Task.Run)(() => builder.Build(source, layout));
+                if (!_isStale && _draw is not null) Draw(page);
+            }
+        }
+        finally { _isMaking = false; }
+    }
+
+    private void DrawToast()
+    {
+        if (_shown is { } page) Draw(page);
+    }
+
+    private void Draw(HomePage page)
+    {
+        page = page with { Toast = _toast };
+        if (_draw is null || page == _shown) return;
         _shown = page;
         _draw(page);
     }

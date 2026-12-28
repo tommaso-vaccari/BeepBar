@@ -10,6 +10,7 @@
 ### Fixed
 
 - On a Mac with Microsoft Office, `.ods` and `.odp` files open directly again instead of only being shown in Finder.
+- When the university's server asks BeepBar to slow down, the sync stops at once, keeps what it has downloaded and waits as long as the server asked before trying again by itself.
 
 ## 2026-12-26
 

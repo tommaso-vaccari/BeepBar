@@ -33,6 +33,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - News, a course and Home open faster the first time.
 - Signing out also takes BeepBar’s notifications away from the Windows notification centre.
 - With a Windows contrast theme on, all of BeepBar uses its colours: texts, cards, course covers, the player and the tray panel stay readable.
+- When the university's server asks BeepBar to slow down, the sync stops at once, keeps what it has downloaded and waits as long as the server asked before trying again by itself.
 - When the file of the saved sign-in cannot be read, Settings says so and offers “Sign out”.
 - A file that was open in another program during a sync is updated by the next sync after you close it, without starting BeepBar again. A file open in Word that is no longer on Moodle does not stop the sync of the other files, and neither does a course organized while one of its files is open.
 - Quitting from the tray panel no longer ends in an error that Windows records as a crash.

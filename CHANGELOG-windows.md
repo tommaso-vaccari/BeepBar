@@ -51,3 +51,4 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - On Windows N without the Media Feature Pack, opening a lecture offers the browser instead of closing BeepBar.
 - A click on the path over a course's files no longer closes BeepBar when a sync empties that folder at the same moment.
 - When an agent opens another lecture while the Playback menu is open, the menu closes instead of acting on the new lecture.
+- In the first-run setup, the row of the recorded lectures follows the Polimi sign-in: before, it did not change when you signed in or when the sign-in failed.

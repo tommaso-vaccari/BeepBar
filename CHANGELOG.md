@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Improved
+
+- The menu bar panel has the same background as the other macOS menus, in light and dark, instead of a tint from the app theme.
+- When every lesson is watched, the menu bar panel no longer shows the "All caught up" card and starts with your courses.
+
+### Fixed
+
+- On a Mac with Microsoft Office, `.ods` and `.odp` files open directly again instead of only being shown in Finder.
+
 ## 2026-12-26
 
 ### Release highlights

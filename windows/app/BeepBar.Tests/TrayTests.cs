@@ -175,17 +175,17 @@ public sealed class TrayTests
     [Fact]
     public void Top_taskbar_puts_the_panel_below_it() =>
         Assert.Equal((new PixelRect(1298, 56, 404, 500), TaskbarEdge.Top),
-            FlyoutPlacement.Place(new(1488, 12, 24, 24), new(0, 48, 1920, 1032), Primary, 404, 500, 1));
+            FlyoutPlacement.Place(new(1488, 12, 24, 24), new(0, 48, 1920, 1032), Primary, 404, 500, 1, TaskbarEdge.Top));
 
     [Fact]
     public void Left_taskbar_puts_the_panel_beside_it() =>
         Assert.Equal((new PixelRect(56, 572, 404, 500), TaskbarEdge.Left),
-            FlyoutPlacement.Place(new(12, 1000, 24, 24), new(48, 0, 1872, 1080), Primary, 404, 500, 1));
+            FlyoutPlacement.Place(new(12, 1000, 24, 24), new(48, 0, 1872, 1080), Primary, 404, 500, 1, TaskbarEdge.Left));
 
     [Fact]
     public void Right_taskbar_puts_the_panel_beside_it() =>
         Assert.Equal((new PixelRect(1460, 572, 404, 500), TaskbarEdge.Right),
-            FlyoutPlacement.Place(new(1884, 1000, 24, 24), new(0, 0, 1872, 1080), Primary, 404, 500, 1));
+            FlyoutPlacement.Place(new(1884, 1000, 24, 24), new(0, 0, 1872, 1080), Primary, 404, 500, 1, TaskbarEdge.Right));
 
     [Fact]
     public void Another_monitor_uses_its_own_coordinates_and_scale()
@@ -230,6 +230,21 @@ public sealed class TrayTests
         var place = FlyoutPlacement.Place(new(1700, 800, 24, 24), Primary, Primary, 404, 500, 1, Enum.Parse<TaskbarEdge>(edge));
         Assert.Equal((edge, x, y), (place.Edge.ToString(), place.Bounds.X, place.Bounds.Y));
     }
+
+    [Fact]
+    public void A_bar_of_another_app_does_not_pass_for_the_taskbar() // docked on top, while the taskbar hides itself at the bottom
+    {
+        var place = FlyoutPlacement.Place(new(1488, 1044, 24, 24), new(0, 32, 1920, 1048), Primary, 404, 500, 1);
+        Assert.Equal((new PixelRect(1298, 1044 - 8 - 500, 404, 500), TaskbarEdge.Bottom), place);
+    }
+
+    [Theory]
+    [InlineData(1700, 960, 0, 1032, true)] // over the taskbar
+    [InlineData(1488, 1044, 0, 1032, false)] // on it
+    [InlineData(1488, 1044, 0, 1080, false)] // on one that hides itself
+    [InlineData(1488, 1044, 32, 1048, false)] // the same, with a bar of another app on top
+    public void An_icon_behind_the_arrow_is_told_from_one_on_the_taskbar(int x, int y, int workY, int workHeight, bool isHidden) =>
+        Assert.Equal(isHidden, FlyoutPlacement.IsInOverflow(new(x, y, 24, 24), new(0, workY, 1920, workHeight), Primary, TaskbarEdge.Bottom));
 
     // ----- Clicks on the icon -----
 

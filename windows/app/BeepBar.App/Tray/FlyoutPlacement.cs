@@ -18,21 +18,20 @@ internal static class FlyoutPlacement
 
     /// <param name="width">DIPs, like <paramref name="height"/>.</param>
     /// <param name="scale">Scale of the monitor that shows the icon.</param>
-    /// <param name="hidden">Where the taskbar is when it hides itself: it then takes no space from the work area.</param>
+    /// <param name="edge">The side the taskbar is on, as Windows says: the work area also leaves out the bars of other apps.</param>
     public static (PixelRect Bounds, TaskbarEdge Edge) Place(PixelRect icon, PixelRect work, PixelRect monitor, double width, double height, double scale,
-        TaskbarEdge hidden = TaskbarEdge.Bottom)
+        TaskbarEdge edge = TaskbarEdge.Bottom)
     {
         int gap = (int)Math.Round(Gap * scale);
         int w = Math.Min((int)Math.Round(width * scale), work.Width - 2 * gap);
         int h = Math.Min((int)Math.Ceiling(height * scale), work.Height - 2 * gap);
-        var visible = Edge(work, monitor);
-        var edge = visible ?? hidden;
+        bool isDocked = IsDocked(work, monitor, edge);
         int x = edge switch { TaskbarEdge.Left => work.X, TaskbarEdge.Right => work.Right, _ => icon.CenterX - w / 2 };
         int y = edge switch
         {
             // Not next to the icon: one in the overflow area goes when the panel takes the focus, and would leave it in mid-air.
-            TaskbarEdge.Bottom when visible is not null => work.Bottom,
-            TaskbarEdge.Top when visible is not null => work.Y,
+            TaskbarEdge.Bottom when isDocked => work.Bottom,
+            TaskbarEdge.Top when isDocked => work.Y,
             // A taskbar that hides itself is over the work area: keep off the icon.
             TaskbarEdge.Bottom => icon.Y - gap - h,
             TaskbarEdge.Top => icon.Bottom + gap,
@@ -41,12 +40,16 @@ internal static class FlyoutPlacement
         return (new PixelRect(Math.Clamp(x, work.X + gap, work.Right - gap - w), Math.Clamp(y, work.Y + gap, work.Bottom - gap - h), w, h), edge);
     }
 
-    private static TaskbarEdge? Edge(PixelRect work, PixelRect monitor)
+    /// <summary>Whether the icon is behind the arrow next to the clock. False for a taskbar that hides itself: it is over the work area too.</summary>
+    public static bool IsInOverflow(PixelRect icon, PixelRect work, PixelRect monitor, TaskbarEdge edge) => IsDocked(work, monitor, edge)
+        && icon.CenterX >= work.X && icon.CenterX < work.Right && icon.CenterY >= work.Y && icon.CenterY < work.Bottom;
+
+    /// <summary>False for a taskbar that hides itself: it takes no space from the work area.</summary>
+    private static bool IsDocked(PixelRect work, PixelRect monitor, TaskbarEdge edge) => edge switch
     {
-        if (work.Bottom < monitor.Bottom) return TaskbarEdge.Bottom;
-        if (work.Y > monitor.Y) return TaskbarEdge.Top;
-        if (work.X > monitor.X) return TaskbarEdge.Left;
-        if (work.Right < monitor.Right) return TaskbarEdge.Right;
-        return null;
-    }
+        TaskbarEdge.Bottom => work.Bottom < monitor.Bottom,
+        TaskbarEdge.Top => work.Y > monitor.Y,
+        TaskbarEdge.Left => work.X > monitor.X,
+        _ => work.Right < monitor.Right,
+    };
 }

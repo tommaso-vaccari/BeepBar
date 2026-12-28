@@ -8,6 +8,9 @@
 - When a site asks for fewer requests more than once during the same sync, BeepBar now waits for the longest time asked before the next automatic sync.
 - A sync that could not complete is remembered: after a restart BeepBar shows it as incomplete instead of saying it never synced, and the time of the last complete sync stays visible.
 - Lecture recordings: if Polimi refuses your only sign-in while a lesson is playing, the video goes on and the recordings pages now ask you to sign in again.
+### Improved
+
+- On a new installation on Mac, the courses of the current academic year are already selected, as on Windows. You can change the selection; if you already use BeepBar, it stays as it is.
 
 ## 2026-12-29
 

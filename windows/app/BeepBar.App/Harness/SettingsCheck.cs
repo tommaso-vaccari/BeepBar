@@ -85,6 +85,8 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         session.SetTheme(before == ElementTheme.Dark ? ShellTheme.Light : ShellTheme.Dark);
         await Until(() => !ReferenceEquals(Find("palette.tone"), tone) && ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), Find("palette.tone")));
         Expect(view.ActualTheme != before && !ReferenceEquals(Find("palette.tone"), tone) && ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), Find("palette.tone")), $"another theme leaves the keyboard where it was, not on {FocusManager.GetFocusedElement(view.XamlRoot)}");
+        var general = Look.Below(view).OfType<SelectorBarItem>().First(tab => AutomationProperties.GetAutomationId(tab) == "settings.tab[0]");
+        Expect(((SolidColorBrush)general.Foreground).Color == Colour("BbSecondaryBrush"), "another theme changes the ink of the tabs too");
         var editor = Below<PaletteEditor>().Single();
         Expect(Math.Abs(editor.Draft.Tone - .49) < .001 && options().Custom is null, "nothing changes until it is saved");
         (editor.Width, editor.Height) = (600, 300);

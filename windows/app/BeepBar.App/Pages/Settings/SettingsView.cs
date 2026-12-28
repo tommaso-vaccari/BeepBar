@@ -70,6 +70,7 @@ internal sealed partial class SettingsView : UserControl
         if (_asked is { } asked && asked.User != page.User) asked.Dialog.Hide();
         if (_editor is not null && page.Tab != SettingsTab.Look) Close();
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
+        _look = Look.Of(this); // first: every way through here colours the tabs
         foreach (var tab in _tabs.Items)
         {
             bool isShown = tab == _tabs.SelectedItem;
@@ -92,7 +93,6 @@ internal sealed partial class SettingsView : UserControl
         var focused = _session.IsActive && XamlRoot is not null ? FocusManager.GetFocusedElement(XamlRoot) as Control : null;
         string? id = focused is not null && Look.Below(_body).Contains(focused) ? AutomationProperties.GetAutomationId(focused) : null;
         var state = focused?.FocusState ?? FocusState.Unfocused;
-        _look = Look.Of(this);
         _body.Children.Clear();
         (_rows, _follow) = (0, null);
         if (page.Tab == SettingsTab.General) General(page);

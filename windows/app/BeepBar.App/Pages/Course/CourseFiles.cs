@@ -53,6 +53,9 @@ internal static class CourseFiles
     /// <param name="path">As the engine writes it, with '/'.</param>
     public static string Folder(string path) => path.LastIndexOf('/') is > 0 and var at ? path[..at] : "";
 
+    /// <summary>Whether <paramref name="path"/> is inside <paramref name="ancestor"/>, "" being the course's own folder.</summary>
+    public static bool IsInside(string path, string ancestor) => ancestor.Length == 0 ? path.Length > 0 : path.StartsWith(ancestor + "/", StringComparison.Ordinal);
+
     /// <summary>The folder directly inside <paramref name="ancestor"/> on the way to <paramref name="path"/>.</summary>
     public static string Child(string path, string ancestor) => path.IndexOf('/', ancestor.Length == 0 ? 0 : ancestor.Length + 1) is > 0 and var at ? path[..at] : path;
 

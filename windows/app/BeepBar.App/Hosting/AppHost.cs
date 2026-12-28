@@ -59,6 +59,7 @@ internal sealed partial class AppHost
     private CrashReport? _crash;
     private bool _quitting;
     private bool _relaunch;
+    private bool _sessionEnds;
     /// <summary>A window was asked for that cannot be shown before the engine is there.</summary>
     private bool _isWindowDue;
     private bool _finished;
@@ -241,18 +242,20 @@ internal sealed partial class AppHost
     private ShellView BuildView()
     {
         _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
-        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
+        var doubleClick = TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime);
+        var clicks = new LessonClicks(TimeProvider.System, doubleClick);
+        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile, clicks);
         if (_main is { Visible: false }) _home.Visible(false); // made again while minimised, which raises no event
-        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
+        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, doubleClick);
         _links = new LessonLinks(() => LiveEngine, _texts, Browse, ClipboardText.Copy);
-        _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go, _links);
+        _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go, _links, clicks);
         var player = new LecturePlayer(_queue);
         _lecture = new LectureSession(() => LiveEngine, new LectureBuilder(_texts), player, new LectureHost
         {
             Go = _shell.Go, OpenBrowser = Browse, ShowFile = ShowFile, Links = _links,
             Read = () => _look.Player ?? new(), Save = SavePlayer,
         }, TimeProvider.System, new DispatcherQueueDispatcher(_queue));
-        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile, _links, _look.Materials, SetMaterialsLayout);
+        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile, _links, _look.Materials, SetMaterialsLayout, clicks);
         _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
         {
             Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette, _look.Custom, _look.Player),
@@ -736,7 +739,7 @@ internal sealed partial class AppHost
         _commands?.Close(); // before this thread is held
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
         _cli?.DisposeAsync().AsTask().Wait(CliServer.DrainLimit); // nothing in it needs this thread
-        _installer = null; // the session ends: nothing is installed or started
+        (_installer, _sessionEnds) = (null, true); // nothing is installed or started, also when the user opens BeepBar meanwhile
         _queue.TryEnqueue(DispatcherQueuePriority.Low, () => Finish(false)); // the Restart Manager (an update) waits for the process to go; Low as in Quit, which may have just hidden the panel
     }
 
@@ -757,6 +760,7 @@ internal sealed partial class AppHost
             // The helper starts BeepBar again; a launch from here on starts its own process, which the installer closes.
             if (!UpdateHelper.Start(installer, background: !hadWindow && !_relaunch)) Relaunch(UpdateHelper.FailedArgument);
         }
+        else if (_sessionEnds) Program.Launches.Close(() => { });
         else if (Program.Launches.Close(() => Relaunch()) || _relaunch) Relaunch();
         Application.Current.Exit();
     }

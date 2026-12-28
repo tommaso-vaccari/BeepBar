@@ -422,8 +422,8 @@ extension BeepbarEngine {
             show(stream, startAt: position ?? playback.requestedStart ?? resumeStart(identity, owner: owner))
             // Asked for without a known player, an archive lecture's stream comes through the archive.
             if prepared == nil, known == nil, !isManual { recordingsRuntime.browserHasCandidate = false }
-            await checkCandidate(browser, epoch: epoch)
-            guard epoch == recordingsRuntime.epoch else { return }
+            // A refused browser is closed and nothing of it is saved, whatever has taken its place meanwhile.
+            guard await checkCandidate(browser, epoch: epoch), epoch == recordingsRuntime.epoch else { return }
             if state.recordings.access == .ready, recordingsRuntime.browserHasSession { await saveRecordingsSession(browser, epoch: epoch) }
         } catch {
             guard epoch == recordingsRuntime.epoch else { return }
@@ -443,16 +443,21 @@ extension BeepbarEngine {
 
     /// A stream that did not need the archive (added lesson, known player, prepared) leaves the sign-in's cookies
     /// untried, and they are used up with this browser: the archive is asked now, hidden, with the video already on.
-    /// Refused, they go; unanswered, they stay unsaved until a list or a link proves them.
-    private func checkCandidate(_ browser: any RecordingsBrowser, epoch: UInt64) async {
-        guard recordingsRuntime.browserHasCandidate else { return }
+    /// Refused, they go; unanswered, they stay unsaved until a list or a link proves them. `false`: they were refused.
+    private func checkCandidate(_ browser: any RecordingsBrowser, epoch: UInt64) async -> Bool {
+        guard recordingsRuntime.browserHasCandidate else { return true }
         do { try await browser.warmArchive() } catch {
-            guard epoch == recordingsRuntime.epoch else { return }
-            _ = dropRefusedCandidate(error)
-            return
+            guard epoch == recordingsRuntime.epoch else { return false }
+            guard dropRefusedCandidate(error) else { return true }
+            // Nothing else was asked that would find out there is no session left, and a page only asks for the
+            // sign-in when told (#905). A saved file, or a newer sign-in's cookies, is still to be tried: not lapsed.
+            let other = await savedRecordingsCookies(epoch: epoch)
+            if epoch == recordingsRuntime.epoch, other.isEmpty { sessionLapsed() }
+            return false
         }
-        guard epoch == recordingsRuntime.epoch else { return }
+        guard epoch == recordingsRuntime.epoch else { return false }
         recordingsRuntime.browserHasCandidate = false
+        return true
     }
 
     /// The address Webex wants is asked of WeBeep only when Webex wants it.

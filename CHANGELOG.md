@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Lecture recordings: if Polimi refuses your only sign-in while a lesson is playing, the video goes on and the recordings pages now ask you to sign in again.
+
 ## 2026-12-28
 
 ### Release highlights

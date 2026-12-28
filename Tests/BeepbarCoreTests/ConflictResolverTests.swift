@@ -35,6 +35,21 @@ struct ConflictResolverTests {
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.conflict.remoteID)?.moduleID == 34)
     }
 
+    #if os(Windows)
+    /// "Use the teacher's version" with the file open in a reader: refused with nothing changed, and it works once closed.
+    @Test func usesRemoteOnceTheFileOpenElsewhereIsClosed() async throws {
+        let fixture = try await conflictFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try await whileOpenElsewhere(fixture.destination, forWriting: false) {
+            await #expect(throws: FileStoreError.fileInUse) { _ = try await fixture.resolver.useRemote(id: fixture.conflict.id) }
+        }
+        #expect(try String(contentsOf: fixture.destination, encoding: .utf8) == "local")
+        #expect(try await fixture.database.pendingOperations().isEmpty)
+        #expect(try await fixture.resolver.useRemote(id: fixture.conflict.id) == .installedReplacing)
+        #expect(try String(contentsOf: fixture.destination, encoding: .utf8) == "remote")
+    }
+    #endif
+
     @Test func usesRemoteAfterAnotherLocalEditLeavesExactlyOneOpenConflict() async throws {
         let fixture = try await conflictFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

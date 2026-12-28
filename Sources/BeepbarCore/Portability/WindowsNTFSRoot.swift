@@ -455,11 +455,13 @@ final class WindowsNTFSRoot {
                     try afterDisplacing?()
                     installed = try renameNew(source, to: destination)
                 } catch {
-                    _ = try? renameNew(existing, to: destination)
+                    // Not back in its place: the row must stay, or the sweep deletes the displaced copy. `fileInUse`
+                    // would say that nothing changed, and end it.
+                    guard (try? renameNew(existing, to: destination)) == true else { throw FileStoreError.mutationNotDurable }
                     throw error
                 }
                 guard installed else {
-                    guard try renameNew(existing, to: destination) else { throw FileStoreError.mutationNotDurable }
+                    guard (try? renameNew(existing, to: destination)) == true else { throw FileStoreError.mutationNotDurable }
                     return .localChanged
                 }
                 let identity = FileIdentity(device: entry.identity.device, inode: entry.identity.inode)

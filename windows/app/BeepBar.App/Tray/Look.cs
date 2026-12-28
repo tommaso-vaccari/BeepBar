@@ -63,17 +63,7 @@ internal sealed class Look
         {
             drawn = Contrast.Version;
             draw();
-            // WinUI leaves its controls (the rows of a navigation, tabs, the ground of a page) with the colours from before, and
-            // looks for them again only when the theme changes: once for a window, from its root.
-            if (ReferenceEquals(screen.XamlRoot?.Content, screen)) Reread(screen);
         }
-    }
-
-    private static void Reread(FrameworkElement root)
-    {
-        var theme = root.RequestedTheme;
-        root.RequestedTheme = root.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
-        root.RequestedTheme = theme;
     }
 
     private static Palette _used; // App.xaml has the default
@@ -266,15 +256,29 @@ internal sealed class Look
         ring.Fill = ring.Stroke = null;
         if (IsContrast)
         {
+            if (face.Tag is null) return;
             foreach (string key in keys) face.Resources.Remove(key);
             face.Tag = null;
+            Reread(face);
             return;
         }
         var (from, to) = ((Color)_palette["SystemAccentColor"], (Color)_palette["SystemAccentColorDark1"]);
         if (IsDark) (from, to) = (Mix(Black, from, .8), Mix(Black, to, .9));
         if (face.Tag is LinearGradientBrush known) (known.GradientStops[0].Color, known.GradientStops[1].Color) = (from, to); // as in Color(SelectorBar)
-        else (face.Tag, face.Resources[keys[1]]) = (face.Resources[keys[0]] = Gradient(new(.25, .07), new(.75, .93), (0, from), (1, to)), OnFill); // 150 degrees
+        else
+        {
+            (face.Tag, face.Resources[keys[1]]) = (face.Resources[keys[0]] = Gradient(new(.25, .07), new(.75, .93), (0, from), (1, to)), OnFill); // 150 degrees
+            if (face.IsLoaded) Reread(face); // a contrast theme has gone
+        }
         (ring.Fill, ring.Stroke, ring.StrokeThickness) = (Brush("Surface2"), new SolidColorBrush(Fade(Brush("Accent").Color, .24)), 1);
+    }
+
+    /// <summary>A control on screen looks for its resources again only when its theme changes.</summary>
+    private static void Reread(FrameworkElement control)
+    {
+        var theme = control.RequestedTheme;
+        control.RequestedTheme = control.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
+        control.RequestedTheme = theme;
     }
 
     /// <summary>The ground of the settings: the first colour of the window, gone after 260 (.setw).</summary>

@@ -100,15 +100,6 @@
                         <StaticResource x:Key="NavigationViewItemHeaderForeground" ResourceKey="BbSecondaryBrush" />
                         <StaticResource x:Key="NavigationViewSelectionIndicatorForeground" ResourceKey="BbAccentBrush" />
                     </ResourceDictionary>
-                    <!-- The same, and needed: an alias keeps the brush it first found, so "Light" would show its colours in a contrast theme turned on later. -->
-                    <ResourceDictionary x:Key="HighContrast">
-                        <StaticResource x:Key="NavigationViewContentBackground" ResourceKey="BbContentBrush" />
-                        <StaticResource x:Key="NavigationViewContentGridBorderBrush" ResourceKey="BbHairlineBrush" />
-                        <StaticResource x:Key="NavigationViewItemForeground" ResourceKey="BbLabelBrush" />
-                        <StaticResource x:Key="NavigationViewItemForegroundSelected" ResourceKey="BbLabelBrush" />
-                        <StaticResource x:Key="NavigationViewItemHeaderForeground" ResourceKey="BbSecondaryBrush" />
-                        <StaticResource x:Key="NavigationViewSelectionIndicatorForeground" ResourceKey="BbAccentBrush" />
-                    </ResourceDictionary>
                 </ResourceDictionary.ThemeDictionaries>
                 </ResourceDictionary>
             </NavigationView.Resources>

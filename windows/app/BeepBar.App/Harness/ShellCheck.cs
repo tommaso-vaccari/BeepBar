@@ -114,6 +114,25 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
                 await Settled();
             }
         }
+        foreach (double width in new[] { 900, 700 })
+        {
+            view.Width = width;
+            view.UpdateLayout();
+            await Settled();
+            await Settled();
+            Expect(!Navigation().IsPaneOpen && Titles() == 0, $"at {width}: the closed sidebar has no titles");
+            Expect(((UIElement)view.FindName("Portrait")).Visibility == Visibility.Collapsed, $"at {width}: the closed sidebar has no portrait");
+            Navigation().IsPaneOpen = true;
+            await Settled();
+            Expect(Titles() == 2, $"at {width}: the open sidebar has its titles");
+            bool pushes = Navigation().DisplayMode == NavigationViewDisplayMode.Expanded;
+            Expect(pushes == width > 832, $"at {width}: the open sidebar {(pushes ? "moves" : "covers")} the page");
+            Expect(pushes || ((SolidColorBrush)Navigation().Resources["NavigationViewDefaultPaneBackground"]).Color.A == 255, $"at {width}: the page shows through the open sidebar");
+            Navigation().IsPaneOpen = false;
+            await Settled();
+        }
+        int Titles() => new[] { "nav.section[0]", "nav.section[1]" }.Count(id => Find(id) is UIElement { Visibility: Visibility.Visible, Opacity: 1 });
+
         view.Width = size.Width;
         Expect(ReferenceEquals(course, Find("nav.item[3]")), "a course keeps its row when it goes and comes back, and when the colours change");
 

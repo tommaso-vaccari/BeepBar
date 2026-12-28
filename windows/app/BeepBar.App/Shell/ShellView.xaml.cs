@@ -22,7 +22,9 @@ internal sealed partial class ShellView : UserControl
 {
     /// <summary>Below this width the navigation shows only its icons, or the page would have no room.</summary>
     private const double CompactWidth = 1024;
-    private bool? _isCompact;
+    /// <summary>From here the open sidebar moves the page, which keeps 560: the least the window can be. Under it the sidebar opens over the page.</summary>
+    private const double PushWidth = 832;
+    private (bool Opens, bool Pushes)? _room;
 
     private readonly ShellSession _session;
     private readonly HomeSession _homePage;
@@ -124,11 +126,9 @@ internal sealed partial class ShellView : UserControl
 
         AddShortcuts();
         // The control goes from one mode to the other by itself: PaneDisplayMode set from here fails now and then while the window is resized, and closes the app.
-        Navigation.ExpandedModeThresholdWidth = CompactWidth;
+        Navigation.ExpandedModeThresholdWidth = PushWidth;
         // It says nothing when it closes the pane with the window's width.
-        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => { PlaceIcons(Navigation.IsPaneOpen); FitBar(); });
-        Navigation.PaneOpening += (_, _) => FitAccount(open: true);
-        Navigation.PaneClosing += (_, _) => FitAccount(open: false);
+        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => { FollowPane(Navigation.IsPaneOpen); FitBar(); });
         // After the layout: NavigationView can fail, and take the app down, when its mode changes inside one.
         SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() => Fit(ActualWidth));
         ActualThemeChanged += (_, _) => Draw(redraw: true);
@@ -465,7 +465,7 @@ internal sealed partial class ShellView : UserControl
         }
         foreach (var item in _items.Values) Mark(item);
         DrawUnsynced();
-        PlaceIcons(Navigation.IsPaneOpen);
+        FollowPane(Navigation.IsPaneOpen);
 
         Windows.UI.Color Wash(double strength) => Look.Fade(accent, strength);
 
@@ -530,8 +530,8 @@ internal sealed partial class ShellView : UserControl
         return badge;
     }
 
-    /// <summary>The control puts every icon in the middle of the same 40. On the boards they start at the same place, 18 from the edge.</summary>
-    private void PlaceIcons(bool open)
+    /// <summary>The closed sidebar has icons only. The control puts each in the middle of the same 40; on the boards the open one has them at the same place, 18 from the edge.</summary>
+    private void FollowPane(bool open)
     {
         foreach (var item in Navigation.MenuItems.OfType<NavigationViewItem>())
         {
@@ -539,9 +539,13 @@ internal sealed partial class ShellView : UserControl
             if (item.Icon is { } icon) icon.Translation = new(!open ? 0 : icon is PathIcon ? 1 / .75f : 4, 0, 0);
         }
         _unsyncedTitle.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        if (_coursesTitle is not null) _coursesTitle.Opacity = open ? 1 : 0; // its place stays, and the icons with it
+        FitAccount(open);
+        // Over the page it needs a ground, or the words of both mix.
+        ((SolidColorBrush)Navigation.Resources["NavigationViewDefaultPaneBackground"]).Color = open && _room is { Pushes: false } ? Look.Of(this).Brush("Mica").Color : Microsoft.UI.Colors.Transparent;
     }
 
-    private void OnPaneMoves(NavigationView sender, object args) => PlaceIcons(open: args is not NavigationViewPaneClosingEventArgs);
+    private void OnPaneMoves(NavigationView sender, object args) => FollowPane(open: args is not NavigationViewPaneClosingEventArgs);
 
     // The courses that are not synced can be put away, as on the Mac: until the window closes.
 
@@ -610,12 +614,11 @@ internal sealed partial class ShellView : UserControl
     private void Fit(double width)
     {
         FitBar();
-        bool compact = width < CompactWidth;
-        if (_isCompact == compact) return;
-        _isCompact = compact;
-        Navigation.IsPaneOpen = !compact;
-        PlaceIcons(open: !compact);
-        FitAccount(open: !compact);
+        var room = (Opens: width >= CompactWidth, Pushes: width >= PushWidth);
+        if (_room == room) return;
+        _room = room;
+        Navigation.IsPaneOpen = room.Opens;
+        FollowPane(room.Opens);
     }
 
     private bool _fitsBar;

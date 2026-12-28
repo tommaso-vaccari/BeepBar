@@ -245,17 +245,19 @@ public actor ManualSyncRun {
     private let maximumConcurrentDownloads: Int
     private let downloader: RemoteDownloader
     private let networkAccess: NetworkAccess
-    private let refusal: ServerRefusal
+    /// The one of a coordinator's run, already used by its metadata phase. Nil for a run started on its own:
+    /// each start then has a fresh one, so that a reused actor asks the server again (#906).
+    private let sharedRefusal: ServerRefusal?
     /// Tests only: awaited before (`false`) and after (`true`) the next file is handed to a worker.
     private let aroundNextRequest: (@Sendable (_ queued: Bool) async -> Void)?
 
     public init(rootID: UUID, database: SyncDatabase, fileStore: FileStore, gate: RootOperationGate, downloader: RemoteDownloader, networkAccess: NetworkAccess, maximumConcurrentDownloads: Int = 3) {
-        self.init(rootID: rootID, database: database, fileStore: fileStore, gate: gate, downloader: downloader, networkAccess: networkAccess, maximumConcurrentDownloads: maximumConcurrentDownloads, refusal: ServerRefusal())
+        self.init(rootID: rootID, database: database, fileStore: fileStore, gate: gate, downloader: downloader, networkAccess: networkAccess, maximumConcurrentDownloads: maximumConcurrentDownloads, refusal: nil)
     }
 
     /// `refusal` is shared with the metadata phase of the same run.
-    init(rootID: UUID, database: SyncDatabase, fileStore: FileStore, gate: RootOperationGate, downloader: RemoteDownloader, networkAccess: NetworkAccess, maximumConcurrentDownloads: Int, refusal: ServerRefusal, aroundNextRequest: (@Sendable (_ queued: Bool) async -> Void)? = nil) {
-        self.refusal = refusal
+    init(rootID: UUID, database: SyncDatabase, fileStore: FileStore, gate: RootOperationGate, downloader: RemoteDownloader, networkAccess: NetworkAccess, maximumConcurrentDownloads: Int, refusal: ServerRefusal?, aroundNextRequest: (@Sendable (_ queued: Bool) async -> Void)? = nil) {
+        sharedRefusal = refusal
         self.aroundNextRequest = aroundNextRequest
         self.rootID = rootID
         self.database = database
@@ -276,8 +278,9 @@ public actor ManualSyncRun {
     public func startWithinLease(items: [PreparedSyncItem], token: String, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
         let normalizedDestinations = items.map(\.destination.comparisonKey)
         guard Set(items.map(\.id)).count == items.count, Set(normalizedDestinations).count == items.count else { throw SyncDatabaseError.execution }
+        let refusal = sharedRefusal ?? ServerRefusal()
         do {
-            return try await execute(items: items, token: token, progress: progress)
+            return try await execute(items: items, token: token, refusal: refusal, progress: progress)
         } catch {
             // Another request in flight may fail first: the run still ends for the refusal (#866).
             if !Task.isCancelled, let refused = refusal.error { throw refused }
@@ -285,7 +288,7 @@ public actor ManualSyncRun {
         }
     }
 
-    private func execute(items: [PreparedSyncItem], token: String, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
+    private func execute(items: [PreparedSyncItem], token: String, refusal: ServerRefusal, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
         let trace = PerformanceTrace.shared.begin("sync.downloadBatch", category: .sync)
         defer { PerformanceTrace.shared.end("sync.downloadBatch", category: .sync, state: trace) }
         var completed = 0
@@ -307,20 +310,24 @@ public actor ManualSyncRun {
             var next = 0
             var sawBytes = false
             func enqueue(_ item: PreparedSyncItem) {
-                group.addTask { [rootID, database, fileStore, downloader, networkAccess, refusal] in
+                group.addTask { [rootID, database, fileStore, downloader, networkAccess] in
                     do {
                         let engine = ManualSyncEngine(rootID: rootID, database: database, fileStore: fileStore, downloader: downloader, networkAccess: networkAccess)
                         return .item(item, try await engine.sync(file: item.remote, destination: item.destination, token: token, transferProgress: transferProgress, weekStart: item.weekStart, refusal: refusal), nil, nil)
                     } catch is CancellationError {
                         throw CancellationError()
+                    } catch let error as WeBeepAPIError {
+                        // Only the run's refusal, stopping a request before it started: it ends the run, and
+                        // the file is not one that "could not be saved" (#907).
+                        throw error
                     } catch let error as RemoteDownloadError {
                         switch error {
                         case .network(let failure):
                             throw WeBeepAPIError.network(failure)
                         // Ends the run: the files still to come, and the retries they would bring, are what
-                        // the server asked not to get. What is installed stays, the rest is discarded.
+                        // the server asked not to get. What is installed stays, the rest is discarded. The
+                        // downloader has already recorded it (#907).
                         case .throttled(let throttle):
-                            refusal.record(.throttled(throttle))
                             throw WeBeepAPIError.throttled(throttle)
                         case .transport(let status) where status == 401 || status == 403:
                             throw SyncDownloadError.authorizationRejected(status)

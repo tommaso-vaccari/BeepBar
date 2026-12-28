@@ -195,7 +195,11 @@ struct TerminalAPITests {
             (["runs", "NOPE"], "invalid_value", "NOPE", "runs [RUN_ID] [--offset N] [--limit N]"),
             (["sync", "--wait", "--wait"], "duplicate_option", "--wait", "sync [--wait]"),
             (["status", "extra"], "unexpected_argument", "extra", "status"),
-            (["courses", "search"], "missing_value", "TEXT", "courses search TEXT [--offset N] [--limit N]")
+            (["courses", "search"], "missing_value", "TEXT", "courses search TEXT [--offset N] [--limit N]"),
+            (["courses", "serch", "x"], "invalid_value", "serch", "courses search TEXT [--offset N] [--limit N]"),
+            (["conflicts", "resolv", "X"], "invalid_value", "resolv", "conflicts resolve CONFLICT_ID --keep-both [--dry-run]"),
+            (["recordings", "pla", "x"], "unexpected_argument", "pla", "recordings play ID [--at SECONDS]"),
+            (["courses", "nonsense"], "invalid_value", "nonsense", "courses [COURSE_ID] [--offset N] [--limit N]")
         ]
         for (command, reason, argument, usage) in cases {
             let response = await fixture.controller.terminalResponse(command)

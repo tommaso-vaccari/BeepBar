@@ -4,7 +4,7 @@
 
 - On the first launch, the choice for universities other than Politecnico di Milano has the same description for Padua as for the others.
 
-## 2026-12-28
+## 2026-12-29
 
 ### Release highlights
 

@@ -4,6 +4,9 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 ## Unreleased
 
+- Home, as on the Mac: a course list that could not be read has “Retry”, a saved list says from when it is and has “Refresh”, and what the sign-in answered is shown with a way to the account.
+- The menu of a lesson in Home adds it to the Watchlist or removes it, and the menu of a file copies its path.
+
 ## 2026-12-29
 
 - Ticking two different lessons in quick succession marks both, with the mouse, Space or the menu. Only the second click of a double click, on the lesson that slid under the pointer, is ignored.

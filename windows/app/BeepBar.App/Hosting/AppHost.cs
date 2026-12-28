@@ -418,6 +418,8 @@ internal sealed partial class AppHost
             case PanelCommand.OpenFolder: OpenFolder(); return true;
             case PanelCommand.Quit: Quit(); return true;
             case PanelCommand.OpenSettings: OpenWindow(new(ShellPageKind.Settings)); return true;
+            case PanelCommand.OpenAccount: OpenWindow(new(ShellPageKind.Settings), () => _settings?.Show(SettingsTab.Account)); return true;
+            case PanelCommand.RefreshCourses: return LiveEngine?.RefreshCourses() == Status.Ok;
             case PanelCommand.OpenNews: OpenWindow(new(ShellPageKind.News)); return true;
             case PanelCommand.Resolve:
                 OpenWindow(new(ShellPageKind.News), () => _news?.Show(NewsTab.Resolve));

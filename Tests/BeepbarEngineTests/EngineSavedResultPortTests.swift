@@ -247,6 +247,12 @@ struct EngineSavedResultPortTests {
         #expect(next.phase == h.phase)
         #expect(next.snapshot.sync.lastCompleteSyncAt == nil)
         #expect(Self.lastSyncAtShown(next) == shown)
+
+        // A failure has no summary: the Mac menu keeps the time it had, and so must the read model.
+        next.runner.script { _, _ in throw WeBeepAPIError.transport(500) }
+        await next.runToEnd(ends: 1)
+        #expect(next.phase == .failed(.serviceUnavailable))
+        #expect(Self.lastSyncAtShown(next) == shown)
     }
 
     @Test func theNextIncompleteRunWithTheSameOutcomeWritesOnlyItsTime() async throws {

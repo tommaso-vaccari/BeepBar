@@ -102,7 +102,7 @@ import Foundation
     /// The last values delivered of the models that are not part of `viewState`.
     private var sync: SyncStatusSnapshot
     /// Changes come with a `.sync` change, so what reads it is redrawn with the state.
-    var lastCompleteSyncAt: Date? { sync.lastCompleteSyncAt }
+    var lastSyncAt: Date? { sync.lastSyncAt }
     private var choices: ChoicesSnapshot
     private var notifications: NotificationsSnapshot
     private let needsOnboardingAtLaunch: Bool

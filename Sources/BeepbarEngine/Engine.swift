@@ -1214,7 +1214,11 @@ public actor BeepbarEngine {
         reconcileRecordings()
         reconcileIdlePhase()
         // Only for the folder it was saved for, and never for nobody.
-        state.sync.lastCompleteSyncAt = runtime.lastComplete.flatMap { $0.rootID == state.settings.rootID && state.account.state != .notConnected ? $0.at : nil }
+        func ofThisFolder(_ saved: (rootID: UUID, at: Date)?) -> Date? {
+            saved.flatMap { $0.rootID == state.settings.rootID && state.account.state != .notConnected ? $0.at : nil }
+        }
+        state.sync.lastCompleteSyncAt = ofThisFolder(runtime.lastComplete)
+        state.sync.lastIncompleteSyncAt = ofThisFolder(runtime.lastIncomplete)
         reconcileWatches()
         reconcileHomeMaterials()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.

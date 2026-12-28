@@ -489,7 +489,7 @@ public enum ReadModels {
             ("shellState", .string(shell.rawValue)), ("canStop", .bool(s.sync.isActive)),
             ("pendingChoices", .int(s.choices.items.count)), ("newFilesTotal", .int(courses.reduce(0) { $0 + $1.newFiles })),
             ("toWatchTotal", .int(toWatch)), ("hoursTotal", .int(hours(fromMinutes: courses.reduce(0) { $0 + ($1.lessons?.minutes ?? 0) }))),
-            ("lastSyncAt", .date(inputs.lastSyncAt ?? s.sync.lastCompleteSyncAt ?? s.sync.summary?.completedAt)), ("nextAutomaticRun", .date(s.sync.nextAutomaticRun)),
+            ("lastSyncAt", .date(inputs.lastSyncAt ?? s.sync.lastSyncAt ?? s.sync.summary?.completedAt)), ("nextAutomaticRun", .date(s.sync.nextAutomaticRun)),
             ("pause", pause(visible, s.language)),
             ("nextLesson", next),
             ("courses", .array(courses.map { row in

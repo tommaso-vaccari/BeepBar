@@ -30,6 +30,8 @@ struct RunRuntime {
     var lastSavedIncomplete: (rootID: UUID, summary: SyncCompletionSummary)?
     /// When the folder's last complete sync ended; published as `SyncStatusSnapshot.lastCompleteSyncAt`.
     var lastComplete: (rootID: UUID, at: Date)?
+    /// The same for the incomplete sync saved after it: what "last sync" says while none was ever complete.
+    var lastIncomplete: (rootID: UUID, at: Date)?
     /// What started the running run, and the network access it captured when it started (4.0.x captures
     /// "Risparmio dati" once: switching it mid-run changes the next run, not this one).
     var trigger: RunTrigger = .manual
@@ -619,6 +621,7 @@ extension BeepbarEngine {
         runtime.lastComplete = (rootID, summary.completedAt)
         EngineSettings.clearLastIncomplete(in: platform.settings, root: rootID)
         runtime.lastSavedIncomplete = nil
+        runtime.lastIncomplete = nil
         if let data {
             if let saved = runtime.lastSaved, saved.rootID == rootID, saved.summary.hasSameOutcome(as: summary) { return }
             EngineSettings.setLastSuccessfulSummary(data, in: platform.settings, root: rootID)
@@ -634,6 +637,7 @@ extension BeepbarEngine {
             EngineSettings.setLastIncompleteReconciliation(summary.completedAt, in: platform.settings, root: rootID)
         }
         recordSavedResultRoot(rootID)
+        runtime.lastIncomplete = (rootID, summary.completedAt)
         if let data {
             if let saved = runtime.lastSavedIncomplete, saved.rootID == rootID, saved.summary.hasSameOutcome(as: summary) { return }
             EngineSettings.setLastIncompleteSummary(data, in: platform.settings, root: rootID)
@@ -647,6 +651,7 @@ extension BeepbarEngine {
         runtime.lastSaved = nil
         runtime.lastSavedIncomplete = nil
         runtime.lastComplete = nil
+        runtime.lastIncomplete = nil
         var roots = Set(savedResultRoots())
         if let rootID = state.settings.rootID { roots.insert(rootID.uuidString) }
         let prefixes = [EngineSettings.Key.lastSuccessfulSummaryPrefix, EngineSettings.Key.lastSuccessfulReconciliationPrefix,
@@ -799,8 +804,10 @@ extension BeepbarEngine {
             incomplete = restored.map { current.completedAt < $0.completedAt } == true ? nil : current
         }
         let completeAt = restored?.completedAt
-        let completeChanged = completeAt != nil && state.sync.lastCompleteSyncAt != completeAt
+        let shownAt = completeAt ?? incomplete?.completedAt
+        let timeChanged = shownAt != nil && state.sync.lastSyncAt != shownAt
         if let completeAt { runtime.lastComplete = (rootID, completeAt) }
+        if let incomplete { runtime.lastIncomplete = (rootID, incomplete.completedAt) }
         let phase: EngineSyncState
         if unreadable {
             phase = .failed(.local(SyncCopy.pendingChoicesUnreadable))
@@ -819,7 +826,7 @@ extension BeepbarEngine {
             return
         }
         guard state.sync.phase != phase else {
-            if completeChanged { publish([.syncStatus], rejection: nil) }
+            if timeChanged { publish([.syncStatus], rejection: nil) }
             else if state.choices != choicesBefore { publish([.status], rejection: nil) }
             return
         }

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using BeepBar.Core.Interop;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -612,6 +613,7 @@ internal static partial class ParityHarness
             {
                 if (board is "WinHome" or "WinHomeDark" && content is ShellView shell) await CheckCaptionAsync(window, shell, page.Dark);
                 if (context.Check is { } check) await check();
+                if (board is "WinShortcuts" or "WinOnboarding1") await CheckMinimisedAsync(window, content);
             }
             if (content is ShellView moving) await StillAsync(moving);
             if (context.Ready is { } ready) await ready();
@@ -669,6 +671,39 @@ internal static partial class ParityHarness
             catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
             finally { Application.Current.Exit(); }
         };
+    }
+
+    /// <summary>A minimised window has no room for its system buttons, and Windows says so with a number below zero.</summary>
+    private static async Task CheckMinimisedAsync(Window window, FrameworkElement view)
+    {
+        var frame = (OverlappedPresenter)window.AppWindow.Presenter;
+        var caption = window.AppWindow.TitleBar;
+        var bar = (TitleBar)(view.FindName("Bar") ?? Look.Below(view).OfType<TitleBar>().First());
+        double before = Room();
+        frame.Minimize();
+        ShellCheck.Last = $"the window is minimised, and its system buttons have {caption.RightInset}";
+        await Seen(false);
+        frame.Restore();
+        await Seen(true);
+        if (before <= 0 || Room() != before) throw new InvalidOperationException($"The system buttons had {before} of the title bar, and {Room()} after the window was minimised.");
+
+        double Room() => ((Grid)VisualTreeHelper.GetChild(bar, 0)).ColumnDefinitions[^1].Width.Value;
+
+        async Task Seen(bool visible)
+        {
+            var seen = new TaskCompletionSource();
+            void Changed(object sender, WindowVisibilityChangedEventArgs e) { if (e.Visible == visible) seen.TrySetResult(); }
+            window.VisibilityChanged += Changed;
+            if (window.Visible == visible) seen.TrySetResult();
+            await seen.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            window.VisibilityChanged -= Changed;
+            for (int i = 0; i < 3; i++) // what the change queued, and what that queued
+            {
+                var done = new TaskCompletionSource();
+                window.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, done.SetResult);
+                await done.Task;
+            }
+        }
     }
 
     private static async Task CheckCaptionAsync(Window window, ShellView view, bool dark)

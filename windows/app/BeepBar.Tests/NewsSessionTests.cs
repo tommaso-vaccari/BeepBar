@@ -40,7 +40,11 @@ public sealed class NewsSessionTests : IDisposable
         },
     }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
 
-    public void Dispose() => _engine.Dispose();
+    public void Dispose()
+    {
+        _engine.Dispose();
+        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+    }
 
     private static Dictionary<(int, long), string> Documents()
     {
@@ -52,7 +56,8 @@ public sealed class NewsSessionTests : IDisposable
     {
         var texts = Texts(language);
         var builder = new NewsBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()));
-        var session = new NewsSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, _revealed.Add, (path, open) => _files.Add((path, open)), _time, DoubleClick);
+        var session = new NewsSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, _revealed.Add, (path, open) => _files.Add((path, open)),
+            (root, path) => Task.FromResult(NewsSession.Look(root, path)), _time, DoubleClick);
         session.Open(_drawn.Add);
         _time.Advance(DoubleClick);
         return session;
@@ -477,12 +482,15 @@ public sealed class NewsSessionTests : IDisposable
 
     // ----- A click on what arrived (#932) -----
 
-    private static readonly string Root = Path.Combine(Path.GetTempPath(), "Corsi");
+    private readonly string _root = Directory.CreateTempSubdirectory("news-").FullName;
+    private string Lecture => Path.GetFullPath(Path.Combine(_root, "NAML", "Slide", "lezione.pdf"));
 
     /// <summary>The news of one thing, with the id the engine gives it, of a course that is not synced.</summary>
     private NewsSession Arrived(string id, string kind)
     {
-        Change(Model.Settings, settings => settings["rootPath"] = Root);
+        Change(Model.Settings, settings => settings["rootPath"] = _root);
+        Directory.CreateDirectory(Path.GetDirectoryName(Lecture)!);
+        File.WriteAllText(Lecture, "");
         Change(Model.Courses, courses => courses["courses"]!.AsArray().Single(course => (long)course!["id"]! == 101)!["isEnabled"] = false);
         Change(Model.News, news =>
         {
@@ -494,16 +502,16 @@ public sealed class NewsSessionTests : IDisposable
     }
 
     /// <summary>The engine read the files of the course, as its page would show them.</summary>
-    private void Listed(NewsSession session, string? state = "synced", bool isLoading = false, ulong? generation = null)
+    private void Listed(NewsSession session, string? state = "synced", bool isLoading = false, ulong? generation = null, string path = "Slide/lezione.pdf", bool failed = false)
     {
         _generation++;
         var document = JsonNode.Parse(_documents[(Model.Course, 101)])!.AsObject();
         document["generation"] = generation ?? (ulong)_generation;
         (document["course"]!["id"], document["course"]!["folder"]) = (101, "NAML");
-        document["materials"] = new JsonObject { ["isLoaded"] = !isLoading, ["isLoading"] = isLoading, ["isBusy"] = false, ["problem"] = null, ["undo"] = null };
+        document["materials"] = new JsonObject { ["isLoaded"] = !isLoading, ["isLoading"] = isLoading, ["isBusy"] = false, ["problem"] = failed ? new JsonObject { ["kind"] = "failed", ["text"] = "x" } : null, ["undo"] = null };
         document["files"] = state is null ? [] : new JsonArray(new JsonObject
         {
-            ["id"] = "r/9", ["path"] = "Slide/lezione.pdf", ["name"] = "lezione.pdf", ["folder"] = "Slide", ["extension"] = "pdf", ["iconKey"] = "pdf",
+            ["id"] = "r/9", ["path"] = path, ["name"] = "lezione.pdf", ["folder"] = "Slide", ["extension"] = "pdf", ["iconKey"] = "pdf",
             ["modified"] = "2026-12-01T10:00:00Z", ["bytes"] = 1, ["state"] = state, ["updatedOnMoodle"] = false, ["isLocallyModified"] = false,
         });
         _documents[(Model.Course, 101)] = document.ToJsonString();
@@ -531,7 +539,7 @@ public sealed class NewsSessionTests : IDisposable
         Listed(session, isLoading: true);
         Assert.Empty(_files);
         Listed(session);
-        Assert.Equal([(Path.GetFullPath(Path.Combine(Root, "NAML", "Slide", "lezione.pdf")), true)], _files);
+        Assert.Equal([(Lecture, true)], _files);
         Assert.Equal([101L, 0L], _listed); // given up once answered
         Assert.Empty(_went);
         Listed(session);
@@ -561,10 +569,83 @@ public sealed class NewsSessionTests : IDisposable
         Assert.Empty(_files);
     }
 
+    private string Said(string key) => Texts("it")[key];
+    private const string Gone = "it_s_no_longer_where_beepbar_put_it_you_may_have_228011", NoFolder = "the_materials_folder_can_t_be_reached_it_may_be_5d06a4",
+        Unchecked = "beepbar_couldn_t_check_this_file_try_again_short_47afa8";
+
+    [Fact]
+    public void A_file_deleted_by_hand_after_the_listing_is_not_there()
+    {
+        var session = Arrived("101/file/r/9", "added");
+        session.Open(Assert.Single(Rows));
+        File.Delete(Lecture);
+        Listed(session);
+        Assert.Empty(_files);
+        Assert.Equal(Said(Gone), Shown.Problem);
+    }
+
+    [Fact]
+    public void A_path_that_leads_out_of_the_course_is_not_there_and_not_a_folder_problem()
+    {
+        var session = Arrived("101/file/r/9", "added");
+        session.Open(Assert.Single(Rows));
+        Listed(session, path: "../../segreto.pdf");
+        Assert.Empty(_files);
+        Assert.Equal(Said(Gone), Shown.Problem);
+    }
+
+    [Fact]
+    public void A_folder_that_went_away_says_so()
+    {
+        var session = Arrived("101/file/r/9", "added");
+        session.Open(Assert.Single(Rows));
+        Directory.Delete(_root, recursive: true);
+        Listed(session, state: null);
+        Assert.Equal(Said(NoFolder), Shown.Problem);
+    }
+
+    [Fact]
+    public void A_listing_that_failed_says_so_and_an_old_failure_of_a_course_page_does_not()
+    {
+        var session = Arrived("101/file/r/9", "added");
+        session.Open(Assert.Single(Rows));
+        Listed(session, state: null, failed: true);
+        Assert.Equal(Said(Unchecked), Shown.Problem);
+        session.Open(Assert.Single(Rows));
+        Listed(session, failed: true);
+        Assert.Single(_files);
+        Assert.Null(Shown.Problem);
+    }
+
+    [Fact]
+    public void A_click_during_a_sync_says_to_try_again_and_asks_nothing()
+    {
+        var session = Arrived("101/file/r/9", "added");
+        var row = Assert.Single(Rows);
+        Change(Model.Tray, tray => tray["canStop"] = true);
+        session.Open(row);
+        Assert.Empty(_listed);
+        Assert.Equal(Said("NewsBusy"), Shown.Problem);
+    }
+
+    [Fact]
+    public void A_sync_that_starts_before_the_answer_gives_the_file_up_and_says_so()
+    {
+        var session = Arrived("101/file/r/9", "added");
+        session.Open(Assert.Single(Rows));
+        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => tray["canStop"] = true);
+        Assert.Equal([101L, 0L], _listed);
+        Assert.Equal(Said("NewsBusy"), Shown.Problem);
+        Listed(session);
+        Assert.Empty(_files);
+        Assert.Equal(Said("NewsBusy"), Shown.Problem); // not gone with the next event of the sync
+    }
+
     [Fact]
     public void A_folder_that_cannot_be_used_says_so()
     {
         var session = Arrived("101/file/r/9", "added");
+        Directory.Delete(_root, recursive: true);
         _listing = Status.State;
         session.Open(Assert.Single(Rows));
         Assert.Equal(Texts("it")["the_materials_folder_can_t_be_reached_it_may_be_5d06a4"], Shown.Problem);

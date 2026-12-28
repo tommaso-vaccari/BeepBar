@@ -248,7 +248,8 @@ internal sealed partial class AppHost
         var clicks = new LessonClicks(TimeProvider.System, doubleClick);
         _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile, command => Perform(new PanelAction(command)), clicks);
         if (_main is { Visible: false }) _home.Visible(false); // made again while minimised, which raises no event
-        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, ShowFile, TimeProvider.System, doubleClick);
+        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, ShowFile,
+            (root, path) => Task.Run(() => NewsSession.Look(root, path)), TimeProvider.System, doubleClick);
         _links = new LessonLinks(() => LiveEngine, _texts, Browse, ClipboardText.Copy);
         _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go, _links, clicks);
         var player = new LecturePlayer(_queue);

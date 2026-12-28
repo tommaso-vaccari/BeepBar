@@ -87,6 +87,18 @@ struct EngineNewsTests {
         #expect(ids == Self.texts(try Self.rows(try Self.read(.news, s)), "id"))
     }
 
+    /// The Windows app splits an id at its first two slashes and plays or opens what follows (#932): the format is a
+    /// contract, also for an id with slashes of its own and for the `#2` of a repeat.
+    @Test func anIdIsCourseKindAndTheIdOfTheThingItNames() throws {
+        let s = Self.synced([
+            Self.course(101, "NAML", [Self.added("a/b"), Self.added("a/b")], failed: [FailedSyncItem(id: "f/1", name: "f.pdf", reason: "x")],
+                        moved: [MovedSyncItem(id: "m/2", name: "m.pdf", folder: "", outcome: .moved)]),
+            Self.course(102, "AMSC", failure: "x"),
+        ])
+        #expect(Self.texts(try Self.rows(try Self.read(.news, s)), "id")
+            == ["101/file/a/b", "101/file/a/b#2", "101/moved/m/2", "101/failed/f/1", "102/failure/"])
+    }
+
     @Test func withoutAResultThereIsNoNews() throws {
         for phase: EngineSyncState in [.readyUnchecked, .syncing, .failed(.connectivity), .loginRequired] {
             let news = try Self.read(.news, Fx.snapshot(phase: phase))

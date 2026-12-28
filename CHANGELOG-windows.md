@@ -4,6 +4,8 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 ## Unreleased
 
+- In News, a click on a new lesson plays it and a click on a file opens it, also for a course that is not synced. Before, it only opened the page of the course.
+
 ## 2026-12-29
 
 - Ticking two different lessons in quick succession marks both, with the mouse, Space or the menu. Only the second click of a double click, on the lesson that slid under the pointer, is ignored.

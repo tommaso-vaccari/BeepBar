@@ -94,6 +94,7 @@ internal sealed partial class ShellView : UserControl
         SearchBox.PlaceholderText = text("search_dd9969");
         AutomationProperties.SetName(SearchBox, text("search_courses_lessons_and_files_fdc523"));
         Label(SettingsButton, "settings_456822", "Ctrl+,");
+        ToolTipService.SetToolTip(AccountButton, text("account_ea4b7f"));
         Label(ShortcutsButton, "keyboard_shortcuts_e627a0", "Ctrl+/");
 
         (OrganizeButton.Label, FolderButton.Label) = (text("organize_538a0f"), text("open_folder_b4b8f7"));
@@ -294,6 +295,7 @@ internal sealed partial class ShellView : UserControl
         if (!ReferenceEquals(Navigation.SelectedItem, selected)) Navigation.SelectedItem = selected;
 
         AccountName.Text = model.AccountName;
+        AutomationProperties.SetName(AccountButton, $"{_text("account_ea4b7f")}: {model.AccountName}");
         PortraitFace.Initials = model.Initials;
         if (StatusLine.Text != model.Sync.Line)
         {
@@ -676,7 +678,7 @@ internal sealed partial class ShellView : UserControl
     /// <summary>The closed pane has room for the settings button only.</summary>
     private void FitAccount(bool open)
     {
-        Portrait.Visibility = AccountTexts.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        AccountButton.Visibility = Portrait.Visibility = AccountTexts.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         (AccountCard.Padding, AccountGrid.ColumnSpacing) = open ? (new Thickness(14, 0, 12, 0), 8) : (new Thickness(12, 0, 12, 0), 0);
     }
 
@@ -697,6 +699,14 @@ internal sealed partial class ShellView : UserControl
     private void OnBack(TitleBar sender, object args) => _session.Back();
     private void OnPaneToggle(TitleBar sender, object args) => Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
     private void OnSettings(object sender, RoutedEventArgs e) => _session.Go(new(ShellPageKind.Settings));
+
+    /// <summary>The account's page of the settings, where the user signs in and out. The Mac has a menu here.</summary>
+    private void OnAccount(object sender, RoutedEventArgs e)
+    {
+        _session.Go(new(ShellPageKind.Settings));
+        if (_settings.Tab != SettingsTab.Account) _settings.Show(SettingsTab.Account); // again, it would drop what the user is typing there
+    }
+
     private void OnSync(object sender, RoutedEventArgs e) => _perform(_stops == true ? ShellCommand.Stop : ShellCommand.Sync);
     private void OnOrganize(object sender, RoutedEventArgs e) => OnCourse(course => _organize.Open(course, restore: false));
     private void OnCourseFolder(object sender, RoutedEventArgs e) => _course.OpenFolder();

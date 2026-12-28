@@ -27,6 +27,10 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         Expect(Title() != home && course is NavigationViewItem { IsSelected: true }, "a click on a course opens and marks it");
         await Click("nav.account.settings");
         Expect(Navigation().SelectedItem is null, "no row is marked while the settings are open");
+        Expect(Find("settings.tab[4]") is SelectorBarItem { IsSelected: false }, "the gear opens the settings where they were");
+        await Click("nav.item[3]");
+        await Click("nav.account.open");
+        Expect(Find("settings.tab[4]") is SelectorBarItem { IsSelected: true }, "a click on the account opens its page of the settings");
 
         Change(Model.Tray, tray => tray["courses"]![0]!["newCount"] = 42);
         session.Published(EngineEventKind.News);

@@ -9,6 +9,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - The sidebar shows the whole name of a course, also once it is synced. It changes only when you rename the course's folder.
 - “View” is gone: the filters are over the lists of a course, the course layout is in Home, theme and palettes are in Settings.
 - The account at the bottom of the sidebar is on the same ground as the rows, without a box.
+- A click on the account at the bottom of the sidebar opens Settings › Account.
 - The time of the last sync, “Sync” and the keyboard shortcuts are there too, beside the search, on every page.
 - A button at the top left makes the sidebar small and opens it again, whatever the width of the window. The small sidebar has icons only, without cut titles; when it opens it moves the page, and in a very narrow window it covers it with a solid ground instead of mixing with it.
 - The notification area icon is the one of the Mac's menu bar: the outlined graduation cap, without a background, as wide as the icons next to it, dark on a light taskbar and white on a dark one. It moves as on the Mac: it fills with the progress of a sync, empties when you stop it and springs when it succeeds. A dot means that BeepBar needs you, a ring that it tries again on its own, a faint cap that it is paused or offline.

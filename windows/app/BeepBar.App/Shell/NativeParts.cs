@@ -11,7 +11,7 @@ internal static class BarButtons
 {
     internal static void Fit(CommandBar bar)
     {
-        foreach (var button in bar.PrimaryCommands.OfType<AppBarButton>()) 
+        foreach (var button in bar.PrimaryCommands.OfType<AppBarButton>())
         {
             button.Loaded += (_, _) => Fit(button);
             button.SizeChanged += (_, _) => Fit(button); // one that was hidden gets its parts when it is first seen

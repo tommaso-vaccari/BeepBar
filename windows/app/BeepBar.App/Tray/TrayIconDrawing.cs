@@ -22,7 +22,7 @@ internal static class TrayIconDrawing
     private const double Top = CentreY - Side / 2;
     /// <summary>With a badge the cap goes to the bottom of the image, or there would be no gap between the two.</summary>
     private const double BadgeShift = Top + Side - FillBottom;
-    private const double BadgeRadius = 2.5, BadgeX = Left + Side - BadgeRadius, BadgeY = Top + BadgeRadius;
+    private const double BadgeRadius = 2.2, BadgeX = Left + Side - BadgeRadius, BadgeY = Top + BadgeRadius;
     private static readonly (double X, double Y)[][] Cap = MakeCap();
 
     private static (double, double)[][] MakeCap()
@@ -51,7 +51,7 @@ internal static class TrayIconDrawing
         var pixels = new byte[size * size];
         double pixel = Side / size;
         bool badge = frame.Icon is TrayIcon.NeedsYou or TrayIcon.Retrying, fills = frame.Icon is TrayIcon.Syncing or TrayIcon.Cancelling;
-        double strength = frame.Icon == TrayIcon.Dimmed ? 0.4 : 1, full = FillBottom - (FillBottom - FillTop) * Math.Clamp(frame.Fill, 0, 1);
+        double strength = frame.Icon == TrayIcon.Dimmed ? 0.4 : 1, full = FillBottom - (FillBottom - FillTop + pixel) * Math.Clamp(frame.Fill, 0, 1); // past the top, or the last row stays pale
         for (int row = 0; row < size; row++)
         {
             double y = Top + (row + 0.5) * pixel;
@@ -65,7 +65,7 @@ internal static class TrayIconDrawing
                 if (badge)
                 {
                     double centre = Math.Sqrt((x - BadgeX) * (x - BadgeX) + (y - BadgeY) * (y - BadgeY));
-                    value = Math.Max(value, Covered(frame.Icon == TrayIcon.NeedsYou ? centre - BadgeRadius : Math.Abs(centre - 2) - 0.5, pixel));
+                    value = Math.Max(value, Covered(frame.Icon == TrayIcon.NeedsYou ? centre - BadgeRadius : Math.Abs(centre - (BadgeRadius - 0.5)) - 0.5, pixel));
                 }
                 pixels[row * size + column] = (byte)Math.Round(value * 255);
             }

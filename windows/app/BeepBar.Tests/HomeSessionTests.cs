@@ -18,6 +18,7 @@ public sealed class HomeSessionTests : IDisposable
     private readonly Dictionary<(int Model, long Argument), string> _documents = Documents("WinHome");
     private readonly List<HomePage> _drawn = [];
     private readonly List<ShellPage> _went = [];
+    private readonly List<PanelCommand> _did = [];
     private readonly List<(string Path, bool Open)> _files = [];
     private static readonly TimeSpan DoubleClick = TimeSpan.FromMilliseconds(500);
     private readonly FakeTimeProvider _time = new();
@@ -46,7 +47,7 @@ public sealed class HomeSessionTests : IDisposable
     {
         var texts = Texts(language);
         var builder = new HomeBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), time ?? new ParityClock()));
-        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), new LessonClicks(_time, DoubleClick), make => _make(make));
+        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), _did.Add, new LessonClicks(_time, DoubleClick), make => _make(make));
         session.Open(_drawn.Add);
         return session;
     }
@@ -496,7 +497,20 @@ public sealed class HomeSessionTests : IDisposable
         Assert.Equal([("Elenco corsi non aggiornato", "WeBeep non risponde.", null), ("Accedi di nuovo", "i materiali sono fermi", "Accedi")],
             Shown.Notices.Select(notice => (notice.Title, notice.Detail, notice.Action)));
         session.Act(Shown.Notices[1]);
-        Assert.Equal([new ShellPage(ShellPageKind.Settings)], _went);
+        Assert.Equal([PanelCommand.SignInWeBeep], _did);
+    }
+
+    [Theory]
+    [InlineData("webeep", PanelCommand.SignInWeBeep)]
+    [InlineData("polimi", PanelCommand.SignInPolimi)]
+    [InlineData("nofolder", PanelCommand.ChooseFolder)]
+    public void A_notice_does_what_the_one_of_the_tray_panel_does(string state, object command)
+    {
+        Change(Model.Tray, tray => tray["shellState"] = state);
+        var session = Session();
+        session.Act(Assert.Single(Shown.Notices));
+        Assert.Equal([(PanelCommand)command], _did);
+        Assert.Empty(_went); // the settings opened on the tab they were left on, and nothing else happened
     }
 
     // ----- Clicks and events -----

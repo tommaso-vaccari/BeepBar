@@ -89,6 +89,8 @@ internal sealed class TourCheck
                 tile.Focus(FocusState.Keyboard);
                 await Quiet(view);
                 Expect(Focused(view) == "settings.palette[3]", "the palettes can be reached");
+                view.Height = 480; // the page fits in the window of the board
+                await Quiet(view);
                 var scroller = Look.Below((DependencyObject)view.FindName("PageHost")).OfType<ScrollViewer>().First(at => at.ScrollableHeight > 0);
                 foreach (double offset in new[] { scroller.ScrollableHeight / 2, scroller.ScrollableHeight, 0 })
                 {
@@ -103,6 +105,8 @@ internal sealed class TourCheck
                     string? away = ((TourOverlay)Find(view, "tour")!).Adrift();
                     Expect(away is null, $"scrolled to {offset}: «{away}» is not where the tour points");
                 }
+                view.Height = window.Height;
+                await Quiet(view);
                 settings.SetPalette(Palette.Nebbia);
                 await Quiet(view);
                 Expect(settings.Shown!.Options.Palette == Palette.Nebbia && Find(view, "tour.card") is not null, "a palette can be chosen, and the tour goes on");

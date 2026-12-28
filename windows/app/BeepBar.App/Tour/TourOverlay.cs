@@ -126,6 +126,7 @@ internal sealed partial class TourOverlay : Grid
     {
         LayoutUpdated -= OnLayout;
         StopSliding();
+        _shown = null; // a measure that is already queued finds nothing to measure
     }
 
     public void Show(TourFrame frame)

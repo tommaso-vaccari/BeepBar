@@ -125,6 +125,28 @@ public sealed class EngineHostTests
         Assert.Equal(1, _native.Ticks);
     }
 
+    /// <summary>The date was counted while the clock was ahead. .NET takes no timer longer than about 49 days.</summary>
+    [Theory]
+    [InlineData(60, false)]
+    [InlineData(60, true)]
+    [InlineData(5, false)]
+    [InlineData(5, true)]
+    public void A_clock_put_back_does_not_hold_the_run(int days, bool retry)
+    {
+        Schedule(wanted: true, next: retry ? null : 30, retry: retry);
+        var host = NewHost();
+        _time.AdjustTime(_time.GetUtcNow() - TimeSpan.FromDays(days));
+        host.Resumed();
+        Advance(0);
+        Assert.Equal(1, _native.Ticks);
+        // The engine still publishes the old date while it is busy: it is offered once, then every 15 minutes.
+        Publish(wanted: true, next: retry ? null : 30, retry: retry);
+        Advance(14);
+        Assert.Equal(1, _native.Ticks);
+        Advance(1);
+        Assert.Equal(2, _native.Ticks);
+    }
+
     [Fact]
     public void A_deferred_run_is_retried_and_other_events_do_not_postpone_it()
     {

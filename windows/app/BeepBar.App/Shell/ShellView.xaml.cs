@@ -433,6 +433,12 @@ internal sealed partial class ShellView : UserControl
         var chosen = ((LinearGradientBrush)Navigation.Resources["NavigationViewItemBackgroundSelected"]).GradientStops;
         (chosen[0].Color, chosen[1].Color) = look.IsDark ? (Wash(.2), Wash(.12)) : (Wash(.11), Wash(.06));
         ((SolidColorBrush)Navigation.Resources["NavigationViewItemBorderBrushSelected"]).Color = Wash(.1);
+        foreach (var (key, color) in new[]
+        {
+            ("DefaultPaneBackground", "Mica"), ("ContentGridBorderBrush", "Hairline"), ("ItemForeground", "Label"), ("ItemForegroundSelected", "Label"),
+            ("ItemHeaderForeground", "Secondary"), ("SelectionIndicatorForeground", "Accent"),
+        })
+            ((SolidColorBrush)Navigation.Resources[$"NavigationView{key}"]).Color = look.Brush(color).Color;
         DrawGrounds(look);
         _items.Clear();
         Add(ShellPage.Home, _home);

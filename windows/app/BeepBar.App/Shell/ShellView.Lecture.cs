@@ -32,6 +32,7 @@ internal sealed partial class ShellView
     private void LeaveLecture(ShellPage next)
     {
         _lecture.Close();
+        PlaybackMenu.Hide(); // its items act on the lecture on screen, which an agent may have just changed
         if (_lectureView is { } view && _lectureSize != LectureSize.Page)
         {
             Layers.Children.Remove(view.Stage);

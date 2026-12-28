@@ -34,11 +34,19 @@ internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePla
     public FrameworkElement Show()
     {
         _screen?.SetMediaPlayer(null);
-        _screen = new MediaPlayerElement { AreTransportControlsEnabled = false, Stretch = Stretch.Uniform, IsTabStop = false };
-        // The first player of the app takes Windows long: it is made while the engine looks for the stream.
-        _screen.SetMediaPlayer(_player ?? (_next ??= new MediaPlayer()));
-        return _screen;
+        _screen = null;
+        try
+        {
+            var screen = new MediaPlayerElement { AreTransportControlsEnabled = false, Stretch = Stretch.Uniform, IsTabStop = false };
+            // The first player of the app takes Windows long: it is made while the engine looks for the stream.
+            screen.SetMediaPlayer(_player ?? (_next ??= new MediaPlayer()));
+            return _screen = screen;
+        }
+        catch (Exception error) when (HasNoMedia(error)) { return new Grid(); } // Load says so
     }
+
+    /// <summary>Windows N comes without its media features, which are a download of their own.</summary>
+    private static bool HasNoMedia(Exception error) => error is COMException or TypeLoadException or NotImplementedException or NotSupportedException or FileNotFoundException;
 
     public double Position => _player?.PlaybackSession.Position.TotalSeconds ?? 0;
     public double Duration => _player?.PlaybackSession.NaturalDuration.TotalSeconds ?? 0;
@@ -63,12 +71,13 @@ internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePla
         PlaybackFailure? failure = null;
         try
         {
+            _next ??= new MediaPlayer();
             var made = await AdaptiveMediaSource.CreateFromUriAsync(stream);
             if (number != _stream) { made.MediaSource?.Dispose(); return; }
             if (made.Status == AdaptiveMediaSourceCreationStatus.Success) _adaptive = made.MediaSource;
             else if (made.Status != AdaptiveMediaSourceCreationStatus.UnsupportedManifestContentType) failure = made.HttpResponseMessage is { } answer ? Cause(answer.StatusCode) : PlaybackFailure.Recoverable;
         }
-        catch (Exception error) when (error is COMException or IOException or UnauthorizedAccessException or ArgumentException or TimeoutException)
+        catch (Exception error) when (HasNoMedia(error) || error is IOException or UnauthorizedAccessException or ArgumentException or TimeoutException)
         {
             if (number != _stream) return;
             failure = PlaybackFailure.Unknown;

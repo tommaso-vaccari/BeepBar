@@ -4,6 +4,7 @@ using System.Xml.Linq;
 using BeepBar.App;
 using BeepBar.Core.Interop;
 using BeepBar.Core.Interop.Contract;
+using Microsoft.Extensions.Time.Testing;
 
 namespace BeepBar.Tests;
 
@@ -39,13 +40,15 @@ public sealed class CourseSessionTests : IDisposable
         return new ParityFixtures(json).Documents("WinCourse");
     }
 
+    private readonly FakeTimeProvider _time = new();
+
     private CourseSession Session(string language = "it", long course = 101, bool running = true, Action<CourseFileLayout>? saveFileLayout = null)
     {
         _running = running;
         var texts = XDocument.Load(Path.Combine(AppContext.BaseDirectory, $"Resources.{language}.resw")).Root!.Elements("data")
             .ToDictionary(data => (string)data.Attribute("name")!, data => data.Element("value")!.Value);
         var builder = new CourseBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()), @"C:\Users\studente");
-        var session = new CourseSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), saveFileLayout: saveFileLayout);
+        var session = new CourseSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), saveFileLayout: saveFileLayout, clicks: new LessonClicks(_time, TimeSpan.FromMilliseconds(500)));
         session.Open(course, _drawn.Add);
         return session;
     }
@@ -252,6 +255,15 @@ public sealed class CourseSessionTests : IDisposable
     [InlineData("A/B/C", "", "A")]
     public void The_way_back_ends_on_the_folder_just_left(string from, string to, string left) => Assert.Equal(left, CourseFiles.Child(from, to));
 
+    [Theory]
+    [InlineData("A/B/C", "A/B", true)]
+    [InlineData("A", "", true)]
+    [InlineData("A/B", "A/B", false)]
+    [InlineData("A/Bis", "A/B", false)]
+    [InlineData("", "A/B", false)] // the sync emptied the open folder before the click was handled
+    [InlineData("", "", false)]
+    public void The_way_back_only_goes_up(string open, string to, bool goes) => Assert.Equal(goes, CourseFiles.IsInside(open, to));
+
     [Fact]
     public void Lessons_to_do_go_by_week_from_the_oldest()
     {
@@ -404,7 +416,13 @@ public sealed class CourseSessionTests : IDisposable
         var session = Session();
         _asked.Clear();
         session.Attend();
+        Change(Model.Course, course => course["markTargetLessonId"] = "l101-15");
+        session.Published(EngineEventKind.Recordings);
+        session.Attend(); // the second click of a double click
         Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
+        _time.Advance(TimeSpan.FromMilliseconds(500));
+        session.Attend();
+        Assert.Equal("RecordingsSetDone l101-15 True False", _asked[^1]);
     }
 
     [Fact]

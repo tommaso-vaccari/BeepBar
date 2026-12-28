@@ -4,6 +4,11 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 ## Unreleased
 
+- The search fits the title bar of a narrow window: it gets shorter, and the commands of the page make room for it while it is open.
+- The tiles of the courses that are not synced are sharp also when BeepBar starts in the background or its window goes to another screen.
+- With a contrast theme of Windows on, a new palette reaches the pictures of the courses at once.
+- “From Webex link” is in Home exactly while a lesson can be added.
+- The sign-in goes on after five seconds when its browser does not answer.
 - Ticking two different lessons in quick succession marks both, with the mouse, Space or the menu. Only the second click of a double click, on the lesson that slid under the pointer, is ignored.
 - The commands of a course and of a lecture are in the title bar, and the pages have no title over them: every page starts higher and has more room. In a narrow window the commands keep only their icons.
 - The sidebar shows the whole name of a course, also once it is synced. It changes only when you rename the course's folder.

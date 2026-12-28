@@ -181,6 +181,21 @@ public sealed class ShellSessionTests : IDisposable
         Assert.Equal((false, ShellPage.Home), (Shown.Model.HasWatchlist, Shown.Page));
     }
 
+    /// <summary>The button of Home comes and goes with this alone: the page itself has nothing new to draw (#911).</summary>
+    [Fact]
+    public void A_lesson_can_be_added_while_the_watchlist_takes_one()
+    {
+        var session = Session();
+        void Set(bool can) => Publish(session, Model.Watchlist, EngineEventKind.Recordings, watchlist => watchlist["canAddLessons"] = can);
+        Set(true);
+        Assert.True(Shown.Model.CanAddLesson);
+        Set(false);
+        Assert.False(Shown.Model.CanAddLesson);
+        Set(true);
+        Publish(session, Model.Settings, EngineEventKind.Settings, settings => settings["moodleSite"] = "unipd-stem");
+        Assert.False(Shown.Model.CanAddLesson);
+    }
+
     [Fact]
     public void The_digits_4_to_9_open_the_courses_in_order()
     {

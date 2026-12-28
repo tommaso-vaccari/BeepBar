@@ -211,11 +211,11 @@ public sealed class TrayTests
     }
 
     [Fact]
-    public void An_icon_in_the_overflow_opens_above_the_icon()
+    public void An_icon_in_the_overflow_puts_the_panel_on_the_taskbar() // the overflow closes, and nothing would be under the panel
     {
         var place = FlyoutPlacement.Place(new(1700, 960, 24, 24), new(0, 0, 1920, 1032), Primary, 404, 500, 1);
         Assert.Equal(TaskbarEdge.Bottom, place.Edge);
-        Assert.Equal(960 - 8 - 500, place.Bounds.Y);
+        Assert.Equal(1032 - 8 - 500, place.Bounds.Y);
     }
 
     [Fact]

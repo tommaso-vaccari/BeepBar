@@ -25,11 +25,15 @@ internal static class FlyoutPlacement
         int gap = (int)Math.Round(Gap * scale);
         int w = Math.Min((int)Math.Round(width * scale), work.Width - 2 * gap);
         int h = Math.Min((int)Math.Ceiling(height * scale), work.Height - 2 * gap);
-        var edge = Edge(work, monitor) ?? hidden;
+        var visible = Edge(work, monitor);
+        var edge = visible ?? hidden;
         int x = edge switch { TaskbarEdge.Left => work.X, TaskbarEdge.Right => work.Right, _ => icon.CenterX - w / 2 };
         int y = edge switch
         {
-            // An icon in the overflow area is above the taskbar: open above the icon, not over it.
+            // Not next to the icon: one in the overflow area goes when the panel takes the focus, and would leave it in mid-air.
+            TaskbarEdge.Bottom when visible is not null => work.Bottom,
+            TaskbarEdge.Top when visible is not null => work.Y,
+            // A taskbar that hides itself is over the work area: keep off the icon.
             TaskbarEdge.Bottom => icon.Y - gap - h,
             TaskbarEdge.Top => icon.Bottom + gap,
             _ => icon.CenterY - h / 2,

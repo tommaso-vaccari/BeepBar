@@ -6,6 +6,7 @@
 
 - Downloading files from the command line stops as soon as the site asks for fewer requests, instead of going on with the remaining files.
 - When a site asks for fewer requests more than once during the same sync, BeepBar now waits for the longest time asked before the next automatic sync.
+- A sync that could not complete is remembered: after a restart BeepBar shows it as incomplete instead of saying it never synced, and the time of the last complete sync stays visible.
 
 ## 2026-12-29
 

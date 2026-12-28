@@ -189,6 +189,10 @@ enum AccountState: Equatable {
             // Update on state transitions, never on a panel open (#347).
             if let summary = lastSyncSummary, summary.failures == 0 {
                 menu.lastSuccess = summary.completedAt
+            } else if let at = engineHost.lastSyncAt {
+                // The complete sync behind an incomplete result, or the incomplete one when there was none, as
+                // on Windows (#896).
+                menu.lastSuccess = at
             }
             refreshMenuBarSnapshot()
         }
@@ -1083,6 +1087,9 @@ enum AccountState: Equatable {
 
     /// What the student has opened of the last sync's file news (#384); see `FileNewsSeen`.
     @Published private(set) var fileNewsSeen = FileNewsSeen()
+    /// What "last sync" says on every surface: the last complete one, which a later incomplete or failed run
+    /// neither replaces nor erases; with none, the run on screen (#896). Same rule as the tray read model.
+    var lastSyncAt: Date? { engineHost.lastSyncAt ?? lastSyncSummary?.completedAt }
     var lastSyncSummaryIdentity: SyncSummaryIdentity? { lastSyncSummary.map(SyncSummaryIdentity.init) }
     /// Opening a course or Novità reads its file news. Other pages change nothing.
     func markFileNewsSeen(opening page: ShellPage) {

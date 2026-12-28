@@ -50,6 +50,12 @@ public struct EngineSettings: Sendable, Equatable {
         /// Per-folder: the key is the prefix followed by the root folder's UUID string.
         public static let lastSuccessfulReconciliationPrefix = prefix + "last-successful-reconciliation.v1."
         public static let lastSuccessfulSummaryPrefix = prefix + "last-successful-summary.v1."
+        /// The last sync when it was incomplete, apart from the complete one, which it never replaces
+        /// (#896); absent once a complete sync is saved. Under the two prefixes above on purpose: 4.1.0 and
+        /// earlier remove every key that starts with them when an account is retired, so after a downgrade
+        /// these cannot outlive the account.
+        public static let lastIncompleteReconciliationPrefix = lastSuccessfulReconciliationPrefix + "incomplete."
+        public static let lastIncompleteSummaryPrefix = lastSuccessfulSummaryPrefix + "incomplete."
         /// Additive: the folders (root ids) that have a saved result, so retiring an account clears them all.
         public static let savedResultRoots = prefix + "saved-result-roots.v1"
         /// Per account and site: `<prefix><site id>.<user id>` (4.0.x `CourseColorStore`).
@@ -177,5 +183,30 @@ public struct EngineSettings: Sendable, Equatable {
 
     public static func setLastSuccessfulSummary(_ data: Data?, in store: any SettingsStore, root: UUID) {
         store.set(data.map(SettingValue.data), for: Key.lastSuccessfulSummaryPrefix + root.uuidString)
+    }
+
+    public static func lastIncompleteReconciliation(in store: any SettingsStore, root: UUID) -> Date? {
+        guard case .double(let seconds)? = store.value(Key.lastIncompleteReconciliationPrefix + root.uuidString), seconds > 0 else { return nil }
+        return Date(timeIntervalSince1970: seconds)
+    }
+
+    public static func setLastIncompleteReconciliation(_ date: Date, in store: any SettingsStore, root: UUID) {
+        store.set(.double(date.timeIntervalSince1970), for: Key.lastIncompleteReconciliationPrefix + root.uuidString)
+    }
+
+    public static func lastIncompleteSummary(in store: any SettingsStore, root: UUID) -> Data? {
+        if case .data(let v)? = store.value(Key.lastIncompleteSummaryPrefix + root.uuidString) { return v }
+        return nil
+    }
+
+    public static func setLastIncompleteSummary(_ data: Data, in store: any SettingsStore, root: UUID) {
+        store.set(.data(data), for: Key.lastIncompleteSummaryPrefix + root.uuidString)
+    }
+
+    /// Removes only what is there: a run with nothing to clear writes nothing (#277).
+    public static func clearLastIncomplete(in store: any SettingsStore, root: UUID) {
+        for prefix in [Key.lastIncompleteReconciliationPrefix, Key.lastIncompleteSummaryPrefix] where store.value(prefix + root.uuidString) != nil {
+            store.set(nil, for: prefix + root.uuidString)
+        }
     }
 }

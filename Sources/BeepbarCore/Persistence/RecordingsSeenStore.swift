@@ -12,10 +12,13 @@ import Glibc
 /// Calls are synchronous primitives owned by RecordingsSeenHistory off the main actor; each
 /// call closes its connection. A namespace tombstone makes failed cleanup safe across relaunch.
 ///
+/// Sign-out keeps the file (#916): every row carries its account, and only "Erase study data" removes one
+/// account's (`erase(owner:)`).
+///
 /// The same file also holds per-recording watch progress (`progress` table, same
 /// account/course/year/ID key; rules in `RecordingWatchProgress`). It lives here so it is
 /// scoped, serialized and removed exactly like seen state: namespace rotation and `delete()` take
-/// it with them on disable, disconnect or account change.
+/// it with them when Recordings is turned off.
 /// - The table is created lazily with `CREATE TABLE IF NOT EXISTS`, without a schema version or a
 ///   migration: an older build opening the file ignores it, and an existing v2 file simply gains
 ///   it. Nothing is backfilled, because seen state can't tell "opened" from the first-listing
@@ -321,6 +324,35 @@ public struct RecordingsSeenStore: Sendable {
         }
     }
 
+    /// Every row of one account, gone from the disk too (`secure_delete`); the others stay. A file that is not a
+    /// readable database any more holds nobody's history that can be kept, so it goes whole.
+    public func erase(owner: Int) throws {
+        let folder = try directory()
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent(databaseFileName).path) else { return }
+        do {
+            try withDatabase { db in
+                try run("PRAGMA secure_delete=ON", [], db: db)
+                try transaction(db) {
+                    for table in ["seen", "baseline", "legacy_seen", "progress", "migrated"] {
+                        try run("DELETE FROM \(table) WHERE owner=?", [String(owner)], db: db)
+                    }
+                }
+            }
+        } catch {
+            guard isDamaged(folder.appendingPathComponent(databaseFileName)) else { throw error }
+            try delete()
+        }
+    }
+
+    /// SQLite's own verdict: busy, permissions or a full disk are not damage and are tried again.
+    private func isDamaged(_ file: URL) -> Bool {
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        guard sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else { return false }
+        let code = sqlite3_exec(db, "SELECT count(*) FROM sqlite_master", nil, nil, nil)
+        return code == SQLITE_NOTADB || code == SQLITE_CORRUPT
+    }
+
     /// Retry obsolete tombstoned files on actual history work, never with an idle timer.
     /// A failed deletion does not prevent the new namespace from storing its own baseline.
     public func removeObsoleteFiles() throws {
@@ -498,6 +530,11 @@ private final class RecordingHistoryValidity: @unchecked Sendable {
 /// selected by the controller prevents reuse even if removal itself fails (e.g. permissions).
 public actor RecordingsSeenHistory {
     private let store: RecordingsSeenStore
+    /// Accounts to erase from the file before this worker touches it for them (#916).
+    private var owed: Set<Int>
+    /// The worker this one replaced over the same file, invalidated: what it is doing ends before the erasure, and
+    /// it writes nothing afterwards, so nothing erased comes back.
+    private var predecessor: RecordingsSeenHistory?
     private nonisolated let validity = RecordingHistoryValidity()
     private let beforeRead: @Sendable () async -> Void
     private let beforeAcknowledge: @Sendable () async -> Void
@@ -505,8 +542,10 @@ public actor RecordingsSeenHistory {
     private let beforeProgress: @Sendable () async -> Void
     private let afterProgress: @Sendable () async -> Void
 
-    public init(store: RecordingsSeenStore) {
+    public init(store: RecordingsSeenStore, erasing: Set<Int> = [], after predecessor: RecordingsSeenHistory? = nil) {
         self.store = store
+        owed = erasing
+        self.predecessor = predecessor
         beforeRead = {}
         beforeAcknowledge = {}
         afterRead = {}
@@ -518,6 +557,7 @@ public actor RecordingsSeenHistory {
     /// `afterProgress` runs after a progress commit, before the final validity check.
     package init(store: RecordingsSeenStore, beforeRead: @escaping @Sendable () async -> Void = {}, beforeAcknowledge: @escaping @Sendable () async -> Void = {}, afterRead: @escaping @Sendable () async -> Void = {}, beforeProgress: @escaping @Sendable () async -> Void = {}, afterProgress: @escaping @Sendable () async -> Void = {}) {
         self.store = store
+        owed = []
         self.beforeRead = beforeRead
         self.beforeAcknowledge = beforeAcknowledge
         self.afterRead = afterRead
@@ -526,6 +566,7 @@ public actor RecordingsSeenHistory {
     }
 
     public func seen(owner: Int, key: RecmanCourseKey, ids: [String], legacy: RecordingsSeenStore.Legacy) async throws -> Set<String> {
+        try await erasePending(for: owner)
         await beforeRead()
         guard validity.isActive, !Task.isCancelled else { throw CancellationError() }
         try? store.removeObsoleteFiles()
@@ -537,6 +578,7 @@ public actor RecordingsSeenHistory {
     }
 
     public func acknowledge(owner: Int, key: RecmanCourseKey, ids: [String], legacy: RecordingsSeenStore.Legacy) async throws {
+        try await erasePending(for: owner)
         await beforeAcknowledge()
         guard validity.isActive, !Task.isCancelled else { throw CancellationError() }
         try? store.removeObsoleteFiles()
@@ -554,6 +596,7 @@ public actor RecordingsSeenHistory {
     /// each commit and requery when it changed during the read, or it would publish older progress
     /// over a newer committed entry.
     public func seenAndProgress(owner: Int, key: RecmanCourseKey, ids: [String], legacy: RecordingsSeenStore.Legacy) async throws -> RecordingsHistorySnapshot {
+        try await erasePending(for: owner)
         await beforeRead()
         guard validity.isActive, !Task.isCancelled else { throw CancellationError() }
         try? store.removeObsoleteFiles()
@@ -582,6 +625,7 @@ public actor RecordingsSeenHistory {
     ///   read that started before a commit may return after it. Bump a per-course revision on
     ///   every commit and requery a snapshot that raced one, as `acknowledge` already requires.
     public func applyProgress(owner: Int, key: RecmanCourseKey, id: String, event: RecordingProgressEvent) async throws -> RecordingProgressResult {
+        try await erasePending(for: owner)
         await beforeProgress()
         guard validity.isActive, !Task.isCancelled else { throw CancellationError() }
         try? store.removeObsoleteFiles()
@@ -601,6 +645,7 @@ public actor RecordingsSeenHistory {
     /// once invalidated or cancelled, a commit racing a reset reported as `CancellationError`,
     /// and all or nothing on failure.
     public func applyProgress(owner: Int, key: RecmanCourseKey, ids: [String], event: RecordingProgressEvent) async throws -> [RecordingProgressResult] {
+        try await erasePending(for: owner)
         await beforeProgress()
         guard validity.isActive, !Task.isCancelled else { throw CancellationError() }
         try? store.removeObsoleteFiles()
@@ -613,6 +658,26 @@ public actor RecordingsSeenHistory {
     }
 
     public nonisolated func invalidate() { validity.invalidate() }
+
+    /// Returns once the step this worker was on has ended.
+    private func quiesce() async { await predecessor?.quiesce() }
+
+    /// Erases what is owed. Throws only for `owner`'s own rows left behind (`nil`: for any): another account's
+    /// failed erasure does not stop this one's history.
+    public func erasePending(for owner: Int? = nil) async throws {
+        await predecessor?.quiesce()
+        predecessor = nil
+        var failure: Error?
+        for account in owed {
+            do {
+                try store.erase(owner: account)
+                owed.remove(account)
+            } catch {
+                if owner == nil || owner == account { failure = error }
+            }
+        }
+        if let failure { throw failure }
+    }
 
     public func removeObsoleteFiles() throws {
         try store.removeObsoleteFiles()

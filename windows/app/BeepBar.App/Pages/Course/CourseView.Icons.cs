@@ -115,7 +115,8 @@ internal sealed partial class CourseView
     private void GoUp(string folder)
     {
         string left = _shown!.Choices.FileFolder;
-        if (folder == left) return;
+        // A sync may have emptied the open folder between the click and this turn: the page is back at the top.
+        if (!CourseFiles.IsInside(left, folder)) return;
         _session.ShowFileFolder(folder);
         _fileList.Go($"folder {CourseFiles.Child(left, folder)}", focus: _session.IsActive);
     }

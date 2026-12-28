@@ -255,6 +255,15 @@ public sealed class CourseSessionTests : IDisposable
     [InlineData("A/B/C", "", "A")]
     public void The_way_back_ends_on_the_folder_just_left(string from, string to, string left) => Assert.Equal(left, CourseFiles.Child(from, to));
 
+    [Theory]
+    [InlineData("A/B/C", "A/B", true)]
+    [InlineData("A", "", true)]
+    [InlineData("A/B", "A/B", false)]
+    [InlineData("A/Bis", "A/B", false)]
+    [InlineData("", "A/B", false)] // the sync emptied the open folder before the click was handled
+    [InlineData("", "", false)]
+    public void The_way_back_only_goes_up(string open, string to, bool goes) => Assert.Equal(goes, CourseFiles.IsInside(open, to));
+
     [Fact]
     public void Lessons_to_do_go_by_week_from_the_oldest()
     {

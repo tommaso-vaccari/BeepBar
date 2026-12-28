@@ -170,7 +170,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Grid x:Name="Portrait" Width="32" Height="32">
+                        <Grid x:Name="Portrait" x:FieldModifier="internal" Width="32" Height="32">
                             <Ellipse x:Name="PortraitRing" />
                             <PersonPicture x:Name="PortraitFace" Width="28" Height="28" AutomationProperties.AccessibilityView="Raw" />
                         </Grid>

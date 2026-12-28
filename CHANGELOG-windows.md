@@ -21,3 +21,5 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - News, a course and Home open faster the first time.
 - When the file of the saved sign-in cannot be read, Settings says so and offers “Sign out”.
 - Quitting from the tray panel no longer ends in an error that Windows records as a crash.
+- In a narrow window the sidebar that opens over the page has its own background, its titles are not cut with a larger Windows text size, and the tabs of Settings stay readable after a change of theme.
+- A PC clock that was wrong and is then corrected no longer stops automatic sync or BeepBar, and BeepBar no longer starts again while Windows signs out or an installer replaces it.

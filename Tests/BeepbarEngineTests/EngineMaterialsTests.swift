@@ -185,10 +185,10 @@ struct EngineMaterialsTests {
         if let page { await f.show(page) } else { #expect(await f.h.run(.showMaterials(courseID: nil)) == .ok) }
 
         await f.act(.undoMaterialChange)
-        #expect(f.materials.problem == nil && f.materials.undoDepth == 1)
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 1, "\(String(describing: f.materials.problem))")
         #expect(try await f.database.excludedItems(rootID: f.rootID).map(\.remoteID) == ["remote"], "the later one first")
         await f.act(.undoMaterialChange)
-        #expect(f.materials.problem == nil && f.materials.undoDepth == 0)
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem))")
         #expect(try await f.database.excludedItems(rootID: f.rootID).isEmpty)
         #expect(f.contents(Self.path) == nil, "it arrives with the next sync")
     }
@@ -201,7 +201,7 @@ struct EngineMaterialsTests {
         try FileManager.default.moveItem(at: binned[0], to: f.h.install.root.appendingPathComponent(Self.path))
 
         await f.act(.undoMaterialChange)
-        #expect(f.materials.problem == nil && f.materials.undoDepth == 0)
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem))")
         #expect(f.contents(Self.path) == "original")
         #expect(try await f.database.excludedItems(rootID: f.rootID).isEmpty)
         #expect(try await f.database.baseline(rootID: f.rootID, remoteID: "remote") != nil)
@@ -217,7 +217,7 @@ struct EngineMaterialsTests {
         try await f.database.restoreExcluded(rootID: f.rootID, item, at: item.relativePath, identity: item.identity)
 
         await f.act(.undoMaterialChange)
-        #expect(f.materials.problem == nil && f.materials.undoDepth == 0)
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem))")
     }
 
     @Test func undoOfABinnedFileNeverTouchesAnotherOneInItsPlace() async throws {
@@ -227,13 +227,13 @@ struct EngineMaterialsTests {
         try f.write("new work")
 
         await f.act(.undoMaterialChange)
-        #expect(f.materials.problem == .local(.originTaken) && f.materials.undoDepth == 1)
+        #expect(f.materials.problem == .local(.originTaken) && f.materials.undoDepth == 1, "\(String(describing: f.materials.problem))")
         #expect(f.contents(Self.path) == "new work")
         #expect(try await f.database.excludedItems(rootID: f.rootID).count == 1)
         // Once the place is free the same Undo works.
         try FileManager.default.removeItem(at: f.h.install.root.appendingPathComponent(Self.path))
         await f.act(.undoMaterialChange)
-        #expect(f.materials.problem == nil && f.materials.undoDepth == 0)
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem))")
     }
 
     /// What cannot be undone says so, and takes only its own entry with it.
@@ -254,9 +254,9 @@ struct EngineMaterialsTests {
         }
 
         await f.act(.undoMaterialChange)
-        #expect(f.materials.problem == .local(.undoUnavailable) && f.materials.undoDepth == 1)
+        #expect(f.materials.problem == .local(.undoUnavailable) && f.materials.undoDepth == 1, "\(String(describing: f.materials.problem))")
         await f.act(.undoMaterialChange)
-        #expect(f.materials.problem == nil && f.materials.undoDepth == 0)
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem))")
         #expect(try await f.database.excludedItems(rootID: f.rootID).map(\.remoteID) == (ownFile ? [] : ["remote"]))
     }
 

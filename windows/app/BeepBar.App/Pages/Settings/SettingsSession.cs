@@ -546,6 +546,9 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         if (engine() is { } live && live.ForgetStudyData() == Status.Ok) live.RefreshRecordings(0, force: false);
     }
 
+    /// <summary>As on the Mac.</summary>
+    private const string CredentialUnreadable = "beepbar_can_t_save_or_read_the_local_credential_3d29dd";
+
     private SettingsAccount ReadAccount()
     {
         AccountModel? account = null;
@@ -553,17 +556,21 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         catch (JsonException error) { Debug.WriteLine(error); }
         var state = account?.State ?? AccountState.NotConnected;
         bool busy = account?.IsAuthenticating == true;
+        // The engine calls it not connected, but the credential is still on this PC and signing out is the way out of it (#829).
+        // The next launch reads it again: nothing goes away before the user confirms.
+        bool unreadable = state == AccountState.NotConnected && Read<SyncStatusModel>()?.Failure?.Kind == SyncStatusFailureKind.CredentialUnavailable;
         string detail = busy ? Text("signing_in_d218b2")
             : _signOutHeld ? Text("wait_for_sync_to_finish_before_signing_out_b8e75b")
             : _siteRefused == Status.Busy ? Text("another_operation_is_running_on_the_folder_try_a_8fbae6")
-            : _siteRefused == Status.State ? Text("beepbar_can_t_save_or_read_the_local_credential_3d29dd") // as on the Mac: the saved credential cannot be read
+            : _siteRefused == Status.State ? Text(CredentialUnreadable)
             : _signInFailed ? Text("SettingsSignInFailed")
             : account?.Feedback is { Length: > 0 } feedback ? feedback // always something that went wrong, a sign-out included
+            : unreadable ? Text(CredentialUnreadable)
             : Text(state switch { AccountState.Connected => "connected_726f71", AccountState.Expired => "sign_in_expired_dd5e20", _ => "no_account_connected_2b935b" });
         string platform = _site?.Platform ?? "Moodle";
         string name = state == AccountState.NotConnected ? _site?.Name ?? "" : account?.DisplayName is { Length: > 0 } user ? user : platform;
         string? signIn = state switch { AccountState.Connected => null, AccountState.Expired => Text("sign_in_again_3f7896"), _ => Text("sign_in_30c4f4") };
-        return new(platform, name, detail, state, busy, signIn, state != AccountState.NotConnected, _site);
+        return new(platform, name, detail, state, busy, signIn, state != AccountState.NotConnected || unreadable, _site);
     }
 
     private string Short(string path) => path.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? path[(home.Length + 1)..] : path;

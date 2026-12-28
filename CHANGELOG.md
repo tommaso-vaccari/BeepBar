@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+### Improved
+
+- The menu bar panel has the same background as the other macOS menus, in light and dark, instead of a tint from the app theme.
+- When every lesson is watched, the menu bar panel no longer shows the "All caught up" card and starts with your courses.
+
 ### Fixed
 
+- On a Mac with Microsoft Office, `.ods` and `.odp` files open directly again instead of only being shown in Finder.
 - A download asked by an agent is no longer cancelled when BeepBar finishes checking the materials folder while files are arriving.
 - On the command line, a misspelled agent subcommand such as `courses serch` is answered with the usage of the one you meant.
 

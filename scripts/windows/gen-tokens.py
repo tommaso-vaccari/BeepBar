@@ -30,6 +30,10 @@ Bb<T>Color / Bb<T>Brush   palette colours, one Color and one SolidColorBrush eac
                           ControlBorder ControlBorderBottom  RowHover RowSelected  Acrylic AcrylicBorder
                           Scrim MicaTintA MicaTintB Tint1 Tint2 Tint3  Course01 ... Course10
 BbFocusColor / BbFocusBrush      Tokens.xaml, Light/Dark (not palette dependent).
+BbContentBrush                   Tokens.xaml, Light/Dark: the gradient of the page's ground (`.main`).
+BbRimLightColor, BbRimDarkColor  the light along the top edge of a card (`--hl`).
+BbPaneDarkBrush                  what a pane is in the dark theme, in every palette (`.w11.dark .pane`).
+BbBadgeInkDarkBrush, BbWarnBadgeInkBrush   the words on a blue badge in the dark theme, on an amber one in both.
 BbFontText, BbFontDisplay        FontFamily (Segoe UI Variable Text / Display, then Segoe UI).
 BbFontWeightRegular|Medium|SemiBold|Bold
 BbType<Step>Size|LineHeight|Weight (x:Double, x:Double, FontWeight) and Bb<Step>TextStyle (TextBlock style).
@@ -52,7 +56,9 @@ blue exists only as `BbNew*` ("Nuovo"):
   ControlFillColorDefaultBrush=Control, ...SecondaryBrush=ControlHover, ...TertiaryBrush=ControlPressed
   ControlStrokeColorDefaultBrush=ControlBorder, DividerStrokeColorDefaultBrush=Hairline
   SubtleFillColorSecondaryBrush=Fill, SubtleFillColorTertiaryBrush=Fill2
-  LayerFillColorDefaultBrush=Layer, CardBackgroundFillColorDefaultBrush=Surface, SolidBackgroundFillColorBaseBrush=Mica
+  LayerFillColorDefaultBrush=Layer, CardBackgroundFillColorDefaultBrush=Surface, SolidBackgroundFillColorBaseBrush=Mica, ContentDialogTopOverlay=LayerSolid, ContentDialogBackground=Mica
+  AccentButtonBackground, ListViewItemBackgroundSelected (and ...PointerOver, ...Pressed), MenuFlyoutItemBackgroundPointerOver =
+  gradients of Accent (`.btn.prim`, `.row.sel`, `.mi:hover`); Look.Make writes the same ones for a palette of the user's
   SystemFillColorSuccessBrush=Ok, ...CautionBrush=Warn, ...CriticalBrush=Bad (+ ...BackgroundBrush = *Background)
 
 Not generated: shadows and the desktop wall (mockup-only), Mica tint gradients (the app uses real Mica; the
@@ -89,7 +95,7 @@ OVERRIDES = [("AccentFillColorDefaultBrush", "Accent"), ("AccentFillColorSeconda
              ("ControlFillColorDefaultBrush", "Control"), ("ControlFillColorSecondaryBrush", "ControlHover"), ("ControlFillColorTertiaryBrush", "ControlPressed"),
              ("ControlStrokeColorDefaultBrush", "ControlBorder"), ("DividerStrokeColorDefaultBrush", "Hairline"),
              ("SubtleFillColorSecondaryBrush", "Fill"), ("SubtleFillColorTertiaryBrush", "Fill2"),
-             ("LayerFillColorDefaultBrush", "Layer"), ("CardBackgroundFillColorDefaultBrush", "Surface"), ("SolidBackgroundFillColorBaseBrush", "Mica"),
+             ("LayerFillColorDefaultBrush", "Layer"), ("CardBackgroundFillColorDefaultBrush", "Surface"), ("SolidBackgroundFillColorBaseBrush", "Mica"), ("ContentDialogTopOverlay", "LayerSolid"), ("ContentDialogBackground", "Mica"),
              ("SystemFillColorSuccessBrush", "Ok"), ("SystemFillColorCautionBrush", "Warn"), ("SystemFillColorCriticalBrush", "Bad"),
              ("SystemFillColorSuccessBackgroundBrush", "OkBackground"), ("SystemFillColorCautionBackgroundBrush", "WarnBackground"),
              ("SystemFillColorCriticalBackgroundBrush", "BadBackground")]
@@ -106,6 +112,7 @@ FONT_WEB_ONLY = {"open sans", "system-ui", "sans-serif"}
 
 def split_decls(body):
     """`--a:1;--b:rgba(0,0,0,.5)` -> {a: "1", b: "rgba(0,0,0,.5)"} (custom properties only; `;` inside () is kept)."""
+    body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
     out, depth, cur = [], 0, ""
     for ch in body:
         if ch == "(": depth += 1
@@ -190,12 +197,24 @@ def parse_shared(css):
     if not m: raise SystemExit("win.css: stroke comment not found")
     t["stroke"] = int(m.group(1))
     w, wd = parse_w11(css), parse_w11(css, dark=True)
-    for k in ("focus", "ease", "ease-in", "spring", "spring-soft", "fade", "slide", "roll", "f-disp", "t-cap", "t-body", "t-sub", "t-title"):
+    for k in ("focus", "ease", "ease-in", "spring", "spring-soft", "fade", "slide", "roll", "hl", "f-disp", "t-cap", "t-body", "t-sub", "t-title"):
         if k not in w and not (k == "focus"): raise SystemExit("win.css: missing .w11 token --" + k)
     ffam = re.search(r"(?m)^\.w11\{[^}]*?font-family:([^;}]+)", layer[layer.find(".w11{"):], re.S)
     if not ffam: raise SystemExit("win.css: .w11 font-family not found")
     t["font_text"], t["font_display"] = family_list(ffam.group(1)), family_list(w["f-disp"])
     t["focus_light"], t["focus_dark"] = hex_color(w["focus"]), hex_color(wd["focus"])
+    # literals of the last colour layer that no variable holds; a later rule wins, as in the browser
+    def last(pattern, what):
+        found = re.findall(pattern, layer, re.M)
+        if not found: raise SystemExit("win.css: %s not found" % what)
+        return found[-1]
+    color = r"(#[0-9a-f]{3,6}|rgba?\([^)]*\))"
+    for mode, sel in (("light", r"^\.main"), ("dark", r"^\.w11\.dark \.main")):
+        t["content_" + mode] = [hex_color(c) for c in last(sel + r"\{background:linear-gradient\(180deg," + color + "," + color + r"\)", sel)]
+    t["rim_light"], t["rim_dark"] = (hex_color(re.search(r"rgba\([^)]*\)", v["hl"]).group(0)) for v in (w, wd))
+    t["pane_dark"] = hex_color(last(r"^\.w11\.dark \.pane\{background:" + color, "dark .pane"))
+    t["badge_ink_dark"] = hex_color(last(r"^\.w11\.dark \.bdg\.n\{color:" + color, "dark .bdg.n"))
+    t["warn_badge_ink"] = hex_color(last(r"^\.bdg\.w\{[^}]*?(?<![-\w])color:" + color, ".bdg.w"))
     t["easing"] = [("Out", parse_cubic(w["ease"])), ("In", parse_cubic(w["ease-in"])), ("Spring", parse_cubic(w["spring"])),
                    ("SpringSoft", parse_cubic(w["spring-soft"])), ("Fade", parse_cubic(w["fade"]))]
     sl = re.fullmatch(r"([\d.]+)s\s+(cubic-bezier\(.*\))", w["slide"]); ro = re.fullmatch(r"([\d.]+)s\s+(cubic-bezier\(.*\))", w["roll"])
@@ -253,6 +272,19 @@ def check_proto(proto, pals):
 def esc(s):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
+# WinUI draws these with the accent laid lightly, stronger on the left
+WASHED = ["ListViewItemBackgroundSelected", "ListViewItemBackgroundSelectedPointerOver", "ListViewItemBackgroundSelectedPressed", "MenuFlyoutItemBackgroundPointerOver"]
+
+def toward(color, end, share):
+    """color-mix() of an opaque colour with black (0) or white (255)."""
+    return "#FF" + "".join("%02X" % int(int(color[i:i + 2], 16) * share + end * (1 - share) + .5) for i in (3, 5, 7))
+
+def faded(color, share):
+    return "#%02X%s" % (int(255 * share + .5), color[3:])
+
+def gradient(key, end, colors):
+    return ['<LinearGradientBrush x:Key="%s" StartPoint="0,0" EndPoint="%s">' % (key, end)] + ['  <GradientStop Offset="%d" Color="%s"/>' % (i, c) for i, c in enumerate(colors)] + ["</LinearGradientBrush>"]
+
 def palette_dictionary(pid, mode, vars_):
     known = {k for k, _ in COLORS} | {k for k, _ in ACCENT_RAMP} | SKIPPED
     unknown = sorted(set(vars_) - known)
@@ -275,6 +307,12 @@ def palette_dictionary(pid, mode, vars_):
         lines.append('<Color x:Key="%s">%s</Color>' % (key, value))
     for key, token in OVERRIDES:
         lines.append('<SolidColorBrush x:Key="%s" Color="%s"/>' % (key, values[token]))
+    lines.append("<!-- the same in Look.Make -->")
+    accent, dark = values["Accent"], mode == "dark"
+    button = (accent, toward(accent, 0, .86)) if dark else (toward(accent, 255, .88), accent)
+    wash = [faded(accent, share) for share in ((.20, .12) if dark else (.11, .06))]
+    lines += gradient("AccentButtonBackground", "0,1", button)
+    for key in WASHED: lines += gradient(key, "1,0", wash)
     return lines
 
 def wrap(header_note, body_lines):
@@ -328,11 +366,19 @@ def tokens_file(t):
         L.append('<x:String x:Key="BbEase%s">%s</x:String>' % (name, spline))
     L.append('<x:String x:Key="BbEaseSlide">%s</x:String>' % t["slide"][1])
     L.append('<x:String x:Key="BbEaseRoll">%s</x:String>' % t["roll"][1])
+    L.append("<!-- colours that are the same in every palette -->")
+    L.append('<Color x:Key="BbRimLightColor">%s</Color>' % t["rim_light"])
+    L.append('<Color x:Key="BbRimDarkColor">%s</Color>' % t["rim_dark"])
+    for name, value in (("PaneDark", t["pane_dark"]), ("BadgeInkDark", t["badge_ink_dark"]), ("WarnBadgeInk", t["warn_badge_ink"])):
+        L.append('<SolidColorBrush x:Key="Bb%sBrush" Color="%s"/>' % (name, value))
     L.append("<ResourceDictionary.ThemeDictionaries>")
-    for key, color in (("Light", t["focus_light"]), ("Dark", t["focus_dark"])):
+    for key, color, content in (("Light", t["focus_light"], t["content_light"]), ("Dark", t["focus_dark"], t["content_dark"])):
         L.append('  <ResourceDictionary x:Key="%s">' % key)
         L.append('    <Color x:Key="BbFocusColor">%s</Color>' % color)
         L.append('    <SolidColorBrush x:Key="BbFocusBrush" Color="%s"/>' % color)
+        L.append('    <LinearGradientBrush x:Key="BbContentBrush" StartPoint="0,0" EndPoint="0,1">')
+        for offset, stop in enumerate(content): L.append('      <GradientStop Offset="%d" Color="%s"/>' % (offset, stop))
+        L.append('    </LinearGradientBrush>')
         L.append("  </ResourceDictionary>")
     L.append("</ResourceDictionary.ThemeDictionaries>")
     return wrap("palette-independent tokens", L)

@@ -9,7 +9,7 @@ namespace BeepBar.App;
 internal static class CaptionChrome
 {
     public const double SearchGap = 6;
-    public const double CommandHeight = 28;
+    public const double CommandHeight = 32;
 
     public static double CommandTop(AppWindowTitleBar caption, double scale) =>
         Math.Max(0, (caption.Height / scale - CommandHeight) / 2);

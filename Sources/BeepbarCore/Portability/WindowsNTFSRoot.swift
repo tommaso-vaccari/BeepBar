@@ -461,7 +461,7 @@ final class WindowsNTFSRoot {
                     throw error
                 }
                 guard installed else {
-                    guard try renameNew(existing, to: destination) else { throw FileStoreError.mutationNotDurable }
+                    guard (try? renameNew(existing, to: destination)) == true else { throw FileStoreError.mutationNotDurable }
                     return .localChanged
                 }
                 let identity = FileIdentity(device: entry.identity.device, inode: entry.identity.inode)

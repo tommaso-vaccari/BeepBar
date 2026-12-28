@@ -33,6 +33,7 @@ func setWritable(_ folder: URL, _ writable: Bool) throws {
 
 /// Runs `body` while another program has `file` open: to read it, as a PDF reader does (BeepBar can read the file and not
 /// move it), or to write it, as Word does (BeepBar cannot read it either).
+@discardableResult
 func whileOpenElsewhere<T>(_ file: URL, forWriting: Bool, _ body: () async throws -> T) async throws -> T {
     let access = forWriting ? DWORD(GENERIC_READ) | DWORD(GENERIC_WRITE) : DWORD(GENERIC_READ)
     let handle = file.path.replacingOccurrences(of: "/", with: "\\").withCString(encodedAs: UTF16.self) {

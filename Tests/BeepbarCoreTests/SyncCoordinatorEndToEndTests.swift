@@ -1483,6 +1483,29 @@ private let courseFiles = 5
         }
     }
 
+    /// The student saves in Word while the new copy waits: the edit stays, and the next sync asks.
+    @Test(.enabled(if: onWindows || geteuid() != 0, "root reads every file"))
+    func anEditMadeWhileTheNewCopyWaitsIsKept() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        let hash = String(repeating: "c", count: 40)
+        fixture.upstream.addModule(course: 1, id: 150, section: "Lab 0", name: "Esercizi")
+        fixture.upstream.addFile(course: 1, file: 500, filename: "es.txt", value: "exercise", revision: "1", contentHash: hash)
+        _ = try await fixture.synchronize(targets: [target])
+        fixture.upstream.removeFile(course: 1, file: 500)
+        fixture.upstream.addFile(course: 1, file: 501, filename: "es.txt", value: "exercise", revision: "1", module: 150, contentHash: hash)
+        _ = try await whileUnreadable(fixture.root.appending(path: "Course 1/Lezioni/es.txt")) {
+            try await fixture.synchronize(targets: [target])
+        }
+        try fixture.write("my solution", to: "Course 1/Lezioni/es.txt")
+
+        #expect(try await fixture.synchronize(targets: [target]).added == 1)
+        #expect(fixture.contents("Course 1/Lezioni/es.txt") == "my solution")
+        #expect(fixture.contents("Course 1/Lab 0/Esercizi/es.txt") == "exercise")
+        #expect(try await fixture.change(for: fixture.remoteID(course: 1, file: 500, filename: "es.txt"))?.kind == .reuploaded)
+    }
+
     /// #182: on a volume without hard links (exFAT/FAT, some network or FileProvider folders)
     /// "Sposta nel Cestino" failed on every attempt. Proves the choice now completes there, with
     /// the file in the Trash and the entry closed. Fails if the fallback is removed (the resolver
@@ -3418,6 +3441,43 @@ extension SyncCoordinatorEndToEndTests {
         #expect(fixture.contents(first.relativePath.value) == nil)
         #expect(moved.sha256 == first.sha256)
     }
+
+    #if os(Windows)
+    /// One file is open in a reader, so it can be read and not moved. Organizing stops. With the
+    /// file closed the next sync finishes the move; with it still open the sync gives the move up,
+    /// every file stays tracked where it is, and the courses sync. They all used to fail until it was closed.
+    @Test(arguments: [false, true])
+    func organizeWithAFileOpenElsewhereDoesNotBlockTheSync(stillOpen: Bool) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        for file in 0..<courseFiles { fixture.upstream.setCreated(course: 1, file: file, at: Self.monday) }
+        let targets = Array(fixture.targets.prefix(2))
+        _ = try await fixture.synchronize(targets: targets)
+        let first = try await trackedFirst(fixture)
+
+        try await whileOpenElsewhere(fixture.root.appending(path: first.relativePath.value), forWriting: false) {
+            await #expect(throws: ModulePathMigrationError.unresolvedMove) { _ = try await organize(fixture, to: .week) }
+            #expect(try await fixture.database.pendingLayoutMoves(rootID: fixture.rootID).count == 1)
+            guard stillOpen else { return }
+            let result = try await fixture.synchronize(targets: targets)
+            #expect(result.failures == 0)
+        }
+        if !stillOpen {
+            let result = try await fixture.synchronize(targets: targets)
+            #expect(result.failures == 0)
+        }
+
+        #expect(try await fixture.database.pendingLayoutMoves(rootID: fixture.rootID).isEmpty)
+        let isWeek = try await fixture.database.scope(rootID: fixture.rootID, courseID: 1)?.layout == .week
+        #expect(isWeek == !stillOpen)
+        #expect(try await trackedFirst(fixture).relativePath.components[1] == (stillOpen ? first.relativePath.components[1] : weekFolder(Self.monday)))
+        for file in 0..<courseFiles {
+            let baseline = try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: file))
+            let path = try #require(baseline).relativePath.value
+            #expect(fixture.contents(path) == "x")
+        }
+    }
+    #endif
 
     /// A place held by a file BeepBar does not track blocks the operation, naming the path, and
     /// nothing moves.

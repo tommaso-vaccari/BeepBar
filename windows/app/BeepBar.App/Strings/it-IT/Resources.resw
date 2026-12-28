@@ -146,6 +146,8 @@
   <data name="PaletteNearDetail" xml:space="preserve"><value>Il blu è riservato a «Nuovo»: con un accento simile le novità non si distinguono più.</value><comment>Palette editor</comment></data>
   <data name="PaletteSaturation" xml:space="preserve"><value>Saturazione dei colori dei corsi</value><comment>Palette editor: spoken name of the slider</comment></data>
   <data name="PaletteShowColours" xml:space="preserve"><value>Visualizza colori</value><comment>Board WinPaletteColorPicker: opens the color picker</comment></data>
+  <data name="PanelAllWatched" xml:space="preserve"><value>Hai visto tutte le lezioni. Ti avviso quando ne arriva una nuova.</value><comment>Tray panel, every lesson watched; the Mac panel no longer shows this card</comment></data>
+  <data name="PanelAllWatchedNothingNew" xml:space="preserve"><value>Hai visto tutte le lezioni · nessuna novità</value><comment>Tray panel, every lesson watched; the Mac panel no longer shows this card</comment></data>
   <data name="QuickLookNone" xml:space="preserve"><value>Per vedere il contenuto, apri il file.</value><comment>Preview of a file that Windows cannot show</comment></data>
   <data name="QuickLookPage" xml:space="preserve"><value>Pagina {0} di {1}</value><comment>Preview of a file, screen reader; {0=page} {1=pages}</comment></data>
   <data name="QuickLookPages" xml:space="preserve"><value>Pagine</value><comment>Preview of a file, screen reader: the list of its pages</comment></data>
@@ -248,7 +250,7 @@
   <data name="all_12_lessons_done_2c676a" xml:space="preserve"><value>Tutte le 12 lezioni fatte</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
   <data name="all_4a237e" xml:space="preserve"><value>Tutti</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsModel.swift, Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="all_b71433" xml:space="preserve"><value>Tutto</value><comment>Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>
-  <data name="all_caught_up_9c24b6" xml:space="preserve"><value>Tutto in pari</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift, Sources/BeepbarApp/MenuBar/MenuPanelModel.swift</comment></data>
+  <data name="all_caught_up_9c24b6" xml:space="preserve"><value>Tutto in pari</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
   <data name="all_caught_up_b5f251" xml:space="preserve"><value>In pari</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
   <data name="all_cdafc0" xml:space="preserve"><value>Tutte</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Course/CourseLessonsScreen.swift, Sources/BeepbarApp/News/NewsModel.swift +2</comment></data>
   <data name="all_done_4396d8" xml:space="preserve"><value>Tutto fatto</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuPanelModel.swift</comment></data>
@@ -1563,8 +1565,6 @@ Se il caricamento non va a buon fine, chiudi e riprova, oppure premi Ricarica.</
   <data name="you_ll_find_them_on_the_right_3429a2" xml:space="preserve"><value>le trovi a destra</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayoutViews.swift</comment></data>
   <data name="you_lose_the_lessons_marked_as_done_the_watchlis_5542ef" xml:space="preserve"><value>Perdi le lezioni segnate come fatte, la watchlist e il punto in cui eri in ogni video. I file dei corsi non vengono toccati.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="you_re_ready_b107db" xml:space="preserve"><value>Sei pronto</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
-  <data name="you_ve_watched_every_lesson_i_ll_tell_you_when_a_599505" xml:space="preserve"><value>Hai visto tutte le lezioni. Ti avviso quando ne arriva una nuova.</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuPanelModel.swift</comment></data>
-  <data name="you_ve_watched_every_lesson_nothing_new_94b246" xml:space="preserve"><value>Hai visto tutte le lezioni · nessuna novità</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuPanelModel.swift</comment></data>
   <data name="your_copy_goes_to_trash_0d2020" xml:space="preserve"><value>La tua copia va nel Cestino</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
   <data name="your_courses_29b1b1" xml:space="preserve"><value>I tuoi corsi</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift, Sources/BeepbarApp/MenuBar/MenuPanelModel.swift</comment></data>
   <data name="your_courses_one_click_away_f8d9ed" xml:space="preserve"><value>I tuoi corsi, un clic e vai</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>

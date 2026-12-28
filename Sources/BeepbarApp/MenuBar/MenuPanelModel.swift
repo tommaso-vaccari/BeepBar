@@ -267,7 +267,7 @@ struct MenuPanelCard: Equatable, Sendable, Identifiable {
     var filesTitle = ""
 }
 
-/// The block under the header (`.pnext`): the lesson to resume across all courses, or a one-line summary.
+/// The block under the header (`.pnext`): the lesson to resume across all courses, or the new files in one line.
 enum MenuPanelHero: Equatable, Sendable {
     struct Resume: Equatable, Sendable {
         var courseID: Int64
@@ -287,12 +287,10 @@ enum MenuPanelHero: Equatable, Sendable {
         var openLabel: String
     }
     struct Summary: Equatable, Sendable {
-        enum Icon: Equatable, Sendable { case calm, files }
-        var icon: Icon
         var title: String
         var subtitle: String
-        /// «Mostra» (files), none when everything is calm.
-        var button: String?
+        /// «Mostra».
+        var button: String
     }
     case resume(Resume)
     case summary(Summary)
@@ -516,8 +514,8 @@ enum MenuPanelModel {
     /// The block under the header (`phero` in the prototype). The lesson to resume across the
     /// courses: a lesson already started comes first, then the newest next lecture. «Prossima
     /// lezione» is what each course's play path would start, so the card never promises a lesson the
-    /// button does not play. Without lessons to watch it is a summary: the new files («Mostra»), or
-    /// «Tutto in pari». `nil` (no block) when there is nothing to say.
+    /// button does not play. Without known lessons it is a summary of the new files («Mostra»).
+    /// `nil` (no block, no space) when there is nothing to say, as when every lesson is watched.
     nonisolated static func hero(_ inputs: MenuPanelInputs) -> MenuPanelHero? {
         let known = inputs.state == .norec ? [] : inputs.courses.filter { ($0.summary?.total ?? 0) > 0 }
         let polimi = inputs.state == .polimi
@@ -558,21 +556,17 @@ enum MenuPanelModel {
                     mark: mark, openLabel: tr("Apri \(course.abbreviation) in BeepBar", "Open \(course.abbreviation) in BeepBar")))
             }
         }
-        if known.isEmpty {
-            let files = inputs.courses.reduce(0) { $0 + $1.newFiles }
-            guard files > 0 else { return nil }
-            let withFiles = inputs.courses.filter { $0.newFiles > 0 }
-            let last = withFiles.last(where: { $0.latestFileName != nil })?.latestFileName
-            let courses = withFiles.count
-            let place = tr(courses == 1 ? "in 1 corso" : "in \(courses) corsi", courses == 1 ? "in 1 course" : "in \(courses) courses")
-            return .summary(.init(icon: .files, title: tr(italianCount(files, "file nuovo", "file nuovi"), englishCount(files, "new file", "new files")),
-                                  subtitle: place + (last.map { tr(" · ultimo: \($0)", " · latest: \($0)") } ?? ""), button: tr("Mostra", "Show")))
-        }
-        if inputs.courses.contains(where: { $0.archiveUnknown || (($0.summary?.done ?? 0) < ($0.summary?.total ?? 0)) }) { return nil }
-        return .summary(.init(icon: .calm, title: tr("Tutto in pari", "All caught up"),
-                              subtitle: inputs.state == .caughtup ? tr("Hai visto tutte le lezioni · nessuna novità", "You've watched every lesson · nothing new")
-                                                                  : tr("Hai visto tutte le lezioni. Ti avviso quando ne arriva una nuova.", "You've watched every lesson. I'll tell you when a new one arrives."),
-                              button: nil))
+        // Every lesson watched, or not all known yet: no block. The label row already says «Tutto fatto»,
+        // so the panel gives the space to the courses (owner's decision, 28 Dec).
+        guard known.isEmpty else { return nil }
+        let files = inputs.courses.reduce(0) { $0 + $1.newFiles }
+        guard files > 0 else { return nil }
+        let withFiles = inputs.courses.filter { $0.newFiles > 0 }
+        let last = withFiles.last(where: { $0.latestFileName != nil })?.latestFileName
+        let courses = withFiles.count
+        let place = tr(courses == 1 ? "in 1 corso" : "in \(courses) corsi", courses == 1 ? "in 1 course" : "in \(courses) courses")
+        return .summary(.init(title: tr(italianCount(files, "file nuovo", "file nuovi"), englishCount(files, "new file", "new files")),
+                              subtitle: place + (last.map { tr(" · ultimo: \($0)", " · latest: \($0)") } ?? ""), button: tr("Mostra", "Show")))
     }
 
     /// The card's heading, as the boards write it (the prototype's `short`): a name of one or two

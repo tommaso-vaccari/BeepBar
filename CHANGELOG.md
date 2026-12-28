@@ -5,6 +5,7 @@
 ### Improved
 
 - The menu bar panel has the same background as the other macOS menus, in light and dark, instead of a tint from the app theme.
+- When every lesson is watched, the menu bar panel no longer shows the "All caught up" card and starts with your courses.
 
 ## 2026-12-26
 

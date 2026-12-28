@@ -110,24 +110,21 @@ struct PanelHeroView: View {
 
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: 18, style: .circular)
-            let calm = summary.icon == .calm
-            let tint = calm ? RGBA(48, 164, 108, 1) : RGBA(10, 122, 255, 1)
+            let tint = RGBA(10, 122, 255, 1)
             HStack(spacing: 11) {
-                Group { if calm { PanelSVGGlyph.check(size: 15) } else { PanelSVGGlyph.document(size: 15) } }
-                    .foregroundStyle((calm ? BeepbarStyle.Tokens.okInk : BeepbarStyle.Tokens.newInk).color)
+                PanelSVGGlyph.document(size: 15)
+                    .foregroundStyle(BeepbarStyle.Tokens.newInk.color)
                     .frame(width: 34, height: 34)
-                    .background((calm ? BeepbarStyle.Tokens.okBackground : BeepbarStyle.Tokens.newBackground).color, in: Circle())
+                    .background(BeepbarStyle.Tokens.newBackground.color, in: Circle())
                 VStack(alignment: .leading, spacing: 3) {
                     Text(summary.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(BeepbarStyle.Tokens.label.color).lineLimit(2).cssLineHeight(17 / 13, size: 13)
                     Text(summary.subtitle).font(.system(size: 11.5)).foregroundStyle(BeepbarStyle.Tokens.secondary.color).lineLimit(1).truncationMode(.tail).cssLineHeight(15 / 11.5, size: 11.5)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                if let button = summary.button {
-                    PanelExpandButton(title: button, tinted: false, horizontal: 14, fillsRow: false) { dispatch(.openNews) }
-                }
+                PanelExpandButton(title: summary.button, tinted: false, horizontal: 14, fillsRow: false) { dispatch(.openNews) }
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(LinearGradient(colors: [tint.with(alpha: calm ? 0.12 : 0.11).color, tint.with(alpha: 0.03).color], startPoint: .topLeading, endPoint: .bottomTrailing), in: shape)
+            .background(LinearGradient(colors: [tint.with(alpha: 0.11).color, tint.with(alpha: 0.03).color], startPoint: .topLeading, endPoint: .bottomTrailing), in: shape)
             .background(BeepbarStyle.Tokens.fill.color, in: shape)
             .overlay(shape.strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: BeepbarStyle.hairline))
         }

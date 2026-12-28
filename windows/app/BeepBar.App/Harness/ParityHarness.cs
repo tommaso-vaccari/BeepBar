@@ -612,6 +612,7 @@ internal static partial class ParityHarness
             if (Environment.GetCommandLineArgs().Contains("--check-preview"))
             {
                 if (board is "WinHome" or "WinHomeDark" && content is ShellView shell) await CheckCaptionAsync(window, shell, page.Dark);
+                CheckHover(content, board);
                 if (context.Check is { } check) await check();
                 if (board is "WinShortcuts" or "WinOnboarding1") await CheckMinimisedAsync(window, content);
             }
@@ -671,6 +672,19 @@ internal static partial class ParityHarness
             catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
             finally { Application.Current.Exit(); }
         };
+    }
+
+    /// <summary>
+    /// WinUI fades a button from its resting colour to the one under the pointer, and mixes the colours as well as their opacity: from the
+    /// usual transparent, which is a white one, every row flashes light grey on the way to a dark colour.
+    /// </summary>
+    private static void CheckHover(FrameworkElement view, string board)
+    {
+        var buttons = Look.Below(view).OfType<Button>().Where(button => button.Resources.ContainsKey("ButtonBackgroundPointerOver")).ToList();
+        if (board == "WinHome" && buttons.Count == 0) throw new InvalidOperationException("Home has no button with a colour of its own under the pointer, so this checks nothing.");
+        var flash = buttons.Where(button => button.Background is SolidColorBrush { Color: { A: 0 } rest } && button.Resources["ButtonBackgroundPointerOver"] is SolidColorBrush { Color: { A: > 0 } over }
+            && (rest.R, rest.G, rest.B) != (over.R, over.G, over.B)).Select(AutomationProperties.GetAutomationId).ToList();
+        if (flash.Count > 0) throw new InvalidOperationException($"{board}: {flash.Count} buttons flash under the pointer: {string.Join(", ", flash.Take(5))}");
     }
 
     /// <summary>A minimised window has no room for its system buttons, and Windows says so with a number below zero.</summary>

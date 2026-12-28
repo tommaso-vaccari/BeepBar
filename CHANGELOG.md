@@ -6,7 +6,7 @@
 
 - When a site asks for fewer requests more than once during the same sync, BeepBar now waits for the longest time asked before the next automatic sync.
 
-## 2026-12-28
+## 2026-12-29
 
 ### Release highlights
 

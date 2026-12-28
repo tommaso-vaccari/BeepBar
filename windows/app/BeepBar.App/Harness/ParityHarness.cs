@@ -105,6 +105,7 @@ internal static partial class ParityHarness
         ["WinNews"] = Shell(page: new(ShellPageKind.News)),
         ["WinNewsDark"] = Shell(dark: true, state: "WinNews", page: new(ShellPageKind.News)),
         ["WinCourse"] = Shell(page: ShellPage.Course(101)),
+        ["WinSidebarWide"] = Shell(state: "WinHome", files: (view, _, _) => { view.ResizeSidebar(420); view.UpdateLayout(); return Task.CompletedTask; }),
         ["WinCourseDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101)),
         ["WinCourseExcluded"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), excluded: true),
         ["WinLoading"] = Shell(page: ShellPage.Course(101)),

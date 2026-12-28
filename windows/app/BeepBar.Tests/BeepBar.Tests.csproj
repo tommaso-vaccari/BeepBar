@@ -62,7 +62,7 @@
                       ..\BeepBar.App\Shell\FolderSession.cs;
                       ..\BeepBar.App\Shell\PlayerPreferences.cs;
                       ..\BeepBar.App\Shell\ShellModel.cs;
-                      ..\BeepBar.App\Shell\ShellPreferences.cs;
+                      ..\BeepBar.App\Shell\ShellPreferences.cs;..\BeepBar.App\Shell\SidebarWidth.cs;
                       ..\BeepBar.App\Shell\ShellRouter.cs;
                       ..\BeepBar.App\Shell\ShellSession.cs;
                       ..\BeepBar.App\Shell\ShellShortcuts.cs;

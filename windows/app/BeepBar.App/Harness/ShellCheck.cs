@@ -147,6 +147,34 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
             Navigation().IsPaneOpen = false;
             await Settled();
         }
+        view.Width = 1300;
+        view.UpdateLayout();
+        await Settled();
+        await Settled();
+        var grip = (FrameworkElement)Find("nav.grip")!;
+        foreach (var (wanted, window, width) in new[] { (420d, 1300d, 420d), (900, 1300, 480), (420, 1300, 420), (420, 900, 340), (420, 1300, 420), (100, 1300, 272) })
+        {
+            if (view.Width != window)
+            {
+                view.Width = window;
+                view.UpdateLayout();
+                await Settled();
+                await Settled();
+                Navigation().IsPaneOpen = true;
+            }
+            else view.ResizeSidebar(wanted);
+            view.UpdateLayout();
+            await Settled();
+            Expect(Navigation().OpenPaneLength == width && grip is { Visibility: Visibility.Visible } && grip.TransformToVisual(view).TransformPoint(default).X == width,
+                $"at {window}, a sidebar of {wanted} is {width} wide with the grip on its edge ({Navigation().OpenPaneLength:0.#})");
+            Apart($"with a sidebar of {width}");
+        }
+        Navigation().IsPaneOpen = false;
+        await Settled();
+        Expect(grip.Visibility == Visibility.Collapsed, "a closed sidebar has no grip");
+        Navigation().IsPaneOpen = true;
+        await Settled();
+
         int Titles() => new[] { "nav.section[0]", "nav.section[1]" }.Count(id => Find(id) is UIElement { Visibility: Visibility.Visible, Opacity: 1 });
 
         view.Width = size.Width;

@@ -144,7 +144,7 @@ public enum ReadModels {
             ("courses", .array(value.perCourse.map { course in
                 .object([
                     ("courseId", .int(course.courseID)), ("added", .int(course.added)), ("updated", .int(course.updated)),
-                    ("failures", .int(course.failedItems.count + (course.courseFailure == nil ? 0 : 1))),
+                    ("failures", .int(course.failures)),
                 ])
             })),
         ])

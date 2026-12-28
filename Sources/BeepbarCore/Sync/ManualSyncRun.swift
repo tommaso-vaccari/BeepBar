@@ -32,11 +32,15 @@ public struct FailedSyncItem: Sendable, Equatable, Codable, Identifiable, Hashab
     public let id: String
     public let name: String
     public let reason: String
+    /// The site lists the file and does not give it (404, 410): shown and tried again at every sync, but no
+    /// failure of the sync, which nobody here could repair. Nil when false: a saved summary keeps its bytes.
+    public let refused: Bool?
 
-    public init(id: String, name: String, reason: String) {
+    public init(id: String, name: String, reason: String, refused: Bool? = nil) {
         self.id = id
         self.name = name
         self.reason = reason
+        self.refused = refused
     }
 }
 
@@ -79,6 +83,8 @@ public struct CourseSyncCount: Sendable, Equatable, Codable, Identifiable {
 
     public var id: Int64 { courseID }
     public var moved: Int { movedItems.filter { $0.outcome == .moved }.count }
+    /// What keeps the sync from being complete.
+    public var failures: Int { failedItems.count { $0.refused != true } + (courseFailure == nil ? 0 : 1) }
     public var total: Int { added + updated + movedItems.count + failedItems.count + (courseFailure == nil ? 0 : 1) }
 
     public init(courseID: Int64, courseFolder: String, added: Int, updated: Int, items: [SyncedItem] = [], failedItems: [FailedSyncItem] = [], courseFailure: String? = nil, movedItems: [MovedSyncItem] = []) {
@@ -307,6 +313,9 @@ public actor ManualSyncRun {
                             throw WeBeepAPIError.throttled(throttle)
                         case .transport(let status) where status == 401 || status == 403:
                             throw SyncDownloadError.authorizationRejected(status)
+                        case .transport(let status) where status == 404 || status == 410:
+                            return .item(item, nil, tr("Il sito lo elenca ma non lo dà (errore \(status)). BeepBar riprova a ogni sincronizzazione.",
+                                                       "The site lists it but does not give it (error \(status)). BeepBar tries again at every sync."), status)
                         case .transport(let status) where status >= 500:
                             return .item(item, nil, tr("Errore del server (\(status)).", "Server error (\(status))."), status)
                         case .unsupportedFile:
@@ -360,10 +369,11 @@ public actor ManualSyncRun {
                 case .unchanged?, .skipped?: unchanged += 1
                 case .conflict?: conflicts += 1
                 case nil:
-                    failures += 1
+                    let refused = serviceStatus.map { $0 < 500 } ?? false
+                    if !refused { failures += 1 }
                     perCourseFolder[courseID] = Self.courseFolder(for: item.destination)
-                    perCourseFailures[courseID, default: []].append(Self.failedItem(for: item, reason: failureReason ?? tr("Errore sconosciuto.", "Unknown error.")))
-                    if let serviceStatus {
+                    perCourseFailures[courseID, default: []].append(Self.failedItem(for: item, reason: failureReason ?? tr("Errore sconosciuto.", "Unknown error."), refused: refused))
+                    if let serviceStatus, !refused {
                         serviceFailures += 1
                         firstServiceStatus = firstServiceStatus ?? serviceStatus
                     }
@@ -387,9 +397,9 @@ public actor ManualSyncRun {
         return SyncedItem(id: item.id, name: name, kind: kind)
     }
 
-    static func failedItem(for item: PreparedSyncItem, reason: String) -> FailedSyncItem {
+    static func failedItem(for item: PreparedSyncItem, reason: String, refused: Bool = false) -> FailedSyncItem {
         let name = item.destination.value.split(separator: "/").last.map(String.init) ?? item.destination.value
-        return FailedSyncItem(id: item.id, name: name, reason: reason)
+        return FailedSyncItem(id: item.id, name: name, reason: reason, refused: refused ? true : nil)
     }
 
     static func snapshotPerCourse(added: [Int64: Int], updated: [Int64: Int], folders: [Int64: String], items: [Int64: [SyncedItem]], failures: [Int64: [FailedSyncItem]] = [:]) -> [CourseSyncCount] {

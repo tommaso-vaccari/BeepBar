@@ -100,6 +100,22 @@ struct EngineSummaryTests {
         #expect(folded.perCourse.map(\.courseID) == [2])
     }
 
+    /// A file the site refuses was never in the count, so its course takes none away (#441).
+    @Test func foldingDoesNotCountRefusedFiles() {
+        let failed = FailedSyncItem(id: "r1", name: "x.pdf", reason: "r")
+        let refused = FailedSyncItem(id: "r2", name: "README.txt", reason: "r", refused: true)
+        let previous = SyncCompletionSummary(completedAt: Self.earlier, added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 1,
+                                             perCourse: [Self.count(1, folder: "A", added: 0, failedItems: [refused]), Self.count(2, folder: "B", added: 0, failedItems: [failed])])
+        #expect(previous.replacingCourse(1, with: Self.run([], failures: 0)).failures == 1)
+    }
+
+    /// 4.1.0 wrote no `refused`, and reads what is written now.
+    @Test func theRefusedMarkIsWrittenOnlyWhenSet() throws {
+        let plain = try JSONEncoder().encode(FailedSyncItem(id: "a", name: "b", reason: "c"))
+        #expect(!String(decoding: plain, as: UTF8.self).contains("refused"))
+        #expect(try JSONDecoder().decode(FailedSyncItem.self, from: Data(#"{"id":"a","name":"b","reason":"c"}"#.utf8)).refused == nil)
+    }
+
     // MARK: Encoding
 
     /// A new result is encoded off the main thread, and the bytes are the summary's (R01, #109).

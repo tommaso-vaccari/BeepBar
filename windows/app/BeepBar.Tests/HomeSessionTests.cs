@@ -617,7 +617,7 @@ public sealed class HomeSessionTests : IDisposable
         Change(Model.Tray, tray => tray["shellState"] = "webeep");
         Change(Model.Courses, courses => courses["loadError"] = "WeBeep non risponde.");
         var session = Session();
-        Assert.Equal([("Elenco corsi non aggiornato", "WeBeep non risponde.", null), ("Accedi di nuovo", "i materiali sono fermi", "Accedi")],
+        Assert.Equal([("Elenco corsi non aggiornato", "WeBeep non risponde.", "Riprova"), ("Accedi di nuovo", "i materiali sono fermi", "Accedi")],
             Shown.Notices.Select(notice => (notice.Title, notice.Detail, notice.Action)));
         session.Act(Shown.Notices[1]);
         Assert.Equal([PanelCommand.SignInWeBeep], _did);
@@ -634,6 +634,120 @@ public sealed class HomeSessionTests : IDisposable
         session.Act(Assert.Single(Shown.Notices));
         Assert.Equal([(PanelCommand)command], _did);
         Assert.Empty(_went); // the settings opened on the tab they were left on, and nothing else happened
+    }
+
+    [Fact]
+    public void A_course_list_that_was_not_read_can_be_asked_again() // as on the Mac, #933
+    {
+        Change(Model.Courses, courses => courses["loadError"] = "WeBeep non risponde.");
+        var session = Session();
+        session.Act(Assert.Single(Shown.Notices));
+        Assert.Equal([PanelCommand.RefreshCourses], _did);
+    }
+
+    [Fact]
+    public void The_saved_course_list_says_from_when_it_is_and_can_be_refreshed()
+    {
+        Change(Model.Courses, courses => (courses["freshness"], courses["savedAt"]) = ("saved", "2026-11-28T17:20:00Z"));
+        var session = Session();
+        var notice = Assert.Single(Shown.Notices);
+        Assert.Equal(("Elenco salvato", "28 nov 18:20", "Aggiorna"), (notice.Title, notice.Detail, notice.Action));
+        session.Act(notice);
+        Assert.Equal([PanelCommand.RefreshCourses], _did);
+    }
+
+    private void SavedList(bool loading = false, string? error = null) => Change(Model.Courses, courses =>
+        (courses["freshness"], courses["savedAt"], courses["isLoading"], courses["loadError"]) = ("saved", "2026-11-28T17:20:00Z", loading, error));
+
+    [Fact]
+    public void At_launch_the_saved_list_is_not_announced_while_it_is_being_read_again()
+    {
+        SavedList(loading: true);
+        var session = Session();
+        Assert.Empty(Shown.Notices);
+        SavedList(); // the read ended and the list is still the saved one
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal("Elenco salvato", Assert.Single(Shown.Notices).Title);
+    }
+
+    [Fact]
+    public void A_saved_list_that_could_not_be_read_again_says_both()
+    {
+        SavedList(error: "WeBeep non risponde.");
+        Session();
+        Assert.Equal(["Elenco corsi non aggiornato", "Elenco salvato"], Shown.Notices.Select(notice => notice.Title));
+    }
+
+    [Theory]
+    [InlineData(nameof(HomeLayout.Week))]
+    [InlineData(nameof(HomeLayout.Mosaic))]
+    [InlineData(nameof(HomeLayout.Semester))]
+    public void The_saved_list_and_the_sign_in_are_only_said_with_one_card_per_course(string layout)
+    {
+        SavedList();
+        Change(Model.Account, account => account["feedback"] = "Accesso non salvato.");
+        var session = Session();
+        Assert.Equal(2, Shown.Notices.Count);
+        session.Layout = Enum.Parse<HomeLayout>(layout);
+        Assert.Empty(Shown.Notices);
+    }
+
+    [Fact]
+    public void What_the_sign_in_answered_goes_with_the_next_answer()
+    {
+        Change(Model.Account, account => account["feedback"] = "Accesso non salvato.");
+        var session = Session();
+        Change(Model.Account, account => account["feedback"] = null); // the engine takes it back as a sign-in starts
+        session.Published(EngineEventKind.Account);
+        Assert.Empty(Shown.Notices);
+    }
+
+    [Fact]
+    public void What_the_sign_in_answered_is_said_with_a_way_to_the_account()
+    {
+        Change(Model.Account, account => account["feedback"] = "Accesso non salvato.");
+        var session = Session();
+        var notice = Assert.Single(Shown.Notices);
+        Assert.Equal(("Accesso", "Accesso non salvato.", "Account"), (notice.Title, notice.Detail, notice.Action));
+        session.Act(notice);
+        Assert.Equal([PanelCommand.OpenAccount], _did);
+    }
+
+    // ----- The menus of the rows -----
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_lesson_goes_into_the_watchlist_and_out_of_it(bool listed)
+    {
+        Change(Model.Home, home => home["lessonRows"]![0]!["inWatchlist"] = listed);
+        var session = Session();
+        var lesson = Shown.Lessons[0];
+        Assert.Equal(listed, lesson.InWatchlist);
+        session.Watch(lesson);
+        Assert.Equal([$"RecordingsSetWatchlisted {lesson.Id} {lesson.CourseId} {!listed}"], _asked);
+        Assert.Null(Shown.Toast);
+    }
+
+    [Fact]
+    public void A_watchlist_change_that_is_refused_is_said()
+    {
+        var session = Session();
+        _answer = Status.State;
+        session.Watch(Shown.Lessons[0]);
+        Assert.Equal((false, false), (Shown.Toast is null, Shown.Toast!.CanUndo));
+        Assert.Contains("watchlist", Shown.Toast.Text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void The_path_of_a_file_is_only_given_inside_the_folder_of_its_course()
+    {
+        Change(Model.Home, home => home["fileRows"]![1]!["file"]!["path"] = "../../segreto.pdf");
+        var session = Session();
+        string path = session.PathOf(Shown.Files[0])!;
+        session.Reveal(Shown.Files[0]);
+        Assert.Equal((path, false), Assert.Single(_files));
+        Assert.Null(session.PathOf(Shown.Files[1]));
     }
 
     // ----- Clicks and events -----

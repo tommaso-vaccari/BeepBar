@@ -36,7 +36,11 @@ internal sealed record HomeCard(long Id, string ShortName, string Title, string 
     public string Left { get; init; } = "";
 }
 
-internal sealed record HomeLessonRow(string Id, long CourseId, string Course, string CourseName, long Hue, string Title, string Detail, string Amount, double? Progress, bool HasCheckbox, bool CanCheck);
+internal sealed record HomeLessonRow(string Id, long CourseId, string Course, string CourseName, long Hue, string Title, string Detail, string Amount, double? Progress, bool HasCheckbox, bool CanCheck)
+{
+    /// <summary>Which way the Watchlist item of the menu goes.</summary>
+    public bool InWatchlist { get; init; }
+}
 
 /// <param name="Place">«NAML · Slide».</param>
 /// <param name="Path">Inside the folder of the course.</param>
@@ -88,6 +92,7 @@ internal sealed class HomeBuilder(EngineText text)
     public HomeToast Marked(HomeLesson lesson) => new(lesson.Number is { } number ? text.Format("lesson_marked_as_done_1fa75f", number) : text.Format("marked_as_done_8a867c", lesson.Title), true);
     public HomeToast Marked(HomeLessonRow lesson) => new(text.Format("marked_as_done_8a867c", lesson.Title), true);
     public HomeToast Refused => new(text["couldn_t_save_the_lesson_status_try_again_f8727e"], false);
+    public HomeToast WatchlistRefused => new(text["couldn_t_save_the_watchlist_try_again_3740d8"], false);
 
     public HomePage Build(HomePage.Source source, HomeLayout layout)
     {
@@ -118,7 +123,7 @@ internal sealed class HomeBuilder(EngineText text)
 
         return new HomePage(
             home is null || cards.Length == 0 ? "" : week?.Current.Range ?? mosaic?.Note ?? semester?.Note ?? text.Format("to_watch_h_99a75e", home.ToWatchTotal, home.HoursTotal),
-            new(Notices(tray, courses, settings)),
+            new(Notices(tray, courses, settings, account, layout)),
             new(cards.Select(card => Card(card, tray))),
             home is null || cards.Length > 0 ? null
                 : text[account?.State == AccountState.Connected ? "no_synced_courses_choose_which_to_sync_from_not_64be14" : "sign_in_to_webeep_to_see_your_courses_02c456"],
@@ -212,7 +217,7 @@ internal sealed class HomeBuilder(EngineText text)
             lesson.Number is not { } number ? name : name.Length == 0 ? text.Format("lesson_d0a814", number) : text.Format("lesson_fcf7e8", number, name),
             (lesson.IsNew ? text["new_75c1bb"] : "") + text.Weekday(lesson.Date),
             lesson.Minutes is { } minutes ? started ? text.Left(minutes, lesson.Fraction) : Length(minutes) : "",
-            started ? lesson.Fraction : null, lesson.CheckboxVisible, lesson.CheckboxEnabled);
+            started ? lesson.Fraction : null, lesson.CheckboxVisible, lesson.CheckboxEnabled) { InWatchlist = lesson.InWatchlist };
     }
 
     private HomeFileRow File(long course, HomeMaterial file, Dictionary<long, HomeCardsItem> names)
@@ -223,9 +228,10 @@ internal sealed class HomeBuilder(EngineText text)
     }
 
     /// <summary>What keeps the page from being true. Files that wait for a choice have their own line, among the files.</summary>
-    private IEnumerable<HomeNotice> Notices(TrayModel? tray, CoursesModel? courses, SettingsModel? settings)
+    private IEnumerable<HomeNotice> Notices(TrayModel? tray, CoursesModel? courses, SettingsModel? settings, AccountModel? account, HomeLayout layout)
     {
-        if (courses?.LoadError is { Length: > 0 } error) yield return new(text["course_list_not_refreshed_8ccf88"], error, null);
+        // The retry, the sign-in's answer and the saved list are the rows of the Mac's HomeScreen (#933).
+        if (courses?.LoadError is { Length: > 0 } error) yield return new(text["course_list_not_refreshed_8ccf88"], error, text["retry_98ac87"], PanelCommand.RefreshCourses);
         switch (tray?.ShellState)
         {
             case TrayShellState.Webeep: yield return new(text["sign_in_again_3f7896"], text["materials_are_on_hold_90ceda"], text["sign_in_30c4f4"], PanelCommand.SignInWeBeep); break;
@@ -234,5 +240,10 @@ internal sealed class HomeBuilder(EngineText text)
                 yield return new(text.Format("can_t_find_c34382", PanelModelBuilder.FolderName(settings?.RootPath) ?? text["the_courses_folder_22fee8"]), text["TrayFolderMoved"], text["choose_21091c"], PanelCommand.ChooseFolder);
                 break;
         }
+        if (layout != HomeLayout.Column) yield break; // the Mac has these two only among its cards (#933)
+        if (account?.Feedback is { Length: > 0 } feedback) yield return new(text["sign_in_322a22"], feedback, text["account_ea4b7f"], PanelCommand.OpenAccount);
+        // Not while it loads, unlike the Mac: at every launch the saved list is there first, and the notice would flash (#933).
+        if (courses is { Freshness: CoursesFreshness.Saved, SavedAt: { } saved, IsLoading: false, Courses.Length: > 0 })
+            yield return new(text["saved_course_list_6bb2e6"], text.When(saved), text["refresh_60bb46"], PanelCommand.RefreshCourses);
     }
 }

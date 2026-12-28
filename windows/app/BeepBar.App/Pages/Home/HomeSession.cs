@@ -156,6 +156,14 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         DrawToast();
     }
 
+    /// <summary>The Watchlist button of the Mac's row, here an item of its menu (#933).</summary>
+    public void Watch(HomeLessonRow lesson)
+    {
+        if (engine() is not { } running || running.SetLessonWatchlisted(lesson.Id, lesson.CourseId, !lesson.InWatchlist) == Status.Ok) return;
+        (_marked, _toast) = (null, builder.WatchlistRefused);
+        DrawToast();
+    }
+
     public void Undo()
     {
         if (_marked is { } lesson) engine()?.SetLessonDone(lesson, false, leavesWatchlist: false);
@@ -182,8 +190,12 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
 
     private void Show(HomeFileRow file, bool open)
     {
-        if (CourseFiles.Find(_source.Settings?.RootPath, _source.Courses?.Courses.FirstOrDefault(course => course.Id == file.CourseId)?.Folder, file.Path) is { } path) show(path, open);
+        if (PathOf(file) is { } path) show(path, open);
     }
+
+    /// <summary>The full path of a file, null for one that is not in the folder of its course.</summary>
+    public string? PathOf(HomeFileRow file) =>
+        CourseFiles.Find(_source.Settings?.RootPath, _source.Courses?.Courses.FirstOrDefault(course => course.Id == file.CourseId)?.Folder, file.Path);
 
     /// <summary>Without this a course says «loading» until the next sync (#925). The engine skips the fresh lists and opens no window.</summary>
     private void AskForLessons()

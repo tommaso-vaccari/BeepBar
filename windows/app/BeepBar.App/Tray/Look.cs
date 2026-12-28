@@ -63,6 +63,8 @@ internal sealed class Look
         {
             drawn = Contrast.Version;
             draw();
+            // What XAML itself took from the resources, such as the title of the page: once for a window, from its root.
+            if (ReferenceEquals(screen.XamlRoot?.Content, screen)) Reread(screen);
         }
     }
 

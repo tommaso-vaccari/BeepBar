@@ -252,8 +252,9 @@ public sealed class CourseFileActionTests : IDisposable
         Assert.Null(_session.DropFolder(Page.Excluded[0], folder));
     }
 
+    /// <summary>A binned file too: the engine knows what Undo can do with it, and its history survives the page (#920).</summary>
     [Fact]
-    public void Undo_cannot_take_a_synced_file_out_of_the_bin_so_it_is_downloaded_again()
+    public void Undo_of_a_binned_file_is_the_engines()
     {
         Open();
         string id = File(Adam).Id!;
@@ -262,41 +263,22 @@ public sealed class CourseFileActionTests : IDisposable
         Done("«Lecture 16 - Adam.pdf» nel Cestino · non verrà più scaricato", 1, course => Of(course, Adam)["state"] = "excluded");
         Assert.Equal((CourseToastAction.DownloadAgain, true), (Page.Toast!.Action, Page.Toast.IsTrash));
         _session.Undo();
-        Assert.Equal($"FileDownloadAgain(101, {id})", _sent[^1]);
+        Assert.Equal("FileUndo()", _sent[^1]);
         Assert.Null(Page.Toast);
     }
 
-    [Fact]
-    public void Undo_after_a_binned_file_came_back_is_the_engines()
+    [Theory]
+    [InlineData(false)] // the window was closed and opened again
+    [InlineData(true)] // the file is still shown as it was
+    public void Undo_of_a_binned_file_does_not_depend_on_what_the_page_saw(bool stale)
     {
         Open();
         _session.Trash(File(Adam));
-        Done("trash", 1, course => Of(course, Adam)["state"] = "excluded");
-        _session.Undo(); // download again
-        Publish(course => course["materials"]!["undo"] = null); // the engine drops the trash from the history
-        Publish(course => Of(course, Adam)["state"] = "synced"); // a sync brings it back
-        _session.Move(File("Lab 06 - Gradient descent.ipynb"), "Esami");
-        Done("moved", 1);
-        _sent.Clear();
+        Done("trash", 1, course => { if (!stale) Of(course, Adam)["state"] = "excluded"; });
+        _session.Close();
+        Open();
         _session.Undo();
         Assert.Equal(["FileUndo()"], _sent);
-    }
-
-    [Fact]
-    public void Two_binned_files_come_back_one_after_the_other()
-    {
-        const string Other = "Lecture 24 - Graph neural networks.pdf";
-        Open();
-        string adam = File(Adam).Id!, other = File(Other).Id!;
-        _session.Trash(File(Adam));
-        Done("trash Adam", 1, course => Of(course, Adam)["state"] = "excluded");
-        _session.Trash(File(Other));
-        Done("trash other", 2, course => Of(course, Other)["state"] = "excluded");
-        _sent.Clear();
-        _session.Undo();
-        Done("trash Adam", 1, course => Of(course, Other)["state"] = "synced");
-        _session.Undo();
-        Assert.Equal([$"FileDownloadAgain(101, {other})", $"FileDownloadAgain(101, {adam})"], _sent);
     }
 
     [Fact]
@@ -457,19 +439,15 @@ public sealed class CourseFileActionTests : IDisposable
     public void The_button_comes_with_the_listing_and_the_message_stays_the_same()
     {
         Open();
-        string id = File(Adam).Id!;
         _session.Trash(File(Adam));
         Busy();
         Done("nel Cestino", 1); // the listing is read after this
         Assert.Equal(CourseToastAction.None, Page.Toast!.Action);
         _sent.Clear();
-        _session.Undo();
-        Assert.Empty(_sent); // it would fail, and forget the file
+        _session.Undo(); // the engine does not wait for the listing to know what it did (#920)
+        Assert.Equal(["FileUndo()"], _sent);
         Publish(course => Of(course, Adam)["state"] = "excluded");
-        Assert.Equal(CourseToastAction.DownloadAgain, Page.Toast!.Action);
-        _session.HideToast();
-        _session.Undo();
-        Assert.Equal([$"FileDownloadAgain(101, {id})"], _sent); // Ctrl+Z still knows
+        Assert.Equal(CourseToastAction.None, Page.Toast?.Action ?? CourseToastAction.None);
     }
 
     [Fact]

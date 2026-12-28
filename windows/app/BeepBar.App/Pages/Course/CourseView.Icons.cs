@@ -41,7 +41,7 @@ internal sealed partial class CourseView
 
         RadioMenuFlyoutItem Choice(CourseFileLayout layout, string key, string glyph)
         {
-            var item = new RadioMenuFlyoutItem { GroupName = "MaterialsLayout", Text = _text(key), Tag = layout, Icon = new FontIcon { Glyph = glyph } };
+            var item = new ChoiceItem { GroupName = "MaterialsLayout", Text = _text(key), Tag = layout, Icon = new FontIcon { Glyph = glyph } };
             AutomationProperties.SetAutomationId(item, $"course.materials.layout.{layout.ToString().ToLowerInvariant()}");
             item.Click += (_, _) => _session.ShowFilesAs(layout, SelectedFile);
             return item;
@@ -98,7 +98,7 @@ internal sealed partial class CourseView
         var menu = new MenuFlyout();
         foreach (var (kind, key) in order)
         {
-            var option = new RadioMenuFlyoutItem { GroupName = "MaterialSort", Text = _text(key), Tag = kind };
+            var option = new ChoiceItem { GroupName = "MaterialSort", Text = _text(key), Tag = kind };
             option.Click += (_, _) => _session.Sort(kind);
             menu.Items.Add(option);
         }

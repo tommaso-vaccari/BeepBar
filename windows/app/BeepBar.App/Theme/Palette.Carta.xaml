@@ -138,12 +138,35 @@
       <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#94FFFDF8"/>
       <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#D1FFFDF8"/>
       <SolidColorBrush x:Key="SolidBackgroundFillColorBaseBrush" Color="#FFF6EEE3"/>
+      <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="#FFFBF7EF"/>
+      <SolidColorBrush x:Key="ContentDialogBackground" Color="#FFF6EEE3"/>
       <SolidColorBrush x:Key="SystemFillColorSuccessBrush" Color="#FF3D9A63"/>
       <SolidColorBrush x:Key="SystemFillColorCautionBrush" Color="#FFE19B1B"/>
       <SolidColorBrush x:Key="SystemFillColorCriticalBrush" Color="#FFD8473C"/>
       <SolidColorBrush x:Key="SystemFillColorSuccessBackgroundBrush" Color="#243D9A63"/>
       <SolidColorBrush x:Key="SystemFillColorCautionBackgroundBrush" Color="#2EE19B1B"/>
       <SolidColorBrush x:Key="SystemFillColorCriticalBackgroundBrush" Color="#1CD8473C"/>
+      <!-- the same in Look.Make -->
+      <LinearGradientBrush x:Key="AccentButtonBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#FF474039"/>
+        <GradientStop Offset="1" Color="#FF2E261E"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ListViewItemBackgroundSelected" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#1C2E261E"/>
+        <GradientStop Offset="1" Color="#0F2E261E"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ListViewItemBackgroundSelectedPointerOver" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#1C2E261E"/>
+        <GradientStop Offset="1" Color="#0F2E261E"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ListViewItemBackgroundSelectedPressed" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#1C2E261E"/>
+        <GradientStop Offset="1" Color="#0F2E261E"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="MenuFlyoutItemBackgroundPointerOver" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#1C2E261E"/>
+        <GradientStop Offset="1" Color="#0F2E261E"/>
+      </LinearGradientBrush>
     </ResourceDictionary>
     <ResourceDictionary x:Key="Dark">
       <Color x:Key="BbLabelColor">#EDFFF4E4</Color>
@@ -281,12 +304,35 @@
       <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#09FFEBD2"/>
       <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#0DFFEBD2"/>
       <SolidColorBrush x:Key="SolidBackgroundFillColorBaseBrush" Color="#FF241E1A"/>
+      <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="#FF2C2520"/>
+      <SolidColorBrush x:Key="ContentDialogBackground" Color="#FF241E1A"/>
       <SolidColorBrush x:Key="SystemFillColorSuccessBrush" Color="#FF52C98A"/>
       <SolidColorBrush x:Key="SystemFillColorCautionBrush" Color="#FFF3B43A"/>
       <SolidColorBrush x:Key="SystemFillColorCriticalBrush" Color="#FFF2655B"/>
       <SolidColorBrush x:Key="SystemFillColorSuccessBackgroundBrush" Color="#2952C98A"/>
       <SolidColorBrush x:Key="SystemFillColorCautionBackgroundBrush" Color="#29F3B43A"/>
       <SolidColorBrush x:Key="SystemFillColorCriticalBackgroundBrush" Color="#29F2655B"/>
+      <!-- the same in Look.Make -->
+      <LinearGradientBrush x:Key="AccentButtonBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#FFF4E8D6"/>
+        <GradientStop Offset="1" Color="#FFD2C8B8"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ListViewItemBackgroundSelected" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#33F4E8D6"/>
+        <GradientStop Offset="1" Color="#1FF4E8D6"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ListViewItemBackgroundSelectedPointerOver" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#33F4E8D6"/>
+        <GradientStop Offset="1" Color="#1FF4E8D6"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ListViewItemBackgroundSelectedPressed" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#33F4E8D6"/>
+        <GradientStop Offset="1" Color="#1FF4E8D6"/>
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="MenuFlyoutItemBackgroundPointerOver" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#33F4E8D6"/>
+        <GradientStop Offset="1" Color="#1FF4E8D6"/>
+      </LinearGradientBrush>
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 </ResourceDictionary>

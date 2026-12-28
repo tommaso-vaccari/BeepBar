@@ -66,7 +66,7 @@ Releasing a stable version is the user's decision alone, as on macOS. Test build
 2. Do one of the following:
    - Run **Actions → Windows Release → Run workflow**, enter the version and tick `publish`. Without `publish`, the run builds, signs (with the real key on `dev` or `main`) and keeps the installers and appcast as workflow artifacts (14 days), but creates no release.
    - Push the tag: `git tag windows-v1.0.0 <commit> && git push origin windows-v1.0.0`. A pushed tag always publishes.
-3. Windows versions grow independently of macOS versions. WinSparkle offers the highest compatible `sparkle:version`, so the workflow refuses a version that is not above the last `windows-v*` tag, and a manual run refuses a tag that already exists. A dry run (without `publish`) works from any branch.
+3. Stable Windows and Mac releases come out together with the same version number, also when a fix concerns one platform: publish Windows with the number CI assigned to the Mac release. The tags (`windows-v*` and `v*`) and the workflows stay separate. WinSparkle offers the highest compatible `sparkle:version`, so the workflow refuses a version that is not above the last `windows-v*` tag, and a manual run refuses a tag that already exists. A dry run (without `publish`) works from any branch.
 
 4. After a stable release, set its version in the three Windows download links of the root `README.md` (and on the website). No URL serves "the latest Windows installer": `releases/latest` is the Mac's. Old links keep working, because stable releases are never deleted and the app updates itself.
 

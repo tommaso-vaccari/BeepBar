@@ -148,14 +148,28 @@
   <x:String x:Key="BbEaseFade">0.33,0,0.67,1</x:String>
   <x:String x:Key="BbEaseSlide">0.1,0.9,0.2,1</x:String>
   <x:String x:Key="BbEaseRoll">0,0,0,1</x:String>
+  <!-- colours that are the same in every palette -->
+  <Color x:Key="BbRimLightColor">#BFFFFFFF</Color>
+  <Color x:Key="BbRimDarkColor">#12FFFFFF</Color>
+  <SolidColorBrush x:Key="BbPaneDarkBrush" Color="#0EAAC8FF"/>
+  <SolidColorBrush x:Key="BbBadgeInkDarkBrush" Color="#FF04121F"/>
+  <SolidColorBrush x:Key="BbWarnBadgeInkBrush" Color="#FF2A1A00"/>
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Light">
       <Color x:Key="BbFocusColor">#E6000000</Color>
       <SolidColorBrush x:Key="BbFocusBrush" Color="#E6000000"/>
+      <LinearGradientBrush x:Key="BbContentBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#80FFFFFF"/>
+        <GradientStop Offset="1" Color="#4DFFFFFF"/>
+      </LinearGradientBrush>
     </ResourceDictionary>
     <ResourceDictionary x:Key="Dark">
       <Color x:Key="BbFocusColor">#F2FFFFFF</Color>
       <SolidColorBrush x:Key="BbFocusBrush" Color="#F2FFFFFF"/>
+      <LinearGradientBrush x:Key="BbContentBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#0FAAC8FF"/>
+        <GradientStop Offset="1" Color="#06AAC8FF"/>
+      </LinearGradientBrush>
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 </ResourceDictionary>

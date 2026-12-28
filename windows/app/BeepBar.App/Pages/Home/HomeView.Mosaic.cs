@@ -87,7 +87,7 @@ internal sealed partial class HomeView
         AutomationProperties.SetAutomationId(view, $"home.mosaic[{index}]");
         if (card.New.Length > 0)
         {
-            var pill = _look.Pill(card.New, _look.Brush("New"), _look.OnFill);
+            var pill = _look.Pill(card.New, _look.Brush("New"), _look.OnNew);
             Corner(pill, HorizontalAlignment.Left, VerticalAlignment.Top);
             pill.IsHitTestVisible = false;
             view.Children.Add(pill);
@@ -112,7 +112,7 @@ internal sealed partial class HomeView
         if (card.Next is { } next && hasLessons)
         {
             double side = size switch { HomeTileSize.ExtraLarge => 48, HomeTileSize.Large => 40, HomeTileSize.Medium => 34, _ => 30 };
-            var play = Look.Filled(Look.Icon("\uF5B0", small ? 11 : 14, _look.OnWarn), $"{next.Label}, {card.Name}", $"home.course.play[{index}]", new SolidColorBrush(_look.OnFill.Color) { Opacity = .94 }, () => _session.Play(card), _look.OnFill);
+            var play = Look.Filled(Look.Icon("\uF5B0", small ? 11 : 14, _look.OnWhite), $"{next.Label}, {card.Name}", $"home.course.play[{index}]", new SolidColorBrush(_look.OnFill.Color) { Opacity = .94 }, () => _session.Play(card), _look.OnFill);
             Look.Round(play, side);
             Corner(play, HorizontalAlignment.Right, VerticalAlignment.Bottom);
             play.Tag = $"play {card.Id}";

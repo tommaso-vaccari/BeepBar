@@ -2,6 +2,7 @@ import Foundation
 import struct BeepbarEngine.SyncCompletionSummary
 import Testing
 import BeepbarCore
+import enum BeepbarEngine.CourseAbbreviation
 @testable import BeepbarApp
 
 /// The new UI's shell decisions (issue #337) as pure functions: which of the eleven sync states

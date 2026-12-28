@@ -61,20 +61,21 @@ internal sealed partial class HomeView
 
     private Button Tinted(long hue, string name, string id, Action click)
     {
-        var button = Stretch(Look.Filled("", name, id, _look.Tint(hue, .17), click, _look.Tint(hue, .24), _look.Tint(hue, .32)));
+        var button = Stretch(Look.Filled("", name, id, _look.Tint(hue, .17), click, _look.Tint(hue, .17, isOver: true), _look.Tint(hue, .24, isOver: true)));
         (button.VerticalAlignment, button.CornerRadius, button.BorderThickness) = (VerticalAlignment.Stretch, Look.Radius, new Thickness(1));
-        button.BorderBrush = new SolidColorBrush(Look.Mix(_look.Brush("LayerSolid").Color, _look.Course(hue).Color, .3));
-        button.Resources["ButtonBorderBrushPointerOver"] = button.Resources["ButtonBorderBrushPressed"] = button.BorderBrush;
+        (button.BorderBrush, button.BackgroundSizing) = (_look.TintEdge(hue), BackgroundSizing.OuterBorderEdge);
+        button.Resources["ButtonBorderBrushPointerOver"] = button.Resources["ButtonBorderBrushPressed"] = _look.TintEdge(hue, .38);
+        Look.Lift(button);
         return button;
     }
 
     private Grid ColumnContent(HomeCard card, int index)
     {
-        var header = Look.Row(12, CourseArtwork.Tile(_look, card.Id, card.ShortName, card.Hue, 34, 9, showLabel: true),
+        var header = Look.Row(12, CourseArtwork.Tile(_look, card.Id, card.ShortName, card.Hue, 44, 10, showLabel: true),
             new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _look.Text(card.Title, "BodyStrongLarge"), _look.Text(card.Meta, "Caption", "Secondary") } },
             Look.Line(12, New(card), Chevron()));
         var state = Look.Line(8, Status(card), Files(card));
-        FrameworkElement middle = card.Histogram.Count > 0 ? Look.Row(10, null, _look.Histogram(card.Histogram, _look.Course(card.Hue), 18, 2, widest: 10), state)
+        FrameworkElement middle = card.Histogram.Count > 0 ? Look.Row(10, null, _look.Histogram(card.Histogram, _look.Course(card.Hue), 18, 2, widest: 10, outlined: true), state)
             : Look.Row(10, null, _look.Text(card.PendingNote ?? card.LastFile ?? "", "Caption", "Secondary"), state);
         // A narrow card keeps its lessons and gives up the words, which the card says to a screen reader anyway.
         middle.SizeChanged += (_, e) => state.Visibility = e.NewSize.Width < 250 ? Visibility.Collapsed : Visibility.Visible;
@@ -97,7 +98,7 @@ internal sealed partial class HomeView
     private Border? New(HomeCard card) => card.New.Length == 0 ? null : new Border
     {
         Background = _look.Brush("NewBackground"), CornerRadius = Look.SmallRadius, Padding = new Thickness(6, 1, 7, 1), VerticalAlignment = VerticalAlignment.Center,
-        Child = Look.Line(4, Look.Dot(6, _look.Brush("New")), _look.Text(card.New, "CaptionStrong", "NewInk")),
+        Child = Look.Line(4, Look.Dot(6, _look.Brush("New")), _look.Text(card.New, "CaptionStrong", _look.NewInk)),
     };
 
     private StackPanel? Status(HomeCard card) =>
@@ -113,15 +114,15 @@ internal sealed partial class HomeView
     {
         if (card.Next is not { } next)
         {
-            var summary = _look.Text(card.Summary ?? "", "CaptionStrong", card.IsDone ? "OkInk" : "Secondary");
-            var line = Look.Row(6, card.IsDone ? Look.Check(11, _look.Brush("OkInk")) : null, summary, null);
+            var summary = _look.Text(card.Summary ?? "", "CaptionStrong", card.IsDone ? _look.OkInk : _look.Brush("Secondary"));
+            var line = Look.Row(6, card.IsDone ? Look.Check(11, _look.OkInk) : null, summary, null);
             (line.MinHeight, line.Margin, line.IsHitTestVisible) = (height, new Thickness(4, 0, 4, 0), false);
             return line;
         }
         Button? mark = null;
         if (card.MarkTarget is not null)
         {
-            mark = Look.Filled(Look.Line(7, Look.Check(11, _look.Brush("OkInk")), _look.Text(_text("in_class_ebe6a9"), "BodyStrong", "OkInk")), $"{card.MarkLabel}, {card.Name}", $"home.course.attendance[{index}]",
+            mark = Look.Filled(Look.Line(7, Look.Check(11, _look.OkInk), _look.Text(_text("in_class_ebe6a9"), "BodyStrong", _look.OkInk)), $"{card.MarkLabel}, {card.Name}", $"home.course.attendance[{index}]",
                 _look.Brush("OkBackground"), () => _session.Mark(card));
             (mark.Tag, mark.Height, mark.Padding) = ($"mark {card.Id}", height * _scale, new Thickness(11, 0, 11, 0));
             ToolTipService.SetToolTip(mark, card.MarkLabel);
@@ -136,7 +137,7 @@ internal sealed partial class HomeView
         var row = Look.Row(8, dot, _look.Text(next.Title, "BodyStrong"), amount);
         // The title goes on for a few letters more where there is no room for both.
         if (amount is not null) row.SizeChanged += (_, e) => amount.Visibility = e.NewSize.Width < 110 ? Visibility.Collapsed : Visibility.Visible;
-        var button = Stretch(_look.Raised(row, $"{next.Label}, {card.Name}", $"home.course.play[{index}]", () => _session.Play(card)));
+        var button = Stretch(_look.Raised(row, $"{next.Label}, {card.Name}", $"home.course.play[{index}]", () => _session.Play(card), _look.IsDark ? null : _look.Brush("Surface2")));
         (button.Tag, button.Height, button.Padding) = ($"play {card.Id}", height * _scale, new Thickness(3, 0, 9, 0));
         ToolTipService.SetToolTip(button, next.Label);
         return button;

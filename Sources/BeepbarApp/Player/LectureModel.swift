@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import BeepbarCore
+import BeepbarEngine
 
 /// Value-only lecture header and neighbours. Input is the loaded course list, never a search
 /// result: filtering a table must not change what Previous and Next mean (#341). The caller

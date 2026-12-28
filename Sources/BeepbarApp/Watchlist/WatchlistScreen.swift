@@ -1,4 +1,5 @@
 import BeepbarCore
+import BeepbarEngine
 import SwiftUI
 
 /// The Watchlist (issue #342, slice 3e): one pane, «Watchlist», with the lessons grouped «Da

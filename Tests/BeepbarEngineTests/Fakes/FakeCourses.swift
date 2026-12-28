@@ -46,12 +46,14 @@ final class FakeCourseAPI: CourseListAPI, @unchecked Sendable {
     }
 
     func fetchCourses(userID: Int, token: String) async throws -> [RemoteCourseSummary] {
-        lock.withLock {
+        // As in `GatedCourseScopes.scopes`, the gate is chosen before the fetch is announced.
+        let gate = lock.withLock { () -> RunGate? in
             fetches += 1
             fetchedUsers[token] = userID
+            return gates[token]
         }
         startedContinuation.yield(token)
-        if let gate = lock.withLock({ gates[token] }) { try await gate.wait() }
+        if let gate { try await gate.wait() }
         guard let result = lock.withLock({ answers[token] }) else { throw WeBeepAPIError.invalidToken }
         return try result.get()
     }
@@ -251,13 +253,17 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     func leaveRecoveryUnresolved() { lock.withLock { recoveryUnresolved = true } }
 
     func scopes(rootID: UUID) async throws -> [SyncScope] {
-        let (hold, fail) = lock.withLock { () -> (Bool, (any Error)?) in events.append("scopes"); return (holdScopes, failScopes) }
+        // The read takes its gate before it is announced: a test that hears of it may hold the next one
+        // at once, and would otherwise replace the gate of this one.
+        let (hold, fail, gate) = lock.withLock { () -> (Bool, (any Error)?, PlainGate?) in
+            events.append("scopes")
+            guard failScopes == nil else { return (holdScopes, failScopes, nil) }
+            defer { nextScopesGate = nil }
+            return (holdScopes, nil, nextScopesGate)
+        }
         startedContinuation.yield("scopes")
         if let fail { throw fail }
-        await lock.withLock { () -> PlainGate? in
-            defer { nextScopesGate = nil }
-            return nextScopesGate
-        }?.wait()
+        await gate?.wait()
         if hold {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 let already = lock.withLock { () -> Bool in

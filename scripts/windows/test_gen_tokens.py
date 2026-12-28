@@ -50,6 +50,15 @@ def fake_css(extra_dark_var=None):
 /*PAL:END*/
 .w11{--f-disp:"Segoe UI Variable Display","Segoe UI Variable","Segoe UI","Open Sans",system-ui,sans-serif;
   --t-cap:12px/16px;--t-body:14px/20px;--t-sub:20px/28px;--t-title:28px/36px;}
+.w11{--hl:inset 0 1px 0 rgba(255,255,255,.75)}
+.w11.dark{--hl:inset 0 1px 0 rgba(255,255,255,.07)}
+.main{background:#fff}
+.main{background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,.3));box-shadow:none}
+.w11.dark .main{background:linear-gradient(180deg,rgba(170,200,255,.06),rgba(170,200,255,.025))}
+.w11.dark .pane{background:rgba(170,200,255,.055)}
+.bdg.w{background:var(--warn);color:#2a1a00}
+.w11.dark .bdg.n{color:#06162b}
+.w11.dark .bdg.n{color:#04121f}
 .h{font:600 16px/22px var(--f-disp)}
 """ % pal
 
@@ -132,6 +141,17 @@ class Generated(unittest.TestCase):
         self.assertNotIn("BbMotion900Ms", by)
         self.assertEqual(by["BbFontText"], "Segoe UI Variable Text, Segoe UI Variable, Segoe UI")
         self.assertIn("BbBodyTextStyle", {e.get(X + "Key") for e in root})
+
+    def test_colours_that_no_variable_holds_are_the_last_ones(self):
+        tokens = gen.generate(fake_css(), None)["Tokens.xaml"]
+        for text in ('<GradientStop Offset="0" Color="#80FFFFFF"/>', '<GradientStop Offset="1" Color="#4DFFFFFF"/>', '<GradientStop Offset="0" Color="#0FAAC8FF"/>',
+                     'x:Key="BbRimLightColor">#BFFFFFFF<', 'x:Key="BbPaneDarkBrush" Color="#0EAAC8FF"', 'x:Key="BbBadgeInkDarkBrush" Color="#FF04121F"', 'x:Key="BbWarnBadgeInkBrush" Color="#FF2A1A00"'):
+            self.assertIn(text, tokens)
+
+    def test_the_accent_laid_lightly(self):
+        self.assertEqual(gen.toward("#FF000000", 255, .88), "#FF1F1F1F")
+        self.assertEqual(gen.toward("#FFFFFFFF", 0, .86), "#FFDBDBDB")
+        self.assertEqual(gen.faded("#FF14295C", .11), "#1C14295C")
 
     def test_unmapped_token_fails_loudly(self):
         with self.assertRaises(SystemExit) as cm:

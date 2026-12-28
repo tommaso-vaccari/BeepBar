@@ -218,7 +218,7 @@ public enum ReadModels {
 
     static func courseCard(_ c: CourseSnapshot, _ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON {
         .object([
-            ("id", .int(c.id)), ("shortName", .string(c.shortName)), ("displayName", .string(c.displayName)), ("folder", .string(c.folder)),
+            ("id", .int(c.id)), ("shortName", .string(c.abbreviation)), ("displayName", .string(c.displayName)), ("title", .string(c.title)), ("folder", .string(c.folder)),
             ("isEnabled", .bool(c.isEnabled)), ("isVisible", c.isVisible.map { .bool($0) } ?? .null),
             ("startDate", .date(c.startDate)), ("endDate", .date(c.endDate)),
             ("imageUrl", .string(c.imageURL?.absoluteString)), ("hueIndex", .int(c.hueIndex)),
@@ -408,7 +408,7 @@ public enum ReadModels {
             let playAction: String? = next == nil ? nil : (needsSignIn ? "signIn" : "play")
             let latestFile = files.first.max { $0.modified < $1.modified }
             f.cards.append(.object([
-                ("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("name", .string(c.displayName)),
+                ("courseId", .int(c.id)), ("shortName", .string(c.abbreviation)), ("name", .string(c.displayName)),
                 ("hueIndex", .int(c.hueIndex)),
                 ("total", .int(total)), ("toWatch", .int(toWatch)), ("hoursLeft", .int(hours(fromMinutes: leftMinutes))),
                 ("newLessons", .int(left.filter(\.isNew).count)), ("newFiles", .int(files.count)),
@@ -493,7 +493,7 @@ public enum ReadModels {
             ("pause", pause(visible, s.language)),
             ("nextLesson", next),
             ("courses", .array(courses.map { row in
-                .object([("courseId", .int(row.course.id)), ("shortName", .string(row.course.shortName)), ("hueIndex", .int(row.course.hueIndex)),
+                .object([("courseId", .int(row.course.id)), ("shortName", .string(row.course.abbreviation)), ("hueIndex", .int(row.course.hueIndex)),
                          ("newCount", .int((row.lessons?.new ?? 0) + row.newFiles)), ("toWatch", .int(row.lessons?.toWatch ?? 0))])
             })),
         ])

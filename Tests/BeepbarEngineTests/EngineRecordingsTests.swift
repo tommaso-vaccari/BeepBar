@@ -211,6 +211,8 @@ struct EngineRecordingsTests {
                     await archive.profile?.wait()
                     return id == 1 && !archive.profileIsBlank ? "nome.cognome@mail.polimi.it" : nil
                 }, liveAudio: audio)
+            #expect(platform.recordings?.historyDurability == .durable) // what an app gets
+            platform.recordings?.historyDurability = .unflushed
             let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
             let recorder = EventRecorder()
             engine.setObserver { recorder.record($0, $1) }

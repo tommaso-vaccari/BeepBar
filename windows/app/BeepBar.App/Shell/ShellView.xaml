@@ -24,14 +24,10 @@
                 <VerticalAlignment x:Key="TitleBarRightHeaderVerticalAlignment">Top</VerticalAlignment>
             </TitleBar.Resources>
             <TitleBar.RightHeader>
-                <!-- The commands of the page, then what every page has. -->
-                <StackPanel x:Name="BarCommands" Orientation="Horizontal" Spacing="2" Height="32" SizeChanged="OnBarCommandsSized">
+                <!-- The commands of the page, then what every page has. The margin is the one FitSystemButtons gives at 100%: without it the first frame has them above the window. -->
+                <StackPanel x:Name="BarCommands" Orientation="Horizontal" Spacing="2" Height="32" Margin="0,8,6,0" SizeChanged="OnBarCommandsSized">
                 <CommandBar x:Name="Commands" Height="48" VerticalAlignment="Center" Margin="0,-8" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="False" OverflowButtonVisibility="Collapsed" Background="Transparent"
                             AutomationProperties.AutomationId="page.commandBar">
-                    <!-- Its hidden parts are taller than it is and would stand above the window. -->
-                    <CommandBar.Clip>
-                        <RectangleGeometry Rect="0,0,2000,48" />
-                    </CommandBar.Clip>
                     <AppBarButton x:Name="OrganizeButton" Visibility="Collapsed" Click="OnOrganize">
                         <AppBarButton.Icon>
                             <FontIcon Glyph="&#xF246;" />

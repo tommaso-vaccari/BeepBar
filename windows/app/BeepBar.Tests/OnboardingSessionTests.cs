@@ -70,8 +70,26 @@ public sealed class OnboardingSessionTests : IDisposable
 
     // ----- The recordings -----
 
-    private void Recordings(bool on, string access, string? problem = null) =>
-        Settings(settings => settings["recordings"] = new JsonObject { ["isEnabled"] = on, ["access"] = access, ["signInProblem"] = problem, ["enhancedAudio"] = null, ["email"] = null, ["sessionExpiresAt"] = null, ["canForgetStudyData"] = false, ["studyDeletionFailed"] = false, ["sessionDeletionFailed"] = false });
+    /// <summary>As the engine: what changes of the recordings is in the settings, and only Recordings is published.</summary>
+    private void Recordings(bool on, string access, string? problem = null)
+    {
+        Edit(Model.Settings, settings => settings["recordings"] = new JsonObject { ["isEnabled"] = on, ["access"] = access, ["signInProblem"] = problem, ["enhancedAudio"] = null, ["email"] = null, ["sessionExpiresAt"] = null, ["canForgetStudyData"] = false, ["studyDeletionFailed"] = false, ["sessionDeletionFailed"] = false });
+        _session.Published(EngineEventKind.Recordings);
+    }
+
+    [Theory]
+    [InlineData("signingIn", null, "signing_in_to_polimi_88d6d7", false, false)]
+    [InlineData("ready", null, "account_connected_ec2ace", true, true)]
+    [InlineData("needsSignIn", "Il Politecnico non risponde.", "Il Politecnico non risponde.", false, true)]
+    public void The_row_of_the_recordings_follows_their_sign_in(string access, string? problem, string says, bool isReady, bool canSignIn)
+    {
+        Settings(settings => settings["rootPath"] = @"D:\Corsi"); // the folder step needs one to be passed
+        Account("connected");
+        Recordings(true, "needsSignIn");
+        Open(step: OnboardingPage.Steps);
+        Recordings(true, access, problem);
+        Assert.Equal(new OnboardingRecordings(says, isReady, canSignIn), Shown.Recordings);
+    }
 
     [Theory]
     [InlineData(false, "off", null, false, "optional_you_can_do_this_later_from_settings_acc_e37eef", false, null)]

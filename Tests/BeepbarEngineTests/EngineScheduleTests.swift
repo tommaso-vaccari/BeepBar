@@ -600,18 +600,19 @@ struct EngineScheduleTests {
             }!
         }
         #expect((1...6).map { backoff($0).due.timeIntervalSince(now) } == [3_600, 7_200, 14_400, 28_800, 28_800, 28_800])
-        #expect((1...4).map { backoff($0).earliest.timeIntervalSince(now) } == [0, 5_400, 12_600, 27_000])
         #expect(backoff(2_000).due.timeIntervalSince(now) == 28_800, "a power too large for a Double is still the limit")
         #expect(backoff(1, jitter: 1).due.timeIntervalSince(now) == 4_320)
         #expect(backoff(1, retryAfter: 60).due.timeIntervalSince(now) == 3_600)
-        #expect(backoff(1, retryAfter: 60).earliest.timeIntervalSince(now) == 60)
+        #expect(backoff(1, retryAfter: 60).asked.timeIntervalSince(now) == 60)
         #expect(backoff(1, retryAfter: 86_400, jitter: 1).due.timeIntervalSince(now) == 103_680)
-        #expect(backoff(1, retryAfter: 86_400).earliest.timeIntervalSince(now) == 86_400)
         #expect(backoff(1, retryAfter: 0.5, jitter: 0.3331).due.timeIntervalSince1970.truncatingRemainder(dividingBy: 1) == 0)
         let later = ServerBackoff(after: backoff(1, retryAfter: 36_000), retryAfter: nil, interval: 1_800, jitter: 0, now: now.addingTimeInterval(60))
-        #expect(later.earliest == now.addingTimeInterval(36_000) && later.due >= later.earliest, "a second refusal does not cut the first one's Retry-After short")
-        let held = backoff(1, retryAfter: 60)
-        #expect(held.holds(at: now) && !held.holds(at: now.addingTimeInterval(60)))
+        #expect(later.asked == now.addingTimeInterval(36_000) && later.due >= later.asked, "a second refusal does not cut the first one's Retry-After short")
+        // Refusals in a row with a long Retry-After do not add the random extra on top of itself.
+        let again = ServerBackoff(after: backoff(1, retryAfter: 86_400, jitter: 1), retryAfter: nil, interval: 3_600, jitter: 1, now: now)
+        #expect(again.due.timeIntervalSince(now) == 103_680)
+        let held = backoff(1)
+        #expect(held.holds(at: now.addingTimeInterval(3_599)) && !held.holds(at: now.addingTimeInterval(3_600)), "one refusal holds until the run is due")
         #expect(!held.holds(at: now.addingTimeInterval(-1)), "a clock set back ends the wait")
     }
 
@@ -674,6 +675,40 @@ struct EngineScheduleTests {
         // Another account's server owes nothing to this one's.
         await h.run(.signOut)
         #expect(await h.engine.scheduleRuntime.backoff == nil)
+    }
+
+    /// The Mac timer repeats and is a little early: the refusal by «Sincronizza ora» one second before it
+    /// must not let it start a run. The date to come back at is published instead.
+    @Test func aTickRightAfterARefusalStartsNothingAndSaysWhenToComeBack() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        await h.run(.updateSettings([.autoSyncInterval(3_600)]))
+        let clock = h.fakes.clock
+        clock.advance(by: 3_599)
+        h.runner.script { _, _ in throw WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: nil)) }
+        await h.runToEnd(ends: 1)
+        let due = try #require(h.schedule.heldUntil)
+        #expect(due >= clock.now().addingTimeInterval(3_600) && h.next == due)
+
+        clock.advance(by: 1)
+        #expect(await h.tick() == .ok)
+        #expect(!h.snapshot.sync.isActive && h.runner.requests.count == 1 && h.next == due && h.schedule.heldUntil == due)
+        // A rebuilt schedule keeps the wait.
+        await h.run(.updateSettings([.autoSyncInterval(1_800)]))
+        #expect(h.schedule.heldUntil == due)
+        // Turned off and on again, the server is still left alone.
+        await h.run(.updateSettings([.autoSync(false)]))
+        #expect(h.schedule.heldUntil == nil)
+        await h.enableAutomaticSync()
+        #expect(h.schedule.heldUntil == due && h.next == due)
+
+        // At the date, the run starts and, once served, nothing is held.
+        h.runner.script { _, _ in FakeSyncRunner.progress(unchanged: 3) }
+        clock.advance(by: due.timeIntervalSince(clock.now()))
+        await h.tick()
+        await h.untilRuns(2)
+        #expect(h.runner.requests.count == 2 && h.schedule.heldUntil == nil)
     }
 
     @Test func nothingIsScheduledAtRest() async throws {

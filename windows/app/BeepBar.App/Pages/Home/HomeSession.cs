@@ -186,7 +186,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
 
     /// <summary>
     /// The engine reads the lists of the lessons only when a page asks, also the ones it has saved: without this a course
-    /// says «loading» until the next sync (#481). As the Mac's Home: when the page opens, then only for a course that
+    /// says «loading» until the next sync (#925). As the Mac's Home: when the page opens, then only for a course that
     /// starts loading, another account, or the archive being reachable again. Never on every event: asking again queues
     /// the lists that have not arrived. The engine skips the fresh ones and opens no window.
     /// </summary>

@@ -69,7 +69,7 @@ internal sealed partial class ShellView : UserControl
         BarButtons.Fit(Commands);
         Bar.Title = "BeepBar";
         // The control writes it in the regular weight and has nothing to change that.
-        Bar.Loaded += (_, _) => { if (Look.Below(Bar).OfType<TextBlock>().FirstOrDefault(words => words.Text == Bar.Title) is { } name) name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; };
+        Bar.Loaded += (_, _) => { if (Look.Below(Bar).OfType<TextBlock>().FirstOrDefault(words => words.Text == Bar.Title) is { } name) (_appName = name).FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; FitBar(); };
         _home = Item(ShellPage.Home, ShellIcons.Home(), text("home_e1cbe5"));
         _watchlist = Item(new(ShellPageKind.Watchlist), ShellIcons.Bookmark(), text("watchlist_c24fbf"));
         _newsItem = Item(new(ShellPageKind.News), ShellIcons.Tray(), text("what_s_new_4e976d"));
@@ -100,6 +100,8 @@ internal sealed partial class ShellView : UserControl
         CourseButton.Label = text("more_actions_8b9a91"); // seen only in the overflow menu of a narrow window
         ToolTipService.SetToolTip(CourseButton, text("more_actions_8b9a91"));
         PlaybackButton.Label = text("LecturePlayback");
+        ToolTipService.SetToolTip(PlaybackButton, PlaybackButton.Label);
+        ToolTipService.SetToolTip(ViewButton, ViewButton.Label); // in a narrow window it has no words
         BrowserButton.Label = text("open_in_browser_a1ce19"); // seen only in the overflow menu
         ToolTipService.SetToolTip(BrowserButton, text("open_in_browser_a1ce19"));
         DrawLinkButton(copied: false);
@@ -126,7 +128,7 @@ internal sealed partial class ShellView : UserControl
         // The control goes from one mode to the other by itself: PaneDisplayMode set from here fails now and then while the window is resized, and closes the app.
         Navigation.ExpandedModeThresholdWidth = CompactWidth;
         // It says nothing when it closes the pane with the window's width.
-        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => PlaceIcons(Navigation.IsPaneOpen));
+        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => { PlaceIcons(Navigation.IsPaneOpen); FitBar(); });
         Navigation.PaneOpening += (_, _) => FitAccount(open: true);
         Navigation.PaneClosing += (_, _) => FitAccount(open: false);
         // After the layout: NavigationView can fail, and take the app down, when its mode changes inside one.
@@ -168,6 +170,7 @@ internal sealed partial class ShellView : UserControl
         FitMica();
         if (!AppWindowTitleBar.IsCustomizationSupported()) return () => { };
         var caption = window.AppWindow.TitleBar;
+        caption.PreferredHeightOption = view is ShellView ? TitleBarHeightOption.Tall : TitleBarHeightOption.Standard; // as high as the bar with the name of the page
         // Lives as long as the window, through this handler. It says when a contrast theme comes or goes.
         var contrast = Microsoft.UI.System.ThemeSettings.CreateForWindowId(window.AppWindow.Id);
         double fitted = 0;
@@ -224,7 +227,6 @@ internal sealed partial class ShellView : UserControl
                 var width = new GridLength(caption.RightInset / scale);
                 if (last.Width != width) (last.Width, moved) = (width, true);
             }
-            // The 40-DIP app bar and the native button area can have different heights.
             if (view is ShellView && bar.RightHeader is FrameworkElement commands && caption.Height > 0)
             {
                 var margin = new Thickness(0, CaptionChrome.CommandTop(caption, scale), CaptionChrome.SearchGap, 0);
@@ -286,7 +288,7 @@ internal sealed partial class ShellView : UserControl
         var (model, look) = (content.Model, Look.Of(this));
         // The boards have no arrow in the title bar. Alt+Left goes back.
         Bar.IsBackButtonEnabled = content.CanGoBack;
-        if (content.Page.Kind != ShellPageKind.Lesson) (PageTitle.Text, PageSubtitle.Text) = (content.Title, content.Subtitle); // a lecture says its own
+        if (content.Page.Kind != ShellPageKind.Lesson) Name(content.Title, content.Subtitle); // a lecture says its own
 
         DrawNavigation(model, look, redraw);
         var selected = content.Page.Kind == ShellPageKind.Settings ? null : _items.GetValueOrDefault(content.Page.Kind == ShellPageKind.Lesson ? ShellPage.Course(content.Page.CourseId) : content.Page);
@@ -298,6 +300,7 @@ internal sealed partial class ShellView : UserControl
         {
             AccountLine.Text = StatusLine.Text = model.Sync.Line;
             FrameworkElementAutomationPeer.FromElement(StatusLine)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+            FitBar();
         }
         AccountDot.Fill = StatusDot.Fill = look.Brush(model.Sync.Tone switch
         {
@@ -313,6 +316,7 @@ internal sealed partial class ShellView : UserControl
             _stops = model.Sync.ShowsStop;
             SyncLabel.Text = _text(model.Sync.ShowsStop ? "ShellStop" : "sync_36d337");
             AutomationProperties.SetName(SyncButton, SyncLabel.Text);
+            FitBar();
             SyncIcon.Glyph = model.Sync.ShowsStop ? "\uE73B" : "\uE895";
             ToolTipService.SetToolTip(SyncButton, _text(model.Sync.ShowsStop ? "stop_syncing_bdfb67" : "sync_now_dabead") + (model.Sync.ShowsStop ? " (Ctrl+.)" : " (Ctrl+R)"));
         }
@@ -332,19 +336,20 @@ internal sealed partial class ShellView : UserControl
         _page = content.Page;
         FitHeader();
         DrawPageCommands(content.Page.Kind);
+        FitBar();
         PageHost.Content = Page(content.Page);
         SettingsGround.Visibility = content.Page.Kind == ShellPageKind.Settings && !WindowBackdrop.IsContrast ? Visibility.Visible : Visibility.Collapsed;
         EnterLecture();
         StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
     }
 
-    /// <summary>The settings have no line under their title, which starts where their cards do. The palette editor has a title of its own.</summary>
-    private void FitHeader(bool isShown = true)
+    /// <summary>The palette editor has a title of its own.</summary>
+    private void FitHeader(bool isShown = true) => PageHeader.Visibility = isShown ? Visibility.Visible : Visibility.Collapsed;
+
+    private void Name(string title, string subtitle)
     {
-        bool settings = _page?.Kind == ShellPageKind.Settings;
-        PageHeader.Visibility = isShown ? Visibility.Visible : Visibility.Collapsed;
-        PageHeader.Padding = new Thickness(settings ? 32 : 20, settings ? 3 : 6, 20, 0);
-        HeaderRow.Height = new GridLength(!isShown ? 8 : settings ? 48 : 80);
+        (PageTitle.Text, PageSubtitle.Text) = (title, subtitle);
+        PageSubtitle.Visibility = subtitle.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>The buttons are numbered as on the boards, where only the pages of a course and of a lecture have the first ones.</summary>
@@ -590,7 +595,7 @@ internal sealed partial class ShellView : UserControl
 
     private void Fit(double width)
     {
-        FitStatus();
+        FitBar();
         bool compact = width < CompactWidth;
         if (_isCompact == compact) return;
         _isCompact = compact;
@@ -599,11 +604,45 @@ internal sealed partial class ShellView : UserControl
         FitAccount(open: !compact);
     }
 
-    /// <summary>The line about the last sync goes first when the title bar is short of room: the search field is as wide as it.</summary>
-    private void FitStatus()
+    private TextBlock? _appName;
+    private bool _fitsBar;
+
+    private void FitBar()
     {
-        double needed = SearchBox.Visibility == Visibility.Visible ? CompactWidth : 720;
-        Status.Visibility = ActualWidth >= needed ? Visibility.Visible : Visibility.Collapsed;
+        if (_fitsBar) return;
+        _fitsBar = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _fitsBar = false;
+            if (!_isClosed && Bar.ActualWidth > 0 && Bar.Visibility == Visibility.Visible) PlaceTitle();
+        });
+    }
+
+    /// <summary>
+    /// The title starts where the page does, or after the name of the app when the sidebar is small. The commands have the rest.
+    /// Where that is not enough for both, first those of the page lose their words, then the line about the last sync goes, which the account card has too, then «Sincronizza» loses its word.
+    /// </summary>
+    private void PlaceTitle()
+    {
+        const double gap = 20, enough = 220;
+        double left = Navigation.IsPaneOpen ? Navigation.OpenPaneLength + gap
+            : _appName is { } name ? name.TransformToVisual(Bar).TransformPoint(new(name.ActualWidth, 0)).X + gap : Navigation.CompactPaneLength + gap;
+        double inset = _window is { } window && AppWindowTitleBar.IsCustomizationSupported() ? window.AppWindow.TitleBar.RightInset / XamlRoot.RasterizationScale : 0;
+        double room = Bar.ActualWidth - inset - left - gap;
+        for (int step = 0; step <= 3; step++)
+        {
+            foreach (var button in new[] { OrganizeButton, FolderButton, PlaybackButton, ViewButton })
+            {
+                button.LabelPosition = step < 1 ? CommandBarLabelPosition.Default : CommandBarLabelPosition.Collapsed;
+                button.Width = step < 1 ? double.NaN : ShortcutsButton.Width;
+            }
+            Status.Visibility = step < 2 ? Visibility.Visible : Visibility.Collapsed;
+            SyncLabel.Visibility = step < 3 ? Visibility.Visible : Visibility.Collapsed;
+            BarCommands.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+            if (BarCommands.DesiredSize.Width + enough <= room) break;
+        }
+        PageHeader.Margin = new Thickness(left, 0, 0, 0);
+        PageHeader.MaxWidth = Math.Max(0, room - BarCommands.DesiredSize.Width);
     }
 
     /// <summary>The control leaves the clicks of its header to the page only where the header was when it last looked.</summary>
@@ -668,7 +707,7 @@ internal sealed partial class ShellView : UserControl
     {
         (SearchButton.Visibility, SearchBox.Visibility) = open ? (Visibility.Collapsed, Visibility.Visible) : (Visibility.Visible, Visibility.Collapsed);
         // The title bar leaves clicks to its header only where the header was when it last looked.
-        FitStatus();
+        PlaceTitle();
         Bar.UpdateLayout();
         Bar.RecomputeDragRegions();
     }

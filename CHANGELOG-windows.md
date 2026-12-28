@@ -4,7 +4,8 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 ## Unreleased
 
-- The time of the last sync, “Sync” and the keyboard shortcuts are now in the title bar, beside the search, on every page.
+- The title of the page and its commands are in the title bar, as on the Mac: every page starts higher and has more room. In a narrow window the commands keep only their icons.
+- The time of the last sync, “Sync” and the keyboard shortcuts are there too, beside the search, on every page.
 - A button at the top left makes the sidebar small and opens it again, whatever the width of the window.
 - The notification area icon is the graduation cap alone, without the dark square: dark on a light taskbar, white on a dark one. While syncing, it fills with blue.
 - One arrow instead of two beside the order of the materials, and none beside “View”.

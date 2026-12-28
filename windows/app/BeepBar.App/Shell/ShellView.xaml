@@ -26,8 +26,12 @@
             <TitleBar.RightHeader>
                 <!-- The commands of the page, then what every page has. -->
                 <StackPanel x:Name="BarCommands" Orientation="Horizontal" Spacing="2" Height="32" SizeChanged="OnBarCommandsSized">
-                <CommandBar x:Name="Commands" VerticalAlignment="Center" Margin="0,-8" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="False" OverflowButtonVisibility="Collapsed" Background="Transparent"
+                <CommandBar x:Name="Commands" Height="48" VerticalAlignment="Center" Margin="0,-8" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="False" OverflowButtonVisibility="Collapsed" Background="Transparent"
                             AutomationProperties.AutomationId="page.commandBar">
+                    <!-- Its hidden parts are taller than it is and would stand above the window. -->
+                    <CommandBar.Clip>
+                        <RectangleGeometry Rect="0,0,2000,48" />
+                    </CommandBar.Clip>
                     <AppBarButton x:Name="OrganizeButton" Visibility="Collapsed" Click="OnOrganize">
                         <AppBarButton.Icon>
                             <FontIcon Glyph="&#xF246;" />

@@ -248,7 +248,7 @@ internal sealed partial class LectureView : UserControl
     private Grid Row(LectureRow row)
     {
         var words = new StackPanel { Spacing = 1, Children = { _look.Text(row.Title, "BodyStrong", row.IsDone ? "Secondary" : "Label"), _look.Text(row.Detail, "Caption", "Secondary") } };
-        var line = Look.Row(12, LessonCheck.Of(row.Title, row.IsDone, row.HasCheckbox, row.CanCheck, "lecture.next.check", _text, () => _session.Tick(row)), words, _look.Text(row.Amount, "Caption", "Secondary"));
+        var line = Look.Row(12, LessonCheck.Of(row.Title, row.IsDone, row.HasCheckbox, row.CanCheck, "lecture.next.check", _text, _ => _session.Tick(row)), words, _look.Text(row.Amount, "Caption", "Secondary"));
         (line.MinHeight, line.Padding) = (RowHeight, new Thickness(4, 0, 10, 0));
         return line;
     }

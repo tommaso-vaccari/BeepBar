@@ -255,7 +255,20 @@ public actor ConflictResolver {
             let baseline = try await database.baseline(rootID: conflict.rootID, remoteID: conflict.remoteID)
             let artifact = try await fileStore.copyConflictArtifactToStage(at: conflict.incomingPath, expectedSHA256: conflict.remoteSHA256)
             let coordinator = SyncTransactionCoordinator(database: database, fileStore: fileStore)
-            let outcome = try await coordinator.install(rootID: conflict.rootID, remoteID: conflict.remoteID, courseID: baseline?.courseID, moduleID: baseline?.moduleID, destination: conflict.relativePath, expectedLocal: expectedLocal, remote: remote, artifact: artifact)
+            let outcome: TransactionOutcome
+            do {
+                outcome = try await coordinator.install(rootID: conflict.rootID, remoteID: conflict.remoteID, courseID: baseline?.courseID, moduleID: baseline?.moduleID, destination: conflict.relativePath, expectedLocal: expectedLocal, remote: remote, artifact: artifact)
+            } catch FileStoreError.fileInUse {
+                // Nothing changed and the choice can be made again, so this attempt's copy goes now:
+                // on Windows every retry with the file still open added one more until the next
+                // launch. Only this stage, and only once no journal row names it; if that cannot be
+                // told, or for any other error, recovery needs it. The conflict keeps its own copy.
+                if let pending = try? await database.pendingOperations(rootID: conflict.rootID),
+                   !pending.contains(where: { $0.stagePath == artifact.stagePath }) {
+                    try? await fileStore.discard(artifact)
+                }
+                throw FileStoreError.fileInUse
+            }
             // Either the remote content is now installed, or the local file changed again after detection and the
             // coordinator recorded a replacement conflict that carries the current local hash and its own copy of
             // the remote content. In both cases this record and its artifact are superseded, so resolve them

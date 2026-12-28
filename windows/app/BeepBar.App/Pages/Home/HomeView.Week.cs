@@ -135,7 +135,7 @@ internal sealed partial class HomeView
         }
         if (slot.Lesson is { CheckboxVisible: true } known)
         {
-            var check = LessonCheck.Of(known.Title, known.IsDone, true, known.CheckboxEnabled, $"home.week.check[{index}]", _text, () => _session.Toggle(known));
+            var check = LessonCheck.Of(known.Title, known.IsDone, true, known.CheckboxEnabled, $"home.week.check[{index}]", _text, _ => _session.Toggle(known));
             check.Tag = $"check {known.Id}";
             (check.HorizontalAlignment, check.VerticalAlignment, check.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Top, new Thickness(0, 0, -7, 0));
             view.Children.Add(check);

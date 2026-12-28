@@ -270,7 +270,7 @@ internal sealed partial class HomeView : UserControl
     private Grid Lesson(HomeLessonRow lesson, int index)
     {
         // Over the row and not in it: a box inside a button could not be reached with the keyboard.
-        var check = LessonCheck.Of(lesson.Title, false, lesson.HasCheckbox, lesson.CanCheck, $"home.toWatch.check[{index}]", _text, () => _session.Tick(lesson));
+        var check = LessonCheck.Of(lesson.Title, false, lesson.HasCheckbox, lesson.CanCheck, $"home.toWatch.check[{index}]", _text, at => _session.Tick(lesson, at));
         (check.HorizontalAlignment, check.VerticalAlignment, check.Margin) = (HorizontalAlignment.Left, VerticalAlignment.Center, new Thickness(10, 0, 0, 0));
         var button = Row(Look.Row(Gap, Look.Line(Gap, new Border { Width = 28 }, _look.CoursePill(lesson.Course, lesson.Hue)),
             new StackPanel { Children = { _look.Text(lesson.Title, "BodyStrong"), _look.Text(lesson.Detail, "Caption", "Secondary") } },
@@ -279,7 +279,7 @@ internal sealed partial class HomeView : UserControl
         button.Tag = $"lesson {lesson.Id}";
         ToolTipService.SetToolTip(button, lesson.Title);
         AutomationProperties.SetHelpText(button, _text("play_15ccab"));
-        var tick = Item("mark_as_done_fa58b8", () => _session.Tick(lesson));
+        var tick = Item("mark_as_done_fa58b8", () => _session.Tick(lesson, null));
         tick.IsEnabled = lesson.CanCheck;
         button.ContextFlyout = new MenuFlyout { Items = { Item("play_15ccab", () => _session.Play(lesson)), tick, Item("open_the_course_in_beepbar_37023a", () => _session.OpenCourse(lesson.CourseId)) } };
         return new Grid { Children = { button, check } };

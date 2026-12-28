@@ -125,8 +125,10 @@ internal sealed partial class HomeView
         Button? mark = null;
         if (card.MarkTarget is not null)
         {
+            Func<PointerSpot?> pressed = null!;
             mark = Look.Filled(Look.Line(7, Look.Check(11, _look.OkInk), _look.Text(_text("in_class_ebe6a9"), "BodyStrong", _look.OkInk)), $"{card.MarkLabel}, {card.Name}", $"home.course.attendance[{index}]",
-                _look.Brush("OkBackground"), () => _session.Mark(card));
+                _look.Brush("OkBackground"), () => _session.Mark(card, pressed()));
+            pressed = PointerPresses.Of(mark);
             (mark.Tag, mark.Height, mark.Padding) = ($"mark {card.Id}", height * _scale, new Thickness(11, 0, 11, 0));
             ToolTipService.SetToolTip(mark, card.MarkLabel);
         }

@@ -11,6 +11,8 @@ internal sealed class AutomaticSyncTimer : IDisposable
 {
     /// <summary>When to offer a deferred run again. macOS picks this itself; the engine leaves it to the host.</summary>
     internal static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(15);
+    /// <summary>A date counted from a wrong clock can be further away than a .NET timer takes (about 49 days). Fire waits again.</summary>
+    private static readonly TimeSpan LongestWait = TimeSpan.FromDays(1);
 
     private readonly TimeProvider _time;
     private readonly Func<int> _tick;
@@ -62,7 +64,7 @@ internal sealed class AutomaticSyncTimer : IDisposable
         TimeSpan wait = Timeout.InfiniteTimeSpan;
         if (_started && _due is { } due && !(_retry && _lowPower))
             // Whole milliseconds, rounded up: a timer that fires a fraction early would only be armed again.
-            wait = TimeSpan.FromMilliseconds(Math.Max(0, Math.Ceiling((due - _time.GetUtcNow()).TotalMilliseconds)));
+            wait = TimeSpan.FromMilliseconds(Math.Clamp(Math.Ceiling((due - _time.GetUtcNow()).TotalMilliseconds), 0, LongestWait.TotalMilliseconds));
         _timer.Change(wait, Timeout.InfiniteTimeSpan);
     }
 

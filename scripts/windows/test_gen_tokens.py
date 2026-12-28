@@ -127,7 +127,7 @@ class Generated(unittest.TestCase):
         keys = self.keys(self.files["HighContrast.xaml"], "HighContrast")
         self.assertEqual(len(keys), len(set(keys)), "duplicate keys")
         states = {key for keys_ in gen.CONTRAST_STATES.values() for key in keys_}
-        self.assertEqual(set(keys), set(self.keys(self.files["Palette.Aurora.xaml"], "Light")) | {"BbFocusColor", "BbFocusBrush"} | states)
+        self.assertEqual(set(keys), set(self.keys(self.files["Palette.Aurora.xaml"], "Light")) | set(self.keys(self.files["Tokens.xaml"], "Light")) | states)
 
     def test_text_and_its_surface_are_one_system_pair(self):
         by = self.contrast()

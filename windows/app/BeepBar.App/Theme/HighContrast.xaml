@@ -115,6 +115,7 @@
       <SolidColorBrush x:Key="BbCourse10Brush" Color="{ThemeResource SystemColorWindowTextColor}"/>
       <StaticResource x:Key="BbFocusColor" ResourceKey="SystemColorWindowTextColor"/>
       <SolidColorBrush x:Key="BbFocusBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+      <SolidColorBrush x:Key="BbContentBrush" Color="{ThemeResource SystemColorWindowColor}"/>
       <StaticResource x:Key="SystemAccentColor" ResourceKey="SystemColorHighlightColor"/>
       <StaticResource x:Key="SystemAccentColorDark1" ResourceKey="SystemColorHighlightColor"/>
       <StaticResource x:Key="SystemAccentColorDark2" ResourceKey="SystemColorHighlightColor"/>

@@ -256,15 +256,29 @@ internal sealed class Look
         ring.Fill = ring.Stroke = null;
         if (IsContrast)
         {
+            if (face.Tag is null) return;
             foreach (string key in keys) face.Resources.Remove(key);
             face.Tag = null;
+            Reread(face);
             return;
         }
         var (from, to) = ((Color)_palette["SystemAccentColor"], (Color)_palette["SystemAccentColorDark1"]);
         if (IsDark) (from, to) = (Mix(Black, from, .8), Mix(Black, to, .9));
         if (face.Tag is LinearGradientBrush known) (known.GradientStops[0].Color, known.GradientStops[1].Color) = (from, to); // as in Color(SelectorBar)
-        else (face.Tag, face.Resources[keys[1]]) = (face.Resources[keys[0]] = Gradient(new(.25, .07), new(.75, .93), (0, from), (1, to)), OnFill); // 150 degrees
+        else
+        {
+            (face.Tag, face.Resources[keys[1]]) = (face.Resources[keys[0]] = Gradient(new(.25, .07), new(.75, .93), (0, from), (1, to)), OnFill); // 150 degrees
+            if (face.IsLoaded) Reread(face); // a contrast theme has gone
+        }
         (ring.Fill, ring.Stroke, ring.StrokeThickness) = (Brush("Surface2"), new SolidColorBrush(Fade(Brush("Accent").Color, .24)), 1);
+    }
+
+    /// <summary>A control on screen looks for its resources again only when its theme changes.</summary>
+    private static void Reread(FrameworkElement control)
+    {
+        var theme = control.RequestedTheme;
+        control.RequestedTheme = control.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
+        control.RequestedTheme = theme;
     }
 
     /// <summary>The ground of the settings: the first colour of the window, gone after 260 (.setw).</summary>
@@ -497,7 +511,7 @@ internal sealed class Look
     public void Color(SelectorBar segments)
     {
         (segments.Background, segments.BorderBrush) = (Brush("Fill2"), Brush("Hairline"));
-        var raised = IsDark ? Fade(White, .14) : Brush("Surface2").Color;
+        var raised = IsDark && !IsContrast ? Fade(White, .14) : Brush("Surface2").Color;
         // A control that is on screen has already read its resources: the brush stays, in Tag, and changes its colour.
         // Resources.TryGetValue would also find the ones of WinUI, which every control shares.
         if (segments.Tag is SolidColorBrush known) known.Color = raised;

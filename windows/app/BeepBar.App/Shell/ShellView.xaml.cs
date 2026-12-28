@@ -318,7 +318,9 @@ internal sealed partial class ShellView : UserControl
         // As a chosen row of the navigation, whose place the settings do not have.
         bool settings = content.Page.Kind == ShellPageKind.Settings;
         SettingsButton.Background = settings ? look.Brush("RowSelected") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        SettingsButton.Foreground = look.Brush(settings ? "Accent" : "Label");
+        SettingsButton.Foreground = look.Brush(settings && !look.IsContrast ? "Accent" : "Label");
+        (SettingsButton.BorderBrush, SettingsButton.BorderThickness) = (look.Brush("Accent"), new Thickness(settings && look.IsContrast ? 1 : 0));
+        SettingsGround.Visibility = settings && !look.IsContrast ? Visibility.Visible : Visibility.Collapsed;
         if (_page == content.Page) return;
         if (_page?.Kind == ShellPageKind.Watchlist) _watched.Close();
         if (_page?.Kind == ShellPageKind.News) _news.Close();
@@ -330,7 +332,6 @@ internal sealed partial class ShellView : UserControl
         FitHeader();
         DrawPageCommands(content.Page.Kind);
         PageHost.Content = Page(content.Page);
-        SettingsGround.Visibility = content.Page.Kind == ShellPageKind.Settings && !Contrast.IsOn ? Visibility.Visible : Visibility.Collapsed;
         EnterLecture();
         StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
     }
@@ -395,7 +396,9 @@ internal sealed partial class ShellView : UserControl
         var accent = look.Brush("Accent").Color;
         var chosen = ((LinearGradientBrush)Navigation.Resources["NavigationViewItemBackgroundSelected"]).GradientStops;
         (chosen[0].Color, chosen[1].Color) = look.IsDark ? (Wash(.2), Wash(.12)) : (Wash(.11), Wash(.06));
-        ((SolidColorBrush)Navigation.Resources["NavigationViewItemBorderBrushSelected"]).Color = Wash(.1);
+        var edge = Wash(.1);
+        if (look.IsContrast) (chosen[0].Color, chosen[1].Color, edge) = (look.Brush("LayerSolid").Color, look.Brush("LayerSolid").Color, accent);
+        ((SolidColorBrush)Navigation.Resources["NavigationViewItemBorderBrushSelected"]).Color = edge;
         DrawGrounds(look);
         _items.Clear();
         Add(ShellPage.Home, _home);
@@ -494,7 +497,7 @@ internal sealed partial class ShellView : UserControl
     {
         item.FontWeight = item.IsSelected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         if (item.Icon is not PathIcon icon) return;
-        if (item.IsSelected) icon.Foreground = Look.Of(this).Brush("Accent");
+        if (item.IsSelected && !Contrast.IsOn) icon.Foreground = Look.Of(this).Brush("Accent");
         else icon.ClearValue(IconElement.ForegroundProperty);
     }
 

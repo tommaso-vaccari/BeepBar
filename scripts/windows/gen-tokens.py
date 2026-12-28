@@ -375,6 +375,7 @@ def contrast_file():
     for token in [t for _, t in COLORS] + ["Focus"]:
         role = roles.get(token, "WindowText")
         lines += [color("Bb%sColor" % token, role), brush("Bb%sBrush" % token, role)]
+    lines.append(brush("BbContentBrush", "Window"))   # a gradient of Tokens.xaml
     lines += [color(key, "Highlight") for _, key in ACCENT_RAMP]
     lines += [brush(key, overrides[key]) for key, _ in OVERRIDES]
     lines += [brush(key, role) for role, keys in CONTRAST_STATES.items() for key in keys]

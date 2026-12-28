@@ -382,7 +382,7 @@ internal sealed partial class CourseView : UserControl
         // Over the picture, which covers the whole of the cover.
         var edge = new Border { BorderBrush = new SolidColorBrush(Look.Fade(white.Color, .14)), BorderThickness = new Thickness(1), CornerRadius = Look.Radius, IsHitTestVisible = false };
         Look.Lift(_cover);
-        (_cover.Child, _cover.Background, _cover.MinHeight) = (new Grid { Children = { _picture, shade, edge, row } }, _look.CourseFill(cover.Hue), CoverHeight);
+        (_cover.Child, _cover.Background, _cover.MinHeight) = (new Grid { Children = { _picture, shade, edge, row } }, _look.Cover(cover.Hue), CoverHeight);
 
         TextBlock White(TextBlock text)
         {

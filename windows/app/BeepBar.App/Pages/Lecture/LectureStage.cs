@@ -169,7 +169,7 @@ internal sealed partial class LectureStage : UserControl
         {
             _hue = page.Hue;
             // Look.Course is the light one of the dark theme, which is seen on the dark bar.
-            foreach (string part in new[] { "SliderTrackValueFill", "SliderTrackValueFillPointerOver", "SliderTrackValueFillPressed" }) _slider.Resources[part] = _look.Course(page.Hue);
+            foreach (string part in new[] { "SliderTrackValueFill", "SliderTrackValueFillPointerOver", "SliderTrackValueFillPressed" }) _slider.Resources[part] = _look.IsContrast ? _look.Brush("Accent") : _look.Course(page.Hue);
             foreach (string part in new[] { "SliderThumbBackground", "SliderThumbBackgroundPointerOver", "SliderThumbBackgroundPressed" }) _slider.Resources[part] = _look.Brush("Label");
         }
         if (before?.Notice != page.Notice) DrawNotice(page.Notice);

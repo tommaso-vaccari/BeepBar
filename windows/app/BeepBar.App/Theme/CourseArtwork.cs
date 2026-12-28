@@ -70,7 +70,7 @@ internal static class CourseArtwork
     {
         var image = new ImageIcon { Width = size, Height = size, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(image, AccessibilityView.Raw);
-        Attach(image, (source, _) => image.Source = source, id, abbreviation, look.CourseFill(hue).Color, look.CourseFill(hue + 1).Color, size, radius);
+        Attach(image, (source, _) => image.Source = source, id, abbreviation, look.Cover(hue).Color, look.Cover(hue + 1).Color, size, radius);
         return image;
     }
 

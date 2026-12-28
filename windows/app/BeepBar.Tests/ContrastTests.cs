@@ -44,6 +44,7 @@ public sealed class ContrastTests
         string[] palettes = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Palettes"), "Palette.*.xaml");
         Assert.Equal(6, palettes.Length);
         foreach (string palette in palettes) Assert.Empty(Keys(Path.GetFileName(palette), "Light").Except(contrast));
+        Assert.Empty(Keys("Tokens.xaml", "Light").Except(contrast));
         // A palette of the user is made of the same keys, see Look.Make.
         Assert.Empty(PaletteMaker.Controls.Select(control => control.Key).Except(contrast));
     }

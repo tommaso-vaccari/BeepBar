@@ -172,7 +172,7 @@ internal sealed partial class LectureView : UserControl
         Look.Enable(done, page.CanCheck);
         ToolTipService.SetToolTip(done, $"{_text(page.IsDone ? "mark_as_to_do_220f3d" : "mark_as_done_fa58b8")} ({_text("KeyShift")}+F)");
         string watching = _text(page.InWatchlist ? "remove_from_watchlist_5cc2b2" : "add_to_watchlist_d43743");
-        var watch = _look.Raised(Look.Line(8, ShellIcons.Bookmark(16, _look.Brush(page.InWatchlist ? "Accent" : "Label"), page.InWatchlist), _look.Text(_text(page.InWatchlist ? "in_watchlist_7f5322" : "watchlist_c24fbf"), "Body")), watching, "lecture.watchlist", _session.Watch);
+        var watch = _look.Raised(Look.Line(8, ShellIcons.Bookmark(16, _look.Brush(page.InWatchlist && !_look.IsContrast ? "Accent" : "Label"), page.InWatchlist), _look.Text(_text(page.InWatchlist ? "in_watchlist_7f5322" : "watchlist_c24fbf"), "Body")), watching, "lecture.watchlist", _session.Watch);
         Look.Enable(watch, page.CanWatch);
         ToolTipService.SetToolTip(watch, $"{watching} (Ctrl+D)");
         foreach (var each in new[] { done, watch }) (each.Height, each.Padding) = (32, new Thickness(12, 0, 12, 0));

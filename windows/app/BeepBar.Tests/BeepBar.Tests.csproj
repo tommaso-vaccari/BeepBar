@@ -85,7 +85,7 @@
     <Content Include="..\BeepBar.App\Assets\Tray\Icons\*.ico" Link="TrayIcons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="..\BeepBar.App\Harness\Fixtures.json" LogicalName="BeepBar.Harness.Fixtures.json" />
     <EmbeddedResource Include="..\..\..\docs\windows\contract\sites\Sites.json" LogicalName="BeepBar.Harness.Sites.json" />
-    <Content Include="..\BeepBar.App\Theme\Palette.*.xaml;..\BeepBar.App\Theme\HighContrast.xaml;Fixtures\custom-palettes.json" Link="Palettes\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\BeepBar.App\Theme\Palette.*.xaml;..\BeepBar.App\Theme\HighContrast.xaml;..\BeepBar.App\Theme\Tokens.xaml;Fixtures\custom-palettes.json" Link="Palettes\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\BeepBar.App\BeepBar.App.csproj" Link="UpdateConfig\BeepBar.App.csproj" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\App\Info.plist" Link="UpdateConfig\Info.plist" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\Tests\BeepbarCoreTests\ActivityFilePolicyTests.swift" Link="MacPolicy\ActivityFilePolicyTests.swift" CopyToOutputDirectory="PreserveNewest" />

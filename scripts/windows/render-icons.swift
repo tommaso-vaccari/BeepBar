@@ -5,15 +5,12 @@
 //   (no flag)       writes every ICO/PNG next to the masters
 //   --check         renders in memory and fails when a committed file differs by more than 2/255 per
 //                   channel (pixel comparison, not bytes, so OS PNG encoder changes do not matter)
-//   --contact-sheet writes Assets/contact-sheet.png as well: every icon on light and dark taskbars
+//   --contact-sheet writes Assets/contact-sheet.png as well: the app icon on light and dark taskbars
 //
-// Pixel hinting. The masters are drawn on a 24-unit tray canvas / 1024-unit app canvas, full-bleed. Before
-// rendering, the helper rewrites the SVG text for the target size:
-//   * `data-at="N ..."` elements show only at those sizes: the tray cap and badge are drawn per size on
-//     that size's pixel grid.
-//   * `data-px-stroke="N"` elements (a border) get an N device-pixel stroke on pixel centres.
+// Pixel hinting. The master is drawn on a 1024-unit canvas, full-bleed. Before rendering, the helper rewrites the
+// SVG text for the target size:
 //   * `data-small-X="v"` sets attribute X to v up to `smallMax` px (app icon: bigger cap, simpler details).
-//   * `data-fill="P"` (syncing fill level) moves the edge of the blue part of the cap to a whole pixel.
+// The notification area icon is not here: the app draws it (Tray/TrayIconDrawing.cs).
 import AppKit
 import Compression
 
@@ -23,7 +20,6 @@ let checkMode = args.contains("--check")
 let sheetMode = args.contains("--contact-sheet")
 let assets = root.appendingPathComponent("windows/app/BeepBar.App/Assets", isDirectory: true)
 
-let traySizes = [16, 20, 24, 32, 40, 48]
 let appSizes = [16, 20, 24, 32, 40, 48, 64, 256]
 let smallMax = 24
 
@@ -66,33 +62,9 @@ func applyHints(_ svg0: String, size: Int, scale s: Double, viewBox: (Double, Do
             }
         }
     }
-    svg = mapTags(svg, containing: "data-px-stroke") { tag in
-        let k = Double(attr(tag, "data-px-stroke")!)! / s
-        let edge = Double(attr(tag, "data-edge")!)!, side = Double(attr(tag, "data-size")!)!
-        let rx = Double(attr(tag, "data-rx")!)!
-        var t = setAttr(tag, "x", g(edge + k / 2)); t = setAttr(t, "y", g(edge + k / 2))
-        t = setAttr(t, "width", g(side - k)); t = setAttr(t, "height", g(side - k))
-        t = setAttr(t, "rx", g(max(rx - k / 2, 0)))
-        return setAttr(t, "stroke-width", g(k))
-    }
-    svg = mapTags(svg, containing: "data-at=") { tag in
-        attr(tag, "data-at")!.split(separator: " ").contains("\(size)") ? tag : setAttr(tag, "opacity", "0")
-    }
-    svg = mapTags(svg, containing: "data-fill") { tag in
-        let p = Double(attr(tag, "data-fill")!)!
-        // The cap goes from 4 to 20.25 of the 24 units, whatever the size.
-        let top = (min(20.25 - p / 100 * 16.25, 19) * s).rounded() / s
-        return setAttr(setAttr(tag, "y", g(top)), "height", g(24 - top))
-    }
     return svg
 }
 
-func trayMaster(_ name: String) -> String {
-    try! String(contentsOf: assets.appendingPathComponent("Tray/\(name).svg"), encoding: .utf8)
-}
-func hintedTray(_ svg: String, size: Int) -> String {
-    applyHints(svg, size: size, scale: Double(size) / 24, viewBox: (0, 0, 24))
-}
 func hintedApp(_ svg: String, size: Int) -> String {
     applyHints(svg, size: size, scale: Double(size) / 1024, viewBox: (0, 0, 1024))
 }
@@ -218,17 +190,6 @@ enum Payload { case ico([Raster]), png(Raster) }
 var outputs = [(path: String, payload: Payload)]()
 var cache = [String: Raster]()   // for the contact sheet: "<id>@<size>"
 
-let states = ["idle", "syncing-000", "syncing-004", "syncing-025", "syncing-050", "syncing-075", "syncing-100",
-              "needs-choice", "retrying", "offline"]
-let themes = ["light", "dark"]
-for st in states { for th in themes {
-    let master = trayMaster("\(st).\(th)")
-    let rs = traySizes.map { sz -> Raster in
-        let r = render(hintedTray(master, size: sz), size: sz); cache["\(st).\(th)@\(sz)"] = r; return r
-    }
-    outputs.append(("Tray/Icons/\(st).\(th).ico", .ico(rs)))
-} }
-
 let appMaster = try! String(contentsOf: assets.appendingPathComponent("AppIcon/BeepBar.svg"), encoding: .utf8)
 func app(_ size: Int) -> Raster {
     if let c = cache["app@\(size)"] { return c }
@@ -286,30 +247,26 @@ if checkMode {
 
 // Actual pixels on the left, then 16 and 24 px at 4x nearest-neighbour; light taskbar above, dark below.
 if sheetMode && !checkMode {
-    let rowH = 112, bandH = rowH * (states.count + 1), W = 900, H = bandH * 2
+    let rowH = 112, bandH = rowH, W = 900, H = bandH * 2
     let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0,
                         space: CGColorSpace(name: CGColorSpace.sRGB)!,
                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
     ctx.interpolationQuality = .none
-    for (theme, back, ink, top) in [("light", 0xEE, NSColor.black, H), ("dark", 0x1C, NSColor.white, bandH)] {
+    for (back, ink, top) in [(0xEE, NSColor.black, H), (0x1C, NSColor.white, bandH)] {
         let v = CGFloat(back) / 255
         ctx.setFillColor(CGColor(srgbRed: v, green: v, blue: v, alpha: 1))
         ctx.fill(CGRect(x: 0, y: top - bandH, width: W, height: bandH))
-        for (row, st) in (states + ["app"]).enumerated() {
-            let y = top - (row + 1) * rowH + 8
-            NSAttributedString(string: st, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: ink])
-                .draw(at: NSPoint(x: 16, y: y + 40))
-            func icon(_ size: Int) -> Raster { st == "app" ? app(size) : cache["\(st).\(theme)@\(size)"]! }
-            var x = 140
-            func put(_ size: Int, zoom: Int) {
-                ctx.draw(cgImage(icon(size)), in: CGRect(x: x, y: y, width: size * zoom, height: size * zoom))
-                x += size * zoom + 16
-            }
-            for size in traySizes { put(size, zoom: 1) }
-            put(16, zoom: 4); put(24, zoom: 4); put(32, zoom: 3)
-            if st == "app" { put(64, zoom: 1) }
+        let y = top - rowH + 8
+        NSAttributedString(string: "app", attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: ink])
+            .draw(at: NSPoint(x: 16, y: y + 40))
+        var x = 140
+        func put(_ size: Int, zoom: Int) {
+            ctx.draw(cgImage(app(size)), in: CGRect(x: x, y: y, width: size * zoom, height: size * zoom))
+            x += size * zoom + 16
         }
+        for size in [16, 20, 24, 32, 40, 48] { put(size, zoom: 1) }
+        put(16, zoom: 4); put(24, zoom: 4); put(32, zoom: 3); put(64, zoom: 1)
     }
     try! NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!
         .write(to: assets.appendingPathComponent("contact-sheet.png"), options: .atomic)

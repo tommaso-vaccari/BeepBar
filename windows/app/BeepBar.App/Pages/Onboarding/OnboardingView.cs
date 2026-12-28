@@ -54,9 +54,9 @@ internal sealed partial class OnboardingView : UserControl
         _language.Items.Add(new SelectorBarItem { Tag = SettingsLanguage.It, Padding = tight });
         AutomationProperties.SetAutomationId(_language, "onboarding.language");
         _language.SelectionChanged += (_, _) => { if (_language.SelectedItem?.Tag is SettingsLanguage chosen && !_session.SetLanguage(chosen)) SelectLanguage(); };
-        _bar = new TitleBar { Title = "BeepBar", Height = BarHeight, IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri("ms-appx:///Assets/AppIcon/BeepBar.ico")) }, RightHeader = Look.Line(8, _privacy, _guide, _language) };
+        _bar = new TitleBar { Title = "BeepBar", Height = BarHeight, RightHeader = Look.Line(8, _privacy, _guide, _language) };
         // As in ShellView.xaml.
-        foreach (var (key, value) in new (string, object)[] { ("TitleBarCompactHeight", BarHeight), ("TitleBarExpandedHeight", BarHeight), ("TitleBarMinDragRegionWidth", 0d), ("TitleBarLeftHeaderPaddingWidth", 16d), ("TitleBarIconMaxWidth", 18d), ("TitleBarIconMaxHeight", 18d), ("TitleBarIconMargin", new Thickness(0, 0, 8, 0)) })
+        foreach (var (key, value) in new (string, object)[] { ("TitleBarCompactHeight", BarHeight), ("TitleBarExpandedHeight", BarHeight), ("TitleBarMinDragRegionWidth", 0d), ("TitleBarLeftHeaderPaddingWidth", 16d) })
             _bar.Resources[key] = value;
         AutomationProperties.SetAutomationId(_bar, "onboarding.titlebar");
 

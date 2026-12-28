@@ -20,7 +20,8 @@ internal sealed partial class TrayHost : IDisposable
 {
     private readonly DispatcherQueue _queue = DispatcherQueue.GetForCurrentThread();
     private readonly NativeTrayIcon _icon;
-    private readonly DispatcherQueueTimer _retry;
+    private readonly DispatcherQueueTimer _retry, _frames;
+    private readonly TrayIconMotion _motion = new(TimeProvider.System);
     private readonly Func<string, string> _text;
     private readonly Func<TrayHost, FrameworkElement> _content;
     private readonly Action _open, _sync, _quit, _ask;
@@ -28,6 +29,7 @@ internal sealed partial class TrayHost : IDisposable
     private readonly IconClicks _clicks = new(TimeProvider.System);
     private readonly IconRetry _registration;
     private TrayModel? _model;
+    private string _tip = "BeepBar";
     private Window? _panel;
     private TaskbarEdge _edge;
     private RectInt32 _iconBounds;
@@ -50,7 +52,7 @@ internal sealed partial class TrayHost : IDisposable
     public TrayHost(nint window, Func<string, string> text, Func<TrayHost, FrameworkElement> content, Action open, Action sync, Action quit, Func<string?> notice, Action ask)
     {
         (_text, _content, _open, _sync, _quit, _notice, _ask) = (text, content, open, sync, quit, notice, ask);
-        _icon = new NativeTrayIcon(window, "BeepBar", () => Queue(Clicked), () => _queue.TryEnqueue(ShowMenu), TrayState.IconFile(TrayIcon.Idle, null))
+        _icon = new NativeTrayIcon(window, "BeepBar", () => Queue(Clicked), () => _queue.TryEnqueue(ShowMenu))
         {
             Lost = () => _registration!.Lost(),
             Hover = Prepare,
@@ -60,6 +62,9 @@ internal sealed partial class TrayHost : IDisposable
         _retry = _queue.CreateTimer();
         _retry.Interval = TimeSpan.FromSeconds(2);
         _retry.IsRepeating = false;
+        _frames = _queue.CreateTimer(); // runs only while the icon moves
+        _frames.Interval = TimeSpan.FromMilliseconds(33);
+        _frames.Tick += (_, _) => { _motion.Step(); DrawIcon(); };
         _registration = new(() => _disposed || _icon.Listen(), _retry.Start);
         _retry.Tick += (_, _) => _registration.Try();
         _registration.Try();
@@ -74,9 +79,19 @@ internal sealed partial class TrayHost : IDisposable
     public void Update(TrayModel? model)
     {
         _model = model;
-        string icon = TrayState.IconFile(model?.Icon ?? TrayIcon.Idle, model?.Progress), tip = TrayState.Tooltip(model, _text);
-        _icon.Show(icon, tip);
-        _registration.Shows(icon, tip, _icon.IsRegistered);
+        var icon = model?.Icon ?? TrayIcon.Idle;
+        _tip = TrayState.Tooltip(model, _text);
+        _motion.Show(icon, model?.Progress, model?.LastSyncAt, _icon.IsRegistered && new Windows.UI.ViewManagement.UISettings().AnimationsEnabled);
+        DrawIcon();
+        _registration.Shows(icon.ToString(), _tip, _icon.IsRegistered);
+    }
+
+    private void DrawIcon()
+    {
+        if (_disposed) return;
+        if (!_motion.IsMoving) _frames.Stop();
+        else if (!_frames.IsRunning) _frames.Start();
+        _icon.Show(_motion.Frame, _tip);
     }
 
     public void OpenMain() { Hide(); _open(); }
@@ -261,6 +276,7 @@ internal sealed partial class TrayHost : IDisposable
         if (_disposed) return;
         _disposed = true;
         _retry.Stop();
+        _frames.Stop();
         _icon.Dispose();
         _panel?.Close();
     }

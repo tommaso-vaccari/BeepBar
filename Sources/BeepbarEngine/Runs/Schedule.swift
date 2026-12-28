@@ -30,6 +30,9 @@ public struct ScheduleSnapshot: Sendable, Equatable {
     public internal(set) var retryPending = false
     /// Why Data Saver holds automatic sync back, while it does; shown over the last result.
     public internal(set) var pause: SchedulePause?
+    /// A server refused (#866): every `.hostTick` before this date starts nothing. A host whose timer
+    /// repeats arranges one wake-up at this date, or a tick a little early would cost a whole interval.
+    public internal(set) var heldUntil: Date?
 
     public var pauseTitle: BilingualText? { pause.map { _ in SchedulePauseCopy.title } }
     public var pauseCompactDetail: BilingualText? { pause.map(SchedulePauseCopy.compactDetail) }
@@ -134,11 +137,10 @@ struct ServerBackoff: Equatable {
     /// Runs refused in a row.
     let refusals: Int
     let refusedAt: Date
-    /// Ticks before this start nothing. `Retry-After` counts in full. The doubled interval counts less half an
-    /// interval: macOS times its own ticks, one about every interval, and one that is a little early must not
-    /// cost a whole interval more. After one refusal without `Retry-After` nothing is held.
-    let earliest: Date
-    /// When the next automatic run is due: the interval doubled at each refusal in a row, or `Retry-After`
+    /// What `Retry-After`, this one or an earlier one, asked for: a later refusal does not cut it short. Kept
+    /// apart from `due`, or refusals in a row would add the random extra on top of itself without end.
+    let asked: Date
+    /// When the next automatic run is due, and ticks before it start nothing: the interval doubled at each refusal in a row, or `Retry-After`
     /// when that is longer, plus up to a fifth of it. The extra (`jitter`, 0...1) keeps the clients a server
     /// refused together from coming back together. Whole seconds, as the read models carry dates: a host
     /// with a timer must not come back a fraction early.
@@ -148,17 +150,16 @@ struct ServerBackoff: Equatable {
         refusals = (previous?.refusals ?? 0) + 1
         refusedAt = now
         let doubled = min(TimeInterval(interval) * pow(2, Double(refusals - 1)), Self.maximumWait)
-        let held = refusals > 1 ? doubled - TimeInterval(interval) / 2 : 0
         // What an earlier refusal asked for still stands: "Sync now" can be refused in the meantime.
-        let promised = previous.map { $0.refusedAt <= now ? $0.earliest.timeIntervalSince(now) : 0 } ?? 0
-        let asked = max(retryAfter ?? 0, promised)
-        earliest = now.addingTimeInterval(max(held, asked))
-        let wait = max(doubled, asked) * (1 + 0.2 * jitter)
+        let promised = previous.map { $0.refusedAt <= now ? $0.asked.timeIntervalSince(now) : 0 } ?? 0
+        let longest = max(retryAfter ?? 0, promised, 0)
+        asked = now.addingTimeInterval(longest)
+        let wait = max(doubled, longest) * (1 + 0.2 * jitter)
         due = Date(timeIntervalSince1970: (now.timeIntervalSince1970 + wait).rounded(.up))
     }
 
     /// A clock set back before the refusal ends the wait: it must not last until that date comes round again.
-    func holds(at now: Date) -> Bool { refusedAt <= now && now < earliest }
+    func holds(at now: Date) -> Bool { refusedAt <= now && now < due }
 }
 
 /// Engine-private schedule bookkeeping; none of it is published.
@@ -218,7 +219,10 @@ extension BeepbarEngine {
         if settings.enabledCourses != scheduleRuntime.selection || state.account.accountEpoch != scheduleRuntime.accountEpoch {
             if settings.enabledCourses != scheduleRuntime.selection { scheduleRuntime.selectionSerial += 1 }
             scheduleRuntime.selection = settings.enabledCourses
-            if state.account.accountEpoch != scheduleRuntime.accountEpoch { scheduleRuntime.backoff = nil }
+            if state.account.accountEpoch != scheduleRuntime.accountEpoch {
+                scheduleRuntime.backoff = nil
+                state.sync.schedule.heldUntil = nil
+            }
             scheduleRuntime.accountEpoch = state.account.accountEpoch
             state.sync.schedule.pause = nil
         }
@@ -332,9 +336,11 @@ extension BeepbarEngine {
             platform.log.log(.info, "automatic sync deferred reason=server-throttled")
             stopNetworkWatch()
             state.sync.schedule.retryPending = false
+            state.sync.schedule.heldUntil = backoff.due
             state.sync.nextAutomaticRun = backoff.due
             return CourseOutcome()
         }
+        state.sync.schedule.heldUntil = nil
         let generation = scheduleRuntime.generation
         // 4.0.x: the callback started, so the estimate is gone until it ends.
         state.sync.nextAutomaticRun = nil
@@ -425,14 +431,16 @@ extension BeepbarEngine {
     func endServerBackoff() {
         guard scheduleRuntime.backoff != nil else { return }
         scheduleRuntime.backoff = nil
+        state.sync.schedule.heldUntil = nil
         guard state.sync.nextAutomaticRun != nil else { return }
         state.sync.nextAutomaticRun = platform.clock.now().addingTimeInterval(TimeInterval(state.sync.schedule.intervalSeconds))
     }
 
-    /// Moves an estimate that falls inside the server's wait to its end.
+    /// Publishes the server's wait, and moves an estimate that falls inside it to its end.
     private func holdNextRunForServer() {
-        guard let backoff = scheduleRuntime.backoff, backoff.refusedAt <= platform.clock.now(),
-              let next = state.sync.nextAutomaticRun else { return }
+        guard state.sync.schedule.isWanted, let backoff = scheduleRuntime.backoff, backoff.holds(at: platform.clock.now()) else { return }
+        state.sync.schedule.heldUntil = backoff.due
+        guard let next = state.sync.nextAutomaticRun else { return }
         state.sync.nextAutomaticRun = max(next, backoff.due)
     }
 

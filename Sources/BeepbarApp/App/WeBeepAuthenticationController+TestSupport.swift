@@ -140,7 +140,7 @@ extension WeBeepAuthenticationController {
     func waitForRootChangeForTesting() async { await rootChangeTask?.value }
 
 
-    func setBackgroundSchedulerForTesting(_ register: @escaping (TimeInterval, @escaping @Sendable (@escaping NSBackgroundActivityScheduler.CompletionHandler) -> Void) -> BackgroundActivityRegistration) {
+    func setBackgroundSchedulerForTesting(_ register: @escaping ScheduleBackgroundActivity) {
         runs.backgroundScheduler.setRegistrationForTesting(register)
     }
 

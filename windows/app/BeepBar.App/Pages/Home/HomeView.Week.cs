@@ -189,7 +189,7 @@ internal sealed partial class HomeView
         }
         string name = Said(go.Button, go.Eyebrow, go.Title, go.Why);
         var button = go.Kind == HomeGoKind.Play ? Tinted(go.Hue, name, "home.go", () => _session.Start(go))
-            : Stretch(Look.Filled("", name, "home.go", _look.Brush("Fill"), () => _session.Start(go), _look.Brush("Fill2"), _look.Brush("RowSelected")));
+            : Stretch(Look.Filled("", name, "home.go", _look.Brush("Fill"), () => _session.Start(go), _look.Brush("Fill2"), _look.Brush("SelectionStrong")));
         (button.Content, button.Margin, button.CornerRadius) = (row, margin, Look.Radius);
         return button;
 

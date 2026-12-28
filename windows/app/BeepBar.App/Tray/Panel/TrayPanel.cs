@@ -222,7 +222,7 @@ internal sealed class TrayPanel
         var content = Look.Row(10, Look.Dot(8, _look.Brush("Warn")), texts,
             Look.Line(12, _look.Text(banner.Button, "CaptionStrong"), Look.Icon("\uE76C", 10, _look.Brush("Secondary"))));
         var button = Look.Filled(content, $"{banner.Title} · {banner.Subtitle}. {banner.Button}", "tray.banner.action", _look.Brush("Fill"),
-            () => _session.Perform(banner.Action), _look.Brush("Fill2"), _look.Brush("RowSelected"));
+            () => _session.Perform(banner.Action), _look.Brush("Fill2"), _look.Brush("SelectionStrong"));
         button.MinHeight = 36;
         button.Padding = new Thickness(12, 0, 10, 0);
         Stretch(button);

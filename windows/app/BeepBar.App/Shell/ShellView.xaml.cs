@@ -324,8 +324,14 @@ internal sealed partial class ShellView : UserControl
         // As a chosen row of the navigation, whose place the settings do not have.
         bool settings = content.Page.Kind == ShellPageKind.Settings;
         SettingsButton.Background = settings ? look.Brush("RowSelected") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        ((SolidColorBrush)SettingsButton.Resources["ButtonBackgroundPointerOver"]).Color = look.Brush(settings ? "RowSelected" : "ControlHover").Color;
-        SettingsButton.Foreground = look.Brush(settings && !look.IsContrast ? "Accent" : "Label");
+        var ink = look.Brush(settings && !look.IsContrast ? "Accent" : "Label");
+        SettingsButton.Foreground = ink;
+        foreach (var (key, color) in new[]
+        {
+            ("BackgroundPointerOver", look.Brush(settings ? "RowSelected" : "ControlHover")), ("BackgroundPressed", look.Brush(settings ? "RowSelected" : "ControlPressed")),
+            ("ForegroundPointerOver", ink), ("ForegroundPressed", ink),
+        })
+            ((SolidColorBrush)SettingsButton.Resources[$"Button{key}"]).Color = color.Color;
         (SettingsButton.BorderBrush, SettingsButton.BorderThickness) = (look.Brush("Accent"), new Thickness(settings && look.IsContrast ? 1 : 0));
         SettingsGround.Visibility = settings && !look.IsContrast ? Visibility.Visible : Visibility.Collapsed;
         if (_page == content.Page)

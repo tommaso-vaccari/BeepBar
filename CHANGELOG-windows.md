@@ -18,6 +18,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - In Home, the lessons to watch and the new files end after a whole row at every window height.
 - Every page has the same space on its four sides, between its panes and inside them; checkboxes, icons, titles, times and buttons start and end on the same lines.
 - BeepBar no longer closes by itself when you change the palette, the theme or the courses to sync and then make the window or the sidebar narrower.
+- After a restart, Home loads the lessons by itself instead of staying on “Loading lessons…” until the next sync.
 - One arrow instead of two beside the order of the materials.
 - The window looks like the design: soft lights of the palette behind the pages, the same icons, sizes and spacing in the sidebar, and the open page marked in the palette's colour. Settings, menus, dialogs, lists, the player and the tray panel follow the same measures and colours.
 - The end of the first tour has “Keep BeepBar in sight”: a button opens Windows' taskbar settings, where the icon can be kept next to the clock.

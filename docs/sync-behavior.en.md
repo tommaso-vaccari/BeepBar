@@ -206,6 +206,7 @@ BeepBar only recognizes a file uploaded again in the same course, and only when 
 - **Keep**: the file stays and leaves the sync: it becomes an ordinary file of yours and is not reported again. If it later reappears on Moodle with the same contents, BeepBar tracks it again; with different contents it becomes a conflict.
 - **Move to the Trash**: the file goes to the macOS Trash, where it can be recovered. On Windows it goes to the Windows Recycle Bin, which restores it to its original place; if the Recycle Bin cannot take it (a drive without one, a file over its maximum size, a path longer than 260 characters) the file stays where it is and the choice stays open: it is never deleted for good.
 - A file still visible on Moodle but no longer downloadable is not considered removed.
+- If your copy cannot be read during that sync (on Windows, it is open in Word), the other files sync as usual and the next sync decides, for a file uploaded again (4.2) too: until then its new copy is not downloaded.
 - A temporarily hidden module looks removed; if it becomes visible again before you choose, the entry disappears.
 - A file counts as removed only when Moodle showed its course in full: if a section, a module or an entry of that module was omitted or could not be read in that sync, nothing in it is considered removed, and entries already open stay as they are.
 

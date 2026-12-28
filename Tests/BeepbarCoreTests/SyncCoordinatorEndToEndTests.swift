@@ -1448,6 +1448,41 @@ private let courseFiles = 5
         #expect(try await fixture.changes().isEmpty)
     }
 
+    /// A file that Moodle no longer lists, or lists again elsewhere, cannot be read now: on Windows it is open in Word.
+    /// The other files still sync, nothing is downloaded beside it, and the next sync asks or moves. The run used to
+    /// fail for every course.
+    @Test(.enabled(if: onWindows || geteuid() != 0, "root reads every file"), arguments: [false, true])
+    func anUnreadableFileThatLeftMoodleDoesNotStopTheSync(uploadedAgain: Bool) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        let hash = String(repeating: "c", count: 40)
+        fixture.upstream.addModule(course: 1, id: 150, section: "Lab 0", name: "Esercizi")
+        fixture.upstream.addFile(course: 1, file: 500, filename: "es.txt", value: "exercise", revision: "1", contentHash: hash)
+        _ = try await fixture.synchronize(targets: [target])
+        fixture.upstream.removeFile(course: 1, file: 500)
+        if uploadedAgain {
+            fixture.upstream.addFile(course: 1, file: 501, filename: "es.txt", value: "exercise", revision: "1", module: 150, contentHash: hash)
+        }
+        fixture.upstream.addFile(course: 1, file: 502, filename: "new.txt", value: "new", revision: "1")
+
+        let result = try await whileUnreadable(fixture.root.appending(path: "Course 1/Lezioni/es.txt")) {
+            try await fixture.synchronize(targets: [target])
+        }
+        #expect(result.added == 1 && result.failures == 0)
+        #expect(fixture.contents("Course 1/Lezioni/new.txt") == "new")
+        #expect(fixture.contents("Course 1/Lab 0/Esercizi/es.txt") == nil)
+        #expect(try await fixture.changes().isEmpty)
+
+        let next = try await fixture.synchronize(targets: [target])
+        if uploadedAgain {
+            #expect(next.moved == 1)
+            #expect(fixture.contents("Course 1/Lab 0/Esercizi/es.txt") == "exercise")
+        } else {
+            #expect(try await fixture.change(for: fixture.remoteID(course: 1, file: 500, filename: "es.txt"))?.kind == .removed)
+        }
+    }
+
     /// #182: on a volume without hard links (exFAT/FAT, some network or FileProvider folders)
     /// "Sposta nel Cestino" failed on every attempt. Proves the choice now completes there, with
     /// the file in the Trash and the entry closed. Fails if the fallback is removed (the resolver

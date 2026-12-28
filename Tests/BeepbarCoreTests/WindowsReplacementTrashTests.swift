@@ -258,6 +258,33 @@ struct WindowsReplacementTrashTests {
         #expect(try await store.stagedArtifact(at: artifact.stagePath) == artifact)
     }
 
+    /// "In use" tells the caller that nothing changed, and the journal row goes. When the old copy
+    /// could not be put back it must be another error: without the row the sweep deletes that copy.
+    @Test func inUseIsNotReportedWhileTheOldCopyIsAside() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = try RelativePath("Course/notes.txt")
+        try fixture.write("synced", at: path)
+        let store = try FileStore(root: fixture.root)
+        let artifact = try await fixture.stage("update", in: store)
+        let ntfs = try WindowsNTFSRoot(fixture.root)
+
+        #expect(throws: FileStoreError.mutationNotDurable) {
+            try ntfs.installReplacing(artifact, at: path, expectedSHA256: digest("synced")) {
+                try fixture.write("another file", at: path)
+                throw FileStoreError.fileInUse
+            }
+        }
+        #expect(try fixture.read(WindowsNTFSRoot.displacedPath(for: artifact.stagePath)) == "synced")
+
+        try FileManager.default.removeItem(at: fixture.url(path))
+        try FileManager.default.moveItem(at: fixture.url(WindowsNTFSRoot.displacedPath(for: artifact.stagePath)), to: fixture.url(path))
+        #expect(throws: FileStoreError.fileInUse) {
+            try ntfs.installReplacing(artifact, at: path, expectedSHA256: digest("synced")) { throw FileStoreError.fileInUse }
+        }
+        #expect(try fixture.read(path) == "synced")
+    }
+
     /// The second rename fails and the stage is discarded (a failed rollback, then the engine
     /// drops the download), and a foreign file holds the name. Recovery finishes the row without
     /// a new baseline, the foreign file is untouched and no row stays unresolved (#512).

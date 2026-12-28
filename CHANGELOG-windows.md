@@ -20,4 +20,5 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - BeepBar updates itself: it checks for a new version every 8 hours, installs it when you say so and starts again. A sync that is running is stopped first.
 - News, a course and Home open faster the first time.
 - When the file of the saved sign-in cannot be read, Settings says so and offers “Sign out”.
+- A file that was open in another program during a sync is updated by the next sync after you close it, without starting BeepBar again. A file open in Word that is no longer on Moodle does not stop the sync of the other files.
 - Quitting from the tray panel no longer ends in an error that Windows records as a crash.

@@ -123,7 +123,7 @@ internal sealed class HomeBuilder(EngineText text)
 
         return new HomePage(
             home is null || cards.Length == 0 ? "" : week?.Current.Range ?? mosaic?.Note ?? semester?.Note ?? text.Format("to_watch_h_99a75e", home.ToWatchTotal, home.HoursTotal),
-            new(Notices(tray, courses, settings, account)),
+            new(Notices(tray, courses, settings, account, layout)),
             new(cards.Select(card => Card(card, tray))),
             home is null || cards.Length > 0 ? null
                 : text[account?.State == AccountState.Connected ? "no_synced_courses_choose_which_to_sync_from_not_64be14" : "sign_in_to_webeep_to_see_your_courses_02c456"],
@@ -228,7 +228,7 @@ internal sealed class HomeBuilder(EngineText text)
     }
 
     /// <summary>What keeps the page from being true. Files that wait for a choice have their own line, among the files.</summary>
-    private IEnumerable<HomeNotice> Notices(TrayModel? tray, CoursesModel? courses, SettingsModel? settings, AccountModel? account)
+    private IEnumerable<HomeNotice> Notices(TrayModel? tray, CoursesModel? courses, SettingsModel? settings, AccountModel? account, HomeLayout layout)
     {
         // The retry, the sign-in's answer and the saved list are the rows of the Mac's HomeScreen (#933).
         if (courses?.LoadError is { Length: > 0 } error) yield return new(text["course_list_not_refreshed_8ccf88"], error, text["retry_98ac87"], PanelCommand.RefreshCourses);
@@ -240,8 +240,10 @@ internal sealed class HomeBuilder(EngineText text)
                 yield return new(text.Format("can_t_find_c34382", PanelModelBuilder.FolderName(settings?.RootPath) ?? text["the_courses_folder_22fee8"]), text["TrayFolderMoved"], text["choose_21091c"], PanelCommand.ChooseFolder);
                 break;
         }
+        if (layout != HomeLayout.Column) yield break; // the Mac has these two only among its cards (#933)
         if (account?.Feedback is { Length: > 0 } feedback) yield return new(text["sign_in_322a22"], feedback, text["account_ea4b7f"], PanelCommand.OpenAccount);
-        if (courses is { Freshness: CoursesFreshness.Saved, SavedAt: { } saved, Courses.Length: > 0 })
+        // Not while it loads, unlike the Mac: at every launch the saved list is there first, and the notice would flash (#933).
+        if (courses is { Freshness: CoursesFreshness.Saved, SavedAt: { } saved, IsLoading: false, Courses.Length: > 0 })
             yield return new(text["saved_course_list_6bb2e6"], text.When(saved), text["refresh_60bb46"], PanelCommand.RefreshCourses);
     }
 }

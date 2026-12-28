@@ -656,6 +656,52 @@ public sealed class HomeSessionTests : IDisposable
         Assert.Equal([PanelCommand.RefreshCourses], _did);
     }
 
+    private void SavedList(bool loading = false, string? error = null) => Change(Model.Courses, courses =>
+        (courses["freshness"], courses["savedAt"], courses["isLoading"], courses["loadError"]) = ("saved", "2026-11-28T17:20:00Z", loading, error));
+
+    [Fact]
+    public void At_launch_the_saved_list_is_not_announced_while_it_is_being_read_again()
+    {
+        SavedList(loading: true);
+        var session = Session();
+        Assert.Empty(Shown.Notices);
+        SavedList(); // the read ended and the list is still the saved one
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal("Elenco salvato", Assert.Single(Shown.Notices).Title);
+    }
+
+    [Fact]
+    public void A_saved_list_that_could_not_be_read_again_says_both()
+    {
+        SavedList(error: "WeBeep non risponde.");
+        Session();
+        Assert.Equal(["Elenco corsi non aggiornato", "Elenco salvato"], Shown.Notices.Select(notice => notice.Title));
+    }
+
+    [Theory]
+    [InlineData(nameof(HomeLayout.Week))]
+    [InlineData(nameof(HomeLayout.Mosaic))]
+    [InlineData(nameof(HomeLayout.Semester))]
+    public void The_saved_list_and_the_sign_in_are_only_said_with_one_card_per_course(string layout)
+    {
+        SavedList();
+        Change(Model.Account, account => account["feedback"] = "Accesso non salvato.");
+        var session = Session();
+        Assert.Equal(2, Shown.Notices.Count);
+        session.Layout = Enum.Parse<HomeLayout>(layout);
+        Assert.Empty(Shown.Notices);
+    }
+
+    [Fact]
+    public void What_the_sign_in_answered_goes_with_the_next_answer()
+    {
+        Change(Model.Account, account => account["feedback"] = "Accesso non salvato.");
+        var session = Session();
+        Change(Model.Account, account => account["feedback"] = null); // the engine takes it back as a sign-in starts
+        session.Published(EngineEventKind.Account);
+        Assert.Empty(Shown.Notices);
+    }
+
     [Fact]
     public void What_the_sign_in_answered_is_said_with_a_way_to_the_account()
     {

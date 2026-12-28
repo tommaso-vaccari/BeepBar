@@ -66,7 +66,12 @@ internal sealed partial class ShellView : UserControl
         ShowTheme(look.Theme);
 
         BarButtons.Fit(Commands);
-        Bar.Loaded += (_, _) => FitBar();
+        Bar.Loaded += (_, _) =>
+        {
+            // Over the icons of the rows. The control sets the space before the button by itself.
+            if (Look.Below(Bar).OfType<Button>().FirstOrDefault(button => button.Name == "PART_PaneToggleButton") is { } toggle) toggle.Margin = new Thickness(7, 2, 2, 2);
+            FitBar();
+        };
         _home = Item(ShellPage.Home, ShellIcons.Home(), text("home_e1cbe5"));
         _watchlist = Item(new(ShellPageKind.Watchlist), ShellIcons.Bookmark(), text("watchlist_c24fbf"));
         _newsItem = Item(new(ShellPageKind.News), ShellIcons.Tray(), text("what_s_new_4e976d"));

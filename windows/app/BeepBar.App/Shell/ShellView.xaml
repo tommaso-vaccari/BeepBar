@@ -20,8 +20,6 @@
                 <x:Double x:Key="TitleBarExpandedHeight">48</x:Double>
                 <!-- The whole middle of the bar moves the window: the 48 beside the system buttons are not needed for that. -->
                 <x:Double x:Key="TitleBarMinDragRegionWidth">0</x:Double>
-                <!-- The icon of the button that puts the sidebar away is over those of the rows, 18 from the edge. -->
-                <x:Double x:Key="TitleBarLeftPaddingWidth">4</x:Double>
                 <VerticalAlignment x:Key="TitleBarRightHeaderVerticalAlignment">Top</VerticalAlignment>
             </TitleBar.Resources>
             <TitleBar.RightHeader>

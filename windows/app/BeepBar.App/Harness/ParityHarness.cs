@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using BeepBar.Core.Interop;
@@ -602,13 +603,35 @@ internal static partial class ParityHarness
                 if (board is "WinHome" or "WinHomeDark" && content is ShellView shell) await CheckCaptionAsync(window, shell, page.Dark);
                 if (context.Check is { } check) await check();
             }
+            if (content is ShellView moving) await StillAsync(moving);
             if (context.Ready is { } ready) await ready();
             await ImagesAsync(content);
+            if (content is ShellView still) await StillAsync(still);
             await Task.Yield();  // Let each loaded tile queue its background draw before awaiting the cache.
             await CourseArtwork.ReadyForCapture();
         });
         window.Activate();
         return window;
+    }
+
+    /// <summary>The sidebar opens and the page comes in with a movement of the control: a picture taken in the middle of it shows neither. It ends once the page has been in one place for half a second.</summary>
+    private static async Task StillAsync(ShellView view)
+    {
+        var page = (FrameworkElement)view.FindName("PageHost");
+        var done = new TaskCompletionSource();
+        long started = Stopwatch.GetTimestamp(), since = started;
+        (double X, double Width) place = default;
+        CompositionTarget.Rendering += Look;
+        await done.Task;
+
+        void Look(object? sender, object e)
+        {
+            var now = (page.TransformToVisual(view).TransformPoint(default).X, page.ActualWidth);
+            if (now != place) (place, since) = (now, Stopwatch.GetTimestamp());
+            if (Stopwatch.GetElapsedTime(since) < TimeSpan.FromSeconds(.5) && Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(5)) return;
+            CompositionTarget.Rendering -= Look;
+            done.SetResult();
+        }
     }
 
     /// <summary>The pictures outlive the window, as in the app: once it is closed nothing of it may still hear them.</summary>

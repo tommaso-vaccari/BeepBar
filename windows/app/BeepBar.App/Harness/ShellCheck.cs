@@ -63,7 +63,7 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         Expect(Unsynced() == unsynced, "another click brings them back");
 
         var bar = (TitleBar)view.FindName("Bar");
-        Expect(bar.Title.Length == 0 && !Below(bar).OfType<TextBlock>().Any(words => words.Text == Title()), "the title bar says neither the app nor the page");
+        Expect(bar.Title == "BeepBar" && !Below(bar).OfType<TextBlock>().Any(words => words.Text == Title()), "the title bar says the app, not the page");
         Expect(bar.IsPaneToggleButtonVisible && Navigation().IsPaneOpen, "a wide window opens with the sidebar, and the button that puts it away");
         var toggle = Below(bar).OfType<Button>().FirstOrDefault(button => button.Name == "PART_PaneToggleButton");
         Expect(toggle is { ActualWidth: > 0 }, "that button is on the title bar");
@@ -71,13 +71,16 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         {
             if (toggle is not null) ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(toggle).GetPattern(PatternInterface.Invoke)).Invoke();
             await Settled();
+            var icon = ((NavigationViewItem)Find("nav.item[0]")!).Icon;
+            double Middle(FrameworkElement part) => part.TransformToVisual(view).TransformBounds(new(0, 0, part.ActualWidth, part.ActualHeight)) is var place ? place.X + place.Width / 2 : 0;
+            if (toggle is not null) Expect(Math.Abs(Middle(toggle) - 30) < 1 && Math.Abs(Middle(icon) - 30) < 1.5, $"the button is over the icons, open: {open} ({Middle(toggle):0.#}, {Middle(icon):0.#})");
             Expect(Navigation().IsPaneOpen == open, open ? "another click opens the sidebar again" : "a click makes the sidebar small");
         }
         Expect(new[] { "titlebar.status", "titlebar.sync", "titlebar.shortcuts", "titlebar.search" }.All(id => Find(id) is FrameworkElement { ActualWidth: > 0 } part && Below(bar).Contains(part)), "the status, the sync and the shortcuts are beside the search");
 
         void Apart(string when)
         {
-            double commands = Left("BarCommands"), page = Navigation().IsPaneOpen ? Navigation().OpenPaneLength : Navigation().CompactPaneLength;
+            double commands = Left("BarCommands"), page = Navigation().IsPaneOpen ? Navigation().OpenPaneLength : 144;
             Expect(commands >= page + 48, $"{when}: the sidebar ends at {page:0}, the commands start at {commands:0}");
         }
         double Left(string name) => ((UIElement)view.FindName(name)).TransformToVisual(view).TransformPoint(default).X;

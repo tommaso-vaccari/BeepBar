@@ -71,7 +71,8 @@ internal sealed partial class ShellView : UserControl
         Bar.Loaded += (_, _) =>
         {
             // Over the icons of the rows. The control sets the space before the button by itself.
-            if (Look.Below(Bar).OfType<Button>().FirstOrDefault(button => button.Name == "PART_PaneToggleButton") is { } toggle) toggle.Margin = new Thickness(7, 2, 2, 2);
+            if (Look.Below(Bar).OfType<Button>().FirstOrDefault(button => button.Name == "PART_PaneToggleButton") is { } toggle) toggle.Margin = new Thickness(10, 2, 2, 2);
+            if (Look.Below(Bar).OfType<TextBlock>().FirstOrDefault(words => words.Text == Bar.Title) is { } name) name.Style = (Style)Application.Current.Resources["BbBodyStrongTextStyle"];
             FitBar();
         };
         _home = Item(ShellPage.Home, ShellIcons.Home(), text("home_e1cbe5"));
@@ -497,18 +498,17 @@ internal sealed partial class ShellView : UserControl
     {
         var item = new NavigationViewItem { Tag = page, Icon = icon, Content = text };
         AutomationProperties.SetName(item, text);
-        // Read by the row's template, once: 18 high, and the words 48 from the edge of the window.
+        // Read by the row's template, once: 18 high, and the words 54 from the edge of the window, as beside a tile.
         item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 18.0;
-        item.Resources["NavigationViewItemContentPresenterMargin"] = new Thickness(2, -1, 8, -1);
+        item.Resources["NavigationViewItemContentPresenterMargin"] = new Thickness(-4, -1, 8, -1);
         item.RegisterPropertyChangedCallback(NavigationViewItemBase.IsSelectedProperty, (_, _) => Mark(item));
         return item;
     }
 
-    /// <summary>A row with a tile of 24 for its icon, and the words 54 from the edge.</summary>
+    /// <summary>A row with a tile of 24 for its icon.</summary>
     private static void HoldTile(NavigationViewItem item)
     {
         item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 24.0;
-        item.Resources["NavigationViewItemContentPresenterMargin"] = new Thickness(8, -1, 8, -1);
     }
 
     /// <summary>The page on screen has strong words and an icon in the accent (.it.on in win.css).</summary>
@@ -530,13 +530,13 @@ internal sealed partial class ShellView : UserControl
         return badge;
     }
 
-    /// <summary>The closed sidebar has icons only. The control puts each in the middle of the same 40; on the boards the open one has them at the same place, 18 from the edge.</summary>
+    /// <summary>The closed sidebar has icons only, at the place they have in the open one: their middle is 30 from the edge, half of the closed sidebar. The control puts it at 32.</summary>
     private void FollowPane(bool open)
     {
         foreach (var item in Navigation.MenuItems.OfType<NavigationViewItem>())
         {
             // An icon is drawn at 18 of its 24, and the move with it.
-            if (item.Icon is { } icon) icon.Translation = new(!open ? 0 : icon is PathIcon ? 1 / .75f : 4, 0, 0);
+            if (item.Icon is { } icon) icon.Translation = new(icon is PathIcon ? -2 / .75f : -2, 0, 0);
         }
         _unsyncedTitle.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         if (_coursesTitle is not null) _coursesTitle.Opacity = open ? 1 : 0; // its place stays, and the icons with it
@@ -550,7 +550,7 @@ internal sealed partial class ShellView : UserControl
     // The courses that are not synced can be put away, as on the Mac: until the window closes.
 
     private readonly NavigationViewItem _unsyncedTitle;
-    private readonly FontIcon _unsyncedArrow = new() { FontSize = 10 };
+    private readonly FontIcon _unsyncedArrow = new() { FontSize = 10, Margin = new Thickness(0, 0, 5, 0) };
     private bool _hidesUnsynced, _togglesUnsynced;
 
     private NavigationViewItem UnsyncedTitle()
@@ -640,9 +640,9 @@ internal sealed partial class ShellView : UserControl
     /// </summary>
     private void FitCommands()
     {
-        const double grip = 48;
+        const double grip = 48, name = 144; // where «BeepBar» ends
         double inset = _window is { } window && AppWindowTitleBar.IsCustomizationSupported() ? window.AppWindow.TitleBar.RightInset / XamlRoot.RasterizationScale : 0;
-        double room = Bar.ActualWidth - inset - (Navigation.IsPaneOpen ? Navigation.OpenPaneLength : Navigation.CompactPaneLength) - grip;
+        double room = Bar.ActualWidth - inset - (Navigation.IsPaneOpen ? Navigation.OpenPaneLength : name) - grip;
         for (int step = 0; step <= 3; step++)
         {
             foreach (var button in new[] { OrganizeButton, FolderButton, PlaybackButton })
@@ -664,7 +664,7 @@ internal sealed partial class ShellView : UserControl
     private void FitAccount(bool open)
     {
         Portrait.Visibility = AccountTexts.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        (AccountCard.Padding, AccountGrid.ColumnSpacing) = open ? (new Thickness(18, 0, 8, 0), 10) : (new Thickness(6, 0, 6, 0), 0);
+        (AccountCard.Padding, AccountGrid.ColumnSpacing) = open ? (new Thickness(14, 0, 12, 0), 8) : (new Thickness(12, 0, 12, 0), 0);
     }
 
     // Clicks.

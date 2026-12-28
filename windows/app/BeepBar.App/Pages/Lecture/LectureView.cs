@@ -15,8 +15,8 @@ internal sealed partial class LectureView : UserControl
     private readonly LectureSession _session;
     private readonly Func<string, string> _text;
     private readonly Border _slot = new();
-    private readonly Grid _columns = new() { ColumnSpacing = Gap, RowSpacing = Gap };
-    private readonly StackPanel _left = new() { Spacing = Gap };
+    private readonly Grid _columns = new() { ColumnSpacing = Look.PaneGap, RowSpacing = Look.PaneGap };
+    private readonly StackPanel _left = new() { Spacing = Look.PaneGap };
     private readonly ScrollViewer _scroll;
     private readonly Grid _about = new() { ColumnSpacing = Gap, ColumnDefinitions = { new(), new() { Width = GridLength.Auto } } };
     private readonly InfoBar _problem = new() { IsClosable = false, Severity = InfoBarSeverity.Warning, Visibility = Visibility.Collapsed };
@@ -61,7 +61,7 @@ internal sealed partial class LectureView : UserControl
         Unloaded += (_, _) => _preview?.Close();
 
         foreach (var part in new UIElement[] { _slot, _problem, _about, _materials }) _left.Children.Add(part);
-        _scroll = new ScrollViewer { Content = _left, Padding = new Thickness(0, 0, Gap, 20), Margin = new Thickness(0, 0, -Gap, 0), IsTabStop = false }; // the bar is between the panes, not over the video
+        _scroll = new ScrollViewer { Content = _left, Padding = new Thickness(0, 0, Look.PaneGap, Look.PageInset), Margin = new Thickness(0, 0, -Look.PaneGap, 0), IsTabStop = false }; // the bar is between the panes, not over the video
 
         _list = new CourseList("lecture.next.list", _sideTitle.Text, row => Row((LectureRow)row)) { SelectionMode = ListViewSelectionMode.Single };
         _list.Clicked += row => session.Go((LectureRow)row);
@@ -70,7 +70,7 @@ internal sealed partial class LectureView : UserControl
 
         _columns.Children.Add(_scroll);
         _columns.Children.Add(_side);
-        Content = new Grid { Padding = new Thickness(20, 4, 20, 0), Children = { _columns } };
+        Content = new Grid { Padding = new Thickness(Look.PageInset, 12, Look.PageInset, 0), Children = { _columns } };
         Arrange(wide: true);
         SizeChanged += (_, e) => { if (e.NewSize.Width >= TwoColumns != _isWide) Arrange(!_isWide); };
         ActualThemeChanged += (_, _) => { if (_opened) Draw(_shown!, redraw: true); };
@@ -86,7 +86,7 @@ internal sealed partial class LectureView : UserControl
     private static Grid Pane(TextBlock title, TextBlock note, CourseList list)
     {
         var header = Look.Row(10, title, note, null);
-        (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(19, 0, 15, 0));
+        (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(Look.PaneInset, 0, Look.PaneInset, 0));
         Grid.SetRow(list, 1);
         return new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { header, list } };
     }
@@ -195,7 +195,7 @@ internal sealed partial class LectureView : UserControl
     private Grid FileRow(CourseFileRow file)
     {
         var line = Look.Row(12, FileIcon.Of(_look, file.Name), new StackPanel { Spacing = 1, Children = { _look.Text(file.Name, "BodyStrong"), _look.Text(Place(file), "Caption", "Secondary") } }, null);
-        (line.MinHeight, line.Padding) = (RowHeight, new Thickness(4, 0, 8, 0));
+        (line.MinHeight, line.Padding) = (RowHeight, new Thickness(10, 0, 10, 0));
         return line;
     }
 
@@ -249,7 +249,7 @@ internal sealed partial class LectureView : UserControl
     {
         var words = new StackPanel { Spacing = 1, Children = { _look.Text(row.Title, "BodyStrong", row.IsDone ? "Secondary" : "Label"), _look.Text(row.Detail, "Caption", "Secondary") } };
         var line = Look.Row(12, LessonCheck.Of(row.Title, row.IsDone, row.HasCheckbox, row.CanCheck, "lecture.next.check", _text, () => _session.Tick(row)), words, _look.Text(row.Amount, "Caption", "Secondary"));
-        (line.MinHeight, line.Padding) = (RowHeight, new Thickness(4, 0, 8, 0));
+        (line.MinHeight, line.Padding) = (RowHeight, new Thickness(4, 0, 10, 0));
         return line;
     }
 }

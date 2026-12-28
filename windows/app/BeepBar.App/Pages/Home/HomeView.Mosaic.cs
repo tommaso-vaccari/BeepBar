@@ -19,10 +19,10 @@ internal sealed partial class HomeView
         (unit.VerticalAlignment, unit.Margin) = (VerticalAlignment.Bottom, new Thickness(0, 0, 0, 3));
         var words = new StackPanel { Children = { _look.Text(plan.Caption, "BodyStrong"), _look.Text(plan.Detail, "Caption", "Secondary") } };
         var total = Look.Row(12, Look.Line(4, number, plan.Unit.Length > 0 ? unit : null), words, null);
-        total.Margin = new Thickness(16, 0, 16, 8);
+        total.Margin = new Thickness(Look.PaneInset, 0, Look.PaneInset, 8);
 
         var cards = page.Cards.ToDictionary(card => card.Id);
-        var area = new Canvas { MinHeight = ShortestMosaic * _scale, Margin = new Thickness(9, 0, 9, 0) };
+        var area = new Canvas { MinHeight = ShortestMosaic * _scale, Margin = new Thickness(Look.PaneInset - TileGap, 0, Look.PaneInset - TileGap, 0) };
         for (int i = 0; i < plan.Tiles.Count; i++) area.Children.Add(Tile(plan.Tiles[i], cards[plan.Tiles[i].CourseId], i, plan.AllCaughtUp, page.ShowsLessons));
         // The plan is in shares of the area: another size only stretches it.
         area.SizeChanged += (_, e) =>
@@ -36,7 +36,7 @@ internal sealed partial class HomeView
             }
         };
 
-        var footer = new StackPanel { Spacing = 8, Margin = new Thickness(14, 10, 14, 13) };
+        var footer = new StackPanel { Spacing = 8, Margin = new Thickness(Look.PaneInset, 10, Look.PaneInset, Look.PaneInset) };
         if (plan.CaughtUp.Count > 0)
         {
             var chips = new Flow { Spacing = 6, Children = { _look.Text(_text("caught_up_6d0c8c"), "CaptionStrong", "Secondary") } };

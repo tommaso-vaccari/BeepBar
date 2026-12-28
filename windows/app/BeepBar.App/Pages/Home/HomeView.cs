@@ -35,7 +35,7 @@ internal sealed partial class HomeView : UserControl
             Note.TextTrimming = TextTrimming.CharacterEllipsis;
             AutomationProperties.SetHeadingLevel(Title, AutomationHeadingLevel.Level2);
             var header = Look.Row(10, Title, Note, Trailing);
-            (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(19, 0, 15, 6));
+            (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(Look.PaneInset, 0, Look.PaneInset, 6));
             var grid = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new(), new() { Height = GridLength.Auto } }, Children = { header, Scroll, Bottom } };
             Grid.SetRow(Scroll, 1);
             Grid.SetRow(Bottom, 2);
@@ -56,8 +56,8 @@ internal sealed partial class HomeView : UserControl
     private readonly Func<string, string> _text;
     private readonly Pane _courses = new(0), _lessons = new(1), _files = new(2);
     private readonly StackPanel _notices = new() { Spacing = 8 };
-    private readonly Grid _panes = new() { ColumnSpacing = Gap, RowSpacing = Gap };
-    private readonly Grid _page = new() { Margin = new Thickness(20, 4, 20, 20), RowDefinitions = { new() { Height = GridLength.Auto }, new() } };
+    private readonly Grid _panes = new() { ColumnSpacing = Look.PaneGap, RowSpacing = Look.PaneGap };
+    private readonly Grid _page = new() { Margin = new Thickness(Look.PageInset, 12, Look.PageInset, Look.PageInset), RowDefinitions = { new() { Height = GridLength.Auto }, new() } };
     private readonly ScrollViewer _scroll;
     private readonly Toast _toast;
     private readonly Action<HomeLayout> _choose;
@@ -74,9 +74,7 @@ internal sealed partial class HomeView : UserControl
     public HomeView(HomeSession session, Func<string, string> text, HomeLayout layout, Action<HomeLayout> choose, Func<bool> canAdd, Action add)
     {
         (_session, _text, _look, _choose, _canAdd, _add) = (session, text, Look.Of(this), choose, canAdd, add);
-        _lessons.Trailing.Margin = new Thickness(0, 0, -4, 0);
         session.Layout = layout;
-        _courses.Trailing.Margin = new Thickness(0, 0, -6, 0);
         foreach (var pane in new[] { _courses, _lessons, _files }) _panes.Children.Add(pane.Root);
         AutomationProperties.SetAutomationId(_page, "home");
         _page.Children.Add(_notices);
@@ -215,7 +213,7 @@ internal sealed partial class HomeView : UserControl
             }
             _notices.Children.Add(bar);
         }
-        _notices.Margin = new Thickness(0, 0, 0, page.Notices.Count > 0 ? Gap : 0);
+        _notices.Margin = new Thickness(0, 0, 0, page.Notices.Count > 0 ? Look.PaneGap : 0);
     }
 
     private void DrawLessons(HomePage page)
@@ -247,8 +245,8 @@ internal sealed partial class HomeView : UserControl
     {
         // Over the row and not in it: a box inside a button could not be reached with the keyboard.
         var check = LessonCheck.Of(lesson.Title, false, lesson.HasCheckbox, lesson.CanCheck, $"home.toWatch.check[{index}]", _text, () => _session.Tick(lesson));
-        (check.HorizontalAlignment, check.VerticalAlignment, check.Margin) = (HorizontalAlignment.Left, VerticalAlignment.Center, new Thickness(12, 0, 0, 0));
-        var button = Row(Look.Row(Gap, Look.Line(Gap, new Border { Width = 30 }, _look.CoursePill(lesson.Course, lesson.Hue)),
+        (check.HorizontalAlignment, check.VerticalAlignment, check.Margin) = (HorizontalAlignment.Left, VerticalAlignment.Center, new Thickness(10, 0, 0, 0));
+        var button = Row(Look.Row(Gap, Look.Line(Gap, new Border { Width = 28 }, _look.CoursePill(lesson.Course, lesson.Hue)),
             new StackPanel { Children = { _look.Text(lesson.Title, "BodyStrong"), _look.Text(lesson.Detail, "Caption", "Secondary") } },
             _look.Text(lesson.Amount, "Caption", "Secondary")),
             Said(lesson.CourseName, lesson.Title, lesson.Detail, lesson.Amount), $"home.toWatch.row[{index}]", () => _session.Play(lesson));
@@ -273,7 +271,7 @@ internal sealed partial class HomeView : UserControl
             var banner = _look.Plain(Look.Row(8, Look.Dot(8, _look.Brush("Warn")),
                 Look.Line(4, _look.Text(waiting, "CaptionStrong"), _look.Text(_text("choose_what_to_keep_2ffa54"), "Caption", "Secondary")), Chevron()),
                 $"{waiting}, {_text("choose_what_to_keep_bccf54")}", "home.newFiles.banner", _session.OpenNews);
-            (banner.Background, banner.MinHeight, banner.Padding, banner.Margin) = (_look.Brush("Fill"), 36, new Thickness(12, 0, 12, 0), new Thickness(0, 0, 0, 4));
+            (banner.Background, banner.MinHeight, banner.Padding, banner.Margin) = (_look.Brush("Fill"), 36, new Thickness(10, 0, 10, 0), new Thickness(0, 0, 0, 4));
             rows.Children.Add(Stretch(banner));
         }
         if (page.FilesEmpty is { } empty) rows.Children.Add(Note(empty));
@@ -318,7 +316,7 @@ internal sealed partial class HomeView : UserControl
     private Button Row(FrameworkElement content, string name, string id, Action click)
     {
         var button = _look.Plain(content, name, id, click);
-        (button.MinHeight, button.Padding) = (RowHeight, new Thickness(8, 0, 10, 0));
+        (button.MinHeight, button.Padding) = (RowHeight, new Thickness(10, 0, 10, 0));
         return Stretch(button);
     }
 

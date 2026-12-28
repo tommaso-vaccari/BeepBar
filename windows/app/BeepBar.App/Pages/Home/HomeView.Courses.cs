@@ -32,7 +32,7 @@ internal sealed partial class HomeView
 
     private StackPanel Column(HomePage page)
     {
-        var list = new StackPanel { Spacing = 8, Padding = new Thickness(13, 0, 13, 13) };
+        var list = new StackPanel { Spacing = 12, Padding = new Thickness(Look.PaneInset, 0, Look.PaneInset, Look.PaneInset) };
         for (int i = 0; i < page.Cards.Count; i++) list.Children.Add(Card(page.Cards[i], i));
         // The cards share the height of the pane, as far as they stay readable; past that the pane scrolls.
         int count = page.Cards.Count;

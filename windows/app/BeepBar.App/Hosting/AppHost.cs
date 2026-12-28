@@ -103,7 +103,7 @@ internal sealed partial class AppHost
 
         _look = ShellPreferences.Load(LookFile);
         _strings = new AppText(_look.Language ?? AppText.OfWindows);
-        _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit, () => _folder!.MenuLine, () => Perform(new PanelAction(PanelCommand.AnswerFolder)));
+        _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit, () => _folder!.MenuLine, () => Perform(new PanelAction(PanelCommand.AnswerFolder))) { KeepInSight = OpenTaskbar };
         _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
         Look.Use(_look.Palette, _look.Custom);
         _contrast = new ContrastWatch(_hostWindow, _queue);
@@ -273,7 +273,7 @@ internal sealed partial class AppHost
         _menus = new CourseMenuSession(() => LiveEngine, _strings.GetString, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ShowFile, address => Start(new ProcessStartInfo(address) { UseShellExecute = true }));
         var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _enrolment, _strings.GetString, Perform, _look, SetLayout, _lecture, player.Show)
         {
-            TourHost = new TourHost { Read = ReadTour, Opened = TourOpened, Demo = DemoPalette, OpenTaskbar = () => Start(new ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true }), Ui = new DispatcherQueueDispatcher(_queue) },
+            TourHost = new TourHost { Read = ReadTour, Opened = TourOpened, Demo = DemoPalette, OpenTaskbar = OpenTaskbar, Ui = new DispatcherQueueDispatcher(_queue) },
         };
         _shell.Open();
         _organize.Start();
@@ -691,6 +691,8 @@ internal sealed partial class AppHost
         string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
         return Start(new ProcessStartInfo(explorer, arguments));
     }
+
+    private static void OpenTaskbar() => Start(new ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true });
 
     private static bool Start(ProcessStartInfo program)
     {

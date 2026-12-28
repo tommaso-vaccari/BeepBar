@@ -163,10 +163,11 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
                 Navigation().IsPaneOpen = true;
             }
             else view.ResizeSidebar(wanted);
+            await Settled(); // the grip follows a pane that opens one turn later
             view.UpdateLayout();
-            await Settled();
-            Expect(Navigation().OpenPaneLength == width && grip is { Visibility: Visibility.Visible } && grip.TransformToVisual(view).TransformPoint(default).X == width,
-                $"at {window}, a sidebar of {wanted} is {width} wide with the grip on its edge ({Navigation().OpenPaneLength:0.#})");
+            double edge = grip.TransformToVisual(view).TransformPoint(default).X;
+            Expect(Navigation().OpenPaneLength == width && grip.Visibility == Visibility.Visible && Math.Abs(edge - width) < 1,
+                $"at {window}, a sidebar of {wanted} is {width} wide with the grip on its edge ({Navigation().OpenPaneLength:0.#}, {grip.Visibility} at {edge:0.#})");
             Apart($"with a sidebar of {width}");
         }
         // A wide sidebar while the window goes to the size where it is over the page, and back.

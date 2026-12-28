@@ -46,6 +46,7 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         await Later();
         Expect(options().Palette == Palette.Carta && Colour("BbMicaBrush") != mica, "a palette is used at once");
         Expect(Ink() != ink, $"and the page is drawn with it ({ink}, then {Ink()})");
+        Expect(((SolidColorBrush)Look.Below(view).OfType<NavigationViewItem>().First().Foreground).Color == Colour("BbLabelBrush"), "and the sidebar");
         Expect(Picture() != picture, "the pictures of the themes too");
         Expect(FocusManager.GetFocusedElement(view.XamlRoot) is GridViewItem now && AutomationProperties.GetAutomationId(now) == "settings.palette[2]", "the keyboard stays on the palette");
         Expect(((GridView)Find("settings.palette")!).SelectedIndex == 2, "which is the chosen one");

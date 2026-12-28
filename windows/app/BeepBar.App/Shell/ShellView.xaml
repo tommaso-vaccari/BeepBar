@@ -47,7 +47,15 @@
                         PaneDisplayMode="Auto" CompactModeThresholdWidth="0" OpenPaneLength="272" ItemInvoked="OnItemInvoked" PaneOpening="OnPaneMoves" PaneClosing="OnPaneMoves" AutomationProperties.AutomationId="navigation">
             <NavigationView.Resources>
                 <ResourceDictionary>
-                <!-- Only beside the page. Over it, in a narrow window, the pane keeps the ground WinUI gives it. -->
+                <!-- The code gives these the colours of the palette. An alias would keep the brush it first found, also when another palette
+                     or theme has come. The first one is the ground of the pane over the page, in a narrow window. -->
+                <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" />
+                <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" />
+                <SolidColorBrush x:Key="NavigationViewItemForeground" />
+                <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" />
+                <SolidColorBrush x:Key="NavigationViewItemHeaderForeground" />
+                <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" />
+                <!-- Beside the page the pane shows the ground of the window. -->
                 <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent" />
                 <Thickness x:Key="NavigationViewItemButtonMargin">6,1</Thickness>
                 <!-- The accent, paler to the right (.sbpill in win.css). The code gives it the colours of the palette. -->
@@ -86,19 +94,9 @@
                 <ResourceDictionary.ThemeDictionaries>
                     <ResourceDictionary x:Key="Default">
                         <StaticResource x:Key="NavigationViewContentBackground" ResourceKey="BbContentBrush" />
-                        <StaticResource x:Key="NavigationViewContentGridBorderBrush" ResourceKey="BbHairlineBrush" />
-                        <StaticResource x:Key="NavigationViewItemForeground" ResourceKey="BbLabelBrush" />
-                        <StaticResource x:Key="NavigationViewItemForegroundSelected" ResourceKey="BbLabelBrush" />
-                        <StaticResource x:Key="NavigationViewItemHeaderForeground" ResourceKey="BbSecondaryBrush" />
-                        <StaticResource x:Key="NavigationViewSelectionIndicatorForeground" ResourceKey="BbAccentBrush" />
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="Light">
                         <StaticResource x:Key="NavigationViewContentBackground" ResourceKey="BbContentBrush" />
-                        <StaticResource x:Key="NavigationViewContentGridBorderBrush" ResourceKey="BbHairlineBrush" />
-                        <StaticResource x:Key="NavigationViewItemForeground" ResourceKey="BbLabelBrush" />
-                        <StaticResource x:Key="NavigationViewItemForegroundSelected" ResourceKey="BbLabelBrush" />
-                        <StaticResource x:Key="NavigationViewItemHeaderForeground" ResourceKey="BbSecondaryBrush" />
-                        <StaticResource x:Key="NavigationViewSelectionIndicatorForeground" ResourceKey="BbAccentBrush" />
                     </ResourceDictionary>
                 </ResourceDictionary.ThemeDictionaries>
                 </ResourceDictionary>

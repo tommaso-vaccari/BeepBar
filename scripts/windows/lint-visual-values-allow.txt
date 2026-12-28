@@ -9,10 +9,10 @@ windows/app/BeepBar.App/Harness/ParityHarness.cs:173 # the user's palette on the
 windows/app/BeepBar.App/Harness/ParityHarness.cs:174 # the user's palette on the board
 windows/app/BeepBar.App/Harness/ParityHarness.cs:186 # the user's palette on the board
 windows/app/BeepBar.App/Harness/ParityHarness.cs:195 # the user's palette on the board
-windows/app/BeepBar.App/Harness/SettingsCheck.cs:72 # a colour that the editor must refuse
+windows/app/BeepBar.App/Harness/SettingsCheck.cs:73 # a colour that the editor must refuse
 windows/app/BeepBar.Tests/CustomPaletteTests.cs # the design's own numbers
 windows/app/BeepBar.Tests/PreferenceTests.cs:54 # a colour that the user saved
 windows/app/BeepBar.App/Pages/Lecture/LectureStage.cs:21 # win.css .pfull and .vctl are the same in all palettes
 windows/app/BeepBar.App/Pages/Course/CourseView.cs:322 # win.css .cover::after is the same in all palettes
-windows/app/BeepBar.App/Shell/ShellView.xaml.cs:529 # the arrow beside a section's title, smaller than any text
-windows/app/BeepBar.App/Shell/ShellView.xaml:158 # win.css .tbar .sub is 13, between two sizes of the type ramp
+windows/app/BeepBar.App/Shell/ShellView.xaml.cs:535 # the arrow beside a section's title, smaller than any text
+windows/app/BeepBar.App/Shell/ShellView.xaml:156 # win.css .tbar .sub is 13, between two sizes of the type ramp

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import BeepbarCore
+import BeepbarEngine
 @testable import BeepbarApp
 
 /// Home's models and its «In aula» coordinator (slice 3a, issue #338). Every test says what it

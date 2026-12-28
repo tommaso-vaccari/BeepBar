@@ -175,12 +175,12 @@
       "schemaVersion": 1, "generation": 1, "freshness": "current", "savedAt": null, "isLoading": false, "loadError": null, "renamingCourseId": null,
       "renameErrors": [], "recoveryBlocked": false, "rootError": null,
       "courses": [
-        {"id": 101, "shortName": "NAML", "displayName": "Numerical Analysis for Machine Learning", "folder": "NAML", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 1},
-        {"id": 105, "shortName": "FT", "displayName": "Fisica Tecnica", "folder": "Fisica Tecnica", "isEnabled": false, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 3},
-        {"id": 102, "shortName": "AMSC", "displayName": "Advanced Methods for Scientific Computing", "folder": "AMSC", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 0},
-        {"id": 103, "shortName": "PC", "displayName": "Parallel Computing", "folder": "Parallel Computing", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 8},
-        {"id": 104, "shortName": "NMPDE", "displayName": "Numerical Methods for Partial Differential Equations", "folder": "NMPDE", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 2},
-        {"id": 106, "shortName": "EOA", "displayName": "Economia e organizzazione aziendale", "folder": "Economia", "isEnabled": false, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 4}
+        {"id": 101, "shortName": "NAML", "displayName": "Numerical Analysis for Machine Learning", "title": "Numerical Analysis for Machine Learning", "folder": "NAML", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 1},
+        {"id": 105, "shortName": "FT", "displayName": "Fisica Tecnica", "title": "Fisica Tecnica", "folder": "Fisica Tecnica", "isEnabled": false, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 3},
+        {"id": 102, "shortName": "AMSC", "displayName": "Advanced Methods for Scientific Computing", "title": "Advanced Methods for Scientific Computing", "folder": "AMSC", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 0},
+        {"id": 103, "shortName": "PC", "displayName": "Parallel Computing", "title": "Parallel Computing", "folder": "Parallel Computing", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 8},
+        {"id": 104, "shortName": "NMPDE", "displayName": "Numerical Methods for Partial Differential Equations", "title": "Numerical Methods for Partial Differential Equations", "folder": "NMPDE", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 2},
+        {"id": 106, "shortName": "EOA", "displayName": "Economia e organizzazione aziendale", "title": "Economia e organizzazione aziendale", "folder": "Economia", "isEnabled": false, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 4}
       ]
     },
     "news": {"schemaVersion": 1, "generation": 1, "counts": {"all": 9, "lessons": 4, "files": 5, "toResolve": 0}, "items": []},
@@ -210,6 +210,7 @@
         "id": 101,
         "shortName": "NAML",
         "displayName": "Numerical Analysis for Machine Learning",
+        "title": "Numerical Analysis for Machine Learning",
         "folder": "NAML",
         "isEnabled": true,
         "isVisible": true,
@@ -266,6 +267,7 @@
         "id": 102,
         "shortName": "AMSC",
         "displayName": "Advanced Methods for Scientific Computing",
+        "title": "Advanced Methods for Scientific Computing",
         "folder": "AMSC",
         "isEnabled": true,
         "isVisible": true,
@@ -322,6 +324,7 @@
         "id": 103,
         "shortName": "PC",
         "displayName": "Parallel Computing",
+        "title": "Parallel Computing",
         "folder": "PC",
         "isEnabled": true,
         "isVisible": true,
@@ -378,6 +381,7 @@
         "id": 104,
         "shortName": "NMPDE",
         "displayName": "Numerical Methods for PDEs",
+        "title": "Numerical Methods for PDEs",
         "folder": "NMPDE",
         "isEnabled": true,
         "isVisible": true,
@@ -610,7 +614,7 @@
       ]}
     },
     "WinLoading": {
-      "course:101": {"lessons": [], "files": [], "materials": {"isLoaded": false, "isLoading": true, "isBusy": false, "problem": null, "undo": null}},
+      "course:101": {"lessons": [], "files": [], "recordings": {"isEnabled": true, "access": "ready", "hasArchive": true, "isListed": false, "isLoading": true, "problem": null, "updatedAt": null, "canAddLessons": true, "canMarkAll": false, "allDone": false}, "materials": {"isLoaded": false, "isLoading": true, "isBusy": false, "problem": null, "undo": null}},
       "home": {
         "cards": [
           {"courseId": 101, "shortName": "NAML", "name": "Numerical Analysis for Machine Learning", "hueIndex": 1, "total": 24, "toWatch": 10, "hoursLeft": 15, "newLessons": 1, "newFiles": 3, "status": "aBitBehind", "nextLessonId": "l101-15", "markTargetLessonId": "l101-24", "hasLessons": true, "lastFileName": "Lecture 24 - Graph neural networks.pdf", "histogram": [{"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 0.62, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": true}], "lessons": [{"id": "l101-15", "courseId": 101, "number": 15, "title": "Gradient descent and momentum", "kind": "Lezione", "date": "2026-11-24T08:15:00Z", "minutes": 94, "fraction": 0.62, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": 0.62}, {"id": "l101-24", "courseId": 101, "number": 24, "title": "Graph neural networks", "kind": "Lezione", "date": "2026-12-01T08:15:00Z", "minutes": 94, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "isAdded": false, "progress": null}], "lessonsState": "loading", "isPending": false, "needsPlaySignIn": false, "playAction": "play"},

@@ -14,6 +14,11 @@
                 <!-- Last (#850): the last dictionary is searched first, and a palette has only Light and Dark, which would answer in a contrast theme. Look finds the palette by its place before this one. -->
                 <ResourceDictionary Source="Theme/HighContrast.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <!-- WinUI draws the mark of an empty box too, in the colour of the words on the accent, and hides it only while it animates. -->
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundUnchecked" Color="Transparent" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundUncheckedPointerOver" Color="Transparent" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundUncheckedPressed" Color="Transparent" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundUncheckedDisabled" Color="Transparent" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

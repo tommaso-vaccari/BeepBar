@@ -26,9 +26,10 @@ internal static class CourseArtwork
     /// <summary>The Moodle pictures; without them every tile is generated. Set before the first tile.</summary>
     internal static CoursePictures<CoursePicture>? Photos { get; set; }
 
-    internal static Border Tile(Look look, long id, string abbreviation, long hue, double size, double radius, bool showLabel = false)
+    /// <param name="isPale">With the pale colours of the dark theme, as in the tray. The window has the full ones in both themes.</param>
+    internal static Border Tile(Look look, long id, string abbreviation, long hue, double size, double radius, bool showLabel = false, bool isPale = false)
     {
-        var fill = look.Picture(hue);
+        var fill = isPale ? look.Picture(hue) : look.Cover(hue);
         var image = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
         var layers = new Grid { Children = { image } };
         var tile = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(radius), Background = fill, Child = layers, IsHitTestVisible = false };
@@ -40,7 +41,7 @@ internal static class CourseArtwork
             var label = new TextBlock
             {
                 Text = abbreviation, CharacterSpacing = 20, FontWeight = FontWeights.Bold, IsTextScaleFactorEnabled = false,
-                Foreground = look.Brush("OnAccent"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = isPale ? look.Brush("OnAccent") : look.OnFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             };
             AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
             for (double points = 10.5; points >= 7; points -= .5)
@@ -61,7 +62,7 @@ internal static class CourseArtwork
         {
             image.Source = isPlain && !isPhoto ? null : source;
             if (layers.Children.Count > 1) layers.Children[1].Visibility = isPhoto ? Visibility.Collapsed : Visibility.Visible;
-        }, look, id, abbreviation, hue, size, radius);
+        }, id, abbreviation, fill.Color, (isPale ? look.Picture(hue + 1) : look.Cover(hue + 1)).Color, size, radius);
         return tile;
     }
 
@@ -69,14 +70,12 @@ internal static class CourseArtwork
     {
         var image = new ImageIcon { Width = size, Height = size, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(image, AccessibilityView.Raw);
-        Attach(image, (source, _) => image.Source = source, look, id, abbreviation, hue, size, radius);
+        Attach(image, (source, _) => image.Source = source, id, abbreviation, look.CourseFill(hue).Color, look.CourseFill(hue + 1).Color, size, radius);
         return image;
     }
 
-    private static void Attach(FrameworkElement element, Action<WriteableBitmap, bool> display, Look look, long id, string abbreviation, long hue, double size, double radius)
+    private static void Attach(FrameworkElement element, Action<WriteableBitmap, bool> display, long id, string abbreviation, Color fill, Color neighbour, double size, double radius)
     {
-        Color fill = look.Picture(hue).Color;
-        Color neighbour = look.Picture(hue + 1).Color;
         ulong seed = CourseCoverGeometry.Seed(id, abbreviation);
         XamlRoot? root = null;
         int shown = 0;

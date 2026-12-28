@@ -91,13 +91,14 @@ internal sealed partial class CourseView
             return menu;
         }
         bool isThere = _session.Find(file) is not null;
+        Add(_text("preview_5419f1"), "\uE890", () => Preview(file), isThere, _text("space_4492b2"));
         Add(_text("open_50fe3c"), "\uE7C3", () => _session.OpenFile(file), isThere, _text("KeyEnter"));
         Add(_text("ShellShowInExplorer"), "\uE838", () => _session.Reveal(file), isThere, "Ctrl+Alt+R");
         menu.Items.Add(new MenuFlyoutSeparator());
         Add(_text("rename_4133b8"), "\uE70F", () => Rename(file), canEdit, "F2");
         if (_session.MoveTargets(file) is { Count: > 0 } folders)
         {
-            menu.Items.Add(new MenuFlyoutItem { Text = _text("move_to_21a374"), IsEnabled = false });
+            menu.Items.Add(_look.MenuTitle(_text("move_to_21a374")));
             foreach (var (path, name) in folders) Add(name, "\uE8B7", () => _session.Move(file, path), canEdit);
         }
         menu.Items.Add(new MenuFlyoutSeparator());

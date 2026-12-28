@@ -35,7 +35,7 @@ internal sealed partial class HomeView : UserControl
             Note.TextTrimming = TextTrimming.CharacterEllipsis;
             AutomationProperties.SetHeadingLevel(Title, AutomationHeadingLevel.Level2);
             var header = Look.Row(10, Title, Note, Trailing);
-            (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(19, 0, 19, 0));
+            (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(19, 0, 15, 6));
             var grid = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new(), new() { Height = GridLength.Auto } }, Children = { header, Scroll, Bottom } };
             Grid.SetRow(Scroll, 1);
             Grid.SetRow(Bottom, 2);
@@ -47,7 +47,7 @@ internal sealed partial class HomeView : UserControl
 
         public void Color(Look look)
         {
-            (Root.Background, Root.BorderBrush) = (look.Brush("Surface"), look.Brush("Hairline"));
+            look.Frame(Root, look.Pane);
             (Title.Foreground, Note.Foreground) = (look.Brush("Label"), look.Brush("Secondary"));
         }
     }
@@ -61,6 +61,8 @@ internal sealed partial class HomeView : UserControl
     private readonly ScrollViewer _scroll;
     private readonly Toast _toast;
     private readonly Action<HomeLayout> _choose;
+    private readonly Func<bool> _canAdd;
+    private readonly Action _add;
     private HomeLayoutSwitch? _layouts;
     private Look _look;
     /// <summary>The user's text size, 1 to 2.25: what has a height of its own grows with it.</summary>
@@ -68,9 +70,11 @@ internal sealed partial class HomeView : UserControl
     private HomePage? _shown;
 
     /// <param name="choose">The user chose another layout, which comes back with <see cref="SetLayout"/>.</param>
-    public HomeView(HomeSession session, Func<string, string> text, HomeLayout layout, Action<HomeLayout> choose)
+    /// <param name="canAdd">Whether a lesson can be added now with a Webex link, which is what <paramref name="add"/> asks for.</param>
+    public HomeView(HomeSession session, Func<string, string> text, HomeLayout layout, Action<HomeLayout> choose, Func<bool> canAdd, Action add)
     {
-        (_session, _text, _look, _choose) = (session, text, Look.Of(this), choose);
+        (_session, _text, _look, _choose, _canAdd, _add) = (session, text, Look.Of(this), choose, canAdd, add);
+        _lessons.Trailing.Margin = new Thickness(0, 0, -4, 0);
         session.Layout = layout;
         _courses.Trailing.Margin = new Thickness(0, 0, -6, 0);
         foreach (var pane in new[] { _courses, _lessons, _files }) _panes.Children.Add(pane.Root);
@@ -93,6 +97,7 @@ internal sealed partial class HomeView : UserControl
         _scroll.SizeChanged += (_, _) => Arrange();
         _notices.SizeChanged += (_, _) => Arrange();
         _courses.Scroll.SizeChanged += (_, _) => FitCourses();
+        _lessons.Scroll.VerticalAlignment = VerticalAlignment.Top;
         // Also said on the way into the window, where nothing changed, and out of it, where nobody looks.
         Look.Follow(this, () => { if (IsLoaded && _shown is { } shown && !Look.Of(this).HasColoursOf(_look)) Draw(shown, redraw: true); });
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
@@ -157,6 +162,8 @@ internal sealed partial class HomeView : UserControl
             foreach (var pane in new[] { _courses, _lessons, _files }) pane.Color(_look);
             _courses.Trailing.Content = _layouts = new HomeLayoutSwitch(_text, _choose); // WinUI reads the brushes of a button once
         }
+        if (redraw) _lessons.Trailing.Content = null;
+        if (_lessons.Trailing.Content is null && _canAdd()) _lessons.Trailing.Content = AddButton();
         if (redraw || !before!.Notices.Equals(page.Notices)) DrawNotices(page);
         if (redraw || !before!.HasCoursesOf(page)) DrawCourses(page);
         if (redraw || before!.Layout != page.Layout) _layouts!.Show(_look, page.Layout);
@@ -218,11 +225,22 @@ internal sealed partial class HomeView : UserControl
         for (int i = 0; i < page.Lessons.Count; i++) rows.Children.Add(Lesson(page.Lessons[i], i));
         if (page.MoreLessons is { } more)
         {
-            var text = _look.Text(more, "Caption", "Secondary");
-            text.Margin = new Thickness(10, 8, 10, 6);
-            rows.Children.Add(text);
+            var text = _look.Text(more, "CaptionStrong", "Secondary");
+            text.Margin = new Thickness(10, 0, 10, 0);
+            AutomationProperties.SetAutomationId(text, "home.toWatch.more");
+            var link = _look.Plain(Coloured(_look.Text(_text("watchlist_10783e"), "CaptionStrong"), _look.Brush("NewInk")), _text("watchlist_c24fbf"), "home.toWatch.all", _session.OpenWatchlist);
+            rows.Children.Add(Look.Row(8, null, text, link));
         }
         _lessons.Scroll.Content = rows;
+    }
+
+    private Button AddButton()
+    {
+        var words = Look.Line(6, Look.Icon("\uE710", 12, _look.Brush("Label")), _look.Text(_text("from_webex_link_2c8b48"), "Body"));
+        var button = _look.Raised(words, _text("add_a_lesson_with_a_webex_link_6b215e"), "home.toWatch.add", _add);
+        (button.MinHeight, button.Padding) = (32, new Thickness(12, 0, 12, 0));
+        ToolTipService.SetToolTip(button, $"{_text("add_a_lesson_with_a_webex_link_6b215e")} (Ctrl+N)");
+        return button;
     }
 
     private Grid Lesson(HomeLessonRow lesson, int index)
@@ -276,7 +294,7 @@ internal sealed partial class HomeView : UserControl
         string fresh = _text("new_373317");
         var button = Row(Look.Row(10, FileIcon.Of(_look, file.Name),
             new StackPanel { Children = { _look.Text(file.Name, "BodyStrong"), Look.Row(6, Look.Dot(8, _look.Course(file.Hue)), _look.Text(file.Place, "Caption", "Secondary"), null) } },
-            Look.Line(10, file.IsNew ? _look.Pill(fresh, _look.Brush("NewBackground"), _look.Brush("NewInk")) : null, _look.Text(file.Time, "Caption", "Secondary"))),
+            Look.Line(10, file.IsNew ? _look.Pill(fresh, _look.Brush("NewBackground"), _look.NewInk) : null, _look.Text(file.Time, "Caption", "Secondary"))),
             Said(file.Name, file.Place, file.Time), id, () => _session.OpenFile(file));
         AutomationProperties.SetItemStatus(button, file.IsNew ? fresh : "");
         button.Tag = $"file {file.Id}";

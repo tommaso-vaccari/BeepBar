@@ -88,7 +88,7 @@ internal sealed partial class HomeView
         AutomationProperties.SetAutomationId(view, $"home.mosaic[{index}]");
         if (card.New.Length > 0)
         {
-            var pill = _look.Pill(card.New, _look.Brush("New"), _look.OnFill);
+            var pill = _look.Pill(card.New, _look.Brush("New"), _look.OnNew);
             Corner(pill, HorizontalAlignment.Left, VerticalAlignment.Top);
             pill.IsHitTestVisible = false;
             view.Children.Add(pill);

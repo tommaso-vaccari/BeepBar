@@ -67,6 +67,19 @@ public enum CourseFolders {
         return Set(scopes.lazy.filter { $0.enabled && remoteIDs.contains($0.courseID) }.map(\.courseID))
     }
 
+    /// What a new installation syncs: the courses that began in the last year and have not ended. Moodle
+    /// dates a course by its academic year (from late July to the end of August), never by its semester, and
+    /// gives the running ones no end; the age leaves out the permanent pages, which have none either.
+    public static func firstSelection(of courses: [RemoteCourseSummary], now: Date) -> Set<Int64> {
+        let year: TimeInterval = 366 * 86_400
+        return Set(courses.lazy.filter { course in
+            guard course.isVisible != false, let start = course.startDate, start <= now, now.timeIntervalSince(start) < year else { return false }
+            // Moodle writes 0 for "no end".
+            guard let end = course.endDate, end.timeIntervalSince1970 > 0 else { return true }
+            return end > now
+        }.map(\.id))
+    }
+
     /// A distinct default folder for each course. Courses whose short folder collides fall back to
     /// their full name; courses that still collide (identical names, e.g. two "Tesi di laurea") also
     /// get their Moodle ID, then a counter if even that name is taken by a folder saved for another

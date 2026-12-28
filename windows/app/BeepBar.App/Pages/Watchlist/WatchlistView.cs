@@ -11,7 +11,7 @@ namespace BeepBar.App;
 /// <summary>The page «Watchlist» (#490): the lessons to watch from all the courses, by group.</summary>
 internal sealed partial class WatchlistView : UserControl
 {
-    private const double Gap = 12, HeaderHeight = 54, RowHeight = 52, GroupHeight = 34;
+    private const double Gap = 12, HeaderHeight = 54, RowHeight = 50, GroupHeight = 32;
 
     private readonly WatchlistSession _session;
     private readonly Func<string, string> _text;
@@ -96,7 +96,7 @@ internal sealed partial class WatchlistView : UserControl
         if (redraw)
         {
             _look = Look.Of(this);
-            (_pane.Background, _pane.BorderBrush) = (_look.Brush("Surface"), _look.Brush("Hairline"));
+            _look.Frame(_pane, _look.Pane);
             (_title.Foreground, _note.Foreground) = (_look.Brush("Label"), _look.Brush("Secondary"));
         }
         _add.IsEnabled = page.CanAdd;
@@ -135,7 +135,7 @@ internal sealed partial class WatchlistView : UserControl
             return group;
         }
         var check = LessonCheck.Of(row.Title, row.IsDone, row.HasCheckbox, row.CanCheck, "watchlist.check", _text, () => _session.Tick(row));
-        var pill = row.Hue is { } hue ? _look.CoursePill(row.Course, hue) : _look.Pill(row.Course, _look.Brush("Fill2"), _look.Brush("Secondary"));
+        var pill = row.Hue is { } hue ? _look.CoursePill(row.Course, hue) : Look.AsCourse(_look.Pill(row.Course, _look.Brush("Fill2"), _look.Brush("Secondary")));
         Grid? track = null;
         if (row is { Progress: { } share, Hue: { } colour })
         {
@@ -158,7 +158,7 @@ internal sealed partial class WatchlistView : UserControl
         {
             foreach (var (key, oldest) in new[] { ("newest_first_8f020a", false), ("oldest_first_c44083", true) })
             {
-                var item = new RadioMenuFlyoutItem { Text = _text(key), GroupName = "sort", IsChecked = _session.OldestFirst == oldest };
+                var item = new ChoiceItem { Text = _text(key), GroupName = "sort", IsChecked = _session.OldestFirst == oldest };
                 item.Click += (_, _) => _session.Sort(oldest);
                 menu.Items.Add(item);
             }

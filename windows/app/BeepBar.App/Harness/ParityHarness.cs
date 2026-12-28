@@ -77,6 +77,11 @@ internal static partial class ParityHarness
         ["HomeSemesterOff"] = Shell(state: "WinHome", layout: HomeLayout.Semester, fill: home => HomeFixtures.Fill(home, recordings: false)),
         // The largest Home there is a budget for: seven courses with eighty lessons each.
         ["HomeLarge"] = Shell(state: "WinHome", fill: home => HomeFixtures.Fill(home, courses: 7, perCourse: 80)),
+        // Names as they are on the site of a university, and a new account without courses.
+        ["HomeLongNames"] = Shell(state: "WinHome", fill: HomeFixtures.LongNames),
+        ["CourseNarrow"] = Shell(state: "WinCourse", page: ShellPage.Course(101)) with { Width = 900 },
+        ["CourseLongNames"] = Shell(state: "WinCourse", page: ShellPage.Course(101), fill: HomeFixtures.LongNames),
+        ["HomeEmpty"] = Shell(state: "WinHome", fill: HomeFixtures.Empty),
         ["WinCarta_Home"] = Shell(state: "WinHome", palette: Palette.Carta),
         ["WinCarta_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Carta),
         ["WinNebbia_Home"] = Shell(state: "WinHome", palette: Palette.Nebbia),
@@ -102,11 +107,12 @@ internal static partial class ParityHarness
         ["WinCourseExcluded"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), excluded: true),
         ["WinLoading"] = Shell(page: ShellPage.Course(101)),
         ["WinCourseOrganized"] = Shell(state: "WinCourse", page: ShellPage.Course(101)),
+        ["WinCourseOrganizedDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101)),
         ["WinSheetOrganize"] = Shell(page: ShellPage.Course(101), sheet: true),
         ["WinSheetOrganizeDark"] = Shell(dark: true, state: "WinSheetOrganize", page: ShellPage.Course(101), sheet: true),
         ["WinOrganize2"] = Shell(page: ShellPage.Course(101), sheet: true),
         ["WinOrganize2Dark"] = Shell(dark: true, state: "WinOrganize2", page: ShellPage.Course(101), sheet: true),
-        ["WinOrganize3"] = Shell(page: ShellPage.Course(101), sheet: true),
+        ["WinOrganize3"] = Shell(dark: true, page: ShellPage.Course(101), sheet: true),
         ["WinOrganize4"] = Shell(page: ShellPage.Course(101), sheet: true),
         ["WinOrganize4Dark"] = Shell(dark: true, state: "WinOrganize4", page: ShellPage.Course(101), sheet: true),
         ["ModuleFolders"] = Shell(page: ShellPage.Course(101), sheet: true),
@@ -409,10 +415,13 @@ internal static partial class ParityHarness
         flyout.AreOpenCloseAnimationsEnabled = false;
         var shown = new TaskCompletionSource();
         flyout.Opened += (_, _) => shown.TrySetResult();
+        bool taken = false;
+        flyout.Closing += (_, e) => e.Cancel = !taken; // on a slow machine the window gets the focus after the menu is there, which would close it before its picture
         flyout.ShowAt(view, new Windows.Foundation.Point(x, y));
         await shown.Task;
         var presenter = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<MenuFlyoutPresenter>().Single();
         await LayAsync(view, presenter, x, y);
+        taken = true;
         flyout.Hide();
     }
 
@@ -440,6 +449,7 @@ internal static partial class ParityHarness
     private static async Task LayAsync(ShellView view, FrameworkElement presenter, double x, double y)
     {
         var picture = new RenderTargetBitmap();
+        await picture.RenderAsync(presenter); // a menu makes room for its keys only after its first frame
         await picture.RenderAsync(presenter);
         var look = Look.Of(view);
         var over = new Border
@@ -553,6 +563,8 @@ internal static partial class ParityHarness
             return true;
         }
 
+        // An error in a callback closes the process with only a code: say which one it was.
+        Application.Current.UnhandledException += (_, e) => Console.Error.WriteLine($"{board} closed with 0x{e.Exception.HResult:X8}: {e.Message}\n{e.Exception}");
         try { window = Show(board, page, snapshot); }
         catch (Exception error)
         {

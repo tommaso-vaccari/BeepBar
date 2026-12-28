@@ -21,9 +21,10 @@ internal sealed partial class OnboardingView : UserControl
     private readonly OnboardingSession _session;
     private readonly Func<string, string> _text;
     private readonly TitleBar _bar;
+    private readonly WindowBackdrop _backdrop = new();
     private readonly HyperlinkButton _guide = new() { Height = ButtonHeight, Padding = new Thickness(8, 0, 8, 0) };
     private readonly HyperlinkButton _privacy = new() { Height = ButtonHeight, Padding = new Thickness(8, 0, 8, 0), Visibility = Visibility.Collapsed };
-    private readonly SelectorBar _language = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly SelectorBar _language = Look.Segments();
     private readonly StackPanel _body = new() { Spacing = 14 };
     private readonly ScrollViewer _scroll;
     private readonly Border _footer = new() { BorderThickness = new Thickness(0, 1, 0, 0) };
@@ -64,7 +65,8 @@ internal sealed partial class OnboardingView : UserControl
         AutomationProperties.SetAutomationId(_footer, "onboarding.footer");
         Grid.SetRow(_scroll, 1);
         Grid.SetRow(_footer, 2);
-        Content = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new(), new() { Height = GridLength.Auto } }, Children = { _bar, _scroll, _footer } };
+        Content = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new(), new() { Height = GridLength.Auto } }, Children = { _backdrop, _bar, _scroll, _footer } };
+        Grid.SetRowSpan(_backdrop, 3);
 
         // Enter goes on from anywhere but a control with its own use for it. The last step needs its button, as on the Mac.
         var enter = new KeyboardAccelerator { Key = VirtualKey.Enter };
@@ -81,7 +83,7 @@ internal sealed partial class OnboardingView : UserControl
     }
 
     /// <summary>Gives the window its title bar.</summary>
-    public void Attach(Window window) => ShellView.Attach(window, this, _bar);
+    public void Attach(Window window) => ShellView.Attach(window, this, _bar, _backdrop);
 
     private void Draw(OnboardingPage page)
     {
@@ -103,6 +105,7 @@ internal sealed partial class OnboardingView : UserControl
         AutomationProperties.SetName(_language, _text("lingua_language_cc91af"));
         ((SelectorBarItem)_language.Items[0]).Text = _text("en_8c4e02");
         ((SelectorBarItem)_language.Items[1]).Text = _text("it_783ee5");
+        _look.Color(_language);
         SelectLanguage();
 
         // The new step comes in from the side it is on. Windows leaves it out when animations are off.

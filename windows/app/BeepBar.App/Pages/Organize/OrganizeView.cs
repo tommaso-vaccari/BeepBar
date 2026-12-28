@@ -205,7 +205,7 @@ internal sealed class OrganizeView
 
     private StackPanel Folder(OrganizeFolder folder)
     {
-        var rows = new StackPanel { Spacing = 3, Children = { Look.Row(6, Look.Icon("\uE8D5", 14, _look.Brush("Warn")), _look.Text(folder.Name, "CaptionStrong"), _look.Text(folder.Count, "Caption", "Secondary")) } };
+        var rows = new StackPanel { Spacing = 3, Children = { Look.Row(6, Look.Icon("\uE8B7", 12, _look.Brush("Secondary")), _look.Text(folder.Name, "CaptionStrong"), _look.Text(folder.Count, "Caption", "Secondary")) } };
         ToolTipService.SetToolTip(rows, folder.Name);
         foreach (var file in folder.Files) Under(file.Name, file.IsMoved ? "NewInk" : "Secondary");
         if (folder.More is { } more) Under(more, "Secondary");

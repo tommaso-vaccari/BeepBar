@@ -31,7 +31,7 @@ internal sealed partial class Toast : UserControl
     public Toast(string id, Control speaker, Action ended, TimeSpan? time = null)
     {
         (_id, _speaker, Content, IsTabStop) = (id, speaker, _root, false);
-        (Visibility, HorizontalAlignment, VerticalAlignment, Margin) = (Visibility.Collapsed, HorizontalAlignment.Center, VerticalAlignment.Bottom, new Thickness(20, 0, 20, 32));
+        (Visibility, HorizontalAlignment, VerticalAlignment, Margin) = (Visibility.Collapsed, HorizontalAlignment.Center, VerticalAlignment.Bottom, new Thickness(20, 0, 20, 20));
         AutomationProperties.SetAutomationId(this, id);
         (_end = DispatcherQueue.CreateTimer()).Interval = time ?? Time;
         _end.IsRepeating = false;

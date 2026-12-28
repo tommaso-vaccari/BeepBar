@@ -30,6 +30,7 @@ internal sealed class Sheet
         // WinUI stops a dialog at 548 x 756 and pads it: here the buttons have a ground of their own, up to the edges.
         Dialog.Resources["ContentDialogMaxWidth"] = Width;
         Dialog.Resources["ContentDialogMaxHeight"] = 4000.0;
+        Dialog.Resources["ContentDialogTopOverlay"] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         Dialog.Resources["ContentDialogPadding"] = new Thickness(0);
         AutomationProperties.SetName(Dialog, name);
         AutomationProperties.SetAutomationId(_layout, id);

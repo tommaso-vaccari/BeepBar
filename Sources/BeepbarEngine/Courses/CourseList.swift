@@ -380,9 +380,10 @@ extension BeepbarEngine {
         let scopesByCourse = Dictionary(scopes.map { ($0.courseID, $0) }, uniquingKeysWith: { first, _ in first })
         let defaults = CourseFolders.defaultFolders(
             for: courses, saved: Dictionary(scopes.map { ($0.courseID, $0.localFolder) }, uniquingKeysWith: { first, _ in first }))
-        // Only on a new installation: every confirmed list with a folder stores the selection (below), so an
-        // absent key means that nobody has chosen yet, and an emptied selection is never filled again.
-        let isFirst = platform.selectsCurrentCoursesAtFirst && scopes.isEmpty && platform.settings.value(EngineSettings.Key.enabledCourses) == nil
+        // Only on a new installation, the same on macOS and Windows (#872, #891): every confirmed list with a
+        // folder stores the selection (below), as 4.0.x did, so an absent key means that nobody has chosen
+        // yet, and neither an upgrade nor an emptied selection is ever filled.
+        let isFirst = scopes.isEmpty && platform.settings.value(EngineSettings.Key.enabledCourses) == nil
         let selection = isFirst ? CourseFolders.firstSelection(of: courses, now: platform.clock.now())
             : CourseFolders.restoredEnabledCourseIDs(scopes: scopes, current: state.settings.enabledCourses, remoteIDs: remoteIDs)
         var folders: [Int64: String] = [:]

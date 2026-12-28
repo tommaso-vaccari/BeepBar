@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Improved
+
+- On a new installation on Mac, the courses of the current academic year are already selected, as on Windows. You can change the selection; if you already use BeepBar, it stays as it is.
+
 ## 2026-12-28
 
 ### Release highlights

@@ -109,6 +109,15 @@ struct EngineSummaryTests {
         #expect(previous.replacingCourse(1, with: Self.run([], failures: 0)).failures == 1)
     }
 
+    /// A complete sync still says that something is missing (#441).
+    @Test(arguments: [(1, "1 file elencato ma non disponibile sul sito."), (3, "3 file elencati ma non disponibili sul sito.")])
+    func refusedFilesAreSaidInACompleteResult(_ count: Int, _ said: String) {
+        let refused = (0..<count).map { FailedSyncItem(id: "\($0)", name: "\($0).txt", reason: "r", refused: true) }
+        let summary = SyncCompletionSummary(completedAt: Self.earlier, added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0,
+                                            perCourse: [Self.count(1, folder: "A", added: 0, failedItems: refused)])
+        #expect(summary.detail == "Nessun nuovo materiale. " + said)
+    }
+
     /// 4.1.0 wrote no `refused`, and reads what is written now.
     @Test func theRefusedMarkIsWrittenOnlyWhenSet() throws {
         let plain = try JSONEncoder().encode(FailedSyncItem(id: "a", name: "b", reason: "c"))

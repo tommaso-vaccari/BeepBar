@@ -91,7 +91,7 @@ public struct SyncCompletionSummary: Codable, Equatable, Sendable {
             let updatedPart = u == 1 ? tr("1 aggiornato", "1 updated") : tr("\(u) aggiornati", "\(u) updated")
             activity = "\(addedPart) · \(updatedPart)."
         }
-        return activity + movedSuffix + preservedSuffix
+        return activity + movedSuffix + preservedSuffix + refusedSuffix
     }
 
     /// "+12 nuovi · 4 aggiornati" — for places with room for a few words only.
@@ -112,6 +112,11 @@ public struct SyncCompletionSummary: Codable, Equatable, Sendable {
     private var movedSuffix: String {
         guard moved > 0 else { return "" }
         return moved == 1 ? tr(" 1 file spostato nella sua nuova cartella.", " 1 file moved to its new folder.") : tr(" \(moved) file spostati nella loro nuova cartella.", " \(moved) files moved to their new folder.")
+    }
+    private var refusedSuffix: String {
+        let refused = perCourse.reduce(0) { $0 + $1.failedItems.count { $0.refused == true } }
+        guard refused > 0 else { return "" }
+        return refused == 1 ? tr(" 1 file elencato ma non disponibile sul sito.", " 1 file listed but not available on the site.") : tr(" \(refused) file elencati ma non disponibili sul sito.", " \(refused) files listed but not available on the site.")
     }
     private var preservedSuffix: String {
         guard preservedLocal > 0 else { return "" }

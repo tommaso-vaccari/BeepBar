@@ -83,7 +83,7 @@ Downloads go to `~/Downloads/BeepBar` unless another folder is chosen in Setting
 | `settings` | The settings an agent may see: `key`, `value`, and the `values` it may set. |
 | `settings set KEY VALUE [--dry-run]` | `auto-sync` `on\|off`; `sync-interval` `30\|60\|120\|240\|480` (minutes); `data-saver` `on\|off`; `notifications` `on` only. |
 
-A run's `outcome` is `completed`, `completed_with_issues`, `cancelled`, `failed`, `paused` or `blocked`, with `reason` where there is one; `sync --wait` answers `superseded` when the folder changed under the run. Interrupting the command leaves the sync running.
+A run's `outcome` is `completed`, `completed_with_issues`, `cancelled`, `failed`, `paused` or `blocked`, with `reason` where there is one; `sync --wait` answers `superseded` when the folder changed under the run. Interrupting the command leaves the sync running. **[Unreleased]** A file the site lists but refuses (404 or 410) is a `failed` row of `changes`, and the run is still `completed`.
 
 Only the user can settle pending choices, confirm the folder, act on files removed or moved on the site, sign in or out, and change the university, the download folder or "Allow agents". `status` reports that something is pending; the app settles it.
 

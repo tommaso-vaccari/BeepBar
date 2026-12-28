@@ -169,6 +169,18 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
                 $"at {window}, a sidebar of {wanted} is {width} wide with the grip on its edge ({Navigation().OpenPaneLength:0.#})");
             Apart($"with a sidebar of {width}");
         }
+        // A wide sidebar while the window goes to the size where it is over the page, and back.
+        view.ResizeSidebar(420);
+        foreach (var (window, width) in new[] { (900d, 340d), (700, 272), (1300, 420), (700, 272), (1300, 420) })
+        {
+            view.Width = window;
+            view.UpdateLayout();
+            await Settled();
+            await Settled();
+            Expect(Navigation().OpenPaneLength == width, $"at {window}, the wide sidebar is {width} ({Navigation().OpenPaneLength:0.#})");
+            Expect(window > 832 || grip.Visibility == Visibility.Collapsed, $"at {window}, the sidebar over the page has no grip");
+        }
+        view.ResizeSidebar(272);
         Navigation().IsPaneOpen = false;
         await Settled();
         Expect(grip.Visibility == Visibility.Collapsed, "a closed sidebar has no grip");

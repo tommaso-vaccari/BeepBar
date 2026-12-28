@@ -127,14 +127,14 @@ internal sealed partial class ShellView : UserControl
             enrolment.Changed -= DrawSheets;
         };
 
-        _sidebar = look.Sidebar;
+        Navigation.OpenPaneLength = _sidebar = look.Sidebar; // from the first frame
         AutomationProperties.SetName(Grip, text("SidebarWidth"));
         (Grip.Read, Grip.Resize, Grip.Done) = (() => Navigation.OpenPaneLength, ResizeSidebar, () => SidebarResized?.Invoke(_sidebar));
         AddShortcuts();
         // The control goes from one mode to the other by itself: PaneDisplayMode set from here fails now and then while the window is resized, and closes the app.
         Navigation.ExpandedModeThresholdWidth = PushWidth;
         // It says nothing when it closes the pane with the window's width.
-        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => { FollowPane(Navigation.IsPaneOpen); FitSidebar(); FitBar(); });
+        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => { FollowPane(Navigation.IsPaneOpen); DispatcherQueue.TryEnqueue(FitSidebar); FitBar(); }); // the width too waits for the end of the change of mode
         // After the layout: NavigationView can fail, and take the app down, when its mode changes inside one.
         SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() => Fit(ActualWidth));
         Look.Follow(this, () => Draw(redraw: true));

@@ -9,9 +9,12 @@ namespace BeepBar.App;
 /// <summary>The edge of the sidebar: drag it, or use the arrows when it has the keyboard. A double click gives the usual width back.</summary>
 internal sealed partial class SidebarGrip : UserControl
 {
+    /// <summary>The hand moves this much in a click, which is no drag.</summary>
+    private const double Slack = 4;
     private const double Step = 16;
     private readonly Border _line = new() { Width = 2, HorizontalAlignment = HorizontalAlignment.Left, Opacity = 0 };
     private (double Pointer, double Width)? _drag;
+    private bool _moved;
 
     public Func<double> Read { get; set; } = () => SidebarWidth.Least;
     public Action<double> Resize { get; set; } = _ => { };
@@ -28,19 +31,29 @@ internal sealed partial class SidebarGrip : UserControl
         PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(null).Properties.IsLeftButtonPressed || !CapturePointer(e.Pointer)) return;
-            _drag = (e.GetCurrentPoint(null).Position.X, Read());
+            (_drag, _moved) = ((e.GetCurrentPoint(null).Position.X, Read()), false);
             e.Handled = true;
         };
-        PointerMoved += (_, e) => { if (_drag is { } from) Resize(from.Width + e.GetCurrentPoint(null).Position.X - from.Pointer); };
+        PointerMoved += (_, e) =>
+        {
+            if (_drag is not { } from) return;
+            double by = e.GetCurrentPoint(null).Position.X - from.Pointer;
+            if (_moved |= Math.Abs(by) >= Slack) Resize(from.Width + by);
+        };
         PointerReleased += (_, e) => ReleasePointerCapture(e.Pointer);
         PointerCaptureLost += (_, _) =>
         {
             if (_drag is null) return;
             _drag = null;
             Light(false);
+            if (_moved) Done();
+        };
+        DoubleTapped += (_, _) =>
+        {
+            _drag = null; // the second press may still be down, and would bring its width back
+            Resize(SidebarWidth.Least);
             Done();
         };
-        DoubleTapped += (_, _) => { Resize(SidebarWidth.Least); Done(); };
         KeyDown += (_, e) =>
         {
             if (e.Key is not (VirtualKey.Left or VirtualKey.Right)) return;

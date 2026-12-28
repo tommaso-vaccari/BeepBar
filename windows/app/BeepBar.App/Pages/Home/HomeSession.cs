@@ -8,8 +8,9 @@ namespace BeepBar.App;
 /// <summary>Home without its controls: reads the engine while the page is open and passes the clicks on. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
+/// <param name="perform">Does what the button of a notice says, as in the tray panel.</param>
 /// <param name="make">Makes a page away from the UI thread (#858).</param>
-internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null)
+internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, Action<PanelCommand> perform, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null)
 {
     private static readonly HomePage.Source Nothing = new(null, null, null, null, null);
 
@@ -168,7 +169,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
 
     public void Act(HomeNotice notice)
     {
-        if (notice.Action is not null) go(new(ShellPageKind.Settings));
+        if (notice.Action is not null) perform(notice.Command);
     }
 
     public void OpenFile(HomeFileRow file) => Show(file, CourseFiles.Opens(file.Path));

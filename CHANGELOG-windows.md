@@ -38,6 +38,8 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - When the file of the saved sign-in cannot be read, Settings says so and offers “Sign out”.
 - A file that was open in another program during a sync is updated by the next sync after you close it, without starting BeepBar again. A file open in Word that is no longer on Moodle does not stop the sync of the other files, and neither does a course organized while one of its files is open.
 - Quitting from the tray panel no longer ends in an error that Windows records as a crash.
+- Minimising the window no longer closes BeepBar.
+- “Sign in” and “Choose…” in the notices at the top of Home start the sign-in or the choice of the folder at once, as in the tray panel. Before, they only opened Settings.
 - The sidebar takes the colours of a palette as soon as you choose it. The titles of the sidebar are not cut with a larger Windows text size, and the tabs of Settings stay readable after a change of theme.
 - A PC clock that was wrong and is then corrected no longer stops automatic sync or BeepBar, and BeepBar no longer starts again while Windows signs out or an installer replaces it.
 - A double click on “In class” or on the box of a lecture marks one lecture, not the next one too. “Copy link” and “Open in browser” answer again after a lecture was started while the link was being looked for.

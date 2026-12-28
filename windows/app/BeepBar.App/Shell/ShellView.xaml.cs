@@ -215,6 +215,9 @@ internal sealed partial class ShellView : UserControl
         void FitSystemButtons()
         {
             if (isClosed || !view.IsLoaded || view.XamlRoot is not { } root) return;
+            // Below zero while the window is minimised, and GridLength throws: from a queued call that closes the app. It comes back here when the window does.
+            if (caption.RightInset < 0) return;
+            (view as ShellView)?.FitBar(); // what changed meanwhile did not fit the commands
             double scale = root.RasterizationScale;
             bool moved = scale != fitted;
             fitted = scale;
@@ -649,6 +652,7 @@ internal sealed partial class ShellView : UserControl
     /// </summary>
     private void FitCommands()
     {
+        if (_window?.AppWindow.TitleBar.RightInset < 0) return; // minimised: FitSystemButtons calls again when the window comes back
         const double grip = 48, name = 144; // where «BeepBar» ends
         double inset = _window is { } window && AppWindowTitleBar.IsCustomizationSupported() ? window.AppWindow.TitleBar.RightInset / XamlRoot.RasterizationScale : 0;
         double room = Bar.ActualWidth - inset - (Navigation.IsPaneOpen ? Navigation.OpenPaneLength : name) - grip;

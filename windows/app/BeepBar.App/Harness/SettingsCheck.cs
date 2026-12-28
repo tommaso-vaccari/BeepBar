@@ -46,12 +46,15 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         await Later();
         Expect(options().Palette == Palette.Carta && Colour("BbMicaBrush") != mica, "a palette is used at once");
         Expect(Ink() != ink, $"and the page is drawn with it ({ink}, then {Ink()})");
+        Expect(((SolidColorBrush)Look.Below(view).OfType<NavigationViewItem>().First().Foreground).Color == Colour("BbLabelBrush"), "and the sidebar");
         Expect(Picture() != picture, "the pictures of the themes too");
         Expect(FocusManager.GetFocusedElement(view.XamlRoot) is GridViewItem now && AutomationProperties.GetAutomationId(now) == "settings.palette[2]", "the keyboard stays on the palette");
         Expect(((GridView)Find("settings.palette")!).SelectedIndex == 2, "which is the chosen one");
         ((GridView)Find("settings.theme")!).SelectedIndex = 2;
         await Later();
         Expect(options().Theme == ShellTheme.Dark && view.ActualTheme == ElementTheme.Dark, "the theme changes at once");
+        var general = Look.Below(view).OfType<SelectorBarItem>().First(tab => AutomationProperties.GetAutomationId(tab) == "settings.tab[0]");
+        Expect(((SolidColorBrush)general.Foreground).Color == Colour("BbSecondaryBrush"), "another theme changes the ink of the tabs too");
 
         // The place of a palette of one's own opens the editor, and is never the chosen one.
         var create = (GridViewItem)Find("settings.palette.edit")!;

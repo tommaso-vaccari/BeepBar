@@ -66,6 +66,16 @@ internal sealed class Look
         }
     }
 
+    /// <summary>
+    /// A contrast theme came or went. The dictionary goes on giving its own brushes after the theme is gone, so it is read
+    /// again: before <see cref="Contrast.Read"/>, which has the screens drawn.
+    /// </summary>
+    public static void ReadContrastTheme()
+    {
+        var all = Application.Current.Resources.MergedDictionaries;
+        all[^1] = new ResourceDictionary { Source = all[^1].Source };
+    }
+
     private static Palette _used; // App.xaml has the default
 
     /// <summary>What is on screen keeps the colours it was drawn with until its theme changes.</summary>
@@ -154,6 +164,19 @@ internal sealed class Look
     public void CoverBackdrop(Grid window)
     {
         if (Contrast.Version > 0) window.Background = IsContrast ? Brush("Mica") : null; // 0: there was none since the start
+    }
+
+    /// <summary>The ground of the pages, from top to bottom.</summary>
+    public (Color Top, Color Bottom) PageGround
+    {
+        get
+        {
+            if (IsContrast) return (Brush("Mica").Color, Brush("Mica").Color);
+            var tokens = Application.Current.Resources.MergedDictionaries.First(dictionary =>
+                dictionary.ThemeDictionaries.TryGetValue("Light", out object? light) && ((ResourceDictionary)light).ContainsKey("BbContentBrush"));
+            var stops = ((LinearGradientBrush)((ResourceDictionary)tokens.ThemeDictionaries[IsDark ? "Dark" : "Light"])["BbContentBrush"]).GradientStops;
+            return (stops[0].Color, stops[1].Color);
+        }
     }
 
     /// <summary>What was drawn with one looks the same with the other.</summary>

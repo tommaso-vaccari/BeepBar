@@ -4,6 +4,8 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 ## Unreleased
 
+- Ctrl+Z after moving a file to the Recycle Bin also works from another course and after the window was closed and opened again: the next sync downloads the file again. If you had edited it, or it was your own file, BeepBar says to restore it from the Recycle Bin.
+
 ## 2026-12-28
 
 - Ticking two different lessons in quick succession marks both, with the mouse, Space or the menu. Only the second click of a double click, on the lesson that slid under the pointer, is ignored.

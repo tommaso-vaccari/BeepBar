@@ -105,6 +105,15 @@ public struct CoreMaterialsStore: MaterialsStore {
     let fileStore: FileStore?
     /// Tests hold a listing here, inside its lease.
     var whileListing: (@Sendable () async -> Void)? = nil
+    /// The Recycle Bin never says where an item went, so Undo of a trash ends the exclusion instead (#920).
+    /// Elsewhere a missing location is a failure of that one file, and stays refused.
+    var binHidesLocations = Self.isWindows
+
+    #if os(Windows)
+    private static let isWindows = true
+    #else
+    private static let isWindows = false
+    #endif
 
     public func perform(_ action: MaterialsAction, rootID: UUID, rootPath: String) async throws -> MaterialsUndo? {
         let database = try await lazyDatabase.database()
@@ -128,9 +137,10 @@ public struct CoreMaterialsStore: MaterialsStore {
         case .downloadAgain(let id): try await actions.downloadAgain(remoteID: id)
         case .undo(.move(let record)): _ = try await actions.undo(record)
         case .undo(.trash(let record)):
-            // The Recycle Bin never says where an item went. Core's `.notInTrash` would say it is gone.
-            guard record.location != nil else { throw LocalFileActionError.undoUnavailable }
-            try await actions.undo(record)
+            if record.location != nil { try await actions.undo(record) }
+            else if binHidesLocations { try await actions.undoWithoutBinLocation(record) }
+            // Core's `.notInTrash` would say the file is gone.
+            else { throw LocalFileActionError.undoUnavailable }
         }
         return nil
     }

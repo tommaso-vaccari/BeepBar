@@ -25,6 +25,7 @@ internal sealed partial class AppHost
     private readonly AppText _strings;
     private readonly CrashMarker _marker = new(Path.Combine(DataDirectory, "running.json"));
     private readonly HostWindow _hostWindow = new();
+    private readonly ContrastWatch _contrast;
     private readonly TrayHost _tray;
     private readonly PanelSession _panel;
     private readonly CourseListVisibility _courseList;
@@ -105,14 +106,7 @@ internal sealed partial class AppHost
         _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit, () => _folder!.MenuLine, () => Perform(new PanelAction(PanelCommand.AnswerFolder)));
         _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
         Look.Use(_look.Palette, _look.Custom);
-        ReadContrast();
-        // Low: after WinUI, which hears of it too, has put the new system colours in the resources.
-        bool isReading = false; // Windows sends several messages for one change
-        _hostWindow.ColoursChanged += () => isReading = isReading || _queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
-        {
-            isReading = false;
-            ReadContrast();
-        });
+        _contrast = new ContrastWatch(_hostWindow, _queue);
         _folder = new FolderSession(() => LiveEngine, _strings.GetString,
             // Not inside the click of a dialog that is closing.
             () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.ChooseFolder))), () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.SignInWeBeep))));
@@ -629,13 +623,6 @@ internal sealed partial class AppHost
         panel.RequestedTheme = panel.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
         panel.RequestedTheme = _look.Theme.ToElementTheme();
         _recolourPanel?.Invoke();
-    }
-
-    private static void ReadContrast()
-    {
-        bool isOn = new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
-        if (isOn || Contrast.IsOn) Look.ReadContrastTheme();
-        Contrast.Read(isOn);
     }
 
     private void SetLayout(HomeLayout layout)

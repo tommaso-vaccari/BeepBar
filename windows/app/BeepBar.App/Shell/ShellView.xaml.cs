@@ -916,13 +916,18 @@ internal sealed partial class ShellView : UserControl
         }
         else dialog.XamlRoot = XamlRoot;
         if (opened is not null) dialog.Opened += (_, _) => opened();
+        Contrast.Changed += Legible;
         try { await dialog.ShowAsync(DialogPlacement); }
         finally
         {
+            Contrast.Changed -= Legible;
             _dialog = null;
             if (DialogPlacement == ContentDialogPlacement.InPlace) Layers.Children.Remove(dialog);
             DispatcherQueue.TryEnqueue(DrawSheets); // one may be waiting
         }
+
+        // The words of an open dialog keep the colours that the code gave them, and its ground changes: Windows writes them then.
+        void Legible() => dialog.HighContrastAdjustment = Contrast.IsOn ? ElementHighContrastAdjustment.Auto : ElementHighContrastAdjustment.Application;
     }
 
     [LibraryImport("user32.dll")]

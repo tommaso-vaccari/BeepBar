@@ -1,7 +1,7 @@
 namespace BeepBar.App;
 
 /// <summary>
-/// Whether a Windows contrast theme is on (#850), as <see cref="AppHost"/> last read it: drawing costs a boolean, not a
+/// Whether a Windows contrast theme is on (#850), as <see cref="ContrastWatch"/> last read it: drawing costs a boolean, not a
 /// question to Windows. Screens follow it with <see cref="Look.Follow"/>. UI thread only.
 /// </summary>
 internal static class Contrast

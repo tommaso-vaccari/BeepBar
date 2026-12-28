@@ -48,7 +48,15 @@ internal sealed class Look
     public static void Follow(FrameworkElement screen, Action draw)
     {
         int drawn = Contrast.Version;
-        screen.ActualThemeChanged += (_, _) => draw();
+        Look? last = null;
+        // Not twice for one change: to have WinUI read the resources again the theme goes there and back, see Reread.
+        screen.ActualThemeChanged += (_, _) =>
+        {
+            var look = Of(screen);
+            if (last?.HasColoursOf(look) == true) return;
+            last = look;
+            draw();
+        };
         // A contrast theme can leave ActualTheme as it is, so it has an event of its own. That one outlives the screen: only while
         // it is in the window, as for the text size in CourseView. An Unloaded can come after the next Loaded.
         screen.Loaded += (_, _) =>
@@ -61,7 +69,7 @@ internal sealed class Look
 
         void Again()
         {
-            drawn = Contrast.Version;
+            (drawn, last) = (Contrast.Version, Of(screen));
             draw();
             // What XAML itself took from the resources, such as the title of the page: once for a window, from its root.
             if (ReferenceEquals(screen.XamlRoot?.Content, screen)) Reread(screen);

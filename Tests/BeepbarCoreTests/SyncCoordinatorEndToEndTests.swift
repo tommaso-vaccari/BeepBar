@@ -3443,7 +3443,7 @@ extension SyncCoordinatorEndToEndTests {
     }
 
     #if os(Windows)
-    /// One file is open in a reader, so it can be read and not moved. Organizing stops. With the
+    /// The last file is open in a reader, so it can be read and not moved. Organizing stops with the others moved. With the
     /// file closed the next sync finishes the move; with it still open the sync gives the move up,
     /// every file stays tracked where it is, and the courses sync. They all used to fail until it was closed.
     @Test(arguments: [false, true])
@@ -3453,9 +3453,10 @@ extension SyncCoordinatorEndToEndTests {
         for file in 0..<courseFiles { fixture.upstream.setCreated(course: 1, file: file, at: Self.monday) }
         let targets = Array(fixture.targets.prefix(2))
         _ = try await fixture.synchronize(targets: targets)
-        let first = try await trackedFirst(fixture)
+        let lastID = fixture.remoteID(course: 1, file: courseFiles - 1)
+        let last = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: lastID)).relativePath
 
-        try await whileOpenElsewhere(fixture.root.appending(path: first.relativePath.value), forWriting: false) {
+        try await whileOpenElsewhere(fixture.root.appending(path: last.value), forWriting: false) {
             await #expect(throws: ModulePathMigrationError.unresolvedMove) { _ = try await organize(fixture, to: .week) }
             #expect(try await fixture.database.pendingLayoutMoves(rootID: fixture.rootID).count == 1)
             guard stillOpen else { return }
@@ -3470,7 +3471,9 @@ extension SyncCoordinatorEndToEndTests {
         #expect(try await fixture.database.pendingLayoutMoves(rootID: fixture.rootID).isEmpty)
         let isWeek = try await fixture.database.scope(rootID: fixture.rootID, courseID: 1)?.layout == .week
         #expect(isWeek == !stillOpen)
-        #expect(try await trackedFirst(fixture).relativePath.components[1] == (stillOpen ? first.relativePath.components[1] : weekFolder(Self.monday)))
+        #expect(try await trackedFirst(fixture).relativePath.components[1] == weekFolder(Self.monday))
+        let lastNow = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: lastID)).relativePath
+        #expect(stillOpen ? lastNow == last : lastNow.components[1] == weekFolder(Self.monday))
         for file in 0..<courseFiles {
             let baseline = try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: file))
             let path = try #require(baseline).relativePath.value

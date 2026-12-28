@@ -47,7 +47,7 @@
                         PaneDisplayMode="Auto" CompactModeThresholdWidth="0" OpenPaneLength="272" ItemInvoked="OnItemInvoked" PaneOpening="OnPaneMoves" PaneClosing="OnPaneMoves" AutomationProperties.AutomationId="navigation">
             <NavigationView.Resources>
                 <ResourceDictionary>
-                <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="Transparent" />
+                <!-- Only beside the page. Over it, in a narrow window, the pane keeps the ground WinUI gives it. -->
                 <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent" />
                 <Thickness x:Key="NavigationViewItemButtonMargin">6,1</Thickness>
                 <!-- The accent, paler to the right (.sbpill in win.css). The code gives it the colours of the palette. -->

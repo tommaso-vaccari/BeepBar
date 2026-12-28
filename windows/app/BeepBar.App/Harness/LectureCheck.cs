@@ -87,6 +87,19 @@ internal sealed class LectureCheck(ShellView view, ShellSession shell, LectureSe
         shell.Back();
         await QueueAsync();
 
+        // An agent opens another lesson while the menu of this one is open: its items would act on that one.
+        view.LectureMenu.AreOpenCloseAnimationsEnabled = false;
+        var opened = new TaskCompletionSource();
+        view.LectureMenu.Opened += (_, _) => opened.TrySetResult();
+        view.LectureMenu.ShowAt(view, new Windows.Foundation.Point(400, 98));
+        await opened.Task;
+        shell.Go(ShellPage.Lesson("l101-16", 101));
+        await QueueAsync();
+        Expect(shell.Page.LessonId == "l101-16" && !view.LectureMenu.IsOpen, "the menu of a lesson closes when another one opens");
+        view.LectureMenu.Hide();
+        shell.Back();
+        await QueueAsync();
+
         // What goes wrong.
         Publish("stopped", "Webex non risponde.", null);
         Expect(Text("lecture.notice") == "Webex non risponde." && (Find("lecture.notice.action") as Button)?.Content as string == "Riprova", "a lecture that stopped can be tried again");

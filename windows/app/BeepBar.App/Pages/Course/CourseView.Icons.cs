@@ -90,7 +90,7 @@ internal sealed partial class CourseView
         {
             string folder = string.Join('/', _shown!.Choices.FileFolder.Split('/').Take(e.Index));
             // The menu of the hidden folders is still closing, and would take the keyboard back.
-            DispatcherQueue.TryEnqueue(() => { if (_shown is not null) GoUp(folder); });
+            DispatcherQueue.TryEnqueue(() => { if (IsLoaded && _shown is not null) GoUp(folder); });
         };
         AutomationProperties.SetAutomationId(_path, "course.materials.breadcrumb");
         AutomationProperties.SetName(_path, _text("course_folder_b6afcc"));

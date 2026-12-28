@@ -26,3 +26,4 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - A double click on “In class” or on the box of a lecture marks one lecture, not the next one too. “Copy link” and “Open in browser” answer again after a lecture was started while the link was being looked for.
 - On Windows N without the Media Feature Pack, opening a lecture offers the browser instead of closing BeepBar.
 - A click on the path over a course's files no longer closes BeepBar when a sync empties that folder at the same moment.
+- When an agent opens another lecture while the Playback menu is open, the menu closes instead of acting on the new lecture.

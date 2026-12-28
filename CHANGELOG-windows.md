@@ -6,7 +6,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 - Signing out no longer deletes what you watched: when you sign in again with the same account, watched marks, progress, resume points, Watchlist and added lessons are back. Another account never sees them. “Forget study data” still erases them.
 
-## 2026-12-28
+## 2026-12-29
 
 - Ticking two different lessons in quick succession marks both, with the mouse, Space or the menu. Only the second click of a double click, on the lesson that slid under the pointer, is ignored.
 - The commands of a course and of a lecture are in the title bar, and the pages have no title over them: every page starts higher and has more room. In a narrow window the commands keep only their icons.
@@ -53,3 +53,4 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - On Windows N without the Media Feature Pack, opening a lecture offers the browser instead of closing BeepBar.
 - A click on the path over a course's files no longer closes BeepBar when a sync empties that folder at the same moment.
 - When an agent opens another lecture while the Playback menu is open, the menu closes instead of acting on the new lecture.
+- In the first-run setup, the row of the recorded lectures follows the Polimi sign-in: before, it did not change when you signed in or when the sign-in failed.

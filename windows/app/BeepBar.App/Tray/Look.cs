@@ -496,6 +496,8 @@ internal sealed class Look
             (button.BorderBrush, button.BorderThickness) = (Clear, new Thickness(1));
             button.Resources["ButtonBorderBrushPointerOver"] = button.Resources["ButtonBorderBrushPressed"] = edge;
         }
+        // WinUI fades between the two and mixes their colours too: the usual transparent is a white one, and the button would flash.
+        if (fill is SolidColorBrush { Color.A: 0 } && over is SolidColorBrush { Color: { A: > 0 } hover }) button.Background = fill = new SolidColorBrush(Fade(hover, 0));
         button.Resources["ButtonBackgroundPointerOver"] = over ?? Fade(fill, .88);
         button.Resources["ButtonBackgroundPressed"] = pressed ?? Fade(fill, .76);
         button.Resources["ButtonBackgroundDisabled"] = fill;

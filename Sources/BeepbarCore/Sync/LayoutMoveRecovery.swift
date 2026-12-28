@@ -6,7 +6,7 @@ import Foundation
 /// already at its new place is done; anything else stops the move without touching a file.
 enum LayoutMoveRecovery {
     /// Returns `false`, having committed nothing, when a file is neither where it was nor where
-    /// it goes, or a toggle-off file was edited; `abandon` settles baselines from the disk.
+    /// it goes, is open in another program, or a toggle-off file was edited; `abandon` settles baselines from the disk.
     /// `progress` gets (files settled, files to settle) after each one (the Organize sheet's bar).
     static func recover(_ move: PendingLayoutMove, database: SyncDatabase, fileStore: FileStore, progress: (@Sendable (Int, Int) -> Void)? = nil, interruption: (@Sendable (JournalStep) throws -> Void)? = nil) async throws -> Bool {
         // Never allow an in-memory plan to move files without durable crash protection.
@@ -25,13 +25,19 @@ enum LayoutMoveRecovery {
                 let identity = DirectoryIdentity(device: expected.device, inode: expected.inode)
                 switch (source, destination) {
                 case (identity, nil):
-                    if file.requiresUnchangedContents {
-                        // One anchored contents check at the point of action (#364). A later
-                        // edit stops the batch; abandonment follows every file already moved.
-                        do { try await fileStore.moveRegularFile(from: file.oldPath, to: file.newPath, expected: expected) }
-                        catch FileStoreError.localChanged { return false }
-                    } else {
-                        try await fileStore.moveRegularFilePreservingCurrentContents(from: file.oldPath, to: file.newPath, expected: expected)
+                    do {
+                        if file.requiresUnchangedContents {
+                            // One anchored contents check at the point of action (#364). A later
+                            // edit stops the batch; abandonment follows every file already moved.
+                            do { try await fileStore.moveRegularFile(from: file.oldPath, to: file.newPath, expected: expected) }
+                            catch FileStoreError.localChanged { return false }
+                        } else {
+                            try await fileStore.moveRegularFilePreservingCurrentContents(from: file.oldPath, to: file.newPath, expected: expected)
+                        }
+                    } catch FileStoreError.fileInUse {
+                        // Open in another program (Windows), and nothing moved. Thrown on, it
+                        // would fail the sync of every course until the file is closed.
+                        return false
                     }
                     guard try await fileStore.regularFileIdentity(file.newPath) == identity else { return false }
                 case (nil, identity):

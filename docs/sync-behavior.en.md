@@ -206,6 +206,7 @@ BeepBar only recognizes a file uploaded again in the same course, and only when 
 - **Keep**: the file stays and leaves the sync: it becomes an ordinary file of yours and is not reported again. If it later reappears on Moodle with the same contents, BeepBar tracks it again; with different contents it becomes a conflict.
 - **Move to the Trash**: the file goes to the macOS Trash, where it can be recovered. On Windows it goes to the Windows Recycle Bin, which restores it to its original place; if the Recycle Bin cannot take it (a drive without one, a file over its maximum size, a path longer than 260 characters) the file stays where it is and the choice stays open: it is never deleted for good.
 - A file still visible on Moodle but no longer downloadable is not considered removed.
+- **[#441]** (unreleased) If your copy cannot be read during that sync (on Windows, it is open in Word), the other files sync as usual and the next sync decides, for a file uploaded again (4.2) too: until then its new copy is not downloaded.
 - A temporarily hidden module looks removed; if it becomes visible again before you choose, the entry disappears.
 - A file counts as removed only when Moodle showed its course in full: if a section, a module or an entry of that module was omitted or could not be read in that sync, nothing in it is considered removed, and entries already open stay as they are.
 
@@ -251,6 +252,7 @@ Each course has a layout, chosen with «Organizza»:
 | A destination taken by a file BeepBar does not track | Blocks the operation and says which path; nothing moves |
 | Moodle or the disk changed after the preview | Nothing moves; the preview has to be made again |
 | Moving | A sync waits for it to finish. Every move is journaled: if BeepBar is interrupted, the next start or sync completes it, as for "Organizza cartelle". Recovery keeps the edited-file choice: with the toggle off, a file edited after interruption stays where it is; the interrupted organization is stopped and the course keeps its previous layout. Moves already made keep their files tracked, with all edits intact |
+| **[#441]** (unreleased) On Windows, a file to move is open in a program that does not let it be moved | The move stops there. If the file is closed by the next sync or start, that finishes it. If it is still open, BeepBar gives the move up: the files stay where they are, tracked, the course keeps its previous layout and the courses sync; organize it again when you want |
 | Old folders left empty | Removed; never the course folder, never a folder with something in it |
 | Going back to a previous layout | Is a new organization with the same rules, not an undo: files you edited or moved meanwhile follow the rows above |
 | Module folders of "Organizza cartelle" | Ignored while «Per settimana» is active and kept; they apply again with «Come su WeBeep» |

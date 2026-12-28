@@ -66,6 +66,7 @@ internal sealed partial class HomeView
         AutomationProperties.SetHelpText(open, _text("open_the_course_in_beepbar_37023a"));
 
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(inset), IsHitTestVisible = false };
+        _look.Plate(words);
         if (tile.IsHot) words.Children.Add(White(_text("start_here_b20cae"), "CaptionStrong", .86));
         words.Children.Add(White(tile.Name, large ? "Heading" : size == HomeTileSize.Large ? "BodyStrong" : "CaptionStrong"));
         if (tile.Amount.Length > 0)
@@ -77,8 +78,8 @@ internal sealed partial class HomeView
         }
         if (hasLessons)
         {
-            FrameworkElement sign = card.PendingNote is null ? Look.Dot(7, _look.Brush(TrayPanel.Tone(card.Status))) : Look.Icon("\uE823", 10, _look.OnFill);
-            var status = new TextBlock { Style = White("", "CaptionStrong").Style, Foreground = _look.OnFill, Opacity = .94, TextTrimming = TextTrimming.CharacterEllipsis, Inlines = { new Run { Text = card.PendingNote ?? card.StatusText ?? card.Left } } };
+            FrameworkElement sign = card.PendingNote is null ? Look.Dot(7, _look.IsContrast ? _look.OnFill : _look.Brush(TrayPanel.Tone(card.Status))) : Look.Icon("\uE823", 10, _look.OnFill);
+            var status = new TextBlock { Style = White("", "CaptionStrong").Style, Foreground = _look.OnFill, Opacity = _look.IsContrast ? 1 : .94, TextTrimming = TextTrimming.CharacterEllipsis, Inlines = { new Run { Text = card.PendingNote ?? card.StatusText ?? card.Left } } };
             if (tile.Lessons.Length > 0) status.Inlines.Add(new Run { Text = $"   {tile.Lessons}", FontWeight = Microsoft.UI.Text.FontWeights.Normal });
             words.Children.Add(Look.Row(5, sign, status, null));
         }
@@ -95,7 +96,7 @@ internal sealed partial class HomeView
         Button? mark = null;
         if (allCaughtUp)
         {
-            var check = Look.Dot(26, CoverPicture.Badge(), Look.Check(12, _look.OnFill));
+            var check = Look.Dot(26, _look.IsContrast ? _look.Brush("Label") : CoverPicture.Badge(), Look.Check(12, _look.OnFill));
             Corner(check, HorizontalAlignment.Right, VerticalAlignment.Top);
             check.IsHitTestVisible = false;
             view.Children.Add(check);
@@ -112,7 +113,7 @@ internal sealed partial class HomeView
         if (card.Next is { } next && hasLessons)
         {
             double side = size switch { HomeTileSize.ExtraLarge => 48, HomeTileSize.Large => 40, HomeTileSize.Medium => 34, _ => 30 };
-            var play = Look.Filled(Look.Icon("\uF5B0", small ? 11 : 14, _look.OnWhite), $"{next.Label}, {card.Name}", $"home.course.play[{index}]", new SolidColorBrush(_look.OnFill.Color) { Opacity = .94 }, () => _session.Play(card), _look.OnFill);
+            var play = Look.Filled(Look.Icon("\uF5B0", small ? 11 : 14, _look.OnWhite), $"{next.Label}, {card.Name}", $"home.course.play[{index}]", _look.IsContrast ? _look.OnFill : new SolidColorBrush(_look.OnFill.Color) { Opacity = .94 }, () => _session.Play(card), _look.OnFill);
             Look.Round(play, side);
             Corner(play, HorizontalAlignment.Right, VerticalAlignment.Bottom);
             play.Tag = $"play {card.Id}";
@@ -143,7 +144,7 @@ internal sealed partial class HomeView
         TextBlock White(string text, string style, double opacity = 1)
         {
             var block = _look.Text(text, style);
-            (block.Foreground, block.Opacity) = (_look.OnFill, opacity);
+            (block.Foreground, block.Opacity) = (_look.OnFill, _look.IsContrast ? 1 : opacity);
             return block;
         }
 

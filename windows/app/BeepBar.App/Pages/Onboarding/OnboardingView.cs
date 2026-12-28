@@ -78,7 +78,7 @@ internal sealed partial class OnboardingView : UserControl
         };
         KeyboardAccelerators.Add(enter);
         SizeChanged += (_, e) => Fit(e.NewSize.Width);
-        ActualThemeChanged += (_, _) => { if (_shown is { } page) Draw(page); };
+        Look.Follow(this, () => { if (_shown is { } page) Draw(page); });
         Loading += (_, _) => { if (_shown is null) session.Open(Draw); };
     }
 
@@ -96,6 +96,7 @@ internal sealed partial class OnboardingView : UserControl
         string? id = focused is not null && Look.Below(this).Contains(focused) ? AutomationProperties.GetAutomationId(focused) : null;
         var state = focused?.FocusState ?? FocusState.Unfocused;
         (_shown, _look) = (page, Look.Of(this));
+        _look.CoverBackdrop((Grid)Content);
 
         // The title bar is not made again: only its words and the choice change.
         _guide.Content = _text("how_it_works_5db941");
@@ -189,6 +190,7 @@ internal sealed partial class OnboardingView : UserControl
 
     private FontIcon FolderIcon(double size)
     {
+        if (_look.IsContrast) return Look.Icon("\uE8B7", size, _look.Brush("Label")); // Folder: one colour only, so its outline
         var gold = _look.Brush("Warn").Color;
         return Look.Icon("\uE8D5", size, Look.Gradient(new(0, 0), new(0, 1), (0, Look.Mix(gold, _look.OnFill.Color, .3)), (1, gold))); // FolderFill
     }

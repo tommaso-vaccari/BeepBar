@@ -148,7 +148,7 @@ internal sealed partial class CourseView : UserControl
         SetUpViews();
 
         foreach (var part in new FrameworkElement[] { _scroll, _cover, _problem }) part.SizeChanged += (_, _) => Arrange();
-        ActualThemeChanged += (_, _) => { if (_opened) Draw(_shown, redraw: true); };
+        Look.Follow(this, () => { if (_opened) Draw(_shown, redraw: true); });
         // Only while the page is in the window: the settings would keep it. An Unloaded can come after the next Loaded.
         Loaded += (_, _) =>
         {
@@ -221,7 +221,7 @@ internal sealed partial class CourseView : UserControl
             _columns.BorderBrush = _footer.BorderBrush = _look.Brush("Hairline");
         }
         _hue = page.Cover.Hue;
-        _fileList.DropFill = new SolidColorBrush(_look.Course(_hue).Color) { Opacity = .18 };
+        _fileList.DropFill = _look.IsContrast ? _look.Brush("LayerSolid") : new SolidColorBrush(_look.Course(_hue).Color) { Opacity = .18 };
         _fileList.DropLine = _look.Course(_hue);
         var kept = SelectedFile;
         if (redraw || before!.Cover != page.Cover) DrawCover(page);
@@ -333,12 +333,13 @@ internal sealed partial class CourseView : UserControl
         ToolTipService.SetToolTip(title, cover.Title);
         var meta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 4, 0, 0) };
         AutomationProperties.SetAutomationId(meta, "course.cover.meta");
-        if (cover is { Status: { } status, StatusText: { } said }) meta.Children.Add(Look.Line(5, Look.Dot(8, _look.Brush(status switch
+        if (cover is { Status: { } status, StatusText: { } said }) meta.Children.Add(Look.Line(5, Look.Dot(8, _look.IsContrast ? white : _look.Brush(status switch
         {
             CourseCountsStatus.Behind => "Bad", CourseCountsStatus.ABitBehind => "Warn", _ => "Ok",
         })), White(_look.Text(said, "CaptionStrong"))));
         foreach (string part in cover.Meta) meta.Children.Add(White(_look.Text(part, "Caption")));
         var words = new StackPanel { Children = { title, meta } };
+        _look.Plate(words);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = Gap };
         if (cover.Play is { } play)
@@ -354,9 +355,9 @@ internal sealed partial class CourseView : UserControl
         if (cover.Mark is { } mark)
         {
             var button = Look.Filled(Look.Line(8, Look.Check(11, white), White(_look.Text(_text("in_class_ebe6a9"), "BodyStrong"))), mark, "course.cover.button[1]",
-                new SolidColorBrush(white.Color) { Opacity = .18 }, _session.Attend);
+                _look.IsContrast ? _look.Brush("Label") : new SolidColorBrush(white.Color) { Opacity = .18 }, _session.Attend);
             (button.Height, button.Padding) = (36 * _scale, new Thickness(14, 0, 14, 0));
-            (button.BorderBrush, button.BorderThickness) = (new SolidColorBrush(white.Color) { Opacity = .35 }, new Thickness(1));
+            (button.BorderBrush, button.BorderThickness) = (_look.IsContrast ? white : new SolidColorBrush(white.Color) { Opacity = .35 }, new Thickness(1));
             ToolTipService.SetToolTip(button, mark);
             buttons.Children.Add(button);
         }
@@ -381,7 +382,7 @@ internal sealed partial class CourseView : UserControl
         // Over the picture, which covers the whole of the cover.
         var edge = new Border { BorderBrush = new SolidColorBrush(Look.Fade(white.Color, .14)), BorderThickness = new Thickness(1), CornerRadius = Look.Radius, IsHitTestVisible = false };
         Look.Lift(_cover);
-        (_cover.Child, _cover.Background, _cover.MinHeight) = (new Grid { Children = { _picture, shade, edge, row } }, _look.CourseFill(cover.Hue), CoverHeight);
+        (_cover.Child, _cover.Background, _cover.MinHeight) = (new Grid { Children = { _picture, shade, edge, row } }, _look.Cover(cover.Hue), CoverHeight);
 
         TextBlock White(TextBlock text)
         {

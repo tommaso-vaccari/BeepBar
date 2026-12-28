@@ -132,7 +132,7 @@ internal sealed partial class ShellView : UserControl
         Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => { FollowPane(Navigation.IsPaneOpen); FitBar(); });
         // After the layout: NavigationView can fail, and take the app down, when its mode changes inside one.
         SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() => Fit(ActualWidth));
-        ActualThemeChanged += (_, _) => Draw(redraw: true);
+        Look.Follow(this, () => Draw(redraw: true));
         session.Changed += content =>
         {
             _content = content;
@@ -170,8 +170,6 @@ internal sealed partial class ShellView : UserControl
         if (!AppWindowTitleBar.IsCustomizationSupported()) return () => { };
         var caption = window.AppWindow.TitleBar;
         caption.PreferredHeightOption = view is ShellView ? TitleBarHeightOption.Tall : TitleBarHeightOption.Standard; // as high as the bar with the name of the page
-        // Lives as long as the window, through this handler. It says when a contrast theme comes or goes.
-        var contrast = Microsoft.UI.System.ThemeSettings.CreateForWindowId(window.AppWindow.Id);
         double fitted = 0;
         bool isClosed = false; // the queued calls below can come after it
         window.Closed += Closed;
@@ -184,7 +182,7 @@ internal sealed partial class ShellView : UserControl
             QueueFit();
             QueueColour();
             root.Changed += Fit;
-            contrast.Changed += Contrast;
+            Contrast.Changed += QueueColour; // not ThemeSettings: the ink is the one of Contrast.IsOn, and has to come after it
             view.Unloaded += Leave;
 
             void Fit(XamlRoot sender, XamlRootChangedEventArgs e) => QueueFit();
@@ -192,7 +190,7 @@ internal sealed partial class ShellView : UserControl
             void Leave(object sender, RoutedEventArgs e)
             {
                 root.Changed -= Fit;
-                contrast.Changed -= Contrast;
+                Contrast.Changed -= QueueColour;
                 view.Unloaded -= Leave;
             }
         };
@@ -207,9 +205,8 @@ internal sealed partial class ShellView : UserControl
         void End()
         {
             isClosed = true;
-            contrast.Changed -= Contrast;
+            Contrast.Changed -= QueueColour;
         }
-        void Contrast(Microsoft.UI.System.ThemeSettings sender, object e) => QueueColour();
         void QueueFit() => view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, FitSystemButtons);
         void QueueColour() => view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ColourSystemButtons);
 
@@ -247,7 +244,7 @@ internal sealed partial class ShellView : UserControl
 
         void FitMica()
         {
-            bool contrast = WindowBackdrop.IsContrast;
+            bool contrast = Contrast.IsOn;
             if (contrast != window.SystemBackdrop is MicaBackdrop) window.SystemBackdrop = contrast ? new MicaBackdrop() : null;
         }
     }
@@ -288,6 +285,7 @@ internal sealed partial class ShellView : UserControl
         // The boards have no arrow in the title bar. Alt+Left goes back.
         Bar.IsBackButtonEnabled = content.CanGoBack;
 
+        look.CoverBackdrop(Layers);
         DrawNavigation(model, look, redraw);
         var selected = content.Page.Kind == ShellPageKind.Settings ? null : _items.GetValueOrDefault(content.Page.Kind == ShellPageKind.Lesson ? ShellPage.Course(content.Page.CourseId) : content.Page);
         if (!ReferenceEquals(Navigation.SelectedItem, selected)) Navigation.SelectedItem = selected;
@@ -323,7 +321,9 @@ internal sealed partial class ShellView : UserControl
         // As a chosen row of the navigation, whose place the settings do not have.
         bool settings = content.Page.Kind == ShellPageKind.Settings;
         SettingsButton.Background = settings ? look.Brush("RowSelected") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        SettingsButton.Foreground = look.Brush(settings ? "Accent" : "Label");
+        SettingsButton.Foreground = look.Brush(settings && !look.IsContrast ? "Accent" : "Label");
+        (SettingsButton.BorderBrush, SettingsButton.BorderThickness) = (look.Brush("Accent"), new Thickness(settings && look.IsContrast ? 1 : 0));
+        SettingsGround.Visibility = settings && !look.IsContrast ? Visibility.Visible : Visibility.Collapsed;
         if (_page == content.Page)
         {
             NamePage(content);
@@ -340,7 +340,6 @@ internal sealed partial class ShellView : UserControl
         FitBar();
         PageHost.Content = Page(content.Page);
         NamePage(content);
-        SettingsGround.Visibility = content.Page.Kind == ShellPageKind.Settings && !WindowBackdrop.IsContrast ? Visibility.Visible : Visibility.Collapsed;
         EnterLecture();
         StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
     }
@@ -430,13 +429,17 @@ internal sealed partial class ShellView : UserControl
         var accent = look.Brush("Accent").Color;
         var chosen = ((LinearGradientBrush)Navigation.Resources["NavigationViewItemBackgroundSelected"]).GradientStops;
         (chosen[0].Color, chosen[1].Color) = look.IsDark ? (Wash(.2), Wash(.12)) : (Wash(.11), Wash(.06));
-        ((SolidColorBrush)Navigation.Resources["NavigationViewItemBorderBrushSelected"]).Color = Wash(.1);
+        var edge = Wash(.1);
+        if (look.IsContrast) (chosen[0].Color, chosen[1].Color, edge) = (look.Brush("LayerSolid").Color, look.Brush("LayerSolid").Color, accent);
+        ((SolidColorBrush)Navigation.Resources["NavigationViewItemBorderBrushSelected"]).Color = edge;
         foreach (var (key, color) in new[] // the ground of the pane is in FollowPane: only the open one over the page has it
         {
             ("ContentGridBorderBrush", "Hairline"), ("ItemForeground", "Label"), ("ItemForegroundSelected", "Label"),
             ("ItemHeaderForeground", "Secondary"), ("SelectionIndicatorForeground", "Accent"),
         })
             ((SolidColorBrush)Navigation.Resources[$"NavigationView{key}"]).Color = look.Brush(color).Color;
+        var ground = ((LinearGradientBrush)Navigation.Resources["NavigationViewContentBackground"]).GradientStops;
+        (ground[0].Color, ground[1].Color) = look.PageGround;
         DrawGrounds(look);
         _items.Clear();
         Add(ShellPage.Home, _home);
@@ -522,7 +525,7 @@ internal sealed partial class ShellView : UserControl
     {
         item.FontWeight = item.IsSelected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         if (item.Icon is not PathIcon icon) return;
-        if (item.IsSelected) icon.Foreground = Look.Of(this).Brush("Accent");
+        if (item.IsSelected && !Contrast.IsOn) icon.Foreground = Look.Of(this).Brush("Accent");
         else icon.ClearValue(IconElement.ForegroundProperty);
     }
 
@@ -921,13 +924,18 @@ internal sealed partial class ShellView : UserControl
         }
         else dialog.XamlRoot = XamlRoot;
         if (opened is not null) dialog.Opened += (_, _) => opened();
+        Contrast.Changed += Legible;
         try { await dialog.ShowAsync(DialogPlacement); }
         finally
         {
+            Contrast.Changed -= Legible;
             _dialog = null;
             if (DialogPlacement == ContentDialogPlacement.InPlace) Layers.Children.Remove(dialog);
             DispatcherQueue.TryEnqueue(DrawSheets); // one may be waiting
         }
+
+        // The words of an open dialog keep the colours that the code gave them, and its ground changes: Windows writes them then.
+        void Legible() => dialog.HighContrastAdjustment = Contrast.IsOn ? ElementHighContrastAdjustment.Auto : ElementHighContrastAdjustment.Application;
     }
 
     [LibraryImport("user32.dll")]

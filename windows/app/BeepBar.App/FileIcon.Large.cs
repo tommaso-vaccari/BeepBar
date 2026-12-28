@@ -17,7 +17,7 @@ internal static partial class FileIcon
     public static FrameworkElement Large(Look look, CourseMaterialIconKey kind, long hue, double size)
     {
         var (label, color) = Kind(kind);
-        var tint = look.Course(hue);
+        var tint = look.Picture(hue);
         var white = new SolidColorBrush(Resource<Color>("TintWhite"));
         double width = size * .70;
         double height = size * .88;
@@ -89,13 +89,13 @@ internal static partial class FileIcon
 
         var text = new TextBlock
         {
-            Text = label, FontSize = Math.Max(7, size * .13), FontWeight = FontWeights.Black, Foreground = white,
+            Text = label, FontSize = Math.Max(7, size * .13), FontWeight = FontWeights.Black, Foreground = look.IsContrast ? look.OnFill : white,
             IsTextScaleFactorEnabled = false,
         };
         AutomationProperties.SetAccessibilityView(text, AccessibilityView.Raw);
         var badge = new Border
         {
-            Child = text, Background = Resource<Brush>($"{color}Brush"),
+            Child = text, Background = look.IsContrast ? look.Brush("Label") : Resource<Brush>($"{color}Brush"),
             CornerRadius = new CornerRadius(size * .035), Padding = new Thickness(size * .05, size * .012, size * .05, size * .012),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness((size - width) / 2 + width * .13, 0, 0, (size - height) / 2 + height * .12),

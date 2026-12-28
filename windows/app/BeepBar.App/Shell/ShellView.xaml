@@ -113,6 +113,10 @@
                 <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" />
                 <SolidColorBrush x:Key="NavigationViewItemHeaderForeground" />
                 <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" />
+                <LinearGradientBrush x:Key="NavigationViewContentBackground" StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Offset="0" />
+                    <GradientStop Offset="1" />
+                </LinearGradientBrush>
                 <!-- Beside the page the pane shows the ground of the window. -->
                 <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent" />
                 <Thickness x:Key="NavigationViewItemButtonMargin">6,1</Thickness>
@@ -149,14 +153,6 @@
                         </Setter.Value>
                     </Setter>
                 </Style>
-                <ResourceDictionary.ThemeDictionaries>
-                    <ResourceDictionary x:Key="Default">
-                        <StaticResource x:Key="NavigationViewContentBackground" ResourceKey="BbContentBrush" />
-                    </ResourceDictionary>
-                    <ResourceDictionary x:Key="Light">
-                        <StaticResource x:Key="NavigationViewContentBackground" ResourceKey="BbContentBrush" />
-                    </ResourceDictionary>
-                </ResourceDictionary.ThemeDictionaries>
                 </ResourceDictionary>
             </NavigationView.Resources>
 

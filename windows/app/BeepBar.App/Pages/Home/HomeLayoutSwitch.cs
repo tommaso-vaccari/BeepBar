@@ -93,6 +93,7 @@ internal sealed partial class HomeLayoutSwitch : UserControl
             bool isOn = All[i].Layout == layout;
             var button = _buttons[i];
             button.IsChecked = isOn;
+            if (look.IsContrast) button.BorderThickness = new Thickness(1); // the edge of the chosen one: see CONTRAST_STATES in gen-tokens.py
             button.Background = isOn ? look.Brush("ControlHover") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
             foreach (string state in new[] { "", "PointerOver", "Pressed" }) button.Resources[$"ToggleButtonBackgroundChecked{state}"] = look.Brush("ControlHover");
             ((Path)((Canvas)((Viewbox)button.Content).Child).Children[0]).Stroke = look.Brush(isOn ? "Label" : "Secondary");

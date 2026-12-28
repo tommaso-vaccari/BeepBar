@@ -301,6 +301,10 @@ public actor ManualSyncRun {
                         switch error {
                         case .network(let failure):
                             throw WeBeepAPIError.network(failure)
+                        // Ends the run: the files still to come, and the retries they would bring, are what
+                        // the server asked not to get. What is installed stays, the rest is discarded.
+                        case .throttled(let throttle):
+                            throw WeBeepAPIError.throttled(throttle)
                         case .transport(let status) where status == 401 || status == 403:
                             throw SyncDownloadError.authorizationRejected(status)
                         case .transport(let status) where status >= 500:

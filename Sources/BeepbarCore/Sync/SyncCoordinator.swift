@@ -941,10 +941,11 @@ public actor SyncCoordinator {
     }
 
     /// Errors that describe one course's contents rather than the account or the connection. A
-    /// rejected token, a lost network or a refused authorization still stop the whole run.
+    /// rejected token, a lost network, a refused authorization or a server that asks for fewer requests
+    /// still stop the whole run.
     private static func isCourseScoped(_ error: WeBeepAPIError) -> Bool {
         switch error {
-        case .invalidToken, .network: false
+        case .invalidToken, .network, .throttled: false
         case .transport(let status): status != 401 && status != 403
         case .invalidResponse, .unexpectedRedirect, .responseTooLarge, .malformedPayload, .unexpectedSite, .missingRequiredFunction: true
         }

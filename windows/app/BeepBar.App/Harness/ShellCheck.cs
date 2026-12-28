@@ -114,6 +114,31 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         await Settled();
         Expect(((UIElement)view.FindName("SearchBox")).Visibility == Visibility.Collapsed, "an empty search closes when the keyboard leaves it");
 
+        // A row that was freed closes the app when the sidebar changes its width: not at once, but always within a few rounds.
+        var size = (view.Width, view.Height);
+        for (int round = 0; round < 8; round++)
+        {
+            Change(Model.Courses, courses => courses["courses"]!.AsArray().RemoveAt(0));
+            session.Published(EngineEventKind.Courses);
+            view.Recolour();
+            await Settled();
+            documents.Clear();
+            foreach (var (key, json) in before) documents.Add(key, json);
+            session.Published(EngineEventKind.Courses);
+            await Settled();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            foreach (double width in new[] { 900, size.Width })
+            {
+                view.Width = width;
+                view.UpdateLayout();
+                await Settled();
+                await Settled();
+            }
+        }
+        view.Width = size.Width;
+        Expect(ReferenceEquals(course, Find("nav.item[3]")), "a course keeps its row when it goes and comes back, and when the colours change");
+
         await ChooseAsync(view, "Palette e colori…");
         Expect(Look.Below(view).OfType<SelectorBar>().First().SelectedItem?.Text == "Aspetto", "the palettes open in their tab");
 

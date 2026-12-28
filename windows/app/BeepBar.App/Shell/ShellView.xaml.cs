@@ -396,6 +396,35 @@ internal sealed partial class ShellView : UserControl
         static void Count(InfoBadge badge, long count) => (badge.Value, badge.Visibility) = ((int)count, count > 0 ? Visibility.Visible : Visibility.Collapsed);
     }
 
+    /// <summary>
+    /// Every row there has been, until the window closes: one for a course that is synced, one for a course that is not.
+    /// NavigationView (Windows App SDK 2.7.2) still uses a row that was taken out of it, and closes the app with 0x80004005 when
+    /// the sidebar changes its width after that row has been freed. So a row is drawn again, never made again.
+    /// </summary>
+    private readonly Dictionary<(long Course, bool IsSynced), NavigationViewItem> _courseRows = [];
+    private NavigationViewItemHeader? _coursesTitle;
+
+    private NavigationViewItem CourseRow(ShellCourse course, bool isSynced, IconElement icon, string title)
+    {
+        if (_courseRows.TryGetValue((course.Id, isSynced), out var item)) item.Icon = icon;
+        else
+        {
+            _courseRows[(course.Id, isSynced)] = item = Item(ShellPage.Course(course.Id), icon, course.Name);
+            HoldTile(item);
+            item.ContextFlyout = _courseMenu;
+            if (isSynced)
+            {
+                item.InfoBadge = Enlarge(new InfoBadge());
+                AddRevealKey(item, course.Id);
+            }
+            else item.SelectsOnInvoked = false; // it has no page: a click asks whether to turn it on
+        }
+        // The control cuts a plain string without a sign that more follows.
+        item.Content = new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis };
+        AutomationProperties.SetName(item, course.Name);
+        return item;
+    }
+
     private void BuildNavigation(ShellModel model, Look look)
     {
         Navigation.SelectedItem = null;
@@ -413,20 +442,14 @@ internal sealed partial class ShellView : UserControl
         foreach (var plain in new[] { _watchlistCount, _newsCount }) (plain.Background, plain.Foreground) = (new SolidColorBrush(Microsoft.UI.Colors.Transparent), look.Brush("Secondary"));
         (_toResolve.Background, _toResolve.Foreground) = (look.Brush("Warn"), look.OnWarn);
 
-        if (model.Courses.Count > 0) Section("courses_e69edf", 0);
+        if (model.Courses.Count > 0) Navigation.MenuItems.Add(_coursesTitle ??= CoursesTitle());
         int position = 0;
         foreach (var course in model.Courses)
         {
-            var item = Item(ShellPage.Course(course.Id),
-                CourseArtwork.Icon(look, course.Id, course.ShortName, course.Hue, 24, 6), course.ShortName);
-            item.Content = Trimmed(course.ShortName);
-            HoldTile(item);
-            AutomationProperties.SetName(item, course.Name);
+            var item = CourseRow(course, isSynced: true, CourseArtwork.Icon(look, course.Id, course.ShortName, course.Hue, 24, 6), course.ShortName);
             int digit = position++ + 4;
             ToolTipService.SetToolTip(item, digit < 10 ? $"{course.Name} (Ctrl+{digit})" : course.Name);
-            item.InfoBadge = Enlarge(new InfoBadge { Background = look.Brush("New"), Foreground = look.OnNew });
-            item.ContextFlyout = _courseMenu;
-            AddRevealKey(item, course.Id);
+            (item.InfoBadge.Background, item.InfoBadge.Foreground) = (look.Brush("New"), look.OnNew);
             Add(ShellPage.Course(course.Id), item);
         }
         ImageSource? offTile = null;
@@ -437,11 +460,9 @@ internal sealed partial class ShellView : UserControl
         }
         foreach (var course in model.Unsynced)
         {
-            var item = Item(ShellPage.Course(course.Id), ShellIcons.Tile(offTile!), course.Name);
-            HoldTile(item);
-            item.Content = Trimmed(course.Title);
+            var item = CourseRow(course, isSynced: false, ShellIcons.Tile(offTile!), course.Title);
             ToolTipService.SetToolTip(item, course.Name);
-            (item.SelectsOnInvoked, item.Foreground, item.ContextFlyout) = (false, look.Brush("Secondary"), _courseMenu); // it has no page: a click asks whether to turn it on
+            item.Foreground = look.Brush("Secondary");
             Number(item);
             Navigation.MenuItems.Add(item);
         }
@@ -450,9 +471,6 @@ internal sealed partial class ShellView : UserControl
         PlaceIcons(Navigation.IsPaneOpen);
 
         Windows.UI.Color Wash(double strength) => Look.Fade(accent, strength);
-
-        // The control cuts a plain string without a sign that more follows.
-        static TextBlock Trimmed(string text) => new() { Text = text, TextTrimming = TextTrimming.CharacterEllipsis };
 
         void Add(ShellPage page, NavigationViewItem item)
         {
@@ -463,11 +481,11 @@ internal sealed partial class ShellView : UserControl
 
         void Number(NavigationViewItem item) => AutomationProperties.SetAutomationId(item, $"nav.item[{Navigation.MenuItems.Count(row => row is NavigationViewItem { Tag: ShellPage })}]");
 
-        void Section(string key, int index)
+        NavigationViewItemHeader CoursesTitle()
         {
-            var header = new NavigationViewItemHeader { Content = _text(key), Style = (Style)Navigation.Resources["SectionHeaderStyle"] };
-            AutomationProperties.SetAutomationId(header, $"nav.section[{index}]");
-            Navigation.MenuItems.Add(header);
+            var header = new NavigationViewItemHeader { Content = _text("courses_e69edf"), Style = (Style)Navigation.Resources["SectionHeaderStyle"] };
+            AutomationProperties.SetAutomationId(header, "nav.section[0]");
+            return header;
         }
     }
 

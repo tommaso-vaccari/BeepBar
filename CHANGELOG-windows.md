@@ -9,6 +9,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - A button at the top left makes the sidebar small and opens it again, whatever the width of the window.
 - The notification area icon is the one of the Mac's menu bar: the outlined graduation cap, without a background, as wide as the icons next to it, dark on a light taskbar and white on a dark one. It moves as on the Mac: it fills with the progress of a sync, empties when you stop it and springs when it succeeds. A dot means that BeepBar needs you, a ring that it tries again on its own, a faint cap that it is paused or offline.
 - The title bar no longer has the app icon.
+- BeepBar no longer closes by itself when you change the palette, the theme or the courses to sync and then make the window or the sidebar narrower.
 - One arrow instead of two beside the order of the materials, and none beside “View”.
 - The window looks like the design: soft lights of the palette behind the pages, the same icons, sizes and spacing in the sidebar, and the open page marked in the palette's colour. Settings, menus, dialogs, lists, the player and the tray panel follow the same measures and colours.
 - The end of the first tour has “Keep BeepBar in sight”: a button opens Windows' taskbar settings, where the icon can be kept next to the clock.

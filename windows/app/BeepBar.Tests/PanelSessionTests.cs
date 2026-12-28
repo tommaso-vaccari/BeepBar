@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using BeepBar.App;
 using BeepBar.Core.Interop;
 using BeepBar.Core.Interop.Contract;
@@ -15,11 +16,17 @@ public sealed class PanelSessionTests : IDisposable
     private readonly Engine _engine;
     private bool _performs = true;
     private int _hidden;
+    /// <summary>What the engine was asked to do with the lessons.</summary>
+    private readonly List<string> _asked = [];
+    private int _answer = Status.Ok;
     /// <summary>The session asks for the engine once for each read.</summary>
     private int _reads;
 
     public PanelSessionTests() =>
-        _engine = Engine.Create(new FixtureNative(_documents), new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+        _engine = Engine.Create(new FixtureNative(_documents)
+        {
+            Folders = (name, arguments) => { _asked.Add($"{name} {string.Join(' ', arguments)}".TrimEnd()); return _answer; },
+        }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
 
     public void Dispose()
     {
@@ -205,5 +212,60 @@ public sealed class PanelSessionTests : IDisposable
     {
         Session(() => null).Open();
         Assert.Equal(("BeepBar", 0, null), (Shown.Model.Header.Title, Shown.Model.Courses.Count, Shown.Model.Hero));
+    }
+
+    // ----- The lists of the lessons (#933) -----
+
+    private const string Lookup = "RecordingsRefresh 0 False";
+
+    private void Change(int model, Action<JsonNode> change)
+    {
+        var document = JsonNode.Parse(_documents[(model, 0)])!;
+        change(document);
+        _documents[(model, 0)] = document.ToJsonString();
+    }
+
+    private void Lessons(string state) => Change(Model.Home, home => home["cards"]![0]!["lessonsState"] = state);
+    private void Access(string access) => Change(Model.Settings, settings => settings["recordings"]!["access"] = access);
+
+    [Fact]
+    public void Opening_the_panel_asks_for_nothing_it_has()
+    {
+        Opened();
+        Lessons("failed"); // not tried again from here: the panel opens many times a day
+        Opened();
+        Assert.Empty(_asked);
+    }
+
+    [Fact]
+    public void A_list_that_is_not_there_is_asked_for_once_per_opening()
+    {
+        Lessons("loading");
+        var session = Opened();
+        Assert.Equal([Lookup], _asked);
+        foreach (int kind in (int[])[EngineEventKind.Recordings, EngineEventKind.Courses, EngineEventKind.Settings, EngineEventKind.SyncStatus])
+            session.Published(kind);
+        session.SetGrid(true);
+        Assert.Single(_asked);
+        session.Close();
+        session.Open();
+        Assert.Equal([Lookup, Lookup], _asked);
+    }
+
+    [Fact]
+    public void The_panel_asks_only_while_the_archive_can_answer()
+    {
+        Lessons("loading");
+        Access("signingIn");
+        var session = Opened();
+        foreach (string access in (string[])["needsSignIn", "off"])
+        {
+            Access(access);
+            session.Published(EngineEventKind.Recordings);
+        }
+        Assert.Empty(_asked);
+        Access("ready");
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal([Lookup], _asked);
     }
 }

@@ -29,6 +29,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     private long? _depth;
     /// <summary>Why the engine did not take the last command on a lesson, the key of its text.</summary>
     private string? _lessonsProblem;
+    private readonly LessonLists _lessons = new();
 
     private sealed record Rename(string Id, string Name, bool IsConfirmed);
     /// <param name="Before">What the engine said of the action before, null once it began with this one.</param>
@@ -54,9 +55,20 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
         (Id, _draw, _drawn) = (id, draw, false);
         List();
         ReadAll();
+        _lessons.Forget();
         _edits = _edits with { Old = _source.Course?.Materials.Problem };
         Refresh();
-        engine()?.RefreshRecordings(id, force: false); // the engine knows whether its list is old
+        AskForLessons();
+    }
+
+    /// <summary>
+    /// Also with the page open (#933): access or the archive of the course can arrive after it, and nothing else would
+    /// end «loading». The engine knows whether its list is old.
+    /// </summary>
+    private void AskForLessons()
+    {
+        if (_source.Course?.Recordings is not { Access: CourseRecordingsAccess.Ready } archive) { _lessons.Forget(); return; }
+        _lessons.Ask(Read<AccountModel>()?.UserId, archive.HasArchive ? [Id] : [], () => engine()?.RefreshRecordings(Id, force: false) == Status.Ok);
     }
 
     /// <summary>What was new on the page is not any more.</summary>
@@ -111,6 +123,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
                 break;
             default: return;
         }
+        if (kind != EngineEventKind.SyncStatus) AskForLessons();
         Refresh();
         if (!_asks) return;
         _asks = false;

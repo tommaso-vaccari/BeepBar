@@ -74,7 +74,7 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         await closed;
         Expect(!view.IsDialogOpen, "a closed dialog is not in the way");
 
-        double width = view.Width;
+        double wide = view.Width;
         view.Width = 900;
         view.UpdateLayout();
         await Settled();
@@ -83,7 +83,7 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         var pane = Below(Navigation()).OfType<SplitView>().First();
         Expect(pane is { DisplayMode: SplitViewDisplayMode.CompactOverlay, IsPaneOpen: true }, "in a narrow window the sidebar opens over the page");
         Expect(pane.PaneBackground is not (null or SolidColorBrush { Color.A: 0 }), "the page is not read through the sidebar that is over it");
-        view.Width = width;
+        view.Width = wide;
         view.UpdateLayout();
         await Settled();
 

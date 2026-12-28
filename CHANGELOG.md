@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Signing out no longer deletes what you watched: when you sign in again with the same account, watched marks, progress, resume points, Watchlist and added lessons are back. Another account never sees them. “Forget study data” still erases them.
+
 ## 2026-12-28
 
 ### Release highlights

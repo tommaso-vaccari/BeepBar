@@ -4,6 +4,8 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 ## Unreleased
 
+- The Watchlist, the tray panel and the page of a course ask for the lists of the lessons they show, as on the Mac: opened before Home, they have the lesson numbers, the next lesson to play and the lessons of courses that are not synced.
+
 ## 2026-12-29
 
 - Ticking two different lessons in quick succession marks both, with the mouse, Space or the menu. Only the second click of a double click, on the lesson that slid under the pointer, is ignored.

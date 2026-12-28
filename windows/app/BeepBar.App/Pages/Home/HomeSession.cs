@@ -25,8 +25,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     private bool _isVisible = true;
     /// <summary>What the engine knows.</summary>
     private bool _told;
-    /// <summary>For whom the lessons were asked, and every course that was loading then; null until they were.</summary>
-    private (long? Account, HashSet<long> Loading)? _lessonsAsked;
+    private readonly LessonLists _lessons = new();
 
     /// <summary>What is on screen.</summary>
     public HomePage? Page => _shown;
@@ -45,7 +44,8 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     /// <param name="draw">Gets the page now and whenever it changes, until <see cref="Close"/>.</param>
     public void Open(Action<HomePage> draw)
     {
-        (_draw, _shown, _lessonsAsked) = (draw, null, null);
+        (_draw, _shown) = (draw, null);
+        _lessons.Forget();
         Tell(_isVisible);
         ReadAll();
         AskForLessons();
@@ -69,7 +69,8 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     public void Close()
     {
         Tell(false);
-        (_draw, _source, _shown, _toast, _marked, _lessonsAsked) = (null, Nothing, null, null, null, null);
+        (_draw, _source, _shown, _toast, _marked) = (null, Nothing, null, null, null);
+        _lessons.Forget();
     }
 
     /// <summary>The engine started after the page opened.</summary>
@@ -184,25 +185,13 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         if (CourseFiles.Find(_source.Settings?.RootPath, _source.Courses?.Courses.FirstOrDefault(course => course.Id == file.CourseId)?.Folder, file.Path) is { } path) show(path, open);
     }
 
-    /// <summary>
-    /// The engine reads the lists of the lessons only when a page asks, also the ones it has saved: without this a course
-    /// says «loading» until the next sync (#925). As the Mac's Home: when the page opens, then only for a course that
-    /// starts loading, another account, or the archive being reachable again. Never on every event: asking again queues
-    /// the lists that have not arrived. The engine skips the fresh ones and opens no window.
-    /// </summary>
+    /// <summary>Without this a course says «loading» until the next sync (#925). The engine skips the fresh lists and opens no window.</summary>
     private void AskForLessons()
     {
-        // Off, signing in or waiting for the sign-in: nothing to ask, and all of it again once that is over.
-        if (_source.Settings?.Recordings.Access != SettingsRecordingsAccess.Ready) { _lessonsAsked = null; return; }
+        if (_source.Settings?.Recordings.Access != SettingsRecordingsAccess.Ready) { _lessons.Forget(); return; }
         if (_draw is null || !_isVisible) return;
-        long? account = _source.Account?.UserId;
-        var loading = (_source.Home?.Cards ?? []).Where(card => card.LessonsState == HomeCardsItemLessonsState.Loading).Select(card => card.CourseId).ToHashSet();
-        if (_lessonsAsked is { } asked && asked.Account == account)
-        {
-            if (loading.IsSubsetOf(asked.Loading)) return;
-            loading.UnionWith(asked.Loading);
-        }
-        if (engine()?.RefreshRecordings(0, force: false) == Status.Ok) _lessonsAsked = (account, loading);
+        var loading = (_source.Home?.Cards ?? []).Where(card => card.LessonsState == HomeCardsItemLessonsState.Loading).Select(card => card.CourseId);
+        _lessons.Ask(_source.Account?.UserId, loading, () => engine()?.RefreshRecordings(0, force: false) == Status.Ok);
     }
 
     private void ReadAll() => _source = new(Read<HomeModel>(), Read<TrayModel>(), Read<CoursesModel>(), Read<SettingsModel>(), Read<AccountModel>());

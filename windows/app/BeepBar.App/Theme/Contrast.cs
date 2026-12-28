@@ -15,9 +15,10 @@ internal static class Contrast
     public static event Action? Changed;
 
     /// <summary>Windows says that colours changed. From one contrast theme to another they are others too; without one they are the palette's, as before.</summary>
-    public static void Read(bool isOn)
+    /// <param name="again">Draws also without a contrast theme.</param>
+    public static void Read(bool isOn, bool again = false)
     {
-        if (!isOn && !IsOn) return;
+        if (!isOn && !IsOn && !again) return;
         IsOn = isOn;
         Version++;
         Changed?.Invoke();

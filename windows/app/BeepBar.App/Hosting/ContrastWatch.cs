@@ -10,6 +10,8 @@ internal sealed class ContrastWatch
     private readonly UISettings _colours = new();
     private readonly DispatcherQueue _queue;
     private bool _isReading; // Windows sends several messages for one change
+    /// <summary>The last read ended a contrast theme. It may have come before WinUI's colours, so the next one draws once more.</summary>
+    private bool _hasEnded;
 
     public ContrastWatch(HostWindow window, DispatcherQueue queue)
     {
@@ -28,10 +30,11 @@ internal sealed class ContrastWatch
         Read();
     });
 
-    private static void Read()
+    private void Read()
     {
-        bool isOn = new AccessibilitySettings().HighContrast;
-        if (isOn || Contrast.IsOn) Look.ReadContrastTheme();
-        Contrast.Read(isOn);
+        bool isOn = new AccessibilitySettings().HighContrast, wasOn = Contrast.IsOn;
+        if (isOn || wasOn || _hasEnded) Look.ReadContrastTheme();
+        Contrast.Read(isOn, _hasEnded);
+        _hasEnded = wasOn && !isOn;
     }
 }

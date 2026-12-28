@@ -1453,7 +1453,6 @@
   <data name="undo_z_7a300f" xml:space="preserve"><value>Undo (⌘Z)</value><comment>Mac: Sources/BeepbarApp/Components/StyleComponents.swift</comment></data>
   <data name="unexpected_argument_3573f6" xml:space="preserve"><value>Unexpected argument{0}.</value><comment>{0=token} Mac: Sources/BeepbarEngine/CLI/CLIArgumentError.swift</comment></data>
   <data name="unexpected_response_try_again_later_9e268d" xml:space="preserve"><value>Unexpected response, try again later</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
-  <data name="universita_di_padova_choose_your_moodle_area_433bdd" xml:space="preserve"><value>Università di Padova · choose your Moodle area</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="university_733946" xml:space="preserve"><value>University</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift, Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="university_blue_lombard_sky_d298d9" xml:space="preserve"><value>University blue, Lombard sky</value><comment>Mac: Sources/BeepbarApp/Design/AppPalette.swift</comment></data>
   <data name="unknown_catalog_command_c21269" xml:space="preserve"><value>Unknown catalog command.</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalCatalog.swift</comment></data>

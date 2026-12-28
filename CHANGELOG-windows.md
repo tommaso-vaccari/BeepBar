@@ -4,7 +4,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 ## Unreleased
 
-## 2026-12-28
+## 2026-12-29
 
 - Ticking two different lessons in quick succession marks both, with the mouse, Space or the menu. Only the second click of a double click, on the lesson that slid under the pointer, is ignored.
 - The commands of a course and of a lecture are in the title bar, and the pages have no title over them: every page starts higher and has more room. In a narrow window the commands keep only their icons.

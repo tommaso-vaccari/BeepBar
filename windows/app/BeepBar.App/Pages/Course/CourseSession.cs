@@ -9,7 +9,7 @@ namespace BeepBar.App;
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
 internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder, Action<ShellPage> go, Action<string, bool> show, LessonLinks? links = null,
-    CourseFileLayout fileLayout = default, Action<CourseFileLayout>? saveFileLayout = null) : IFilePreviews
+    CourseFileLayout fileLayout = default, Action<CourseFileLayout>? saveFileLayout = null, LessonClicks? clicks = null) : IFilePreviews
 {
     private static readonly CoursePage.Source Nothing = new(null, null, null);
     private CoursePage.Source _source = Nothing;
@@ -207,7 +207,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     /// <summary>«In aula»: the latest lesson was seen there.</summary>
     public void Attend()
     {
-        if (_source.Course is { MarkTargetLessonId: { } id } course && course.Lessons.Any(lesson => lesson.Id == id && lesson.CheckboxEnabled)) Mark([id], true);
+        if (_source.Course is { MarkTargetLessonId: { } id } course && course.Lessons.Any(lesson => lesson.Id == id && lesson.CheckboxEnabled) && clicks?.Counts(id) != false) Mark([id], true);
     }
 
     public void Watch(CourseLessonRow lesson)

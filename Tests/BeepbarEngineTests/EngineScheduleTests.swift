@@ -590,6 +590,92 @@ struct EngineScheduleTests {
 
     // MARK: B2: nothing at rest
 
+    // MARK: A server that asks for fewer requests (#866)
+
+    @Test func theWaitDoublesUpToTheLongestIntervalAndNeverUndercutsRetryAfter() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        func backoff(_ refusals: Int, retryAfter: TimeInterval? = nil, jitter: Double = 0) -> ServerBackoff {
+            (1...refusals).reduce(nil) { previous, _ in
+                ServerBackoff(after: previous, retryAfter: retryAfter, interval: 3_600, jitter: jitter, now: now)
+            }!
+        }
+        #expect((1...6).map { backoff($0).due.timeIntervalSince(now) } == [3_600, 7_200, 14_400, 28_800, 28_800, 28_800])
+        #expect((1...4).map { backoff($0).earliest.timeIntervalSince(now) } == [0, 5_400, 12_600, 27_000])
+        #expect(backoff(2_000).due.timeIntervalSince(now) == 28_800, "a power too large for a Double is still the limit")
+        #expect(backoff(1, jitter: 1).due.timeIntervalSince(now) == 4_320)
+        #expect(backoff(1, retryAfter: 60).due.timeIntervalSince(now) == 3_600)
+        #expect(backoff(1, retryAfter: 60).earliest.timeIntervalSince(now) == 60)
+        #expect(backoff(1, retryAfter: 86_400, jitter: 1).due.timeIntervalSince(now) == 103_680)
+        #expect(backoff(1, retryAfter: 86_400).earliest.timeIntervalSince(now) == 86_400)
+        #expect(backoff(1, retryAfter: 0.5, jitter: 0.3331).due.timeIntervalSince1970.truncatingRemainder(dividingBy: 1) == 0)
+        let later = ServerBackoff(after: backoff(1, retryAfter: 36_000), retryAfter: nil, interval: 1_800, jitter: 0, now: now.addingTimeInterval(60))
+        #expect(later.earliest == now.addingTimeInterval(36_000) && later.due >= later.earliest, "a second refusal does not cut the first one's Retry-After short")
+        let held = backoff(1, retryAfter: 60)
+        #expect(held.holds(at: now) && !held.holds(at: now.addingTimeInterval(60)))
+        #expect(!held.holds(at: now.addingTimeInterval(-1)), "a clock set back ends the wait")
+    }
+
+    @Test func aThrottledAutomaticRunWaitsQuietlyAndNeverHoldsAManualOne() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        await h.run(.updateSettings([.autoSyncInterval(3_600)]))
+        let clock = h.fakes.clock
+        h.runner.script { _, _ in throw WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: 36_000)) }
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.snapshot.sync.phase == .failed(.serviceUnavailable))
+        #expect(h.snapshot.notifications.items.isEmpty, "nothing for the user to do: BeepBar comes back by itself")
+        let due = try #require(h.next)
+        #expect((36_000...43_201).contains(due.timeIntervalSince(clock.now())) && !h.schedule.retryPending)
+
+        // A tick before then starts nothing and keeps the date.
+        clock.advance(by: 35_999)
+        #expect(await h.tick() == .ok)
+        #expect(h.next == due && !h.snapshot.sync.isActive && h.runner.requests.count == 1)
+        // Nor does a schedule rebuilt meanwhile bring it forward.
+        await h.run(.updateSettings([.autoSyncInterval(1_800)]))
+        #expect(h.next == max(due, clock.now().addingTimeInterval(1_800)))
+
+        // The user's own sync always runs, and one the server serves ends the wait.
+        h.runner.script { _, _ in FakeSyncRunner.progress(unchanged: 3) }
+        await h.runToEnd(ends: 2)
+        #expect(h.runner.requests.count == 2)
+        #expect(h.next == clock.now().addingTimeInterval(1_800), "a host that waits for the date must not wait for the old one")
+        clock.advance(by: 1_800)
+        #expect(await h.tick() == .ok)
+        await h.untilRuns(3)
+        #expect(h.next == clock.now().addingTimeInterval(1_800))
+    }
+
+    @Test func refusalsInARowMakeAutomaticRunsRarer() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        await h.run(.updateSettings([.autoSyncInterval(3_600)]))
+        let clock = h.fakes.clock
+        h.runner.script { _, _ in throw WeBeepAPIError.transport(503) }
+        for (run, wait) in [3_600.0, 7_200, 14_400, 28_800, 28_800].enumerated() {
+            await h.tick()
+            await h.untilRuns(run + 1)
+            let next = try #require(h.next).timeIntervalSince(clock.now())
+            #expect((wait...(wait * 1.2 + 1)).contains(next), "\(run): \(next)")
+            clock.advance(by: next)
+        }
+    }
+
+    @Test func aRefusedManualRunAlsoMovesTheNextAutomaticOne() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in throw WeBeepAPIError.throttled(ServerThrottle(status: 503, retryAfter: 80_000)) }
+        await h.runToEnd(ends: 1)
+        #expect(try #require(h.next) >= h.fakes.clock.now().addingTimeInterval(80_000))
+        // Another account's server owes nothing to this one's.
+        await h.run(.signOut)
+        #expect(await h.engine.scheduleRuntime.backoff == nil)
+    }
+
     @Test func nothingIsScheduledAtRest() async throws {
         let h = try await RunHarness.make(prepare: { $0.fakes.settings.set(.bool(true), for: EngineSettings.Key.autoSync) })
         defer { h.remove() }

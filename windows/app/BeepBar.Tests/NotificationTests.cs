@@ -21,11 +21,80 @@ public sealed class NotificationTests
 
     private Task<bool> Show(NotificationsItemsItem item) { _shown.Add(item.Id); return Task.FromResult(true); }
 
+    private int _cleared;
+    private Task Clear() { _cleared++; return Task.CompletedTask; }
+
+    private void PublishAccount(string state, long? userId = null) => _native.ModelJson = JsonSerializer.Serialize(new
+    {
+        schemaVersion = 1, generation = 7, state, displayName = (string?)null, isAuthenticating = false, feedback = (string?)null, userId,
+    });
+
+    [Fact]
+    public async Task What_Windows_still_shows_goes_with_its_account_and_only_then()
+    {
+        using var engine = NewEngine();
+        var delivery = new NotificationDelivery(engine, Show, Clear);
+        foreach (var (state, user, expected) in new (string, long?, int)[]
+        {
+            ("connected", null, 0), ("expired", null, 0), ("notConnected", null, 1), ("notConnected", null, 1),
+            ("connected", 1, 2), ("connected", 1, 2), ("expired", 1, 2), ("connected", 1, 2), // the same user signs in again
+            ("expired", 1, 2), ("connected", 2, 3), ("notConnected", null, 4),
+        })
+        {
+            PublishAccount(state, user);
+            await delivery.AccountChangedAsync();
+            Assert.Equal(expected, _cleared);
+        }
+    }
+
+    [Fact]
+    public async Task A_launch_without_an_account_takes_back_what_the_last_one_left()
+    {
+        using var engine = NewEngine();
+        PublishAccount("notConnected");
+        await new NotificationDelivery(engine, Show, Clear).AccountChangedAsync();
+        Assert.Equal(1, _cleared);
+        PublishAccount("connected", 1);
+        await new NotificationDelivery(engine, Show, Clear).AccountChangedAsync();
+        Assert.Equal(1, _cleared);
+    }
+
+    [Fact]
+    public async Task At_launch_nothing_is_shown_before_the_old_ones_are_taken_back()
+    {
+        using var engine = NewEngine();
+        var clearing = new TaskCompletionSource();
+        PublishAccount("notConnected");
+        var starting = new NotificationDelivery(engine, Show, () => { Publish(1); return clearing.Task; }).StartAsync();
+        Assert.Empty(_shown);
+        clearing.SetResult();
+        await starting;
+        Assert.Equal([1], _shown);
+    }
+
+    [Fact]
+    public async Task A_notification_on_its_way_at_the_sign_out_is_taken_back_too()
+    {
+        using var engine = NewEngine();
+        var slow = new TaskCompletionSource<bool>();
+        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); return slow.Task; }, Clear);
+        Publish(1);
+        var delivering = delivery.DeliverAsync();
+        PublishAccount("notConnected");
+        var clearing = delivery.AccountChangedAsync();
+        Assert.Equal(0, _cleared);
+        Publish();
+        slow.SetResult(true);
+        await delivering;
+        await clearing;
+        Assert.Equal(1, _cleared);
+    }
+
     [Fact]
     public async Task Everything_pending_behind_one_event_is_shown_in_order_and_each_is_acknowledged()
     {
         using var engine = NewEngine();
-        var delivery = new NotificationDelivery(engine, Show);
+        var delivery = new NotificationDelivery(engine, Show, Clear);
         Publish(3, 5);
         await delivery.DeliverAsync();
         Publish();
@@ -38,7 +107,7 @@ public sealed class NotificationTests
     public async Task What_a_new_sync_takes_away_is_not_shown_and_the_item_at_hand_is_acknowledged_by_its_own_id()
     {
         using var engine = NewEngine();
-        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); Publish(); return Task.FromResult(true); });
+        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); Publish(); return Task.FromResult(true); }, Clear);
         Publish(1, 2, 3);
         await delivery.DeliverAsync();
         Assert.Equal([1], _shown);
@@ -50,7 +119,7 @@ public sealed class NotificationTests
     {
         using var engine = NewEngine();
         bool works = false;
-        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); return Task.FromResult(works || item.Id < 2); });
+        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); return Task.FromResult(works || item.Id < 2); }, Clear);
         Publish(1, 2, 3);
         await delivery.DeliverAsync();
         Assert.Equal([1, 2], _shown);
@@ -67,11 +136,11 @@ public sealed class NotificationTests
     {
         using var engine = NewEngine();
         Publish();
-        await new NotificationDelivery(engine, Show).DeliverAsync();
+        await new NotificationDelivery(engine, Show, Clear).DeliverAsync();
         Publish(1);
-        await new NotificationDelivery(engine, _ => Task.FromResult(false)).DeliverAsync();
+        await new NotificationDelivery(engine, _ => Task.FromResult(false), Clear).DeliverAsync();
         _native.ReadStatus = Status.Unsupported;
-        await new NotificationDelivery(engine, Show).DeliverAsync();
+        await new NotificationDelivery(engine, Show, Clear).DeliverAsync();
         Assert.Empty(_shown);
         Assert.Empty(_native.Signals);
     }
@@ -80,7 +149,7 @@ public sealed class NotificationTests
     public async Task An_item_still_listed_is_acknowledged_again_and_not_shown_again()
     {
         using var engine = NewEngine();
-        var delivery = new NotificationDelivery(engine, Show);
+        var delivery = new NotificationDelivery(engine, Show, Clear);
         Publish(4);
         await delivery.DeliverAsync();
         await delivery.DeliverAsync(); // OK was only "queued": during a sync the engine keeps some items
@@ -94,7 +163,7 @@ public sealed class NotificationTests
     public async Task A_new_item_is_shown_next_to_one_that_the_engine_still_holds()
     {
         using var engine = NewEngine();
-        var delivery = new NotificationDelivery(engine, Show);
+        var delivery = new NotificationDelivery(engine, Show, Clear);
         Publish(4);
         await delivery.DeliverAsync();
         Publish(4, 5);
@@ -108,7 +177,7 @@ public sealed class NotificationTests
     {
         using var engine = NewEngine();
         var slow = new TaskCompletionSource<bool>();
-        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); return _shown.Count == 1 ? slow.Task : Task.FromResult(false); });
+        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); return _shown.Count == 1 ? slow.Task : Task.FromResult(false); }, Clear);
         Publish(1);
         var first = delivery.DeliverAsync();
         _ = delivery.DeliverAsync();
@@ -123,7 +192,7 @@ public sealed class NotificationTests
     {
         using var engine = NewEngine();
         var slow = new TaskCompletionSource<bool>();
-        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); return item.Id == 1 ? slow.Task : Task.FromResult(true); });
+        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); return item.Id == 1 ? slow.Task : Task.FromResult(true); }, Clear);
         Publish(1);
         var first = delivery.DeliverAsync();
         Publish(1, 2);
@@ -140,7 +209,7 @@ public sealed class NotificationTests
     {
         using var engine = NewEngine();
         var slow = new TaskCompletionSource<bool>();
-        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); return slow.Task; });
+        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); return slow.Task; }, Clear);
         Publish(1, 2);
         _ = delivery.DeliverAsync();
         var stopped = delivery.StopAsync();

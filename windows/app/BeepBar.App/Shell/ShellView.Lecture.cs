@@ -22,16 +22,14 @@ internal sealed partial class ShellView
     private LectureView LecturePageOf(ShellPage page)
     {
         var stage = new LectureStage(_lecture, _text, _video(), ResizeLecture, ShowShortcuts);
-        return _lectureView = new LectureView(_lecture, page.LessonId!, page.CourseId, _text, stage, named =>
-        {
-            if (_page?.Kind == ShellPageKind.Lesson) (PageTitle.Text, PageSubtitle.Text) = (named.Title, named.Day);
-        }, on => BrowserButton.IsEnabled = LinkButton.IsEnabled = on);
+        return _lectureView = new LectureView(_lecture, page.LessonId!, page.CourseId, _text, stage, on => BrowserButton.IsEnabled = LinkButton.IsEnabled = on);
     }
 
     /// <summary>The next lesson keeps the whole screen.</summary>
     private void LeaveLecture(ShellPage next)
     {
         _lecture.Close();
+        PlaybackMenu.Hide(); // its items act on the lecture on screen, which an agent may have just changed
         if (_lectureView is { } view && _lectureSize != LectureSize.Page)
         {
             Layers.Children.Remove(view.Stage);
@@ -98,6 +96,7 @@ internal sealed partial class ShellView
     {
         _lectureSize = LectureSize.Page;
         Bar.Visibility = Navigation.Visibility = Visibility.Visible;
+        FitBar();
         if (_presenter is { } before) _window!.AppWindow.SetPresenter(before);
         _presenter = null;
         _window?.SetTitleBar(Bar);

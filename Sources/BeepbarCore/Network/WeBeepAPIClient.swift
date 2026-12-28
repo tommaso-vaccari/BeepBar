@@ -240,6 +240,8 @@ public enum WeBeepAPIError: Error, Sendable, Equatable {
     case unexpectedSite
     case missingRequiredFunction
     case transport(Int)
+    /// The server asked for fewer requests: nothing else is asked of it in this run (#866).
+    case throttled(ServerThrottle)
     case network(NetworkFailure)
 }
 
@@ -276,6 +278,8 @@ public enum SyncServiceFailure: Sendable, Equatable {
         case .network:
             self = .connectivity
         case .transport(let status) where status >= 500:
+            self = .serviceUnavailable
+        case .throttled:
             self = .serviceUnavailable
         case .transport, .invalidResponse, .unexpectedRedirect, .responseTooLarge,
              .malformedPayload, .unexpectedSite, .missingRequiredFunction:
@@ -757,7 +761,9 @@ final class BoundedMetadataResponse: NSObject, HTTPReceiver, @unchecked Sendable
     func accepts(_ response: URLResponse) -> Bool {
         let failure: WeBeepAPIError?
         if let http = response as? HTTPURLResponse {
-            if !acceptsAnyStatus, !(200...299).contains(http.statusCode) { failure = .transport(http.statusCode) }
+            if !acceptsAnyStatus, !(200...299).contains(http.statusCode) {
+                failure = ServerThrottle(http).map(WeBeepAPIError.throttled) ?? .transport(http.statusCode)
+            }
             else if !acceptsContentType(http.value(forHTTPHeaderField: "Content-Type")) { failure = .invalidResponse }
             else if http.expectedContentLength > Int64(limit) { failure = .responseTooLarge }
             else { failure = nil }

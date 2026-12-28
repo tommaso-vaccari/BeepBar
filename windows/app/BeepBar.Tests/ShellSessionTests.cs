@@ -120,9 +120,9 @@ public sealed class ShellSessionTests : IDisposable
     public void Each_page_has_its_title()
     {
         var session = Session();
-        Assert.Equal(("Home", "mercoledì 2 dicembre · 27 lezioni da guardare · 5 file nuovi"), (Shown.Title, Shown.Subtitle));
+        Assert.Equal("Home", Shown.Title);
         session.Go(ShellPage.Course(102));
-        Assert.Equal(("AMSC", "Advanced Methods for Scientific Computing"), (Shown.Title, Shown.Subtitle));
+        Assert.Equal("Advanced Methods for Scientific Computing", Shown.Title);
         session.Go(new(ShellPageKind.News));
         Assert.Equal("Novità", Shown.Title);
         session.Go(new(ShellPageKind.Settings));
@@ -132,13 +132,18 @@ public sealed class ShellSessionTests : IDisposable
     }
 
     [Fact]
-    public void Home_counts_one_lesson_and_one_file_in_the_singular_and_leaves_out_zeros()
+    public void A_course_keeps_its_whole_name_when_it_is_synced_and_takes_the_one_the_user_gives()
     {
         var session = Session();
-        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => (tray["toWatchTotal"], tray["newFilesTotal"]) = (1, 1));
-        Assert.Equal("mercoledì 2 dicembre · 1 lezione da guardare · 1 file nuovo", Shown.Subtitle);
-        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => (tray["toWatchTotal"], tray["newFilesTotal"]) = (0, 0));
-        Assert.Equal("mercoledì 2 dicembre", Shown.Subtitle);
+        string Label() => Shown.Model.Courses.Concat(Shown.Model.Unsynced).Single(course => course.Id == 101).Label;
+        foreach (bool synced in new[] { false, true })
+        {
+            Publish(session, Model.Courses, EngineEventKind.Courses, courses => courses["courses"]![0]!["isEnabled"] = synced);
+            Assert.Equal("Numerical Analysis for Machine Learning", Label());
+        }
+        Publish(session, Model.Courses, EngineEventKind.Courses, courses => courses["courses"]![0]!["sidebarName"] = "Analisi (Rossi)");
+        Assert.Equal("Analisi (Rossi)", Label());
+        Assert.Single(session.Search("rossi"));
     }
 
     [Fact]
@@ -162,16 +167,16 @@ public sealed class ShellSessionTests : IDisposable
     }
 
     [Fact]
-    public void The_watchlist_needs_the_recordings_and_says_how_much_is_left()
+    public void The_watchlist_needs_the_recordings_and_counts_its_lessons()
     {
         var session = Session();
         session.Go(new(ShellPageKind.Watchlist));
-        Assert.Equal((0, ""), (Shown.Model.InWatchlist, Shown.Subtitle));
+        Assert.Equal(0, Shown.Model.InWatchlist);
         var lessons = new ParityFixtures(typeof(ShellSessionTests).Assembly.GetManifestResourceStream("BeepBar.Harness.Fixtures.json")!).Documents("WinWatchlist")[(Model.Watchlist, 0)];
         Publish(session, Model.Watchlist, EngineEventKind.Recordings, watchlist => (watchlist["lessons"], watchlist["remainingText"]) = (JsonNode.Parse(lessons)!["lessons"]!.DeepClone(), "~6 h"));
-        Assert.Equal((5, "5 lezioni · ~6 h"), (Shown.Model.InWatchlist, Shown.Subtitle));
+        Assert.Equal(5, Shown.Model.InWatchlist);
         Publish(session, Model.Watchlist, EngineEventKind.Recordings, watchlist => (watchlist["lessons"], watchlist["remainingText"]) = (new JsonArray(watchlist["lessons"]![0]!.DeepClone()), null));
-        Assert.Equal("1 lezione", Shown.Subtitle);
+        Assert.Equal(1, Shown.Model.InWatchlist);
         Publish(session, Model.Settings, EngineEventKind.Recordings, settings => settings["recordings"]!["isEnabled"] = false);
         Assert.Equal((false, ShellPage.Home), (Shown.Model.HasWatchlist, Shown.Page));
     }
@@ -288,16 +293,6 @@ public sealed class ShellSessionTests : IDisposable
     }
 
     [Fact]
-    public void News_says_how_much_there_is()
-    {
-        var session = Session();
-        session.Go(new(ShellPageKind.News));
-        Assert.Equal(("Novità", "9 dall’ultima sincronizzazione · 3 da risolvere"), (Shown.Title, Shown.Subtitle));
-        Publish(session, Model.Tray, EngineEventKind.PendingChoices, tray => tray["pendingChoices"] = 0);
-        Assert.Equal("9 dall’ultima sincronizzazione", Shown.Subtitle);
-    }
-
-    [Fact]
     public void There_is_no_way_back_when_it_leads_nowhere()
     {
         var session = Session();
@@ -307,17 +302,11 @@ public sealed class ShellSessionTests : IDisposable
         Assert.Equal((ShellPage.Home, false), (Shown.Page, Shown.CanGoBack));
     }
 
-    [Theory]
-    [InlineData("it", "en-US", "mercoledì 2 dicembre")]
-    [InlineData("en", "it-IT", "Wednesday, December 2")]
-    public void The_date_is_in_the_language_of_the_texts(string language, string region, string date) =>
-        Assert.Equal(date, new EngineText(key => Texts(language)[key], CultureInfo.GetCultureInfo(region), new ParityClock()).Today());
-
     [Fact]
     public void Without_an_engine_the_window_still_opens()
     {
         Session(engine: false);
-        Assert.Equal(("Home", "mercoledì 2 dicembre"), (Shown.Title, Shown.Subtitle));
+        Assert.Equal("Home", Shown.Title);
         Assert.Equal((PanelTone.None, "", false), (Shown.Model.Sync.Tone, Shown.Model.Sync.Line, Shown.Model.Sync.ButtonEnabled));
         Assert.Equal(("Non connesso", ""), (Shown.Model.AccountName, Shown.Model.Initials));
         Assert.Empty(Shown.Model.Courses);

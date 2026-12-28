@@ -22,7 +22,7 @@ internal sealed partial class CourseView
     private DropDownButton? _materialLayout;
     private Button? _parentFolder;
     private BreadcrumbBar? _path;
-    private DropDownButton? _iconOrder;
+    private Button? _iconOrder;
 
     private DropDownButton MaterialLayoutPicker()
     {
@@ -90,7 +90,7 @@ internal sealed partial class CourseView
         {
             string folder = string.Join('/', _shown!.Choices.FileFolder.Split('/').Take(e.Index));
             // The menu of the hidden folders is still closing, and would take the keyboard back.
-            DispatcherQueue.TryEnqueue(() => { if (_shown is not null) GoUp(folder); });
+            DispatcherQueue.TryEnqueue(() => { if (IsLoaded && _shown is not null) GoUp(folder); });
         };
         AutomationProperties.SetAutomationId(_path, "course.materials.breadcrumb");
         AutomationProperties.SetName(_path, _text("course_folder_b6afcc"));
@@ -103,7 +103,7 @@ internal sealed partial class CourseView
             menu.Items.Add(option);
         }
         menu.Opening += (_, _) => { foreach (var option in menu.Items.OfType<RadioMenuFlyoutItem>()) option.IsChecked = Equals(option.Tag, _shown?.Choices.Sort); };
-        _iconOrder = new DropDownButton { Flyout = menu, Padding = new Thickness(6, 2, 6, 2), MinHeight = 28 };
+        _iconOrder = new Button { Flyout = menu, Padding = new Thickness(8, 2, 8, 2), MinHeight = 28 }; // its one arrow says which way the order goes
         AutomationProperties.SetAutomationId(_iconOrder, "course.materials.sort");
 
         var toolbar = Look.Row(6, _parentFolder, _path, _iconOrder);
@@ -115,7 +115,8 @@ internal sealed partial class CourseView
     private void GoUp(string folder)
     {
         string left = _shown!.Choices.FileFolder;
-        if (folder == left) return;
+        // A sync may have emptied the open folder between the click and this turn: the page is back at the top.
+        if (!CourseFiles.IsInside(left, folder)) return;
         _session.ShowFileFolder(folder);
         _fileList.Go($"folder {CourseFiles.Child(left, folder)}", focus: _session.IsActive);
     }

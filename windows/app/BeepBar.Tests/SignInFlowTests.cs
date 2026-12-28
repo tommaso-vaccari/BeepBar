@@ -28,7 +28,9 @@ public sealed class SignInFlowTests
     {
         var flow = Launching(Polimi);
         Assert.Equal(SignInStep.Allow, flow.Next(Polimi.LaunchUri("p")));
+        Assert.False(flow.IsFinished);
         Assert.Equal(SignInStep.Done, flow.Next(Token));
+        Assert.True(flow.IsFinished);
         Assert.Equal(SignInStep.Cancel, flow.Next(Token));
         Assert.Equal(SignInStep.Cancel, flow.Next(Polimi.LoginUri));
         Assert.False(flow.Retry());
@@ -147,6 +149,42 @@ public sealed class SignInFlowTests
         Assert.All(Sites, university => Assert.All(university.Sites, site => Assert.Same(university, site.University)));
         // The only ones whose session may stay when the sign-in starts again.
         Assert.Equal(["polimi", "unipd"], Sites.Where(university => university.Sites.Any(site => !site.NeedsNewSession)).Select(university => university.Id));
+    }
+
+    private static readonly TaskCompletionSource Open = new();
+    private static PageCookie Cookie(string name, string domain) => new(name, "synthetic", domain, "/", Secure: true, HttpOnly: true);
+
+    [Fact]
+    public async Task The_cookies_of_Polimi_come_with_the_token_and_no_others()
+    {
+        PageCookie[] held = [Cookie("A", ".polimi.it"), Cookie("B", "aunicalogin.Polimi.it"), Cookie("C", "polimi.it"), Cookie("D", "evilpolimi.it"), Cookie("E", "polimi.it.example.com"), Cookie("F", "")];
+        string? json = await new SignInFlow(Polimi).CookiesAsync(() => Task.FromResult<IEnumerable<PageCookie>>(held), Open.Task);
+        using var document = System.Text.Json.JsonDocument.Parse(json!);
+        Assert.Equal(["A", "B", "C"], document.RootElement.EnumerateArray().Select(cookie => cookie.GetProperty("name").GetString()));
+        Assert.Equal("""{"name":"A","value":"synthetic","domain":".polimi.it","path":"/","secure":true,"httpOnly":true}""", document.RootElement[0].GetRawText());
+        Assert.DoesNotContain("synthetic", held[0].ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_browser_of_another_university_is_not_even_asked()
+    {
+        bool asked = false;
+        Assert.Null(await new SignInFlow(Sites.With("unipd-stem")!).CookiesAsync(() => { asked = true; return Task.FromResult<IEnumerable<PageCookie>>([]); }, Open.Task));
+        Assert.False(asked);
+    }
+
+    /// <summary>The browser that is gone, before and while it is asked, and the window that closes while it does not answer.</summary>
+    [Fact]
+    public async Task Without_them_the_sign_in_goes_on()
+    {
+        var flow = new SignInFlow(Polimi);
+        Assert.Null(await flow.CookiesAsync(() => throw new System.Runtime.InteropServices.COMException(), Open.Task));
+        Assert.Null(await flow.CookiesAsync(() => Task.FromException<IEnumerable<PageCookie>>(new ObjectDisposedException("browser")), Open.Task));
+        var closed = new TaskCompletionSource();
+        var cookies = flow.CookiesAsync(() => new TaskCompletionSource<IEnumerable<PageCookie>>().Task, closed.Task);
+        Assert.False(cookies.IsCompleted);
+        closed.SetResult();
+        Assert.Null(await cookies);
     }
 
     [Fact]

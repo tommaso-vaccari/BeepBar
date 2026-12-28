@@ -10,6 +10,9 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // Text and what is under it are always the two of one system pair here (#850), and Auto would put a plate behind every word as
+        // well, on buttons and badges too. Here and not in App.xaml: Windows App SDK 2.7.2 leaves it at Auto from there.
+        HighContrastAdjustment = ApplicationHighContrastAdjustment.None;
 #if DEBUG
 #if BEEPBAR_STANDALONE_PREVIEW
         const bool previewByDefault = true;

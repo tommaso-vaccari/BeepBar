@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using BeepBar.Core.Interop;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
@@ -11,15 +10,9 @@ using Windows.Foundation;
 
 namespace BeepBar.App;
 
-/// <summary>A cookie as the engine reads and writes it. <see cref="Expires"/> is in seconds since 1970, null for a session cookie.</summary>
-internal sealed record PageCookie(string Name, string Value, string Domain, string Path, bool Secure, bool HttpOnly,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Expires = null);
-
 /// <summary>One WebView2 in a plain window, which stays hidden until the user has to sign in. UI thread only.</summary>
 internal sealed class RecordingsBrowser(Engine engine, string folder, string title)
 {
-    private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
-
     /// <summary>What arrived before the browser was there.</summary>
     private readonly Queue<(PageCommand Command, ulong Number, string? Text)> _waiting = [];
     private readonly DispatcherQueue _queue = DispatcherQueue.GetForCurrentThread();
@@ -142,17 +135,16 @@ internal sealed class RecordingsBrowser(Engine engine, string folder, string tit
                         answer = Text(await core.ExecuteScriptAsync(text!));
                         break;
                     case PageCommand.Cookies:
-                        answer = JsonSerializer.Serialize((await core.CookieManager.GetCookiesAsync("")).Select(cookie => new PageCookie(cookie.Name, cookie.Value, cookie.Domain,
-                            cookie.Path, cookie.IsSecure, cookie.IsHttpOnly, cookie.IsSession ? null : cookie.Expires)), s_json);
+                        answer = PageCookie.Write(await PrivateBrowser.CookiesAsync(core));
                         break;
                     case PageCommand.SetCookies:
-                        foreach (var cookie in JsonSerializer.Deserialize<PageCookie[]>(text!, s_json)!)
+                        foreach (var cookie in JsonSerializer.Deserialize<PageCookie[]>(text!, PageCookie.Json)!)
                             try { Set(core.CookieManager, cookie); }
                             catch (Exception error) when (error is ArgumentException or COMException) { Debug.WriteLine(error.GetType()); } // the others still count
                         await core.CookieManager.GetCookiesAsync(""); // answered after them
                         break;
                     case PageCommand.DeleteCookie:
-                        var gone = JsonSerializer.Deserialize<PageCookie>(text!, s_json)!;
+                        var gone = JsonSerializer.Deserialize<PageCookie>(text!, PageCookie.Json)!;
                         core.CookieManager.DeleteCookiesWithDomainAndPath(gone.Name, gone.Domain, gone.Path);
                         await core.CookieManager.GetCookiesAsync("");
                         break;

@@ -153,7 +153,7 @@ internal sealed class OrganizeView
         Problem(page);
 
         string name = _text("also_move_files_with_your_notes_593553"), detail = _text("your_files_stay_where_you_put_them_anyway_ffca29");
-        var edited = new ToggleSwitch { IsOn = page.MovesEditedFiles, OnContent = "", OffContent = "", MinWidth = 0 };
+        var edited = new ToggleSwitch { IsOn = page.MovesEditedFiles, OnContent = "", OffContent = "", MinWidth = 0, Margin = new Thickness(0, 0, -12, 0) };
         AutomationProperties.SetName(edited, name);
         AutomationProperties.SetHelpText(edited, detail);
         AutomationProperties.SetAutomationId(edited, "organize.moveEdited");
@@ -226,7 +226,7 @@ internal sealed class OrganizeView
         bool moving = page.Step == OrganizeSheetStep.Moving;
         FrameworkElement mark = moving
             ? new ProgressRing { Width = 44, Height = 44 }
-            : Look.Dot(44, _look.Brush("Ok"), Look.Check(20, _look.Brush("OnAccent")));
+            : Look.Dot(44, _look.Brush("Ok"), Look.Check(20, _look.IsContrast ? _look.OnFill : _look.Brush("OnAccent")));
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
         mark.HorizontalAlignment = HorizontalAlignment.Center;
         var words = new StackPanel { Spacing = 10, Margin = new Thickness(0, 12, 0, 4), Children = { mark, Middle(Sheet.Heading(page.Title)), Middle(Sheet.Text(page.Detail ?? "", "Body", "Secondary")) } };

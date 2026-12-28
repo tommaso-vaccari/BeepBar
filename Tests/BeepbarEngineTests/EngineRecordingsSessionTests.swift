@@ -8,6 +8,7 @@ import Testing
 
 extension BeepbarEngine {
     fileprivate var holdsSignInCookies: Bool { recordingsRuntime.candidate != nil }
+    fileprivate var signInCookies: [HTTPCookie] { recordingsRuntime.candidate?.cookies ?? [] }
 }
 
 /// The Polimi session: the cookies of the WeBeep sign-in (4.0.x, #234), the saved file, the address for Webex and what
@@ -36,10 +37,10 @@ extension EngineRecordingsTests {
         await engine.settleRecordings()
     }
 
-    private func connect(_ token: String, userID: Int, _ setup: Setup, _ engine: BeepbarEngine) {
+    private func connect(_ token: String, userID: Int, _ setup: Setup, _ engine: BeepbarEngine, cookies: [EngineCookie] = []) {
         setup.install.api.answer(token, userID: userID, .success(Self.courses))
         setup.install.fakes.validator.answer(token, .success(FakeAccountValidator.info(userID: userID)))
-        #expect(engine.submit(.completeLogin(callbackURL: EngineCoursesTests().loginCallback(token), cookies: [])) == .ok)
+        #expect(engine.submit(.completeLogin(callbackURL: EngineCoursesTests().loginCallback(token), cookies: cookies)) == .ok)
     }
 
     /// Until the engine holds that account, then its course list, as the host asks for it.
@@ -171,6 +172,76 @@ extension EngineRecordingsTests {
             setup.archive.clear()
             await refresh(engine, recorder)
             #expect(opened(setup) == ["open NEW"], "\(setup.archive.seen)")
+        }
+    }
+
+    // MARK: Cookies that come with the sign-in itself (#849)
+
+    private static func windowCookie(_ name: String, domain: String = ".polimi.it", expiresAt: Date? = nil) -> EngineCookie {
+        EngineCookie(name: name, value: "synthetic", domain: domain, expiresAt: expiresAt, isHTTPOnly: true)
+    }
+
+    /// As when the host offers them after it: also in place of the account before, whose own cookies go.
+    @Test func theCookiesOfASignInOpenTheArchiveOfItsAccount() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            await offer(engine, recorder, "OLD")
+            let cookies = [Self.windowCookie("NEW"), Self.windowCookie("TRACKER", domain: "evilpolimi.it"), Self.windowCookie("DEAD", expiresAt: .distantPast)]
+            connect("B", userID: 22, setup, engine, cookies: cookies)
+            await connected(22, engine, recorder)
+            let held = await engine.signInCookies
+            #expect(held.map(\.name) == ["NEW"] && held.allSatisfy { $0.isSecure && $0.isHTTPOnly })
+            await switched(to: 22, engine, recorder)
+            setup.archive.clear()
+            await refresh(engine, recorder)
+            #expect(opened(setup) == ["open NEW"], "\(setup.archive.seen)")
+        }
+    }
+
+    /// The same account again, after its session was over: the page that asked for the sign-in goes on by itself.
+    @Test func theCookiesOfASignInAnswerAPageThatAskedForOne() async throws {
+        try await with { setup in
+            let (engine, recorder) = await setup.launch()
+            #expect(await run(.setPagePresence(.visible), engine, recorder) == nil)
+            await until(engine, recorder) { $0.access == .needsSignIn }
+            connect("A2", userID: 1, setup, engine, cookies: [Self.windowCookie("NEW")])
+            await until(engine, recorder) { $0.access == .ready }
+        }
+    }
+
+    enum NothingToOffer: CaseIterable { case anotherUniversity, noCookies, refused, notSaved }
+
+    @Test(arguments: NothingToOffer.allCases) func aSignInWithoutPolimiCookiesOffersNothing(_ why: NothingToOffer) async throws {
+        try await with { setup in
+            if why == .anotherUniversity { setup.install.fakes.settings.set(.string("unipd-stem"), for: EngineSettings.Key.moodleSite) }
+            let (engine, recorder) = await setup.launch(refreshes: false)
+            if why == .notSaved { setup.install.fakes.credentials.failNextSaves(true) }
+            let answer: Result<WeBeepSiteInfo, any Error> = why == .refused ? .failure(WeBeepAPIError.invalidToken) : .success(FakeAccountValidator.info(userID: 1))
+            setup.install.fakes.validator.answer("B", answer)
+            let cookies = why == .noCookies ? [] : [Self.windowCookie("NEW")]
+            #expect(engine.submit(.completeLogin(callbackURL: EngineCoursesTests().loginCallback("B"), cookies: cookies)) == .ok)
+            await untilSnapshot(engine, recorder) { $0.signIn.attempts == 1 && !$0.account.isAuthenticating }
+            #expect((engine.snapshot().signIn.succeeded == 1) == (why == .anotherUniversity || why == .noCookies))
+            #expect(await !engine.holdsSignInCookies)
+        }
+    }
+
+    @Test func aSupersededSignInOffersNothing() async throws {
+        try await with { setup in
+            let (engine, recorder) = await setup.launch(refreshes: false)
+            let validator = setup.install.fakes.validator
+            validator.answer("A2", .success(FakeAccountValidator.info(userID: 1)), hold: true)
+            #expect(engine.submit(.completeLogin(callbackURL: EngineCoursesTests().loginCallback("A2"), cookies: [Self.windowCookie("FIRST")])) == .ok)
+            for await token in validator.started where token == "A2" { break }
+            connect("B", userID: 22, setup, engine, cookies: [Self.windowCookie("SECOND")])
+            await connected(22, engine, recorder)
+            validator.release("A2")
+            for await message in setup.install.fakes.log.messages where message.contains("stale login validation discarded") { break }
+            #expect(await engine.signInCookies.map(\.name) == ["SECOND"])
+            // Nor do they outlive the account they came with.
+            #expect(engine.submit(.signOut) == .ok)
+            await until(engine, recorder) { !$0.canForgetStudyData }
+            #expect(await !engine.holdsSignInCookies)
         }
     }
 

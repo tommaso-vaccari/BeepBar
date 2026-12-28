@@ -20,7 +20,7 @@ internal sealed partial class SignInWindow : Window
     private readonly SignInFlow _flow;
     private readonly MoodleSite _site;
     private readonly string _folder;
-    private readonly Action<string> _done;
+    private readonly Action<string, string?> _done;
     private readonly Action _failed;
     private readonly WebView2 _web = new();
     private readonly Grid _waiting;
@@ -31,6 +31,7 @@ internal sealed partial class SignInWindow : Window
     private ulong _navigation;
     private readonly DispatcherQueueTimer _retry;
     private bool _closed, _focused;
+    private readonly TaskCompletionSource _gone = new(TaskCreationOptions.RunContinuationsAsynchronously);
     /// <summary>The last time the sign-in page was asked for.</summary>
 
     /// <summary>For the check, which answers for the site.</summary>
@@ -56,9 +57,9 @@ internal sealed partial class SignInWindow : Window
     }
 
     /// <param name="folder">Where the browser may keep its working files. It is deleted when the browser ends.</param>
-    /// <param name="done">Takes the address with the token, at most once.</param>
+    /// <param name="done">Takes the address with the token and the cookies for the recordings, if any, at most once.</param>
     /// <param name="failed">The browser cannot run.</param>
-    public SignInWindow(MoodleSite site, string folder, Func<string, string> text, ElementTheme theme, Action<string> done, Action failed)
+    public SignInWindow(MoodleSite site, string folder, Func<string, string> text, ElementTheme theme, Action<string, string?> done, Action failed)
     {
         (_site, _flow, _folder, _text, _done, _failed) = (site, new(site), folder, text, done, failed);
         AppWindow.SetIcon("Assets/AppIcon/BeepBar.ico");
@@ -85,7 +86,7 @@ internal sealed partial class SignInWindow : Window
         _retry.Tick += (_, _) => StartAgain();
         MainWindow.Place(AppWindow, 920, 720);
         root.Loaded += (_, _) => { Colour(); Start(); };
-        root.ActualThemeChanged += (_, _) => Colour();
+        Look.Follow(root, Colour);
         Closed += (_, _) => EndBrowser();
     }
 
@@ -107,6 +108,7 @@ internal sealed partial class SignInWindow : Window
     {
         if (_closed) return;
         _closed = true;
+        _gone.TrySetResult();
         _retry.Stop();
         _web.Close();
     }
@@ -114,7 +116,7 @@ internal sealed partial class SignInWindow : Window
     private void Fail()
     {
         if (_closed) return;
-        _failed();
+        if (!_flow.IsFinished) _failed(); // else Finish goes on without the cookies
         Close();
     }
 
@@ -198,6 +200,15 @@ internal sealed partial class SignInWindow : Window
         FrameworkElementAutomationPeer.FromElement(_words)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
+    /// <summary>The cookies go with the browser: they are read before it does (#849).</summary>
+    private async void Finish(string address)
+    {
+        if (_closed) return;
+        string? cookies = await _flow.CookiesAsync(() => PrivateBrowser.CookiesAsync(_web.CoreWebView2), _gone.Task);
+        _done(address, cookies);
+        if (!_closed) Close(); // closed: by the user, or the university may have changed
+    }
+
     /// <summary>True when the browser may go there.</summary>
     private bool Follow(string address)
     {
@@ -206,7 +217,7 @@ internal sealed partial class SignInWindow : Window
             case SignInStep.Allow: return true;
             // Not inside the event that refuses the old address.
             case SignInStep.Launch: DispatcherQueue.TryEnqueue(() => { if (!_closed && !_flow.IsSigningIn) _web.CoreWebView2?.Navigate(_site.LaunchUri(Guid.NewGuid().ToString())); }); return false;
-            case SignInStep.Done: DispatcherQueue.TryEnqueue(() => { if (_closed) return; _done(address); if (!_closed) Close(); }); return false; // closed: the university may have changed
+            case SignInStep.Done: DispatcherQueue.TryEnqueue(() => Finish(address)); return false;
             default: return false;
         }
     }

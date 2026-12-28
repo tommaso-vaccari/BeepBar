@@ -1,9 +1,16 @@
 import BeepbarCore
-import BeepbarEngine
+@testable import BeepbarEngine
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 
 import BeepbarHeadlessSwift
+
+extension BeepbarEngine {
+    fileprivate var signInCookies: [HTTPCookie] { recordingsRuntime.candidate?.cookies ?? [] }
+}
 
 /// The account commands and model through the C functions (#463).
 @Suite(.timeLimit(.minutes(1)))
@@ -33,6 +40,32 @@ struct EngineShimAccountTests {
         await harness.destroyAndWaitForRelease(engine)
     }
 
+    /// Which cookies count is not the host's to say: the tracker and the one that is over stay out.
+    @Test(arguments: [true, false]) func theCookiesOfTheSignInReachTheRecordings(hasCookies: Bool) async throws {
+        let harness = ShimHarness()
+        harness.fakes.validator.answer("fake-token", .success(FakeAccountValidator.info(userID: 7)))
+        let folder = harness.directory
+        harness.recordings = RecordingsPlatform(
+            makeBrowser: { preconditionFailure("nobody asked for a list") },
+            session: .init(load: { nil }, save: { _ in }, delete: {}, expirationDate: { nil }),
+            listings: .init(load: { nil }, save: { _ in }, delete: {}),
+            historyDirectory: { folder }, profileEmail: { _, _ in nil })
+        let engine = try harness.create()
+        try await harness.settle(engine)
+        let events = try harness.record(engine)
+        let json = """
+            [{"name":"SSO","value":"synthetic","domain":".polimi.it","path":"/sso","secure":true,"httpOnly":true},
+             {"name":"DEAD","value":"synthetic","domain":"polimi.it","path":"/","secure":true,"httpOnly":false,"expires":1.5},
+             {"name":"TRACKER","value":"synthetic","domain":"example.com","path":"/","secure":true,"httpOnly":false}]
+            """
+        #expect(beepbarAccountCompleteLoginWithCookies(engine, callback, hasCookies ? json : nil) == ok)
+        try await harness.until(engine, events, .account) { $0["state"] as? String == "connected" }
+        let held = await (try #require(engineHandle(engine))).engine.signInCookies
+        #expect(held.map(\.name) == (hasCookies ? ["SSO"] : []))
+        #expect(held.allSatisfy { $0.domain == ".polimi.it" && $0.path == "/sso" && $0.isSecure && $0.isHTTPOnly && $0.expiresDate == nil })
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
     @Test func invalidInputAndWrongState() async throws {
         let harness = ShimHarness()
         let engine = try harness.create()
@@ -45,6 +78,10 @@ struct EngineShimAccountTests {
         #expect(beepbarAccountCompleteLogin(engine, "") == invalid)
         let malformed: [CChar] = [CChar(bitPattern: 0xFF), 0]
         #expect(malformed.withUnsafeBufferPointer { beepbarAccountCompleteLogin(engine, $0.baseAddress) } == invalid)
+        #expect(malformed.withUnsafeBufferPointer { beepbarAccountCompleteLoginWithCookies(engine, callback, $0.baseAddress) } == invalid)
+        for json in ["", "null", "{}", "[{}]", "[{"] { #expect(beepbarAccountCompleteLoginWithCookies(engine, callback, json) == invalid, "\(json)") }
+        #expect(beepbarAccountCompleteLoginWithCookies(engine, nil, "[]") == invalid && beepbarAccountCompleteLoginWithCookies(nil, callback, nil) == invalid)
+        #expect(harness.fakes.validator.calls == 0)
         // Signing out with no account is OK and changes nothing (#521).
         #expect(beepbarAccountSignOut(engine) == ok)
         #expect(harness.read(engine, .account)?["state"] as? String == "notConnected")

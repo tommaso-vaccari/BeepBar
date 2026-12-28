@@ -367,7 +367,7 @@ extension BeepbarEngine {
         settings.set(.string(namespace.uuidString), for: RecordingsKey.historyNamespace)
         settings.set(.bool(true), for: RecordingsKey.historyDeletionPending)
         previous?.invalidate()
-        let current = RecordingsSeenHistory(store: RecordingsSeenStore(directory: recordings.historyDirectory, namespace: namespace))
+        let current = recordings.seenHistory(namespace: namespace)
         recordingsRuntime.history = current
         recordingsRuntime.historyID = UUID()
         recordingsRuntime.checkpoints.forget() // part of what is forgotten
@@ -485,7 +485,7 @@ extension BeepbarEngine {
                     namespace = replacement
                 }
             }
-            recordingsRuntime.history = RecordingsSeenHistory(store: RecordingsSeenStore(directory: recordings.historyDirectory, namespace: namespace))
+            recordingsRuntime.history = recordings.seenHistory(namespace: namespace)
         }
         return recordingsRuntime.history
     }

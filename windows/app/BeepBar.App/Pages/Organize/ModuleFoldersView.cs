@@ -211,7 +211,7 @@ internal sealed class ModuleFoldersView
 
     private Border Card(UIElement child) => new()
     {
-        Child = child, Background = _look.Brush("Surface"), BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1), CornerRadius = Look.SmallRadius, Padding = new Thickness(14, 10, 14, 10),
+        Child = child, Background = _look.Card, BorderBrush = _look.Edge(), BorderThickness = new Thickness(1), CornerRadius = Look.SmallRadius, Padding = new Thickness(14, 10, 14, 10),
     };
 
     private static string Glyph(string type) => type switch

@@ -4,6 +4,13 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 ## Unreleased
 
+- The window looks like the design: soft lights of the palette behind the pages, the same icons, sizes and spacing in the sidebar, and the open page marked in the palette's colour. Settings, menus, dialogs, lists, the player and the tray panel follow the same measures and colours.
+- The end of the first tour has “Keep BeepBar in sight”: a button opens Windows' taskbar settings, where the icon can be kept next to the clock.
+- “Not synced” in the sidebar can be closed and opened with a click on its title.
+- Search opens inside the title bar. The help button and the back arrow are no longer there: the tour is in Settings › General and Alt+Left goes back.
+- Courses have short names (“NAML”) in lists and badges and titles without code and year, as on the Mac.
+- Home has “From Webex link” next to the lectures to watch, and Settings no longer shows the page commands.
+- The app and notification area icons now show the same solid graduation cap as the Mac app, much easier to read at small sizes.
 - Courses show their Moodle picture, in the lists, in the tray panel and at the top of the course page. A course without one keeps its colour and its cover.
 - With a university other than Politecnico, every screen says “Moodle” instead of “WeBeep”.
 - Courses now appear as soon as you open BeepBar or its tray panel, also right after the first sign-in: before, the list stayed empty until a sync or “Refresh courses”.
@@ -13,4 +20,5 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - BeepBar updates itself: it checks for a new version every 8 hours, installs it when you say so and starts again. A sync that is running is stopped first.
 - News, a course and Home open faster the first time.
 - Signing out also takes BeepBar’s notifications away from the Windows notification centre.
+- When the file of the saved sign-in cannot be read, Settings says so and offers “Sign out”.
 - Quitting from the tray panel no longer ends in an error that Windows records as a crash.

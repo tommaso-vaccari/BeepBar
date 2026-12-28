@@ -16,7 +16,7 @@ internal sealed class TourCheck
 {
     private readonly List<string> _failures = [];
     private readonly List<bool> _demos = [];
-    private int _opened;
+    private int _opened, _taskbars;
     private bool _isCalm = true;
     private readonly TaskCompletionSource _demoOver = new();
 
@@ -28,7 +28,7 @@ internal sealed class TourCheck
         context.Documents[(Model.Tour, 0)] = json.ReadToEnd();
         Host = new TourHost
         {
-            Read = () => context.Engine.Read<TourModel>(0, out var tour) == Status.Ok ? tour : null, Opened = () => _opened++, Demo = on => { demo(on); _demos.Add(on); if (!on) _demoOver.TrySetResult(); },
+            Read = () => context.Engine.Read<TourModel>(0, out var tour) == Status.Ok ? tour : null, Opened = () => _opened++, Demo = on => { demo(on); _demos.Add(on); if (!on) _demoOver.TrySetResult(); }, OpenTaskbar = () => _taskbars++,
             Ui = new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), Time = context.Time, IsCalm = () => _isCalm,
         };
     }
@@ -90,13 +90,14 @@ internal sealed class TourCheck
                 await Quiet(view);
                 Expect(Focused(view) == "settings.palette[3]", "the palettes can be reached");
                 var scroller = Look.Below((DependencyObject)view.FindName("PageHost")).OfType<ScrollViewer>().First(at => at.ScrollableHeight > 0);
-                foreach (double offset in new[] { 60, scroller.ScrollableHeight, 0 })
+                foreach (double offset in new[] { scroller.ScrollableHeight / 2, scroller.ScrollableHeight, 0 })
                 {
                     var moved = new TaskCompletionSource();
                     void OnMoved(object? sender, ScrollViewerViewChangedEventArgs e) { if (!e.IsIntermediate) moved.TrySetResult(); }
                     scroller.ViewChanged += OnMoved;
                     scroller.ChangeView(null, offset, null, disableAnimation: true);
-                    await moved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    try { await moved.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
+                    catch (TimeoutException) { throw new TimeoutException($"The page does not scroll to {offset} of {scroller.ScrollableHeight}: it is at {scroller.VerticalOffset}."); }
                     scroller.ViewChanged -= OnMoved;
                     await Quiet(view);
                     string? away = ((TourOverlay)Find(view, "tour")!).Adrift();
@@ -108,6 +109,12 @@ internal sealed class TourCheck
                 settings.SetPalette(default);
                 await Quiet(view);
                 Find(view, "tour.next")!.Focus(FocusState.Programmatic);
+            }
+            if (step == 8)
+            {
+                Click(view, "tour.taskbar");
+                await Quiet(view);
+                Expect(_taskbars == 1 && Find(view, "tour.card") is not null, "the taskbar settings open, and the tour stays");
             }
             Click(view, "tour.next");
         }
@@ -125,7 +132,7 @@ internal sealed class TourCheck
         await Quiet(view);
         Expect(_demos.SequenceEqual([true, false]) && settings.Shown!.Options.Palette == default, "the script shows another palette, and does not choose it");
         Expect(Find(view, "tour.tag[1]") is { Opacity: 1, Visibility: Visibility.Visible }, "the labels have come");
-        (view.FindName("HelpButton") as Control)!.Focus(FocusState.Programmatic);
+        (view.FindName("SettingsButton") as Control)!.Focus(FocusState.Programmatic);
         view.EndTour(back: true);
         await Quiet(view);
         _isCalm = true;

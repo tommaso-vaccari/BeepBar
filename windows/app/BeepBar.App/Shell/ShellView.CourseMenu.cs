@@ -13,6 +13,9 @@ namespace BeepBar.App;
 /// <summary>The menus of a course, in the navigation and on its page, and the questions they ask (#483).</summary>
 internal sealed partial class ShellView
 {
+    /// <summary>In place of a glyph: the icon of the courses that are not synced.</summary>
+    private const string CloudOff = "cloud-off";
+
     private readonly CourseMenuSession _menus;
 
     /// <summary>One for every course of the navigation: it reads the engine when it opens.</summary>
@@ -41,7 +44,7 @@ internal sealed partial class ShellView
         Add("rename_folder_2b27c5", "\uE70F", () => RenameFolder(id), canChange);
         if (onPage)
         {
-            Add("organize_folders_4e1909", "\uE8DE", () => _organize.Open(id, restore: false));
+            Add("organize_folders_4e1909", "\uF246", () => _organize.Open(id, restore: false));
             Add("OrganizeRestoreLayout", "\uE7A7", () => _organize.Open(id, restore: true));
         }
         Add("module_folders_c81e73", "\uE8B7", () => _modules.Open(id), canChange);
@@ -53,18 +56,18 @@ internal sealed partial class ShellView
         }
         if (!onPage && course is not null)
         {
-            menu.Items.Add(new MenuFlyoutItem { Text = _text("colour_397c5f"), IsEnabled = false });
+            menu.Items.Add(Look.Of(this).MenuTitle(_text("colour_397c5f")));
             var picker = new HuePicker(Look.Of(this), _text, course.ShortName, course.Hue);
             AutomationProperties.SetAutomationId(picker, "menu.colours");
             picker.Click += (_, _) => _menus.SetColour(id, picker.Hue);
             menu.Items.Add(picker);
         }
         menu.Items.Add(new MenuFlyoutSeparator());
-        Add("stop_syncing_296b92", "\uE753", () => AskToStop(id), canChange);
+        Add("stop_syncing_296b92", CloudOff, () => AskToStop(id), canChange);
 
         void Add(string key, string glyph, Action click, bool enabled = true, string keys = "")
         {
-            var item = new MenuFlyoutItem { Text = _text(key), Icon = new FontIcon { Glyph = glyph }, IsEnabled = enabled, KeyboardAcceleratorTextOverride = keys };
+            var item = new MenuFlyoutItem { Text = _text(key), Icon = glyph == CloudOff ? ShellIcons.CloudOff() : new FontIcon { Glyph = glyph }, IsEnabled = enabled, KeyboardAcceleratorTextOverride = keys };
             item.Click += (_, _) => { if (!IsDialogOpen) click(); };
             menu.Items.Add(item);
         }
@@ -167,7 +170,7 @@ internal sealed partial class ShellView
         var dialog = new ContentDialog
         {
             Title = title, Content = content, PrimaryButtonText = answer, CloseButtonText = _text("cancel_60cfce"), DefaultButton = ContentDialogButton.Primary,
-            Background = look.Brush(look.IsDark ? "Surface2" : "LayerSolid"), BorderBrush = look.Brush("Hairline"),
+            BorderBrush = look.Brush("Hairline"),
         };
         AutomationProperties.SetName(dialog, title);
         // The key that chose in the menu, still held down, is not an answer.

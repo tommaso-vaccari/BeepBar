@@ -146,7 +146,10 @@ internal sealed partial class ShellView
         if (_lecture.Shown is not { } page || _lectureView is not { } view) return;
         var clock = _lecture.Clock;
         string shift = _text("KeyShift");
-        PlaybackMenu.Items.Add(new MenuFlyoutItem { Text = EngineText.Join(page.Name, page.Course), IsEnabled = false, MaxWidth = 320 });
+        var look = Look.Of(this);
+        var title = look.MenuTitle(EngineText.Join(page.Name, page.Course));
+        title.MaxWidth = 440;
+        PlaybackMenu.Items.Add(title);
         Add(_text(clock.IsPlaying ? "pause_400251" : "play_15ccab"), _text("space_4492b2"), _lecture.PlayOrPause);
         Add(_text("back_10_seconds_c8b727"), "←", () => _lecture.Skip(-PlayerPreferences.SkipSeconds), clock.CanSeek);
         Add(_text("forward_10_seconds_af4783"), "→", () => _lecture.Skip(PlayerPreferences.SkipSeconds), clock.CanSeek);
@@ -155,7 +158,7 @@ internal sealed partial class ShellView
         Line();
         if (page.Audio is not null)
         {
-            PlaybackMenu.Items.Add(new MenuFlyoutItem { Text = _text("enhanced_audio_36889d"), IsEnabled = false });
+            PlaybackMenu.Items.Add(look.MenuTitle(_text("enhanced_audio_36889d")));
             foreach (var item in view.Stage.AudioItems()) PlaybackMenu.Items.Add(item);
             Line();
         }

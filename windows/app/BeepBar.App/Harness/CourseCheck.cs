@@ -24,6 +24,14 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         ListViewItem FirstRow() => (ListViewItem)((CourseList)Find("course.materials.list")!).ContainerFromIndex(((ItemsStackPanel)((CourseList)Find("course.materials.list")!).ItemsPanelRoot).FirstVisibleIndex);
         string before = context.Documents[Course];
         await Later(); // the rows follow the page
+        if (view.ActualWidth < 1024) Expect(Find("nav.section[1]") is not FrameworkElement { Visibility: Visibility.Visible }, "the narrow sidebar has no room for a title");
+        if (session.Shown is { LessonsLoading: true, FilesLoading: true })
+        {
+            Expect(Below(view).OfType<Grid>().Count(grid => grid.ActualHeight > 200 && AutomationProperties.GetName(grid) == "Caricamento") == 2, "both lists show the shape of their rows while they load, and say so");
+            Expect(Find("course.lessons.row[0]") is null && Find("course.materials.row[0]") is null, "a list that loads has no rows");
+            Report();
+            return;
+        }
         var (lessons, files) = ((CourseList)Find("course.lessons.list")!, (CourseList)Find("course.materials.list")!);
         Expect(Find("course.lessons.row[0]") is ListViewItem && Find("course.materials.row[0]") is ListViewItem, "both lists have rows");
         await new PictureCheck(view, context, Expect).RunAsync(() => Find("course.cover.picture") is Border { Visibility: Visibility.Visible, ActualHeight: >= 148, Background: ImageBrush { ImageSource: WriteableBitmap cover } } && PictureCheck.Shows(cover), "WinCourse.picture.png");
@@ -178,7 +186,7 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         }
         Expect(Alive() <= 1, $"a page that was left is freed: {Alive()} of {pages.Count} are still there");
         Console.Error.WriteLine($"Course: made in {string.Join(", ", times.Select(time => time.ToString("0")))} ms, rows in {string.Join(", ", rest.Select(time => time.ToString("0")))} ms");
-        if (_failures.Count > 0) throw new InvalidOperationException("The page of a course does not do this:\n" + string.Join('\n', _failures));
+        Report();
 
         object Row(int index) => session.Shown!.Files[index];
         void Track() => pages.Add(new WeakReference(Below(view).OfType<CourseView>().Single()));
@@ -212,7 +220,7 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         Expect(Find("course.problem") is not InfoBar { Visibility: Visibility.Visible }, "the reason can be put away");
 
         var words = page.Menu(File("l22"))!.Items.OfType<MenuFlyoutItem>().Select(item => item.Text).ToArray();
-        Expect(words is ["Apri", "Mostra in Esplora file", "Rinomina", "Sposta in", "Cartella del corso", "Esercitazioni", "Problem set", "Esami", "I tuoi file", "Copia il percorso", "Sposta nel Cestino"], $"the menu of a file, not {string.Join(" | ", words)}");
+        Expect(words is ["Anteprima", "Apri", "Mostra in Esplora file", "Rinomina", "Sposta in", "Cartella del corso", "Esercitazioni", "Problem set", "Esami", "I tuoi file", "Copia il percorso", "Sposta nel Cestino"], $"the menu of a file, not {string.Join(" | ", words)}");
         var folder = session.Shown!.Files.First(file => file is { Id: null, Name: "Esercitazioni" });
         Expect(page.DropOn(File("l22"), folder) is { Key: "folder Esercitazioni", Caption: "Sposta in Esercitazioni" } && page.DropOn(File("l22"), File("l23")) is null, "a file can be dropped on another folder, not on its own");
         files.Mark(page.DropOn(File("l22"), folder));
@@ -287,7 +295,7 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         session.ShowFileFolder("Slide");
         files.Go("file l22", focus: true);
         files.PressFocused(VirtualKey.F2);
-        await Later();
+        for (long begun = System.Diagnostics.Stopwatch.GetTimestamp(); Focused() is not TextBox && System.Diagnostics.Stopwatch.GetElapsedTime(begun).TotalSeconds < 3;) await Later(); // a tile with a long name is made in more than one turn
         if (Focused() is TextBox field)
         {
             field.Select(0, 0);
@@ -437,7 +445,10 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         await Arrow(VirtualKey.Down);
         Expect(Selected() is [var two] && two == "Slide/" + second && About() == second, $"Down goes to the next file, not to {string.Join(", ", Selected())}");
         var scroll = (ScrollViewer)Find("course.materials.columns")!;
-        Expect(Math.Abs(scroll.HorizontalOffset - scroll.ScrollableWidth) < 2, $"the end of the columns is in sight: at {scroll.HorizontalOffset:0} of {scroll.ScrollableWidth:0}");
+        // In a small window the column and the file do not fit together: the row with the keyboard stays in sight.
+        double left = Column(1).TransformToVisual(scroll).TransformPoint(new(0, 0)).X;
+        bool fits = Column(1).ActualWidth + ((FrameworkElement)Find("course.materials.info")!).ActualWidth <= scroll.ViewportWidth;
+        Expect(fits ? Math.Abs(scroll.HorizontalOffset - scroll.ScrollableWidth) < 2 : left is >= 0 and <= 21, $"the end of the columns is in sight: at {scroll.HorizontalOffset:0} of {scroll.ScrollableWidth:0}");
         opened.Clear();
         Column(1).Enter(session.Shown.Files[1]);
         Expect(opened.Count == 1, "Enter opens the file");
@@ -728,6 +739,11 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         change(course);
         context.Documents[Course] = course.ToJsonString();
         session.Published(EngineEventKind.Courses);
+    }
+
+    private void Report()
+    {
+        if (_failures.Count > 0) throw new InvalidOperationException("The page of a course does not do this:\n" + string.Join('\n', _failures));
     }
 
     private void Expect(bool holds, string what)

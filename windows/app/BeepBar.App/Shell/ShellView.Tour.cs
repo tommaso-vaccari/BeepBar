@@ -21,6 +21,8 @@ internal sealed class TourHost
     public required Action Opened { get; init; }
     /// <summary>Shows another palette without choosing it, or the chosen one again.</summary>
     public required Action<bool> Demo { get; init; }
+    /// <summary>Opens the taskbar page of Windows' settings.</summary>
+    public required Action OpenTaskbar { get; init; }
     public required IUiDispatcher Ui { get; init; }
     public TimeProvider Time { get; init; } = TimeProvider.System;
     /// <summary>Null asks Windows whether it shows animations.</summary>
@@ -37,9 +39,6 @@ internal sealed partial class ShellView
     private (ShellPage Page, SettingsTab Tab, string Focus) _beforeTour;
     private ShellPage _tourPage;
 
-    // Not inside the click: the menu gives the keyboard back first.
-    private void OnTour(object sender, RoutedEventArgs e) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, StartTour);
-
     private void StartTour() => TryStartTour();
 
     /// <summary>Never over a question, a lecture on the whole screen, or in a window that is not there. False when it did not open.</summary>
@@ -50,10 +49,10 @@ internal sealed partial class ShellView
         // A lecture plays when its page opens: the tour comes back to its course.
         var page = _session.Page is { Kind: ShellPageKind.Lesson } lesson ? lesson.CourseId == 0 ? ShellPage.Home : ShellPage.Course(lesson.CourseId) : _session.Page;
         _beforeTour = (page, _settings.Tab, FocusManager.GetFocusedElement(XamlRoot) is DependencyObject at ? AutomationProperties.GetAutomationId(at) : "");
-        SearchFlyout.Hide();
+        CloseSearch(focus: false);
         var windows = new UISettings();
         _tour = new TourState(tour, host.Time, host.Ui, () => host.IsCalm?.Invoke() ?? !windows.AnimationsEnabled);
-        _tourOverlay = new TourOverlay(_tour, (int)tour.FinaleIndex - 1, _text, Look.Of(this), TourTargets);
+        _tourOverlay = new TourOverlay(_tour, (int)tour.FinaleIndex - 1, _text, Look.Of(this), TourTargets, host.OpenTaskbar);
         _tour.Changed += frame =>
         {
             if (_tourOverlay is not { } overlay) return;
@@ -105,9 +104,9 @@ internal sealed partial class ShellView
         if (_settings.Tab != _beforeTour.Tab) _settings.Show(_beforeTour.Tab);
         _session.Replace(_beforeTour.Page);
         UpdateLayout();
-        // The page is a new one: the same control, or the menu that leads here again.
+        // The page is a new one: the same control, or the settings, which lead here again.
         var last = Look.Below(this).OfType<Control>().FirstOrDefault(control => _beforeTour.Focus.Length > 0 && AutomationProperties.GetAutomationId(control) == _beforeTour.Focus);
-        if (last?.Focus(FocusState.Programmatic) != true) HelpButton.Focus(FocusState.Programmatic);
+        if (last?.Focus(FocusState.Programmatic) != true) SettingsButton.Focus(FocusState.Programmatic);
         Layers.Children.Remove(overlay); // after the keyboard has left it, or WinUI looks for a place of its own
         TourChildrenChanged();
         DispatcherQueue.TryEnqueue(DrawSheets); // one may be waiting
@@ -150,7 +149,7 @@ internal sealed partial class ShellView
             "sidebar.watchlist" => _watchlist,
             "sidebar.news" => _newsItem,
             "sidebar.courses" => _courses is [var first, ..] ? _items.GetValueOrDefault(ShellPage.Course(first.Id)) : null,
-            "sidebar.unsynced" => Navigation.MenuItems.OfType<NavigationViewItemHeader>().FirstOrDefault(header => AutomationProperties.GetAutomationId(header) == "nav.section[1]"),
+            "sidebar.unsynced" => Navigation.MenuItems.Contains(_unsyncedTitle) ? _unsyncedTitle : null,
             "course.lessons" => On("course.lessons"),
             "course.progressBar" => On("course.lessons.progress"),
             "course.filters" => On("course.lessons.filter"),
@@ -165,7 +164,7 @@ internal sealed partial class ShellView
             "settings.themeAuto" => On("settings.theme[0]"),
             "settings.palettes" => On($"settings.palette[{(int)Palette.Carta}]"),
             "settings.courseColors" => On("settings.colours"),
-            "help.menu" or "help.tour" => HelpButton,
+            "help.menu" or "help.tour" => SettingsButton, // the tour is in the settings: the title bar has no help menu
             _ => null,
         };
     }

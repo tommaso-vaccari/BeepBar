@@ -10,8 +10,13 @@ import Foundation
 /// One course as the `COURSES` read model carries it.
 public struct CourseSnapshot: Sendable, Equatable {
     public let id: Int64
+    /// Moodle's own short name, which can be a code and a cut name.
     public let shortName: String
+    /// What the read models call `shortName`: «NAML» (`CourseAbbreviation`), or Moodle's when the name has no word.
+    public let abbreviation: String
     public let displayName: String
+    /// `displayName` without the archive code in front and the academic year at the end, for a heading.
+    public let title: String
     /// The folder under the root: the saved one, else the default.
     public let folder: String
     public internal(set) var isEnabled: Bool
@@ -154,8 +159,10 @@ extension BeepbarEngine {
         let enabled = state.settings.enabledCourses
         let hues = courseHues(for: runtime.list.map(\.id))
         state.courses.courses = runtime.list.map {
-            CourseSnapshot(
-                id: $0.id, shortName: $0.shortName, displayName: $0.displayName,
+            let abbreviation = CourseAbbreviation.make($0.displayName)
+            return CourseSnapshot(
+                id: $0.id, shortName: $0.shortName, abbreviation: abbreviation.isEmpty ? $0.shortName : abbreviation, displayName: $0.displayName,
+                title: RecmanCourseSidebar.courseName($0),
                 folder: runtime.folders[$0.id] ?? defaults[$0.id] ?? LocalPathPolicy.defaultCourseFolder($0.displayName),
                 isEnabled: enabled.contains($0.id), isVisible: $0.isVisible, startDate: $0.startDate, endDate: $0.endDate,
                 imageURL: $0.imageURL, hueIndex: hues[$0.id] ?? 0)

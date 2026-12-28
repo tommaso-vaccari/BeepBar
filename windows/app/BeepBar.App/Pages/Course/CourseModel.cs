@@ -202,7 +202,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
                 (true, null) => text.Format("resume_e7115f", target.Title),
                 (false, null) => text.Format("start_ee3066", target.Title),
             };
-        return new CourseCover(course.DisplayName, course.HueIndex, counts.Status, counts.Status is { } status ? text[Key(status)] : null, new(meta), play,
+        return new CourseCover(course.Title, course.HueIndex, counts.Status, counts.Status is { } status ? text[Key(status)] : null, new(meta), play,
             Named(model.MarkTargetLessonId) is { } latest ? text.Format("attended_in_class_mark_as_done_58c3d9", latest.Title) : null, course.ShortName);
     }
 

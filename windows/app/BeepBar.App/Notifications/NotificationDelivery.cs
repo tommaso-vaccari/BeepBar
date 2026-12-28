@@ -19,6 +19,9 @@ internal sealed class NotificationDelivery(Engine engine, Func<NotificationsItem
     private bool _stopped;
     private AccountModel? _account;
     private Task _running = Task.CompletedTask;
+    // Every show and every clearing, one after the other. Apart, what the next account got during a
+    // clearing was acknowledged to the engine and then taken back, never to be seen.
+    private Task _turn = Task.CompletedTask;
 
     public static bool Concerns(int kind) => kind is EngineEventKind.Notification or EngineEventKind.RunEnded;
 
@@ -43,25 +46,41 @@ internal sealed class NotificationDelivery(Engine engine, Func<NotificationsItem
     /// After a sign-out, or when somebody else signs in over an expired account, the notification centre must not keep
     /// naming the courses and files of the one before. The engine has already dropped the pending ones, so at most the
     /// item at hand is still on its way: it goes too. The engine names the user only once it has checked a sign-in.
+    /// The clearing takes the next turn, so whatever is shown after it is the new account's.
     /// </summary>
-    public async Task AccountChangedAsync()
+    public Task AccountChangedAsync()
     {
         AccountModel? account;
-        try { if (engine.Read(0, out account) != Status.Ok) return; }
-        catch (JsonException error) { Debug.WriteLine(error); return; }
+        try { if (engine.Read(0, out account) != Status.Ok) return Task.CompletedTask; }
+        catch (JsonException error) { Debug.WriteLine(error); return Task.CompletedTask; }
         var before = _account;
         _account = account;
         bool isGone = account!.State == AccountState.NotConnected && before?.State != AccountState.NotConnected;
-        if (!isGone && (before is null || account.UserId is null || account.UserId == before.UserId)) return;
-        await _running;
-        await clear();
+        if (!isGone && (before is null || account.UserId is null || account.UserId == before.UserId)) return Task.CompletedTask;
+        return InTurnAsync(clear);
     }
 
-    /// <summary>Before the engine is asked to stop, which takes no acknowledgement after that. Ends with the item at hand.</summary>
+    /// <summary>
+    /// Before the engine is asked to stop, which takes no acknowledgement after that. Ends with the item at hand and the
+    /// clearings asked for. The quit does not wait for ever, should Windows never answer.
+    /// </summary>
     public Task StopAsync()
     {
         _stopped = true;
-        return _running;
+        return _turn;
+    }
+
+    private Task InTurnAsync(Func<Task> work)
+    {
+        var before = _turn;
+        return _turn = Run();
+
+        async Task Run()
+        {
+            // On the UI thread again, where the engine lives. A turn that failed does not stop the ones after it.
+            await before.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+            await work();
+        }
     }
 
     private async Task RunAsync()
@@ -69,13 +88,27 @@ internal sealed class NotificationDelivery(Engine engine, Func<NotificationsItem
         while (_again && !_stopped)
         {
             // Shown before: the engine did not carry out the acknowledgement (it waits for a sync to end), or not yet.
-            if (Pending().Any(item => item.Id <= _accepted)) engine.AcknowledgeNotifications(_accepted);
-            while (!_stopped && Pending().FirstOrDefault(item => item.Id > _accepted) is { } next && await show(next))
+            await InTurnAsync(() =>
             {
-                // One by one: an item that the engine took away in the meantime counts as shown only by its own id.
-                engine.AcknowledgeNotifications(_accepted = next.Id);
-            }
+                if (!_stopped && Pending().Any(item => item.Id <= _accepted)) engine.AcknowledgeNotifications(_accepted);
+                return Task.CompletedTask;
+            });
+            while (await ShowNextAsync()) { }
         }
+    }
+
+    /// <summary>One turn: what is pending is read in it, after any clearing before it. False when nothing more can be shown.</summary>
+    private async Task<bool> ShowNextAsync()
+    {
+        bool shown = false;
+        await InTurnAsync(async () =>
+        {
+            if (_stopped || Pending().FirstOrDefault(item => item.Id > _accepted) is not { } next || !await show(next)) return;
+            // One by one: an item that the engine took away in the meantime counts as shown only by its own id.
+            engine.AcknowledgeNotifications(_accepted = next.Id);
+            shown = true;
+        });
+        return shown;
     }
 
     private NotificationsItemsItem[] Pending()

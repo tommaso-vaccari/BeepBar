@@ -354,8 +354,10 @@ internal sealed partial class CourseView : UserControl
         }
         if (cover.Mark is { } mark)
         {
+            Func<PointerSpot?> pressed = null!;
             var button = Look.Filled(Look.Line(8, Look.Check(11, white), White(_look.Text(_text("in_class_ebe6a9"), "BodyStrong"))), mark, "course.cover.button[1]",
-                _look.IsContrast ? _look.Brush("Label") : new SolidColorBrush(white.Color) { Opacity = .18 }, _session.Attend);
+                _look.IsContrast ? _look.Brush("Label") : new SolidColorBrush(white.Color) { Opacity = .18 }, () => _session.Attend(pressed()));
+            pressed = PointerPresses.Of(button);
             (button.Height, button.Padding) = (36 * _scale, new Thickness(14, 0, 14, 0));
             (button.BorderBrush, button.BorderThickness) = (_look.IsContrast ? white : new SolidColorBrush(white.Color) { Opacity = .35 }, new Thickness(1));
             ToolTipService.SetToolTip(button, mark);
@@ -472,7 +474,7 @@ internal sealed partial class CourseView : UserControl
     private FrameworkElement Lesson(CourseLessonRow lesson)
     {
         if (lesson.Id is null) return Title(lesson.Title, lesson.Amount);
-        var box = LessonCheck.Of(lesson.Title, lesson.IsDone, lesson.HasCheckbox, lesson.CanCheck, "course.lessons.check", _text, () => _session.Tick(lesson));
+        var box = LessonCheck.Of(lesson.Title, lesson.IsDone, lesson.HasCheckbox, lesson.CanCheck, "course.lessons.check", _text, _ => _session.Tick(lesson));
         Grid? track = null;
         if (lesson.Progress is { } share)
         {

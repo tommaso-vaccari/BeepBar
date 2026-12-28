@@ -222,6 +222,64 @@ public sealed class NotificationTests
     }
 
     [Fact]
+    public async Task What_the_next_account_gets_waits_for_the_one_before_to_be_taken_back()
+    {
+        using var engine = NewEngine();
+        var clearing = new TaskCompletionSource();
+        var delivery = new NotificationDelivery(engine, Show, () => clearing.Task);
+        PublishAccount("notConnected");
+        var changing = delivery.AccountChangedAsync();
+        Publish(1);
+        var delivering = delivery.DeliverAsync();
+        Assert.Empty(_shown);
+        Assert.Empty(_native.Signals);
+        clearing.SetResult();
+        await changing;
+        await delivering;
+        Assert.Equal([1], _shown);
+        Assert.Equal(["ack 1"], _native.Signals);
+    }
+
+    [Fact]
+    public async Task A_change_during_a_delivery_takes_back_the_item_at_hand_before_the_next_is_shown()
+    {
+        using var engine = NewEngine();
+        var slow = new TaskCompletionSource<bool>();
+        var clearing = new TaskCompletionSource();
+        var clearingStarted = new TaskCompletionSource();
+        List<string> order = [];
+        var delivery = new NotificationDelivery(engine, item => { order.Add($"show {item.Id}"); return item.Id == 1 ? slow.Task : Task.FromResult(true); },
+            () => { order.Add("clear"); clearingStarted.SetResult(); return clearing.Task; });
+        Publish(1);
+        var delivering = delivery.DeliverAsync();
+        PublishAccount("notConnected");
+        var changing = delivery.AccountChangedAsync();
+        Publish(2);
+        slow.SetResult(true);
+        await clearingStarted.Task;
+        Assert.Equal(["show 1", "clear"], order);
+        clearing.SetResult();
+        await changing;
+        await delivering;
+        Assert.Equal(["show 1", "clear", "show 2"], order);
+    }
+
+    [Fact]
+    public async Task Quitting_waits_for_a_clearing()
+    {
+        using var engine = NewEngine();
+        var clearing = new TaskCompletionSource();
+        var delivery = new NotificationDelivery(engine, Show, () => clearing.Task);
+        PublishAccount("notConnected");
+        var changing = delivery.AccountChangedAsync();
+        var stopped = delivery.StopAsync();
+        Assert.False(stopped.IsCompleted);
+        clearing.SetResult();
+        await changing;
+        await stopped;
+    }
+
+    [Fact]
     public void New_items_and_the_end_of_a_sync_start_a_delivery() =>
         Assert.Equal([EngineEventKind.Notification, EngineEventKind.RunEnded], Enumerable.Range(0, 32).Where(NotificationDelivery.Concerns).Order());
 

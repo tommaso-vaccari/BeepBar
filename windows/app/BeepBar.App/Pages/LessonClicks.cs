@@ -13,8 +13,8 @@ internal sealed class LessonClicks(TimeProvider time, TimeSpan doubleClick)
     public bool Counts(string lesson)
     {
         bool isMeant = _last is null || _last == lesson || time.GetElapsedTime(_clicked) >= doubleClick;
-        _clicked = time.GetTimestamp();
-        if (isMeant) _last = lesson;
+        // From the click that counted: a student who goes down a list with quick clicks is not left without an answer.
+        if (isMeant) (_last, _clicked) = (lesson, time.GetTimestamp());
         return isMeant;
     }
 }

@@ -19,7 +19,7 @@ internal sealed class LessonLinks(Func<Engine?> engine, EngineText text, Action<
     {
         // It takes seconds and shows nothing: a second click is impatience, and would start the search again.
         // Not when the engine has let the search go, as it does when a lecture starts: no link will come of it.
-        bool isCut = Read() is { Link: null } now && now.Generation > _asked;
+        bool isCut = Read() is { } now && now.Generation > _asked && now.Link?.LessonId != id;
         if (_wanted is { } wanted && wanted.Id == id && wanted.Copies == copies && !isCut) { _wanted = wanted with { Done = done }; return; }
         _wanted = null;
         _asked = Read()?.Generation ?? 0;

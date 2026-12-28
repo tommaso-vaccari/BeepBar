@@ -135,9 +135,14 @@ public sealed class WatchlistSessionTests : IDisposable
         session.Tick(next);
         Assert.Single(_asked);
         Assert.Equal("Lezione 15 · Gradient descent and momentum segnata come fatta", Shown.Toast);
-        _time.Advance(TimeSpan.FromMilliseconds(500));
+        _time.Advance(TimeSpan.FromMilliseconds(300));
+        session.Tick(next);
+        Assert.Single(_asked);
+        _time.Advance(TimeSpan.FromMilliseconds(200)); // since the click that counted
         session.Tick(next);
         Assert.Equal(2, _asked.Count);
+        session.Tick(Shown.Rows.First(row => row is { Id: not null, CanCheck: true } && row.Id != next.Id), byKey: true);
+        Assert.Equal(3, _asked.Count);
     }
 
     /// <summary>A lesson from a link without a course is only here: its tick cannot take it off.</summary>

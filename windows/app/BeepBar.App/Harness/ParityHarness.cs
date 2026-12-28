@@ -266,7 +266,7 @@ internal static partial class ParityHarness
         Look.Use(palette, palette == Palette.Custom ? draft : null);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
         var session = new ShellSession(() => context.Engine, new ShellModelBuilder(texts));
-        var home = new HomeSession(() => context.Engine, new HomeBuilder(texts), session.Go, (_, _) => { });
+        var home = new HomeSession(() => context.Engine, new HomeBuilder(texts), session.Go, (_, _) => { }, make: make => Task.FromResult(make())); // at once: a picture or a check must not meet a page that is still to come
         var news = new NewsSession(() => context.Engine, new NewsBuilder(texts), session.Go, _ => { }, context.Time, TimeSpan.Zero);
         var watchlist = new WatchlistSession(() => context.Engine, new WatchlistBuilder(texts), session.Go);
         // measure-playback.py: a real stream in the real player.

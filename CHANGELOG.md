@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- On Mac, you can sign out when the saved sign-in cannot be read, in Settings › Account and in the account menu; signing out also lets you change university. Trying again and signing in are still offered.
+
 ## 2026-12-26
 
 ### Release highlights

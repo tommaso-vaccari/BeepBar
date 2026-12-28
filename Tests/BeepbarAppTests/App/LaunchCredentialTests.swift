@@ -24,6 +24,7 @@ import Testing
         let controller = try await launch(install) { token }
         #expect(controller.hasStoredCredential)
         #expect(controller.accountState == .connected)
+        #expect(offersSignOut(controller))
         await controller.refreshOnWindowOpen().value
         await settle(controller)
 
@@ -49,6 +50,7 @@ import Testing
         #expect(controller.hasStoredCredential)
         #expect(controller.accountState == .expired)
         #expect(controller.syncState == .failed(.authenticationExpired))
+        #expect(offersSignOut(controller))
         try expect(install, holds: before.afterOpening)
     }
 
@@ -65,6 +67,7 @@ import Testing
         #expect(!controller.hasStoredCredential)
         #expect(controller.accountState == .notConnected)
         #expect(controller.syncState == .loginRequired)
+        #expect(!offersSignOut(controller))
         expectNoAccountOnScreen(controller)
 
         var expected = before.afterOpening
@@ -87,6 +90,9 @@ import Testing
         #expect(!controller.hasStoredCredential)
         #expect(controller.accountState == .notConnected)
         #expect(controller.syncState == .failed(.credentialUnavailable))
+        #expect(offersSignOut(controller))
+        #expect(AccountPresentation.showsSignIn(accountState: controller.accountState))
+        #expect(controller.menuPanelInputs().menuAction == .retryCredentialStorage)
         expectNoAccountOnScreen(controller)
         try expect(install, holds: before.afterOpening)
     }
@@ -113,6 +119,7 @@ import Testing
         #expect(controller.hasStoredCredential)
         #expect(controller.accountState == .connected)
         #expect(controller.syncState != .failed(.credentialUnavailable))
+        #expect(!controller.credentialUnreadable)
         #expect(controller.status == controller.syncState.detail)
         #expect(controller.courses.map(\.id).sorted() == [1, 2, 3])
     }
@@ -140,6 +147,62 @@ import Testing
         if case .saved = controller.courseListFreshness {} else { Issue.record("expected the saved list: \(controller.courseListFreshness)") }
     }
 
+    /// Signing out is the way out of a credential that never becomes readable (#857): it is deleted
+    /// without being read, and only the account goes.
+    @Test func signingOutDeletesACredentialThatCannotBeRead() async throws {
+        let install = try Upgrade402Fixture.make(.signedIn)
+        defer { install.remove() }
+        let before = try install.contents()
+        let deletions = OSAllocatedUnfairLock(initialState: 0)
+        let controller = try await launch(install, delete: { deletions.withLock { $0 += 1 } }) { throw CredentialStorageError.write }
+        #expect(deletions.withLock { $0 } == 0)
+
+        await controller.signOut()
+        await settle(controller)
+
+        #expect(deletions.withLock { $0 } == 1)
+        #expect(controller.accountState == .notConnected)
+        #expect(controller.syncState == .loginRequired)
+        #expect(controller.menuPanelInputs().menuAction == .signIn)
+        #expect(!offersSignOut(controller))
+        let after = try install.contents()
+        let list = String(install.courseListFile.path.dropFirst(install.base.path.count + 1))
+        #expect(after.files.filter { $0.key != list } == before.files.filter { $0.key != list })
+        #expect(after.rows == before.afterOpening.rows)
+
+        let other = try #require(MoodleSite.all.first { $0.id != Upgrade402Fixture.siteID })
+        controller.selectSite(other)
+        #expect(controller.selectedSite == other)
+    }
+
+    /// The account reads "not connected" before and after, so only the unreadable credential tells
+    /// that nothing was deleted.
+    @Test func aFailedDeletionOfAnUnreadableCredentialSaysSoAndKeepsTheWayOut() async throws {
+        let install = try Upgrade402Fixture.make(.signedIn)
+        defer { install.remove() }
+        let before = try install.contents()
+        let deletions = OSAllocatedUnfairLock(initialState: 0)
+        let controller = try await launch(install, delete: {
+            deletions.withLock { $0 += 1 }
+            throw CredentialStorageError.write
+        }) { throw CredentialStorageError.write }
+
+        for attempt in 1...2 {
+            await controller.signOut()
+            await settle(controller)
+            #expect(deletions.withLock { $0 } == attempt)
+            #expect(controller.syncState == .failed(.local(BilingualText("Impossibile eliminare il token salvato. Riprova a disconnetterti.", "Couldn't remove the stored token. Try disconnecting again."))))
+            #expect(controller.menuPanelInputs().menuAction == .retryCredentialStorage)
+            #expect(offersSignOut(controller))
+        }
+        try expect(install, holds: before.afterOpening)
+    }
+
+    /// What Settings and the account menu ask.
+    private func offersSignOut(_ controller: WeBeepAuthenticationController) -> Bool {
+        AccountPresentation.showsSignOut(hasStoredCredential: controller.hasStoredCredential, credentialUnreadable: controller.credentialUnreadable)
+    }
+
     /// Nothing of an account reaches the window or the menu, its recordings included.
     private func expectNoAccountOnScreen(_ controller: WeBeepAuthenticationController, sourceLocation: SourceLocation = #_sourceLocation) {
         #expect(controller.siteInfo == nil, sourceLocation: sourceLocation)
@@ -161,7 +224,8 @@ import Testing
 
     /// The app's launch over the install, run to its end, with `credential` as the vault's read.
     private func launch(
-        _ install: Upgrade402Fixture, credential: @escaping @Sendable () throws -> String
+        _ install: Upgrade402Fixture, delete: @escaping () throws -> Void = {},
+        credential: @escaping @Sendable () throws -> String
     ) async throws -> WeBeepAuthenticationController {
         let support = install.support
         // One handle for the engine and the app's launch, as the app shares it.
@@ -170,7 +234,7 @@ import Testing
             testRootURL: install.syncFolder, database: database, rootID: Upgrade402Fixture.rootID,
             apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(),
             credentialVault: CredentialVault(read: { _ in try credential() }, write: { _ in }),
-            deleteCredential: {}, defaults: install.defaults,
+            deleteCredential: delete, defaults: install.defaults,
             courseListStore: CourseListSnapshotStore { support },
             launchDatabase: { database }
         )

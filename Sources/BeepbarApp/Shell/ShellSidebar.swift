@@ -1369,7 +1369,7 @@ struct AccountFooter: View {
                                action: { authentication.startLogin() }))
             first = false
         }
-        if AccountPresentation.showsSignOut(hasStoredCredential: signedIn) {
+        if AccountPresentation.showsSignOut(hasStoredCredential: signedIn, credentialUnreadable: authentication.credentialUnreadable) {
             items.append(.init(id: "signout", title: tr("Disconnetti…", "Sign Out…"),
                                disabled: AccountPresentation.signOutDisabled(isSyncActive: authentication.isSyncActive, isLoadingCourses: authentication.isLoadingCourses, isVerifying: authentication.isVerifying, isAuthenticating: authentication.isAuthenticating),
                                separatorBefore: first, action: requestSignOut))

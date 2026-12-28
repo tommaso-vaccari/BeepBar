@@ -339,8 +339,9 @@ struct ShellNavigationTests {
         #expect(AccountPresentation.showsSignIn(accountState: .notConnected))
         #expect(AccountPresentation.showsSignIn(accountState: .expired))
         #expect(!AccountPresentation.showsSignIn(accountState: .connected))
-        #expect(AccountPresentation.showsSignOut(hasStoredCredential: true))
-        #expect(!AccountPresentation.showsSignOut(hasStoredCredential: false))
+        #expect(AccountPresentation.showsSignOut(hasStoredCredential: true, credentialUnreadable: false))
+        #expect(!AccountPresentation.showsSignOut(hasStoredCredential: false, credentialUnreadable: false))
+        #expect(AccountPresentation.showsSignOut(hasStoredCredential: false, credentialUnreadable: true))
         #expect(AccountPresentation.signOutDisabled(isSyncActive: true, isLoadingCourses: false, isVerifying: false, isAuthenticating: false))
         #expect(!AccountPresentation.signOutDisabled(isSyncActive: false, isLoadingCourses: false, isVerifying: false, isAuthenticating: false))
     }

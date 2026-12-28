@@ -23,6 +23,7 @@ import Foundation
     var courseListVisibilityDeferred: Bool { get set }
     var courseListEpoch: Int { get set }
     var hasStoredCredential: Bool { get set }
+    var credentialUnreadable: Bool { get set }
     var recoveryBlocked: Bool { get }
     var rootURL: URL? { get }
     var database: SyncDatabase? { get }
@@ -195,14 +196,17 @@ import Foundation
     /// Forgets the stored token so another account, or another university, can be connected.
     /// The sync folder, its files and the course selection stay as they are; the Recordings
     /// feature is turned off and its Polimi session deleted, and so is the saved course list.
+    /// A token that cannot be read is deleted too, unread (#857).
     func signOut() async {
-        guard hasStoredCredential, !isSyncActive, !organizeMoveInProgress, !isAuthenticating, !isVerifying, !isLoadingCourses, !isSigningOut else { return }
+        guard AccountPresentation.showsSignOut(hasStoredCredential: hasStoredCredential, credentialUnreadable: host.credentialUnreadable),
+              !isSyncActive, !organizeMoveInProgress, !isAuthenticating, !isVerifying, !isLoadingCourses, !isSigningOut else { return }
         // Until the engine answers, nothing that uses the token may start.
         isSigningOut = true
         defer { isSigningOut = false }
         guard engineHost.submit(.signOut) == .ok else { return }
         await engineHost.settle()
-        guard engineHost.viewState.accountState == .notConnected else {
+        // An unreadable token reads "not connected" before the deletion too.
+        guard engineHost.viewState.accountState == .notConnected, !engineHost.viewState.credentialUnreadable else {
             publishSyncState(.failed(.local(BilingualText("Impossibile eliminare il token salvato. Riprova a disconnetterti.", "Couldn't remove the stored token. Try disconnecting again."))))
             return
         }
@@ -502,6 +506,7 @@ import Foundation
         case .absent, .corrupt:
             loseAccountOnScreen()
         case .write:
+            if engineHost.viewState.credentialUnreadable { host.credentialUnreadable = true }
             publishSyncState(.failed(.credentialUnavailable))
             configureBackgroundScheduler()
         }

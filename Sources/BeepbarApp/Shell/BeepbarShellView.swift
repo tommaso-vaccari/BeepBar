@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import BeepbarCore
+import BeepbarEngine
 
 /// The main window's content (issue #337): a `NavigationSplitView` with the sidebar
 /// (`ShellSidebar`) and one page, a toolbar with «Indietro», the page's title, the sync state, the

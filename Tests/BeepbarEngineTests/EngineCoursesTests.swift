@@ -335,6 +335,39 @@ struct EngineCoursesTests {
         #expect(install.fakes.settings.value(EngineSettings.Key.enabledCourses) == .strings(["1"]))
     }
 
+    /// Windows: the first confirmed list selects this year's courses, once. macOS leaves it to the user.
+    @Test(arguments: [true, false]) func aNewInstallationStartsWithTheCurrentCourses(isWindows: Bool) async throws {
+        let install = try await Install.make(seed: false)
+        defer { install.remove() }
+        let now = install.fakes.clock.now()
+        func course(_ id: Int64, startedDaysAgo days: Double) -> RemoteCourseSummary {
+            RemoteCourseSummary(id: id, shortName: String(id), displayName: "Course \(id)", isVisible: true, startDate: now - days * 86_400, endDate: nil)
+        }
+        install.api.answer("A", .success([]))
+        var platform = install.platform()
+        platform.selectsCurrentCoursesAtFirst = isWindows
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        // Not in any course yet: the empty list does not use up the first selection.
+        await refreshed(engine, recorder)
+        #expect((install.fakes.settings.value(EngineSettings.Key.enabledCourses) == nil) == isWindows)
+        install.api.answer("A", .success([course(1, startedDaysAgo: 100), course(2, startedDaysAgo: 900)]))
+        await refreshAgain(engine, recorder)
+        let first: Set<Int64> = isWindows ? [1] : []
+        #expect(engine.snapshot().settings.enabledCourses == first)
+        #expect(Set(engine.snapshot().courses.courses.filter(\.isEnabled).map(\.id)) == first)
+        #expect(Set(try await install.database.scopes(rootID: install.rootID).filter(\.enabled).map(\.courseID)) == first)
+        guard isWindows else { return }
+
+        // The user turns it off: a refresh does not turn it on again.
+        #expect(engine.submit(.setCourseEnabled(id: 1, enabled: false)) == .ok)
+        await until(engine, recorder) { $0.settings.enabledCourses.isEmpty }
+        await refreshAgain(engine, recorder)
+        #expect(engine.snapshot().settings.enabledCourses.isEmpty)
+        #expect(install.fakes.settings.value(EngineSettings.Key.enabledCourses) == .strings([]))
+    }
+
     /// Enabling writes `enabled-courses.v1` and the scope; disabling keeps the local files (#386).
     @Test func enablingAndDisablingKeepsLocalFiles() async throws {
         let install = try await Install.make()
@@ -723,6 +756,33 @@ struct EngineCoursesTests {
         #expect(one.displayName == "054221 - FONDAMENTI DI CALCOLO (2025-26)" && one.isVisible == true)
         #expect(one.imageURL?.host == "webeep.polimi.it")
         #expect(courses.courses.first { $0.id == 2 }?.isVisible == nil)
+    }
+
+    /// WeBeep's short name is the code and a cut name: both apps show «NAML», and the read models give it
+    /// as `shortName` (the Windows app draws that field in the sidebar, Home, the tray and every badge).
+    @Test func theReadModelsGiveTheAbbreviationAndNotMoodlesShortName() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let credential = CourseListSnapshot.credentialFingerprint(token: "A", siteID: "polimi")
+        let savedAt = install.fakes.clock.now().timeIntervalSince1970 - 3_600
+        let first = "{\"displayName\":\"055697 - NUMERICAL ANALYSIS FOR MACHINE LEARNING (ROSSI ADA) [2025-26]\",\"id\":1,\"shortName\":\"055697 - NUMERICAL ANALYSIS F... 865354\"}"
+        let second = "{\"displayName\":\"[2025-26]\",\"id\":2,\"shortName\":\"X-2\"}"  // no word to shorten
+        let identity = "{\"credential\":\"\(credential)\",\"rootID\":\"\(install.rootID.uuidString)\",\"siteID\":\"polimi\"}"
+        let json = "{\"courses\":[\(first),\(second)],\"identity\":\(identity),\"savedAt\":\(savedAt),\"version\":1}"
+        try FileManager.default.createDirectory(at: install.storeFolder, withIntermediateDirectories: true)
+        try Data(json.utf8).write(to: install.file)
+        let (engine, _) = await launch(install)
+        var snapshot = engine.snapshot()
+        #expect(snapshot.courses.courses.first { $0.id == 1 }?.shortName == "055697 - NUMERICAL ANALYSIS F... 865354")
+        for index in snapshot.courses.courses.indices { snapshot.courses.courses[index].isEnabled = true }
+        for model in [ReadModelID.courses, .home, .tray] {
+            let text = try #require(ReadModels.build(model, snapshot: snapshot)).compact()
+            #expect(text.contains("\"shortName\":\"NAML\"") && text.contains("\"shortName\":\"X-2\""), "\(model)")
+            #expect(!text.contains("865354"), "\(model)")
+        }
+        // The name without its code and its year, as the Mac's headings; whole where nothing would be left.
+        let list = try #require(ReadModels.build(.courses, snapshot: snapshot)).compact()
+        #expect(list.contains("\"title\":\"NUMERICAL ANALYSIS FOR MACHINE LEARNING (ROSSI ADA)\"") && list.contains("\"title\":\"[2025-26]\""))
     }
 
     // MARK: budget

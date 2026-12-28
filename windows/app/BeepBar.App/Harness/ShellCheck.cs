@@ -74,6 +74,22 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         await closed;
         Expect(!view.IsDialogOpen, "a closed dialog is not in the way");
 
+        int Unsynced() => Rows().Count(row => row is { SelectsOnInvoked: false, Tag: ShellPage, ActualHeight: > 0, Visibility: Visibility.Visible });
+        int unsynced = Unsynced();
+        Expect(unsynced > 0 && Find("nav.section[1]") is NavigationViewItem, "the courses that are not synced are there, under a title that can be clicked");
+        await Press("nav.section[1]");
+        Expect(Unsynced() == 0, "a click on the title puts them away");
+        session.Published(EngineEventKind.Courses);
+        Expect(Unsynced() == 0, "and they stay away when the courses are drawn again");
+        await Press("nav.section[1]");
+        Expect(Unsynced() == unsynced, "another click brings them back");
+
+        await Press("titlebar.search");
+        Expect(Find("titlebar.search.input") is AutoSuggestBox { Visibility: Visibility.Visible, ActualWidth: 320 } && ((UIElement)view.FindName("SearchButton")).Visibility == Visibility.Collapsed, "the search opens in place of its button");
+        ((Control)view.FindName("SettingsButton")).Focus(FocusState.Programmatic);
+        await Settled();
+        Expect(((UIElement)view.FindName("SearchBox")).Visibility == Visibility.Collapsed, "an empty search closes when the keyboard leaves it");
+
         await ChooseAsync(view, "Palette e colori…");
         Expect(Look.Below(view).OfType<SelectorBar>().First().SelectedItem?.Text == "Aspetto", "the palettes open in their tab");
 
@@ -111,6 +127,23 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
             await drawn.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
         finally { session.Changed -= Drawn; }
+    }
+
+    /// <summary>For what draws no page.</summary>
+    private async Task Press(string id)
+    {
+        if (Find(id) is not Control control) { _failures.Add($"there is no {id}"); return; }
+        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(control);
+        if (peer.GetPattern(PatternInterface.Invoke) is IInvokeProvider click) click.Invoke();
+        else ((ISelectionItemProvider)peer.GetPattern(PatternInterface.SelectionItem)).Select();
+        await Settled();
+    }
+
+    private Task Settled()
+    {
+        var done = new TaskCompletionSource();
+        view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, done.SetResult);
+        return done.Task;
     }
 
     private string Title() => ((TextBlock)view.FindName("PageTitle")).Text;

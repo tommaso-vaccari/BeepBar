@@ -1,4 +1,5 @@
 import BeepbarCore
+import BeepbarEngine
 import Combine
 import Foundation
 import Testing

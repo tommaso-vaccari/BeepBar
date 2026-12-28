@@ -85,6 +85,9 @@ public enum ActivityFilePolicy {
         "public.plain-text", "public.utf8-plain-text", "public.utf16-plain-text", "net.daringfireball.markdown",
         "public.comma-separated-values-text", "public.tab-separated-values-text", "public.rtf", "public.zip-archive",
         "org.openxmlformats.wordprocessingml.document", "com.microsoft.word.doc", "org.oasis-open.opendocument.text",
+        // Excel and PowerPoint replace the system's declarations of these two with ones that no longer
+        // conform to spreadsheet or presentation, so on a Mac with Office the families above miss them.
+        "org.oasis-open.opendocument.spreadsheet", "org.oasis-open.opendocument.presentation",
         "com.apple.iwork.pages.sffpages", "com.apple.iwork.pages.sections", "com.apple.iwork.pages.pages",
     ]
 

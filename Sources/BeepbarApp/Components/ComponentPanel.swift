@@ -155,26 +155,35 @@ struct ComponentOpenAppButton: View {
     }
 }
 
-/// `.lgm`: one palette tint over a tint-free blur. Native Liquid Glass adds its own
-/// material colour and refraction, which changes both the light and dark reference colours.
+/// The menu bar panel's background: what macOS draws behind its own menus, in light and dark, with no
+/// palette tint (owner's decision, 27 Dec: the panel matches the other menu bar menus in every theme).
+/// Measured beside a real `NSMenu`: on macOS 26 and later menus are untinted regular glass, which also
+/// draws its own rim; earlier systems use the `.menu` material. Both follow Reduce Transparency by
+/// themselves, and the shadow is the window's (`MenuPanelController.makePanel`).
 struct PanelGlass: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: PanelMetrics.panel.radius, style: .circular)
-        let tint = BeepbarStyle.Tokens.glassMenu.value(for: scheme)
-        content
-            .background(reduceTransparency ? tint.with(alpha: 1).color : tint.color, in: shape)
-            .background {
-                if !reduceTransparency { BackdropBlur(radius: 26, saturation: 1.8).clipShape(shape) }
-            }
-            .overlay(shape.inset(by: -0.5).strokeBorder(BeepbarStyle.Tokens.rim.color, lineWidth: 0.5))
-            .overlay(shape.strokeBorder(BeepbarStyle.Tokens.spec2.color, lineWidth: 1)
-                .mask(alignment: .top) { Rectangle().frame(height: 1) })
-            // CSS shadow: blur 44 (sigma 22), spread -12, offset 18.
-            .background { shape.inset(by: 12).fill(.black.opacity(0.36)).blur(radius: 22).offset(y: 18) }
+        let shape = RoundedRectangle(cornerRadius: PanelMetrics.panel.radius, style: .continuous)
+        if #available(macOS 26, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content
+                .background { MenuMaterial().clipShape(shape) }
+                .overlay(shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
+        }
     }
+}
+
+/// The system menu material over what is behind the window. Always active: the panel belongs to a
+/// non-activating window, where the default state would draw the greyed inactive look.
+private struct MenuMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .menu
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
 /// The footer's `.logo.sm`, independent of the app icon proposals: graphite with

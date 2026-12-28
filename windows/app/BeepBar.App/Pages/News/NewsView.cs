@@ -22,7 +22,7 @@ internal sealed partial class NewsView : UserControl
 
     private readonly NewsSession _session;
     private readonly Func<string, string> _text;
-    private readonly SelectorBar _tabs = new() { Padding = new Thickness(3), CornerRadius = Look.Radius, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly SelectorBar _tabs = Look.Segments();
     private readonly Dictionary<NewsTab, InfoBadge> _counts = [];
     private readonly ContentControl _lastSync = new() { IsTabStop = false, VerticalAlignment = VerticalAlignment.Center };
     private readonly DropDownButton _filter = new() { VerticalAlignment = VerticalAlignment.Center };
@@ -43,12 +43,7 @@ internal sealed partial class NewsView : UserControl
         foreach (var tab in Enum.GetValues<NewsTab>())
         {
             var count = _counts[tab] = new InfoBadge { Visibility = Visibility.Collapsed };
-            var name = new TextBlock { Text = text(NewsBuilder.Key(tab)), Style = (Style)Application.Current.Resources["BbBodyTextStyle"], VerticalAlignment = VerticalAlignment.Center };
-            var label = Look.Line(8, name, count);
-            (label.Margin, label.MinHeight) = (new Thickness(12, 2, 12, 4), 20); // the control gives its padding only to its own text
-            var item = new SelectorBarItem { Tag = tab, Child = label };
-            AutomationProperties.SetName(item, name.Text);
-            _tabs.Items.Add(item);
+            _tabs.Items.Add(Look.Segment(text(NewsBuilder.Key(tab)), tab, count));
         }
         AutomationProperties.SetAutomationId(_tabs, "news.filter");
         AutomationProperties.SetName(_tabs, text("what_s_new_4e976d"));
@@ -58,7 +53,7 @@ internal sealed partial class NewsView : UserControl
         var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
         foreach (var filter in Enum.GetValues<NewsFilter>())
         {
-            var item = new RadioMenuFlyoutItem { Text = text(NewsBuilder.Key(filter)), Tag = filter, GroupName = "NewsFilter" };
+            var item = new ChoiceItem { Text = text(NewsBuilder.Key(filter)), Tag = filter, GroupName = "NewsFilter" };
             item.Click += (_, _) => _session.SetFilter(filter);
             menu.Items.Add(item);
         }
@@ -118,9 +113,8 @@ internal sealed partial class NewsView : UserControl
         if (redraw)
         {
             _look = Look.Of(this);
-            (_tabs.Background, _tabs.BorderBrush) = (_look.Brush("Fill2"), _look.Brush("Hairline"));
-            _tabs.Resources["SelectorBarItemBackgroundSelected"] = _look.Brush("Surface2");
-            (_list.Background, _list.BorderBrush) = (_look.Brush("Surface"), _look.Brush("Hairline"));
+            _look.Color(_tabs);
+            _look.Frame(_list, _look.Pane);
             _cards.Children.Clear();
             _shownCards.Clear();
         }
@@ -168,7 +162,7 @@ internal sealed partial class NewsView : UserControl
     {
         var (badge, item) = (_counts[tab], _tabs.Items[(int)tab]);
         (badge.Value, badge.Visibility) = ((int)count, count > 0 ? Visibility.Visible : Visibility.Collapsed);
-        (badge.Background, badge.Foreground) = tab == NewsTab.Resolve ? (_look.Brush("Warn"), _look.OnWarn) : (_look.Brush("New"), _look.OnFill);
+        (badge.Background, badge.Foreground) = tab == NewsTab.Resolve ? (_look.Brush("Warn"), _look.OnWarn) : (_look.Brush("New"), _look.OnNew);
         AutomationProperties.SetItemStatus(item, count > 0 ? count.ToString(CultureInfo.CurrentCulture) : "");
     }
 
@@ -252,9 +246,9 @@ internal sealed partial class NewsView : UserControl
         show.Click += (_, _) => _session.Reveal(card);
         var view = new Border
         {
-            Child = content, Padding = new Thickness(15), CornerRadius = Look.Radius, Background = _look.Brush("Surface"), BorderBrush = _look.Brush("Hairline"),
-            BorderThickness = new Thickness(1), IsTabStop = true, UseSystemFocusVisuals = true, ContextFlyout = new MenuFlyout { Items = { show } },
+            Child = content, Padding = new Thickness(15), CornerRadius = Look.Radius, BorderThickness = new Thickness(1), IsTabStop = true, UseSystemFocusVisuals = true, ContextFlyout = new MenuFlyout { Items = { show } },
         };
+        _look.Frame(view, _look.Card);
         AutomationProperties.SetName(view, $"{card.Name}. {card.Message}");
         return view;
     }

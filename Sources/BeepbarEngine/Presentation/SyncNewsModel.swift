@@ -40,6 +40,7 @@ extension PresentationInputs {
     }
 
     /// The lessons not seen yet of the archives already read. The id names the course too: two courses may share an archive.
+    /// `<course>/lesson/<lesson id>`: the Windows app splits it to play the lesson (#932, `docs/windows-c-api.md`).
     private static func lessonNews(_ s: EngineSnapshot) -> [NewsInput] {
         let r = s.recordings
         guard r.isEnabled else { return [] }

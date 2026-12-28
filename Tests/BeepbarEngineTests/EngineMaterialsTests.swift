@@ -71,6 +71,10 @@ struct EngineMaterialsTests {
             await h.until { $0.waitsCompleted > waits }
             await settled()
         }
+        /// The sidebar no longer syncs course 1.
+        func stopSyncing() async {
+            #expect(await h.run(.setCourseEnabled(id: 1, enabled: false)) == .ok)
+        }
         func settled() async { await h.until { !$0.materials.isBusy && $0.materials.loadingCourseID == nil } }
         func change(_ change: MaterialChange, id: String = "remote") async { await act(.changeMaterial(courseID: 1, id: id, change)) }
         func write(_ text: String, to path: String = EngineMaterialsTests.path) throws { try Data(text.utf8).write(to: h.install.root.appendingPathComponent(path)) }
@@ -79,6 +83,21 @@ struct EngineMaterialsTests {
     }
 
     // MARK: Over the real Core
+
+    /// News opens a file of a course that is not synced, or was never open, through this listing (#932); it gives
+    /// its own listing up (`nil`) right before the course page asks for another.
+    @Test func aCourseThatIsNotSyncedIsListedWithItsSubfoldersAlsoRightAfterALeave() async throws {
+        let f = try await Fixture.make()
+        await f.stopSyncing()
+        #expect(f.h.snapshot.settings.enabledCourses.contains(1) == false)
+        try FileManager.default.createDirectory(at: f.h.install.root.appendingPathComponent("Analisi I/Slides/Week 2"), withIntermediateDirectories: true)
+        try f.write("new", to: "Analisi I/Slides/Week 2/More.pdf")
+        #expect(f.h.engine.submit(.showMaterials(courseID: nil)) == .ok)
+        await f.show(1)
+        await f.h.until { $0.materials.files[1]?.count == 2 }
+        #expect(f.files.map(\.path) == ["Slides/Notes.pdf", "Slides/Week 2/More.pdf"])
+        #expect(f.files.first?.id == "remote")
+    }
 
     @Test func theListingTellsSyncedFilesFromTheStudentsOwn() async throws {
         let f = try await Fixture.make()

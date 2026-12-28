@@ -113,8 +113,8 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     public void Undo()
     {
         if (_ticked is not { IsSaved: true, Row: { Id: { } id } row }) return;
-        _ticked = null;
-        Ask(live => live.UndoLessonDone(id));
+        if (Ask(live => live.UndoLessonDone(id))) _ticked = null;
+        else _problem = builder["couldn_t_undo_the_lesson_stays_marked_as_done_e4d7b8"]; // the Mac's words; still on offer
         Refresh();
     }
 

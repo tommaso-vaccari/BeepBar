@@ -87,6 +87,8 @@ internal sealed class HomeBuilder(EngineText text)
     /// <param name="lesson">Its number is enough where the title is not at hand.</param>
     public HomeToast Marked(HomeLesson lesson) => new(lesson.Number is { } number ? text.Format("lesson_marked_as_done_1fa75f", number) : text.Format("marked_as_done_8a867c", lesson.Title), true);
     public HomeToast Marked(HomeLessonRow lesson) => new(text.Format("marked_as_done_8a867c", lesson.Title), true);
+    /// <summary>The Mac's words when an «Annulla» is refused; it stays on offer.</summary>
+    public HomeToast NotUndone => new(text["couldn_t_undo_the_lesson_stays_marked_as_done_e4d7b8"], true);
     public HomeToast Refused => new(text["couldn_t_save_the_lesson_status_try_again_f8727e"], false);
 
     public HomePage Build(HomePage.Source source, HomeLayout layout)

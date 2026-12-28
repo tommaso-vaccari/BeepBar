@@ -676,6 +676,20 @@ public sealed class HomeSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_refused_undo_says_so_and_stays_on_offer()
+    {
+        var session = Session();
+        session.Tick(Shown.Lessons[0], Spot);
+        _answer = Status.State;
+        session.Undo();
+        Assert.Equal(("Impossibile annullare: la lezione resta segnata come fatta", true), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
+        _answer = Status.Ok;
+        session.Undo();
+        Assert.Null(Shown.Toast);
+        Assert.Equal(3, _asked.Count);
+    }
+
+    [Fact]
     public void Attended_in_class_marks_the_latest_lesson_of_the_course()
     {
         var session = Session();

@@ -429,7 +429,7 @@ internal sealed partial class AppHost
                 int? asked = action.Command == PanelCommand.MarkDone
                     ? LiveEngine?.SetLessonDone(action.LessonId!, true, leavesWatchlist: false) : LiveEngine?.UndoLessonDone(action.LessonId!);
                 if (asked == Status.Ok) return true;
-                OpenWindow(ShellPage.Course(action.CourseId)); // where the user can see why
+                if (action.Command == PanelCommand.MarkDone) OpenWindow(ShellPage.Course(action.CourseId)); // where the user can see why
                 return false;
             case PanelCommand.SignInWeBeep:
                 OpenWindow(new(ShellPageKind.Settings), () => { _settings?.Show(SettingsTab.Account); _settings?.SignIn(); });

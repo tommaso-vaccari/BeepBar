@@ -344,7 +344,7 @@ int32_t beepbar_recordings_refresh(beepbar_engine_t engine, int64_t course_id, i
 /* The course's lessons have been on screen: none of them is new any more. */
 int32_t beepbar_recordings_mark_seen(beepbar_engine_t engine, int64_t course_id);
 /* 0.5. A course, or with course_id 0 What's New, was opened: the file news of the last sync shown there are read.
- * TRAY.courses[].newCount stops counting that course's new files and TRAY.newsSeen counts the NEWS rows looked at,
+ * TRAY.courses[].newCount stops counting that course's new files and with course_id 0 TRAY.fileNewsSeen is true,
  * until another sync result. In memory only. Without a result it does nothing. */
 int32_t beepbar_news_mark_seen(beepbar_engine_t engine, int64_t course_id);
 /* leaves_watchlist = 1 for the tick of the Watchlist page: done also takes the lesson off it. */

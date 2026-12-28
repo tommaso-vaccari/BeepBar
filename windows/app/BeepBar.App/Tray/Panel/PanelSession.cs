@@ -86,7 +86,12 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
                 perform(action);
                 break;
             case PanelCommand.MarkDone or PanelCommand.Undo:
-                if (!perform(action)) { hide(); return; }
+                if (!perform(action))
+                {
+                    // A refused «Annulla» opens nothing: the panel and its offer stay, as on the Mac.
+                    if (action.Command == PanelCommand.MarkDone) hide();
+                    return;
+                }
                 _undo = action.Command == PanelCommand.MarkDone ? new(PanelCommand.Undo, action.CourseId, action.LessonId) : null;
                 _courses.Clear();
                 Refresh();

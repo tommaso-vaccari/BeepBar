@@ -129,6 +129,22 @@ public sealed class WatchlistSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_refused_undo_says_so_and_stays_on_offer()
+    {
+        var session = Session();
+        session.Tick(Row("l101-15"), Spot);
+        Publish(session, model => Remove(model, "l101-15"));
+        _answer = Status.State;
+        session.Undo();
+        Assert.Equal("Impossibile annullare: la lezione resta segnata come fatta", Shown.Problem);
+        Assert.NotNull(Shown.Toast);
+        _answer = Status.Ok;
+        session.Undo();
+        Assert.Null(Shown.Toast);
+        Assert.Equal(3, _asked.Count);
+    }
+
+    [Fact]
     public void The_second_click_of_a_double_click_does_not_tick_the_row_that_comes_after()
     {
         var session = Session();

@@ -7,7 +7,7 @@
   "canStop": true,
   "pendingChoices": 0,
   "newFilesTotal": 0,
-  "newsSeen": 0,
+  "fileNewsSeen": false,
   "toWatchTotal": 3,
   "hoursTotal": 4,
   "lastSyncAt": "2026-12-18T11:20:00Z",

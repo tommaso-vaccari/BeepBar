@@ -167,6 +167,17 @@ public sealed class PanelSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_refused_undo_keeps_the_panel_and_the_offer()
+    {
+        var session = Opened();
+        session.Perform(new(PanelCommand.MarkDone, 101, "l101-15"));
+        _performs = false;
+        session.Perform(new(PanelCommand.Undo, 101, "l101-15"));
+        Assert.Equal(PanelCommand.Undo, Assert.IsType<PanelLesson>(Shown.Model.Hero).Mark!.Action.Command);
+        Assert.Equal(0, _hidden);
+    }
+
+    [Fact]
     public void The_layout_is_remembered()
     {
         var session = Opened();

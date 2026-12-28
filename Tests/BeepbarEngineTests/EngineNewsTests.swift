@@ -186,13 +186,13 @@ struct EngineNewsTests {
         let s = Self.synced(courses) { $0.fileNewsSeen.openCourse(101, summary: identity) }
         var tray = try Self.read(.tray, s)
         #expect(try Self.rows(tray, "courses").compactMap { $0["newCount"] as? Int }.prefix(2) == [0, 1])
-        #expect(tray["newFilesTotal"] as? Int == 3 && tray["newsSeen"] as? Int == 0)
+        #expect(tray["newFilesTotal"] as? Int == 3 && tray["fileNewsSeen"] as? Bool == false)
         #expect(try Self.read(.home, s)["newFilesTotal"] as? Int == 3)
 
         var opened = s
         opened.fileNewsSeen.openNews(summary: identity)
         tray = try Self.read(.tray, opened)
-        #expect(tray["newsSeen"] as? Int == 4)
+        #expect(tray["fileNewsSeen"] as? Bool == true)
         #expect(try Self.rows(try Self.read(.news, opened)).count == 4, "the page still lists them")
 
         // Another result: what was looked at says nothing about it.
@@ -200,7 +200,21 @@ struct EngineNewsTests {
         next.sync.phase = .synced(Self.summary([Self.course(101, "NAML", [Self.added("d")])]))
         tray = try Self.read(.tray, next)
         #expect(try Self.rows(tray, "courses").compactMap { $0["newCount"] as? Int }.first == 1)
-        #expect(tray["newsSeen"] as? Int == 0)
+        #expect(tray["fileNewsSeen"] as? Bool == false)
+    }
+
+    /// What's New's badge is then `counts.lessons`, so every row of the sync, whatever its course or kind, must be one of
+    /// the others: a course not synced any more, a failure without a file, an excluded file, the same id twice.
+    @Test func theRowsOfTheSyncAreAllButTheLessons() throws {
+        var s = Fx.recordings()
+        s.sync.phase = .synced(Self.summary([
+            Self.course(101, "NAML", [Self.added("a"), Self.added("a")], failed: [FailedSyncItem(id: "f", name: "f.pdf", reason: "x")]),
+            Self.course(104, "NMPDE", [Self.added("c")]), Self.course(102, "AMSC", failure: "x"),
+        ]))
+        s.materials.files = [101: [Fx.material("a", "a.pdf", .excluded)]]
+        let counts = try #require(try Self.read(.news, s)["counts"] as? [String: Int])
+        let lessons = try #require(counts["lessons"]), all = try #require(counts["all"])
+        #expect(lessons > 0 && all - lessons == 5)
     }
 
     // MARK: The engine
@@ -217,7 +231,7 @@ struct EngineNewsTests {
 
         await h.run(.markFileNewsSeen(courseID: 1))
         await h.run(.markFileNewsSeen(courseID: nil))
-        #expect(try Self.read(.tray, h.snapshot)["newsSeen"] as? Int == 1)
+        #expect(try Self.read(.tray, h.snapshot)["fileNewsSeen"] as? Bool == true)
         let generation = h.snapshot.generation
         #expect(h.engine.submit(.markFileNewsSeen(courseID: 1)) == .ok)
         #expect(h.engine.submit(.markFileNewsSeen(courseID: nil)) == .ok)

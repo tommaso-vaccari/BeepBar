@@ -84,11 +84,11 @@ public sealed class ShellSessionTests : IDisposable
     }
 
     [Fact]
-    public void The_whats_new_badge_leaves_out_the_file_rows_already_read()
+    public void Once_whats_new_was_opened_its_badge_counts_only_the_lessons()
     {
         var session = Session();
-        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => tray["newsSeen"] = 6);
-        Assert.Equal(3, Shown.Model.News);
+        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => tray["fileNewsSeen"] = true);
+        Assert.Equal(4, Shown.Model.News);
     }
 
     [Fact]

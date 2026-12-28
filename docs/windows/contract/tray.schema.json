@@ -12,7 +12,7 @@
     "canStop",
     "pendingChoices",
     "newFilesTotal",
-    "newsSeen",
+    "fileNewsSeen",
     "toWatchTotal",
     "hoursTotal",
     "lastSyncAt",
@@ -74,9 +74,8 @@
     "newFilesTotal": {
       "type": "integer"
     },
-    "newsSeen": {
-      "type": "integer",
-      "minimum": 0
+    "fileNewsSeen": {
+      "type": "boolean"
     },
     "toWatchTotal": {
       "type": "integer"

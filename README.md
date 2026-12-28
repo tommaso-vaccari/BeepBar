@@ -32,7 +32,7 @@ Ultra-optimised for each platform: a native interface on each, over one shared S
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/home-dark.png">
-    <img src="docs/images/readme/home-light.png" alt="The BeepBar Home window, with this week's lectures and new materials" width="880">
+    <img src="docs/images/readme/home-light.png" alt="The BeepBar Home window, with the semester chart, lectures to watch and new materials" width="880">
   </picture>
 </p>
 

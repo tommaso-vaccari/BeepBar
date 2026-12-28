@@ -10,7 +10,7 @@ namespace BeepBar.App;
 internal static partial class FileIcon
 {
     /// <summary>The course-tinted MaterialsFolderGlyph (#810), scaled to a square.</summary>
-    public static FrameworkElement LargeFolder(Look look, long hue, double size) => LargeFolder(look, look.Course(hue).Color, size);
+    public static FrameworkElement LargeFolder(Look look, long hue, double size) => LargeFolder(look, look.Picture(hue).Color, size);
 
     /// <summary>A folder of no course, in the yellow of the folders of Windows.</summary>
     public static FrameworkElement PlainFolder(Look look, double size) => LargeFolder(look, look.Brush("Warn").Color, size);

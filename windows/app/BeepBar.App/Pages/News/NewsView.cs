@@ -27,7 +27,7 @@ internal sealed partial class NewsView : UserControl
     private readonly ContentControl _lastSync = new() { IsTabStop = false, VerticalAlignment = VerticalAlignment.Center };
     private readonly DropDownButton _filter = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly InfoBar _problem = new() { Severity = InfoBarSeverity.Warning, IsClosable = false };
-    private readonly Grid _cards = new() { ColumnSpacing = Gap, RowSpacing = Gap };
+    private readonly Grid _cards = new() { ColumnSpacing = Look.PaneGap, RowSpacing = Look.PaneGap };
     private readonly Dictionary<string, (NewsCard Card, Border View)> _shownCards = [];
     private readonly ContentControl _note = new() { IsTabStop = false };
     private readonly Border _list = new() { CornerRadius = Look.Radius, BorderThickness = new Thickness(1), Padding = new Thickness(9, 3, 9, 9) };
@@ -63,12 +63,12 @@ internal sealed partial class NewsView : UserControl
         _lines.ItemTemplate = new LineFactory(this);
         _scroll = new ScrollViewer
         {
-            Content = new StackPanel { Spacing = 16, Padding = new Thickness(20, 0, 20, 20), Children = { _problem, _cards, _note, _list } },
+            Content = new StackPanel { Spacing = Look.PaneGap, Padding = new Thickness(Look.PageInset, 0, Look.PageInset, Look.PageInset), Children = { _problem, _cards, _note, _list } },
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         var header = Look.Row(Gap, _tabs, _lastSync, _filter);
         _lastSync.HorizontalAlignment = HorizontalAlignment.Right;
-        header.Margin = new Thickness(20, 2, 20, 16);
+        header.Margin = new Thickness(Look.PageInset, 12, Look.PageInset, Look.PaneGap);
         var page = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { header, _scroll } };
         Grid.SetRow(_scroll, 1);
         Content = page;
@@ -77,7 +77,7 @@ internal sealed partial class NewsView : UserControl
         _scroll.SizeChanged += (_, _) => MakeMore();
         _scroll.ViewChanged += (_, _) => MakeMore();
         header.SizeChanged += (_, e) => _lastSync.Visibility = e.NewSize.Width < 720 ? Visibility.Collapsed : Visibility.Visible; // the command bar has it too
-        ActualThemeChanged += (_, _) => { if (_page is { } shown) Draw(shown, redraw: true); };
+        Look.Follow(this, () => { if (_page is { } shown) Draw(shown, redraw: true); });
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loaded += (_, _) => MakeMore();
         Loading += (_, _) => { if (_page is null) session.Open(content => Draw(content, redraw: false)); };
@@ -207,7 +207,7 @@ internal sealed partial class NewsView : UserControl
 
     private void Arrange()
     {
-        int columns = Math.Clamp((int)((_cards.ActualWidth + Gap) / (MinimumCard + Gap)), 1, 3), rows = (_cards.Children.Count + columns - 1) / columns;
+        int columns = Math.Clamp((int)((_cards.ActualWidth + Look.PaneGap) / (MinimumCard + Look.PaneGap)), 1, 3), rows = (_cards.Children.Count + columns - 1) / columns;
         while (_cards.ColumnDefinitions.Count < columns) _cards.ColumnDefinitions.Add(new ColumnDefinition());
         while (_cards.ColumnDefinitions.Count > columns) _cards.ColumnDefinitions.RemoveAt(columns);
         while (_cards.RowDefinitions.Count < rows) _cards.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -246,7 +246,7 @@ internal sealed partial class NewsView : UserControl
         show.Click += (_, _) => _session.Reveal(card);
         var view = new Border
         {
-            Child = content, Padding = new Thickness(15), CornerRadius = Look.Radius, BorderThickness = new Thickness(1), IsTabStop = true, UseSystemFocusVisuals = true, ContextFlyout = new MenuFlyout { Items = { show } },
+            Child = content, Padding = new Thickness(Look.PaneInset), CornerRadius = Look.Radius, BorderThickness = new Thickness(1), IsTabStop = true, UseSystemFocusVisuals = true, ContextFlyout = new MenuFlyout { Items = { show } },
         };
         _look.Frame(view, _look.Card);
         AutomationProperties.SetName(view, $"{card.Name}. {card.Message}");
@@ -289,7 +289,7 @@ internal sealed partial class NewsView : UserControl
         var title = _look.Text(day.Title, "CaptionStrong", "Secondary");
         AutomationProperties.SetHeadingLevel(title, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
         var row = Look.Row(8, null, title, _look.Text(day.Count.ToString(CultureInfo.CurrentCulture), "CaptionStrong", "Secondary"));
-        (row.MinHeight, row.Padding) = (31, new Thickness(8, 0, 8, 0));
+        (row.MinHeight, row.Padding) = (31, new Thickness(10, 0, 10, 0));
         return row;
     }
 
@@ -311,7 +311,7 @@ internal sealed partial class NewsView : UserControl
         AutomationProperties.SetItemStatus(button, row.Status);
         AutomationProperties.SetHelpText(button, row.Opens ? _text("show_in_course_bb8231") : "");
         ToolTipService.SetToolTip(button, row.Detail.Length > 0 ? $"{row.Title}\n{row.Detail}" : row.Title);
-        (button.MinHeight, button.Padding, button.IsEnabled) = (48, new Thickness(8, 0, 8, 0), row.Opens);
+        (button.MinHeight, button.Padding, button.IsEnabled) = (48, new Thickness(10, 0, 10, 0), row.Opens);
         (button.HorizontalAlignment, button.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Stretch);
         return button;
     }

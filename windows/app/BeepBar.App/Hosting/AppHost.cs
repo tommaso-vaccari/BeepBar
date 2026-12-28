@@ -25,6 +25,7 @@ internal sealed partial class AppHost
     private readonly AppText _strings;
     private readonly CrashMarker _marker = new(Path.Combine(DataDirectory, "running.json"));
     private readonly HostWindow _hostWindow = new();
+    private readonly ContrastWatch _contrast;
     private readonly TrayHost _tray;
     private readonly PanelSession _panel;
     private readonly CourseListVisibility _courseList;
@@ -59,6 +60,7 @@ internal sealed partial class AppHost
     private CrashReport? _crash;
     private bool _quitting;
     private bool _relaunch;
+    private bool _sessionEnds;
     /// <summary>A window was asked for that cannot be shown before the engine is there.</summary>
     private bool _isWindowDue;
     private bool _finished;
@@ -104,6 +106,7 @@ internal sealed partial class AppHost
         _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit, () => _folder!.MenuLine, () => Perform(new PanelAction(PanelCommand.AnswerFolder)));
         _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
         Look.Use(_look.Palette, _look.Custom);
+        _contrast = new ContrastWatch(_hostWindow, _queue);
         _folder = new FolderSession(() => LiveEngine, _strings.GetString,
             // Not inside the click of a dialog that is closing.
             () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.ChooseFolder))), () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.SignInWeBeep))));
@@ -241,18 +244,20 @@ internal sealed partial class AppHost
     private ShellView BuildView()
     {
         _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
-        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
+        var doubleClick = TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime);
+        var clicks = new LessonClicks(TimeProvider.System, doubleClick);
+        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile, clicks);
         if (_main is { Visible: false }) _home.Visible(false); // made again while minimised, which raises no event
-        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
+        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, doubleClick);
         _links = new LessonLinks(() => LiveEngine, _texts, Browse, ClipboardText.Copy);
-        _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go, _links);
+        _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go, _links, clicks);
         var player = new LecturePlayer(_queue);
         _lecture = new LectureSession(() => LiveEngine, new LectureBuilder(_texts), player, new LectureHost
         {
             Go = _shell.Go, OpenBrowser = Browse, ShowFile = ShowFile, Links = _links,
             Read = () => _look.Player ?? new(), Save = SavePlayer,
         }, TimeProvider.System, new DispatcherQueueDispatcher(_queue));
-        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile, _links, _look.Materials, SetMaterialsLayout);
+        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile, _links, _look.Materials, SetMaterialsLayout, clicks);
         _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
         {
             Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette, _look.Custom, _look.Player),
@@ -266,7 +271,7 @@ internal sealed partial class AppHost
         _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
         _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
         _menus = new CourseMenuSession(() => LiveEngine, _strings.GetString, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ShowFile, address => Start(new ProcessStartInfo(address) { UseShellExecute = true }));
-        var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _enrolment, _strings.GetString, Perform, _look, SetTheme, SetLayout, _lecture, player.Show)
+        var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _enrolment, _strings.GetString, Perform, _look, SetLayout, _lecture, player.Show)
         {
             TourHost = new TourHost { Read = ReadTour, Opened = TourOpened, Demo = DemoPalette, OpenTaskbar = () => Start(new ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true }), Ui = new DispatcherQueueDispatcher(_queue) },
         };
@@ -513,7 +518,12 @@ internal sealed partial class AppHost
         if (!SignInWindow.IsRuntimeInstalled) { await OfferRuntime(); return; }
         _signIn = new SignInWindow(site, Path.Combine(BrowserFolder, Guid.NewGuid().ToString("N")), _strings.GetString, _look.Theme.ToElementTheme(),
             // The engine sends the token to the site it has now, and never may that be another university.
-            address => { if (!MoodleSites.IsChosen(LiveEngine, site) || LiveEngine?.CompleteLogin(address) != Status.Ok) SignInFailed(); }, SignInFailed);
+            (address, cookies) =>
+            {
+                // Leave took the browser away, or the university changed while the cookies were read: this sign-in is nobody's any more.
+                if (_quitting || !MoodleSites.IsChosen(LiveEngine, site)) return;
+                if (LiveEngine?.CompleteLogin(address, cookies) != Status.Ok) SignInFailed();
+            }, SignInFailed);
         _signIn.Closed += (_, _) => _signIn = null;
         _signIn.Activate();
     }
@@ -736,7 +746,7 @@ internal sealed partial class AppHost
         _commands?.Close(); // before this thread is held
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
         _cli?.DisposeAsync().AsTask().Wait(CliServer.DrainLimit); // nothing in it needs this thread
-        _installer = null; // the session ends: nothing is installed or started
+        (_installer, _sessionEnds) = (null, true); // nothing is installed or started, also when the user opens BeepBar meanwhile
         _queue.TryEnqueue(DispatcherQueuePriority.Low, () => Finish(false)); // the Restart Manager (an update) waits for the process to go; Low as in Quit, which may have just hidden the panel
     }
 
@@ -757,6 +767,7 @@ internal sealed partial class AppHost
             // The helper starts BeepBar again; a launch from here on starts its own process, which the installer closes.
             if (!UpdateHelper.Start(installer, background: !hadWindow && !_relaunch)) Relaunch(UpdateHelper.FailedArgument);
         }
+        else if (_sessionEnds) Program.Launches.Close(() => { });
         else if (Program.Launches.Close(() => Relaunch()) || _relaunch) Relaunch();
         Application.Current.Exit();
     }
@@ -817,9 +828,13 @@ internal sealed partial class AppHost
         host.Published += kind => _modules?.Published(kind);
         host.Published += kind => _onboarding?.Published(kind);
         host.ReadTray();
-        _delivery = new NotificationDelivery(engine, _notifications.ShowAsync);
-        engine.EventReceived += e => { if (NotificationDelivery.Concerns(e.Kind)) _ = _delivery.DeliverAsync(); };
-        _ = _delivery.DeliverAsync(); // what the last launch left
+        _delivery = new NotificationDelivery(engine, _notifications.ShowAsync, _notifications.ClearAsync);
+        engine.EventReceived += e =>
+        {
+            if (NotificationDelivery.Concerns(e.Kind)) _ = _delivery.DeliverAsync();
+            if (e.Kind == EngineEventKind.Account) _ = _delivery.AccountChangedAsync();
+        };
+        _ = _delivery.StartAsync();
         // A panel or a window opened before the engine was ready has nothing yet.
         _queue.TryEnqueue(() =>
         {

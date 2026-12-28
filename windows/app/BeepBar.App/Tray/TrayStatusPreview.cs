@@ -24,11 +24,11 @@ internal sealed partial class HomePreview
         _ => TrayStatus.Ready,
     };
 
-    private string TrayShellIcon => trayStatus switch
+    private TrayIconFrame TrayShellIcon => trayStatus switch
     {
-        TrayStatus.Syncing or TrayStatus.Cancelling => "syncing-075",
-        TrayStatus.Offline or TrayStatus.Saver => "offline",
-        _ => "idle",
+        TrayStatus.Syncing or TrayStatus.Cancelling => new(Core.Interop.Contract.TrayIcon.Syncing, 0.75),
+        TrayStatus.Offline or TrayStatus.Saver => new(Core.Interop.Contract.TrayIcon.Dimmed),
+        _ => new(Core.Interop.Contract.TrayIcon.Idle),
     };
 
     private string TrayStatusTitle => S(trayStatus switch

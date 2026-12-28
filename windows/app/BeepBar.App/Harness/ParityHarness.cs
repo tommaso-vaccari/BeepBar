@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using BeepBar.Core.Interop;
@@ -41,7 +42,9 @@ internal static partial class ParityHarness
 {
     /// <param name="State">The board in Fixtures.json; its own when null.</param>
     /// <param name="Fits">The page chooses its height, up to <paramref name="Height"/>.</param>
-    private sealed record Page(Func<ParityContext, FrameworkElement> Build, double Width, double Height, bool Dark = false, string? State = null, bool Fits = false);
+    /// <param name="IsContrast">With the colours that code draws in a contrast theme (#850). They are the system colours of the computer, and what
+    /// WinUI draws itself keeps Light or Dark: only Windows can give a contrast theme to that.</param>
+    private sealed record Page(Func<ParityContext, FrameworkElement> Build, double Width, double Height, bool Dark = false, string? State = null, bool Fits = false, bool IsContrast = false);
 
     private static readonly Dictionary<string, Page> Pages = new(StringComparer.Ordinal)
     {
@@ -49,6 +52,13 @@ internal static partial class ParityHarness
         ["WinHome"] = Shell(),
         ["WinHomeDark"] = Shell(dark: true, state: "WinHome"),
         ["WinHomeNoNew"] = Shell(),
+        // No mockup has them: not in parity-app-boards.txt.
+        ["WinHomeContrast"] = Shell(state: "WinHome") with { IsContrast = true },
+        ["HomeMosaicContrast"] = Shell(state: "WinHome", layout: HomeLayout.Mosaic) with { IsContrast = true },
+        ["WinCourseContrast"] = Shell(state: "WinCourse", page: ShellPage.Course(101)) with { IsContrast = true },
+        ["WinLectureContrast"] = Shell(state: "WinLecture", page: ShellPage.Lesson("l101-15", 101)) with { IsContrast = true },
+        ["WinSettingsAccountContrast"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Account) with { IsContrast = true },
+        ["WinTrayContrast"] = Panel(state: "WinTray", expanded: 102) with { IsContrast = true },
         // Home's other layouts, with every lesson of the courses. 7: seven courses; Done: nothing left; Off: no recordings.
         ["HomeWeek"] = Shell(state: "WinHome", layout: HomeLayout.Week),
         ["HomeWeekDark"] = Shell(dark: true, state: "WinHome", layout: HomeLayout.Week),
@@ -110,7 +120,6 @@ internal static partial class ParityHarness
         ["ModuleFoldersDark"] = Shell(dark: true, state: "ModuleFolders", page: ShellPage.Course(101), sheet: true),
         ["WinCourseMenu"] = Shell(state: "WinHome", menu: (101, 100, 226)),
         ["WinCourseMenuDark"] = Shell(dark: true, state: "WinHome", menu: (101, 100, 226)),
-        ["WinMenuView"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, _, _) => ShowMenuAsync(view, view.VisibleMenu, 685, 98)),
         ["WinCourseCtx"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) =>
         {
             var flyout = new MenuFlyout();
@@ -266,7 +275,7 @@ internal static partial class ParityHarness
         Look.Use(palette, palette == Palette.Custom ? draft : null);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
         var session = new ShellSession(() => context.Engine, new ShellModelBuilder(texts));
-        var home = new HomeSession(() => context.Engine, new HomeBuilder(texts), session.Go, (_, _) => { });
+        var home = new HomeSession(() => context.Engine, new HomeBuilder(texts), session.Go, (_, _) => { }, make: make => Task.FromResult(make())); // at once: a picture or a check must not meet a page that is still to come
         var news = new NewsSession(() => context.Engine, new NewsBuilder(texts), session.Go, _ => { }, context.Time, TimeSpan.Zero);
         var watchlist = new WatchlistSession(() => context.Engine, new WatchlistBuilder(texts), session.Go);
         // measure-playback.py: a real stream in the real player.
@@ -304,7 +313,7 @@ internal static partial class ParityHarness
         var pause = new HeldTime();
         var enrolment = new EnrolmentSession(() => context.Engine, context.Text, () => { }, pause, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()));
         var tours = new TourCheck(context, on => { Look.Use(on ? Palette.Carta : options.Palette, options.Custom); view!.Recolour(); });
-        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, enrolment, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace, TourHost = tours.Host };
+        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, enrolment, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace, TourHost = tours.Host };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>
@@ -369,7 +378,7 @@ internal static partial class ParityHarness
             : fill is not null ? new HomeCheck(view, session, home, context, layout).MeasureAsync()
             : page is null ? new HomeCheck(view, session, home, context, layout).RunAsync() : new NewsCheck(view, session, news, context).RunAsync();
         // Mica is not in a capture.
-        ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];
+        ((Panel)view.Content).Background = Look.Of(dark ? ElementTheme.Dark : ElementTheme.Light).Brush("Mica");
         return view;
     }, 1328, 808, dark, state);
 
@@ -510,7 +519,7 @@ internal static partial class ParityHarness
             if (refused) await check.RefuseAsync(session);
             await OnboardingCheck.Later();
         };
-        ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];
+        ((Panel)view.Content).Background = Look.Of(dark ? ElementTheme.Dark : ElementTheme.Light).Brush("Mica");
         return view;
     }, OnboardingView.Wide, OnboardingView.High, dark, "WinHome");
 
@@ -525,7 +534,7 @@ internal static partial class ParityHarness
         session.Open();
         if (expanded is { } id) session.Toggle(shown!.Model.Courses.Single(course => course.Id == id));
         // The panel lets the desktop through, which a capture does not have.
-        var solid = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbLayerSolidBrush"];
+        var solid = Look.Of(dark ? ElementTheme.Dark : ElementTheme.Light).Brush("LayerSolid");
         return new Border { Background = solid, Child = panel.Root };
     }, TrayPanel.Width, 800, dark, state, Fits: true);
 
@@ -554,8 +563,10 @@ internal static partial class ParityHarness
             return true;
         }
 
+        // An error of WinUI reaches the handler below without the line that caused it.
+        AppDomain.CurrentDomain.FirstChanceException += (_, e) => { if (e.Exception is System.Runtime.InteropServices.COMException { HResult: unchecked((int)0x80004005) }) Console.Error.WriteLine($"{board}: {e.Exception.Message}\n{Environment.StackTrace}"); };
         // An error in a callback closes the process with only a code: say which one it was.
-        Application.Current.UnhandledException += (_, e) => Console.Error.WriteLine($"{board} closed with 0x{e.Exception.HResult:X8}: {e.Message}\n{e.Exception}");
+        Application.Current.UnhandledException += (_, e) => Console.Error.WriteLine($"{board} closed with 0x{e.Exception.HResult:X8} after «{ShellCheck.Last}»: {e.Message}\n{e.Exception}");
         try { window = Show(board, page, snapshot); }
         catch (Exception error)
         {
@@ -582,6 +593,7 @@ internal static partial class ParityHarness
         context = new ParityContext(engine, clock, HomePreview.ItalianTexts(), documents) { Images = images };
         CourseArtwork.Photos = new(() => engine, CourseArtwork.DecodeAsync, CourseArtwork.Clear);
         CourseArtwork.Photos.Show(true);
+        Contrast.Read(page.IsContrast);
         var content = page.Build(context);
         content.RequestedTheme = page.Dark ? ElementTheme.Dark : ElementTheme.Light;
         content.Width = page.Width;
@@ -601,13 +613,35 @@ internal static partial class ParityHarness
                 if (board is "WinHome" or "WinHomeDark" && content is ShellView shell) await CheckCaptionAsync(window, shell, page.Dark);
                 if (context.Check is { } check) await check();
             }
+            if (content is ShellView moving) await StillAsync(moving);
             if (context.Ready is { } ready) await ready();
             await ImagesAsync(content);
+            if (content is ShellView still) await StillAsync(still);
             await Task.Yield();  // Let each loaded tile queue its background draw before awaiting the cache.
             await CourseArtwork.ReadyForCapture();
         });
         window.Activate();
         return window;
+    }
+
+    /// <summary>The sidebar opens and the page comes in with a movement of the control: a picture taken in the middle of it shows neither. It ends once the page has been in one place for half a second.</summary>
+    private static async Task StillAsync(ShellView view)
+    {
+        var page = (FrameworkElement)view.FindName("PageHost");
+        var done = new TaskCompletionSource();
+        long started = Stopwatch.GetTimestamp(), since = started;
+        (double X, double Width) place = default;
+        CompositionTarget.Rendering += Look;
+        await done.Task;
+
+        void Look(object? sender, object e)
+        {
+            var now = (page.TransformToVisual(view).TransformPoint(default).X, page.ActualWidth);
+            if (now != place) (place, since) = (now, Stopwatch.GetTimestamp());
+            if (Stopwatch.GetElapsedTime(since) < TimeSpan.FromSeconds(.5) && Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(5)) return;
+            CompositionTarget.Rendering -= Look;
+            done.SetResult();
+        }
     }
 
     /// <summary>The pictures outlive the window, as in the app: once it is closed nothing of it may still hear them.</summary>

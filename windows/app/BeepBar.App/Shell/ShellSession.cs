@@ -6,7 +6,7 @@ using BeepBar.Core.Interop.Contract;
 namespace BeepBar.App;
 
 /// <summary>Everything the window draws around the open page.</summary>
-internal sealed record ShellContent(ShellModel Model, ShellPage Page, string Title, string Subtitle, bool CanGoBack);
+internal sealed record ShellContent(ShellModel Model, ShellPage Page, string Title, bool CanGoBack);
 
 /// <summary>The main window without its window: the open page, and the engine's state while the window exists. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
@@ -90,7 +90,8 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
     {
         string wanted = query.Trim();
         return wanted.Length == 0 ? [] : [.. (_model?.Courses ?? []).Where(course =>
-            course.Name.Contains(wanted, StringComparison.CurrentCultureIgnoreCase) || course.ShortName.Contains(wanted, StringComparison.CurrentCultureIgnoreCase))];
+            course.Name.Contains(wanted, StringComparison.CurrentCultureIgnoreCase) || course.ShortName.Contains(wanted, StringComparison.CurrentCultureIgnoreCase)
+            || course.Label.Contains(wanted, StringComparison.CurrentCultureIgnoreCase))];
     }
 
     private void Refresh()
@@ -105,8 +106,7 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
         _model = model;
         // Never an empty window: a page whose course is gone gives way to Home, and comes back with it.
         var page = _model.Shows(_router.Page) ? _router.Page : ShellPage.Home;
-        var (title, subtitle) = builder.Header(page, _model);
-        var content = new ShellContent(_model, page, title, subtitle, _router.CanGoBack(behind => behind != page && _model.Shows(behind)));
+        var content = new ShellContent(_model, page, builder.Title(page, _model), _router.CanGoBack(behind => behind != page && _model.Shows(behind)));
         if (content == _shown) return; // the progress of a sync, for example, is not in this window
         _shown = content;
         Changed?.Invoke(content);

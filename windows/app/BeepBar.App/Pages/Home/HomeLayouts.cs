@@ -389,3 +389,34 @@ internal sealed class HomePlans(EngineText text, IReadOnlyList<HomeCourse> cours
     private static string Named(HomeLesson lesson) => EngineText.Join(Number(lesson), lesson.Title.Trim());
     private static long Rounded(double value) => (long)Math.Round(value, MidpointRounding.AwayFromZero);
 }
+
+/// <summary>How the two lists of Home share their column, so that each ends after a whole row.</summary>
+internal static class HomeSplit
+{
+    /// <summary>The space after each row, as in a list that has no height to fill.</summary>
+    public const double Space = 2;
+
+    /// <param name="height">For both lists, without what is around them.</param>
+    /// <param name="weight">The part of the first one, when the second has 1.</param>
+    /// <returns>The height of the first list and the space after each row. What is left over a whole number of rows goes between them.</returns>
+    public static (double First, double Space) Of(double height, double weight, IReadOnlyList<double> first, IReadOnlyList<double> second)
+    {
+        double share = height * weight / (weight + 1), all = Tall(first, first.Count), others = Tall(second, second.Count);
+        if (all + others <= height) return (Math.Clamp(share, all, height - others), Space);
+        int one = 0, two = 0;
+        double left = height;
+        while (true)
+        {
+            bool fits = one < first.Count && first[one] + Space <= left, other = two < second.Count && second[two] + Space <= left;
+            if (!fits && !other) break;
+            // The list that is further behind its part has the next row.
+            if (fits && (!other || Tall(first, one + 1) / weight <= Tall(second, two + 1))) left -= first[one++] + Space;
+            else left -= second[two++] + Space;
+        }
+        if (one + two == 0) return (share, Space);
+        double more = left / (one + two);
+        return (Tall(first, one) + more * one, Space + more);
+    }
+
+    private static double Tall(IReadOnlyList<double> rows, int count) => rows.Take(count).Sum() + Space * count;
+}

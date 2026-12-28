@@ -43,6 +43,7 @@
                       ..\BeepBar.App\Pages\Lecture\LectureModel.cs;
                       ..\BeepBar.App\Pages\Lecture\LectureSession.cs;
                       ..\BeepBar.App\Pages\Lecture\LessonLinks.cs;
+                      ..\BeepBar.App\Pages\LessonClicks.cs;
                       ..\BeepBar.App\Pages\News\NewsModel.cs;
                       ..\BeepBar.App\Pages\News\NewsSession.cs;
                       ..\BeepBar.App\Pages\Onboarding\OnboardingSession.cs;
@@ -54,6 +55,7 @@
                       ..\BeepBar.App\Pages\Watchlist\WatchlistSession.cs;
                       ..\BeepBar.App\PreferenceFile.cs;
                       ..\BeepBar.App\PrivacyNotice.cs;
+                      ..\BeepBar.App\Recordings\PageCookie.cs;
                       ..\BeepBar.App\Shell\CourseListVisibility.cs;
                       ..\BeepBar.App\Shell\CourseMenu.cs;
                       ..\BeepBar.App\Shell\EnrolmentSession.cs;
@@ -66,6 +68,7 @@
                       ..\BeepBar.App\Shell\ShellShortcuts.cs;
                       ..\BeepBar.App\SignIn\MoodleSites.cs;
                       ..\BeepBar.App\SignIn\SignInFlow.cs;
+                      ..\BeepBar.App\Theme\Contrast.cs;
                       ..\BeepBar.App\Theme\CourseCoverGeometry.cs;
                       ..\BeepBar.App\Theme\CoursePicture.cs;
                       ..\BeepBar.App\Theme\CoursePictures.cs;
@@ -77,14 +80,14 @@
                       ..\BeepBar.App\Tray\Panel\PanelModel.cs;
                       ..\BeepBar.App\Tray\Panel\PanelPreferences.cs;
                       ..\BeepBar.App\Tray\Panel\PanelSession.cs;
+                      ..\BeepBar.App\Tray\TrayIconDrawing.cs;
                       ..\BeepBar.App\Tray\TrayState.cs;
                       ..\BeepBar.App\Updates\UpdateSchedule.cs"
              Link="Host\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\..\Sources\BeepbarApp\Resources\privacy-notice.md" LogicalName="BeepBar.PrivacyNotice.md" />
-    <Content Include="..\BeepBar.App\Assets\Tray\Icons\*.ico" Link="TrayIcons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="..\BeepBar.App\Harness\Fixtures.json" LogicalName="BeepBar.Harness.Fixtures.json" />
     <EmbeddedResource Include="..\..\..\docs\windows\contract\sites\Sites.json" LogicalName="BeepBar.Harness.Sites.json" />
-    <Content Include="..\BeepBar.App\Theme\Palette.*.xaml;Fixtures\custom-palettes.json" Link="Palettes\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\BeepBar.App\Theme\Palette.*.xaml;..\BeepBar.App\Theme\HighContrast.xaml;..\BeepBar.App\Theme\Tokens.xaml;Fixtures\custom-palettes.json" Link="Palettes\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\BeepBar.App\BeepBar.App.csproj" Link="UpdateConfig\BeepBar.App.csproj" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\App\Info.plist" Link="UpdateConfig\Info.plist" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\Tests\BeepbarCoreTests\ActivityFilePolicyTests.swift" Link="MacPolicy\ActivityFilePolicyTests.swift" CopyToOutputDirectory="PreserveNewest" />

@@ -158,7 +158,7 @@ internal sealed partial class ShellView
             "materials.preview" => On("course.materials.file"),
             "materials.contextMenu" => On("course.materials.file", 1) ?? On("course.materials.file"),
             "materials.dragTarget" => On("course.materials.folder"),
-            "news.toolbar" => PageHeader,
+            "news.toolbar" => BarCommands,
             "news.syncButton" => SyncButton,
             "settings.appearance" => PageHost, // also while the palette editor is open in it
             "settings.themeAuto" => On("settings.theme[0]"),

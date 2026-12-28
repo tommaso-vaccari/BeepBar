@@ -29,7 +29,7 @@ internal static class CourseArtwork
     /// <param name="isPale">With the pale colours of the dark theme, as in the tray. The window has the full ones in both themes.</param>
     internal static Border Tile(Look look, long id, string abbreviation, long hue, double size, double radius, bool showLabel = false, bool isPale = false)
     {
-        var fill = isPale ? look.Course(hue) : look.CourseFill(hue);
+        var fill = isPale ? look.Picture(hue) : look.Cover(hue);
         var image = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
         var layers = new Grid { Children = { image } };
         var tile = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(radius), Background = fill, Child = layers, IsHitTestVisible = false };
@@ -54,11 +54,15 @@ internal static class CourseArtwork
             }
         }
 
+        // In a contrast theme letters are not written on a picture (#850): the tile that has them is plain until there is a photo instead of them.
+        bool isPlain = look.IsContrast && layers.Children.Count > 1;
+        if (isPlain) (tile.Background, ((TextBlock)layers.Children[1]).Foreground) = (look.CourseFill(hue), look.OnFill);
+
         Attach(tile, (source, isPhoto) =>
         {
-            image.Source = source;
+            image.Source = isPlain && !isPhoto ? null : source;
             if (layers.Children.Count > 1) layers.Children[1].Visibility = isPhoto ? Visibility.Collapsed : Visibility.Visible;
-        }, id, abbreviation, fill.Color, (isPale ? look.Course(hue + 1) : look.CourseFill(hue + 1)).Color, size, radius);
+        }, id, abbreviation, fill.Color, (isPale ? look.Picture(hue + 1) : look.Cover(hue + 1)).Color, size, radius);
         return tile;
     }
 
@@ -66,7 +70,7 @@ internal static class CourseArtwork
     {
         var image = new ImageIcon { Width = size, Height = size, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(image, AccessibilityView.Raw);
-        Attach(image, (source, _) => image.Source = source, id, abbreviation, look.CourseFill(hue).Color, look.CourseFill(hue + 1).Color, size, radius);
+        Attach(image, (source, _) => image.Source = source, id, abbreviation, look.Cover(hue).Color, look.Cover(hue + 1).Color, size, radius);
         return image;
     }
 

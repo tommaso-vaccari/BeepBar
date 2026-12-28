@@ -104,7 +104,7 @@ internal sealed partial class CourseView
         menu.Items.Add(new MenuFlyoutSeparator());
         Add(_text("copy_path_9fac60"), "\uE71B", () => Copy(file), isThere, $"Ctrl+{_text("KeyShift")}+C");
         var trash = Add(_text("move_to_trash_c226bf"), "\uE74D", () => _session.Trash(file), canEdit, _text("KeyDelete"));
-        if (canEdit) trash.Icon.Foreground = _look.Brush("Bad");
+        if (canEdit && !_look.IsContrast) trash.Icon.Foreground = _look.Brush("Bad");
         return menu;
 
         MenuFlyoutItem Add(string text, string glyph, Action click, bool enabled, string keys = "")

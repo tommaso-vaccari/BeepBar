@@ -22,6 +22,8 @@ public enum RemoteDownloadError: Error, Sendable, Equatable {
     case unsafeURL
     case unexpectedRedirect
     case transport(Int)
+    /// The server asked for fewer requests (#866).
+    case throttled(ServerThrottle)
     case network(NetworkFailure)
     case invalidResponse
     case tooLarge
@@ -146,7 +148,9 @@ public final class RemoteDownloader: @unchecked Sendable {
         try Task.checkCancellation()
         let (stage, fd) = try await store.openDownloadStage()
         let transfer = CappedDownload(limit: file.size, fd: fd, writeStage: writeStage, onBytes: onBytes) { http in
-            guard http.statusCode == 200 else { return .transport(http.statusCode) }
+            guard http.statusCode == 200 else {
+                return ServerThrottle(http).map(RemoteDownloadError.throttled) ?? .transport(http.statusCode)
+            }
             guard let finalURL = http.url, Self.matchesAuthorizedURL(finalURL, requestURL: requestURL) else { return .unexpectedRedirect }
             let length = http.expectedContentLength
             if length >= 0, length != file.size { return .invalidResponse }

@@ -17,8 +17,8 @@ internal sealed partial class WatchlistView : UserControl
     private readonly Func<string, string> _text;
     private readonly TextBlock _title = new(), _note = new() { TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Button _add;
-    private readonly InfoBar _notice = new() { IsClosable = false, Severity = InfoBarSeverity.Informational, Margin = new Thickness(0, 0, 0, Gap) };
-    private readonly InfoBar _problem = new() { IsClosable = false, Severity = InfoBarSeverity.Warning, Margin = new Thickness(0, 0, 0, Gap) };
+    private readonly InfoBar _notice = new() { IsClosable = false, Severity = InfoBarSeverity.Informational, Margin = new Thickness(0, 0, 0, Look.PaneGap) };
+    private readonly InfoBar _problem = new() { IsClosable = false, Severity = InfoBarSeverity.Warning, Margin = new Thickness(0, 0, 0, Look.PaneGap) };
     private readonly Button _signIn;
     private readonly ContentControl _empty = new() { IsTabStop = false, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly CourseList _list;
@@ -57,12 +57,12 @@ internal sealed partial class WatchlistView : UserControl
         _toast = new Toast("watchlist.toast", _list, session.ForgetToast);
 
         var header = Look.Row(10, _title, _note, _add);
-        (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(19, 0, 15, 0));
+        (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(Look.PaneInset, 0, Look.PaneInset, 0));
         Grid.SetRow(_list, 1);
         Grid.SetRow(_empty, 1);
         _pane.Child = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { header, _list, _empty } };
         AutomationProperties.SetAutomationId(_pane, "watchlist");
-        var page = new Grid { Margin = new Thickness(20, 4, 20, 20), RowDefinitions = { new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto }, new() } };
+        var page = new Grid { Margin = new Thickness(Look.PageInset, 12, Look.PageInset, Look.PageInset), RowDefinitions = { new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto }, new() } };
         foreach (var part in new FrameworkElement[] { _notice, _problem, _pane })
         {
             Grid.SetRow(part, page.Children.Count);
@@ -79,7 +79,7 @@ internal sealed partial class WatchlistView : UserControl
         };
         KeyboardAccelerators.Add(undo);
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
-        ActualThemeChanged += (_, _) => { if (_opened) Draw(_shown!, redraw: true); };
+        Look.Follow(this, () => { if (_opened) Draw(_shown!, redraw: true); });
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loading += (_, _) =>
         {
@@ -131,7 +131,7 @@ internal sealed partial class WatchlistView : UserControl
         if (row.Id is null)
         {
             var group = Look.Row(6, null, Look.Line(6, _look.Text(row.Title, "CaptionStrong", "Secondary"), row.IsOpen ? null : Look.Icon("\uE76C", 9, _look.Brush("Secondary"))), _look.Text(row.Amount, "Caption", "Secondary"));
-            (group.MinHeight, group.Padding) = (GroupHeight, new Thickness(8, 8, 8, 0));
+            (group.MinHeight, group.Padding) = (GroupHeight, new Thickness(10, 8, 10, 0));
             return group;
         }
         var check = LessonCheck.Of(row.Title, row.IsDone, row.HasCheckbox, row.CanCheck, "watchlist.check", _text, () => _session.Tick(row));
@@ -145,7 +145,7 @@ internal sealed partial class WatchlistView : UserControl
         var line = Look.Row(Gap, Look.Line(Gap, check, pill),
             new StackPanel { Children = { _look.Text(row.Title, "BodyStrong", row.IsDone ? "Secondary" : "Label"), _look.Text(row.Detail, "Caption", "Secondary") } },
             Look.Line(Gap, track, row.Amount.Length > 0 ? _look.Text(row.Amount, "Caption", "Secondary") : null));
-        (line.MinHeight, line.Padding) = (RowHeight, new Thickness(8, 0, 8, 0));
+        (line.MinHeight, line.Padding) = (RowHeight, new Thickness(4, 0, 10, 0));
         ToolTipService.SetToolTip(line, row.Title);
         return line;
     }
@@ -188,7 +188,7 @@ internal sealed partial class WatchlistView : UserControl
         switch (key, modifiers)
         {
             case (VirtualKey.Space, VirtualKeyModifiers.None) when row.Id is null: _session.Fold(row); return true;
-            case (VirtualKey.F, VirtualKeyModifiers.Shift): _session.Tick(row); return true;
+            case (VirtualKey.F, VirtualKeyModifiers.Shift): _session.Tick(row, byKey: true); return true;
             case (VirtualKey.Delete, VirtualKeyModifiers.None) or (VirtualKey.D, VirtualKeyModifiers.Control): _session.Remove(row); return true;
             default: return false;
         }

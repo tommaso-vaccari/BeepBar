@@ -45,9 +45,17 @@ extension AgentCLI {
         ]
         guard var line = try? JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys, .withoutEscapingSlashes]) else { return }
         line.append(0x0A)
+        CappedLog.append(line, to: file, limit: Self.maximumLogBytes)
+    }
+}
+
+/// A log file and one older copy of it (`.1`), each about `limit` bytes.
+public enum CappedLog {
+    /// Adds `line` to a file only the user can read. What cannot be written is dropped. One caller at a time.
+    public static func append(_ line: Data, to file: URL, limit: Int) {
         let manager = FileManager.default
         let size = (try? manager.attributesOfItem(atPath: file.path))?[.size] as? Int
-        if let size, size + line.count > Self.maximumLogBytes {
+        if let size, size + line.count > limit {
             let older = file.appendingPathExtension("1")
             try? manager.removeItem(at: older)
             try? manager.moveItem(at: file, to: older)

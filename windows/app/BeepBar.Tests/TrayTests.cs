@@ -10,25 +10,152 @@ public sealed class TrayTests
 {
     // ----- Icon -----
 
+    private static readonly DateTimeOffset Noon = new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+
     [Theory]
-    [InlineData(TrayIcon.Idle, null, "idle")]
-    [InlineData(TrayIcon.NeedsYou, null, "needs-choice")]
-    [InlineData(TrayIcon.Retrying, null, "retrying")]
-    [InlineData(TrayIcon.Dimmed, null, "offline")]
-    [InlineData(TrayIcon.Cancelling, null, "syncing-000")]
-    [InlineData(TrayIcon.Syncing, null, "syncing-004")]   // the total is not known yet: a sliver, as on the Mac
-    [InlineData(TrayIcon.Syncing, 0.0, "syncing-000")]
-    [InlineData(TrayIcon.Syncing, 0.14, "syncing-004")]
-    [InlineData(TrayIcon.Syncing, 0.15, "syncing-025")]
-    [InlineData(TrayIcon.Syncing, 0.5, "syncing-050")]
-    [InlineData(TrayIcon.Syncing, 0.87, "syncing-075")]
-    [InlineData(TrayIcon.Syncing, 0.88, "syncing-100")]
-    [InlineData(TrayIcon.Syncing, 7.0, "syncing-100")]
-    public void Each_state_has_its_icon_file(TrayIcon icon, double? progress, string file)
+    [InlineData(16)]
+    [InlineData(20)]
+    [InlineData(24)]
+    [InlineData(32)]
+    [InlineData(48)]
+    public void The_cap_is_as_wide_as_the_icon_and_level_in_it(int size)
     {
-        Assert.Equal(file, TrayState.IconFile(icon, progress));
-        foreach (string theme in (string[])["light", "dark"])
-            Assert.True(File.Exists(Path.Combine(AppContext.BaseDirectory, "TrayIcons", $"{file}.{theme}.ico")));
+        var (left, top, right, bottom) = Ink(TrayIconDrawing.Draw(new(TrayIcon.Idle), size), size);
+        Assert.Equal((0, size - 1), (left, right));
+        Assert.InRange(Math.Abs(top - (size - 1 - bottom)), 0, 1);
+        Assert.InRange(bottom - top + 1, size * 0.68, size * 0.85);
+    }
+
+    [Fact]
+    public void Each_state_looks_different()
+    {
+        TrayIconFrame[] frames = [new(TrayIcon.Idle), new(TrayIcon.Syncing, 0.04), new(TrayIcon.Syncing, 0.5), new(TrayIcon.Cancelling), new(TrayIcon.NeedsYou), new(TrayIcon.Retrying), new(TrayIcon.Dimmed)];
+        Assert.Equal(frames.Length, frames.Select(frame => Convert.ToHexString(TrayIconDrawing.Draw(frame, 16))).Distinct().Count());
+        Assert.Equal(TrayIconDrawing.Draw(new(TrayIcon.Idle), 16), TrayIconDrawing.Draw(new(TrayIcon.Syncing, 1), 16)); // a full cap is the cap
+        Assert.InRange(TrayIconDrawing.Draw(new(TrayIcon.Dimmed), 32).Max(), 100, 104);
+    }
+
+    [Theory]
+    [InlineData(TrayIcon.NeedsYou, 16)]
+    [InlineData(TrayIcon.Retrying, 16)]
+    [InlineData(TrayIcon.NeedsYou, 32)]
+    [InlineData(TrayIcon.Retrying, 32)]
+    public void The_badge_does_not_touch_the_cap(TrayIcon icon, int size)
+    {
+        var pixels = TrayIconDrawing.Draw(new(icon), size);
+        var seen = new HashSet<int>();
+        int parts = 0;
+        for (int first = 0; first < pixels.Length; first++)
+        {
+            if (pixels[first] < 64 || !seen.Add(first)) continue;
+            parts++;
+            var next = new Stack<int>([first]);
+            while (next.TryPop(out int at))
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                        if (at % size + dx is var x && at / size + dy is var y && x >= 0 && x < size && y >= 0 && y < size && pixels[y * size + x] >= 64 && seen.Add(y * size + x)) next.Push(y * size + x);
+        }
+        Assert.Equal(2, parts);
+    }
+
+    [Theory]
+    [InlineData(false, 0xff)]
+    [InlineData(true, 0x1a)]
+    public void The_icon_is_white_on_a_dark_taskbar_and_dark_on_a_light_one(bool light, byte ink)
+    {
+        var resource = TrayIconDrawing.Resource(new(TrayIcon.Idle), 20, light);
+        Assert.Equal(40 + 20 * 20 * 4 + 4 * 20, resource.Length);
+        Assert.Equal((40, 20, 40, 1, 32), (BitConverter.ToInt32(resource, 0), BitConverter.ToInt32(resource, 4), BitConverter.ToInt32(resource, 8), BitConverter.ToInt16(resource, 12), BitConverter.ToInt16(resource, 14)));
+        var pixels = TrayIconDrawing.Draw(new(TrayIcon.Idle), 20);
+        for (int i = 0; i < pixels.Length; i++)
+            Assert.Equal([ink, ink, ink, pixels[i]], resource[(40 + ((19 - i / 20) * 20 + i % 20) * 4)..][..4]);
+    }
+
+    [Fact]
+    public void A_sync_fills_the_cap_and_a_new_one_that_succeeds_makes_it_jump()
+    {
+        var time = new FakeTimeProvider();
+        var motion = new TrayIconMotion(time);
+        motion.Show(TrayIcon.Idle, null, Noon, true);
+        Assert.False(motion.IsMoving); // the last sync of another day is no news
+        motion.Show(TrayIcon.Syncing, null, null, true);
+        Assert.Equal(new(TrayIcon.Syncing, 0), motion.Frame);
+        Run(motion, time);
+        Assert.Equal(new(TrayIcon.Syncing, 0.04), motion.Frame);
+        motion.Show(TrayIcon.Syncing, 0.5, null, true);
+        var fills = Run(motion, time).Select(frame => frame.Fill).ToList();
+        Assert.Equal(fills.Order(), fills);
+        Assert.Equal(new(TrayIcon.Syncing, 0.5), motion.Frame);
+
+        motion.Show(TrayIcon.Idle, null, Noon.AddHours(1), true);
+        var end = Run(motion, time);
+        Assert.Contains(end, frame => frame is { Icon: TrayIcon.Syncing, Fill: > 0.9 });
+        Assert.InRange(end.Min(frame => frame.Scale), 0.78, 0.83);
+        Assert.Equal(new(TrayIcon.Idle), motion.Frame);
+    }
+
+    [Fact]
+    public void A_sync_that_ends_without_success_does_not_jump()
+    {
+        var time = new FakeTimeProvider();
+        var motion = new TrayIconMotion(time);
+        motion.Show(TrayIcon.Idle, null, Noon, true);
+        motion.Show(TrayIcon.Syncing, 0.5, null, true);
+        Run(motion, time);
+        motion.Show(TrayIcon.Idle, null, Noon, true); // the earlier one again
+        Assert.False(motion.IsMoving);
+        Assert.Equal(new(TrayIcon.Idle), motion.Frame);
+    }
+
+    [Fact]
+    public void A_stopped_sync_empties_the_cap_even_when_the_engine_is_ready_first()
+    {
+        var time = new FakeTimeProvider();
+        var motion = new TrayIconMotion(time);
+        motion.Show(TrayIcon.Syncing, 0.8, null, true);
+        Run(motion, time);
+        motion.Show(TrayIcon.Cancelling, null, null, true);
+        time.Advance(TimeSpan.FromMilliseconds(33));
+        motion.Step();
+        motion.Show(TrayIcon.Idle, null, Noon, true);
+        Assert.True(motion.IsMoving);
+        var frames = Run(motion, time);
+        Assert.All(frames.SkipLast(1), frame => Assert.Equal(TrayIcon.Cancelling, frame.Icon));
+        Assert.All(frames, frame => Assert.Equal(1, frame.Scale));
+        Assert.Equal(new(TrayIcon.Idle), motion.Frame);
+    }
+
+    [Fact]
+    public void A_problem_shows_at_once_and_so_does_everything_without_animations()
+    {
+        var time = new FakeTimeProvider();
+        var motion = new TrayIconMotion(time);
+        motion.Show(TrayIcon.Syncing, 0.8, null, true);
+        motion.Show(TrayIcon.NeedsYou, null, null, true);
+        Assert.Equal((new(TrayIcon.NeedsYou), false), (motion.Frame, motion.IsMoving));
+        motion.Show(TrayIcon.Syncing, 0.8, null, false);
+        Assert.Equal((new(TrayIcon.Syncing, 0.8), false), (motion.Frame, motion.IsMoving));
+        motion.Show(TrayIcon.Idle, null, Noon, false);
+        Assert.Equal((new(TrayIcon.Idle), false), (motion.Frame, motion.IsMoving));
+    }
+
+    private static List<TrayIconFrame> Run(TrayIconMotion motion, FakeTimeProvider time)
+    {
+        var frames = new List<TrayIconFrame>();
+        while (motion.IsMoving)
+        {
+            Assert.True(frames.Count < 100, "it never ends");
+            time.Advance(TimeSpan.FromMilliseconds(33));
+            motion.Step();
+            frames.Add(motion.Frame);
+        }
+        return frames;
+    }
+
+    private static (int Left, int Top, int Right, int Bottom) Ink(byte[] pixels, int size)
+    {
+        var seen = Enumerable.Range(0, pixels.Length).Where(i => pixels[i] > 40).ToList();
+        return (seen.Min(i => i % size), seen.Min(i => i / size), seen.Max(i => i % size), seen.Max(i => i / size));
     }
 
     // ----- Placement: 404 x 500 DIP panel, 8 DIP gap -----

@@ -2,14 +2,8 @@
 
 ## Unreleased
 
-### Improved
-
-- The menu bar panel has the same background as the other macOS menus, in light and dark, instead of a tint from the app theme.
-- When every lesson is watched, the menu bar panel no longer shows the "All caught up" card and starts with your courses.
-
 ### Fixed
 
-- On a Mac with Microsoft Office, `.ods` and `.odp` files open directly again instead of only being shown in Finder.
 - A download asked by an agent is no longer cancelled when BeepBar finishes checking the materials folder while files are arriving.
 - On the command line, a misspelled agent subcommand such as `courses serch` is answered with the usage of the one you meant.
 
@@ -41,6 +35,8 @@
 - Files you excluded stay excluded in that folder after you sign out, change account or change university.
 - The notice that an excluded file changed on WeBeep is no longer marked as seen while BeepBar is hidden, covered or on another Space.
 - The Mac command line lists its agent commands, shows whether agents are allowed and identifies the build. Its readiness check explains when a folder needs attention, and argument errors show what to correct.
+- The menu bar panel has the same background as the other macOS menus, in light and dark, instead of a tint from the app theme.
+- When every lesson is watched, the menu bar panel no longer shows the "All caught up" card and starts with your courses.
 
 ### Fixed
 
@@ -51,6 +47,8 @@
 - Command line answers strip hidden characters from course and material names and lecture titles.
 - On Mac, temporary files that enhanced audio left after a quit or a crash are removed when BeepBar opens.
 - On Mac, the last step of Organize Folders names how to go back to the site's layout.
+- On a Mac with Microsoft Office, `.ods` and `.odp` files open directly again instead of only being shown in Finder.
+- When the university's server asks BeepBar to slow down, the sync stops at once, keeps what it has downloaded and waits as long as the server asked before trying again by itself.
 
 ## 2026-12-20
 

@@ -62,7 +62,7 @@ internal sealed class LectureCheck(ShellView view, ShellSession shell, LectureSe
         await QueueAsync();
         Press("lecture.full");
         await QueueAsync();
-        Expect(window.Presenter.Kind == AppWindowPresenterKind.FullScreen && stage.Size == LectureSize.Full && Find("page.header") is null, "the video takes the whole screen");
+        Expect(window.Presenter.Kind == AppWindowPresenterKind.FullScreen && stage.Size == LectureSize.Full, "the video takes the whole screen");
         Expect(Equals(FocusManagerElement(), stage), "and keeps the keyboard");
         Expect(Find("player.exit") is Button && Find("player.done") is Button && Find("lecture.pip") is null, "with its own controls");
         Expect(Find("lecture.speed") is Button && Find("lecture.mute") is Button, "and those of the page that stay");
@@ -84,6 +84,19 @@ internal sealed class LectureCheck(ShellView view, ShellSession shell, LectureSe
         shell.Go(ShellPage.Course(101));
         await QueueAsync();
         Expect(window.Presenter.Kind == AppWindowPresenterKind.Overlapped && Find("page.commandBar") is not null && !Look.Below(view).OfType<LectureStage>().Any(), "leaving the lecture gives the window back");
+        shell.Back();
+        await QueueAsync();
+
+        // An agent opens another lesson while the menu of this one is open: its items would act on that one.
+        view.LectureMenu.AreOpenCloseAnimationsEnabled = false;
+        var opened = new TaskCompletionSource();
+        view.LectureMenu.Opened += (_, _) => opened.TrySetResult();
+        view.LectureMenu.ShowAt(view, new Windows.Foundation.Point(400, 98));
+        await opened.Task;
+        shell.Go(ShellPage.Lesson("l101-16", 101));
+        await QueueAsync();
+        Expect(shell.Page.LessonId == "l101-16" && !view.LectureMenu.IsOpen, "the menu of a lesson closes when another one opens");
+        view.LectureMenu.Hide();
         shell.Back();
         await QueueAsync();
 

@@ -452,6 +452,7 @@ public actor SyncCoordinator {
             var changes = followed.changes
             let vanished = try await vanishedFiles(listings: listings, fetched: fetched, baselines: currentBaselines, excluding: unsettled.union(deferredLegacyIDs), deferredIDs: deferredIDs, openChanges: openChanges)
             changes += vanished.changes
+            deferredIDs.formUnion(vanished.held)
             let detachedPaths = try await database.detachedPaths(rootID: rootID)
             var items: [PreparedSyncItem] = []
             // A baseline still claimed by a remote item owns its path whether or not the local file
@@ -794,11 +795,13 @@ public actor SyncCoordinator {
     ///   second one, or asks the user about an edited one;
     /// - otherwise an entry "removed from Moodle". A file is never deleted by a sync.
     ///
+    /// `held` are the new files that wait because the old copy cannot be read now.
+    ///
     /// A file only counts as gone when Moodle listed its course in full and its module had no
     /// unreadable entry, and never while it has an open conflict or an unfinished download.
     /// Baselines from older versions with no course recorded are skipped: they cannot be told
     /// apart from files the current path rules no longer recognize.
-    private func vanishedFiles(listings: [Int64: CourseListing], fetched: [(Int, [RemoteFileCandidate])], baselines: [String: Baseline], excluding: Set<String>, deferredIDs: Set<String>, openChanges: [String: RemoteChange]) async throws -> (changes: [RemoteChange], reuploads: [String: Reupload]) {
+    private func vanishedFiles(listings: [Int64: CourseListing], fetched: [(Int, [RemoteFileCandidate])], baselines: [String: Baseline], excluding: Set<String>, deferredIDs: Set<String>, openChanges: [String: RemoteChange]) async throws -> (changes: [RemoteChange], reuploads: [String: Reupload], held: Set<String>) {
         var changes: [RemoteChange] = []
         var candidates: [Baseline] = []
         for baseline in baselines.values.sorted(by: { $0.remoteID < $1.remoteID }) {
@@ -814,7 +817,7 @@ public actor SyncCoordinator {
             }
             candidates.append(baseline)
         }
-        guard !candidates.isEmpty else { return (changes, [:]) }
+        guard !candidates.isEmpty else { return (changes, [:], []) }
         // A file the user deleted or moved away needs nothing.
         let present = try await fileStore.existingRegularFiles(candidates.map(\.relativePath))
         let ghosts = candidates.filter { present.contains($0.relativePath) }
@@ -831,6 +834,7 @@ public actor SyncCoordinator {
             ghostsByHash[ghost.courseID ?? 0, default: [:]][ghost.remoteRevision, default: 0] += 1
         }
         var reuploads: [String: Reupload] = [:]
+        var held: Set<String> = []
         for ghost in ghosts {
             try Task.checkCancellation()
             let courseID = ghost.courseID ?? 0
@@ -844,7 +848,15 @@ public actor SyncCoordinator {
             // Matched only when exactly one vanished file and one new file share the contents, in
             // the same course. Anything else is ambiguous: Beepbar does not guess.
             if let twins = newFiles[courseID]?[ghost.remoteRevision], twins.count == 1, ghostsByHash[courseID]?[ghost.remoteRevision] == 1, let twin = twins.first {
-                if case .present(let snapshot) = try await fileStore.snapshotRegularFile(ghost.relativePath) {
+                let state: FileSnapshotState
+                // Unreadable right now, as in `followRemoteMoves` (on Windows, open in Word): the
+                // next run decides. Until then the new copy is not downloaded beside this one.
+                do { state = try await fileStore.snapshotRegularFile(ghost.relativePath) } catch is CancellationError { throw CancellationError() } catch {
+                    held.insert(twin.id)
+                    if let open { changes.append(open) }
+                    continue
+                }
+                if case .present(let snapshot) = state {
                     let isModified = snapshot.sha256 != ghost.sha256
                     reuploads[twin.id] = Reupload(ghost: ghost, snapshot: isModified ? nil : snapshot, localSHA256: snapshot.sha256, isModified: isModified)
                 }
@@ -854,10 +866,15 @@ public actor SyncCoordinator {
                 changes.append(open)
                 continue
             }
-            guard case .present(let snapshot) = try await fileStore.snapshotRegularFile(ghost.relativePath) else { continue }
+            let state: FileSnapshotState
+            do { state = try await fileStore.snapshotRegularFile(ghost.relativePath) } catch is CancellationError { throw CancellationError() } catch {
+                if let open { changes.append(open) }
+                continue
+            }
+            guard case .present(let snapshot) = state else { continue }
             changes.append(RemoteChange(rootID: rootID, courseID: courseID, remoteID: ghost.remoteID, kind: .removed, relativePath: ghost.relativePath, localSHA256: snapshot.sha256, isLocallyModified: snapshot.sha256 != ghost.sha256))
         }
-        return (changes, reuploads)
+        return (changes, reuploads, held)
     }
 
     /// Moves the unedited copy of a vanished file to where Moodle's re-upload of it belongs and
@@ -924,10 +941,11 @@ public actor SyncCoordinator {
     }
 
     /// Errors that describe one course's contents rather than the account or the connection. A
-    /// rejected token, a lost network or a refused authorization still stop the whole run.
+    /// rejected token, a lost network, a refused authorization or a server that asks for fewer requests
+    /// still stop the whole run.
     private static func isCourseScoped(_ error: WeBeepAPIError) -> Bool {
         switch error {
-        case .invalidToken, .network: false
+        case .invalidToken, .network, .throttled: false
         case .transport(let status): status != 401 && status != 403
         case .invalidResponse, .unexpectedRedirect, .responseTooLarge, .malformedPayload, .unexpectedSite, .missingRequiredFunction: true
         }

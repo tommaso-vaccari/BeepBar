@@ -39,20 +39,6 @@ internal sealed class IconRetry(Func<bool> listen, Action later)
 /// <summary>What the notification area shows for the engine's TRAY model.</summary>
 internal static class TrayState
 {
-    private static readonly int[] Frames = [0, 4, 25, 50, 75, 100];
-
-    /// <summary>File name in Assets/Tray/Icons without theme and extension (Assets/README.md maps the states).</summary>
-    public static string IconFile(TrayIcon icon, double? progress) => icon switch
-    {
-        // While the total is unknown a sliver shows that something started, as on the Mac.
-        TrayIcon.Syncing => $"syncing-{Nearest(progress * 100 ?? 4):000}",
-        TrayIcon.Cancelling => "syncing-000",
-        TrayIcon.NeedsYou => "needs-choice",
-        TrayIcon.Retrying => "retrying",
-        TrayIcon.Dimmed => "offline",
-        _ => "idle",
-    };
-
     /// <summary>The Mac's icon texts. <paramref name="text"/> looks a key up in Strings/*/Resources.resw.</summary>
     public static string Tooltip(TrayModel? model, Func<string, string> text) => model?.Icon switch
     {
@@ -69,6 +55,4 @@ internal static class TrayState
     /// <summary>Whether "Sync now" can do something. The engine still checks the request itself.</summary>
     public static bool CanSync(TrayModel? model) =>
         model is { CanStop: false, Icon: not (TrayIcon.Syncing or TrayIcon.Cancelling), ShellState: not TrayShellState.Nofolder };
-
-    private static int Nearest(double percent) => Frames.MinBy(frame => Math.Abs(frame - percent));
 }

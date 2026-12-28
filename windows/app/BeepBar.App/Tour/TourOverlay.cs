@@ -91,11 +91,11 @@ internal sealed partial class TourOverlay : Grid
         // It takes the clicks. The cut-out lets them through only where the user may try something: see `Background` in `Draw`.
         Tapped += (_, e) => e.Handled = true;
         SizeChanged += (_, _) => Measure(always: true);
-        ActualThemeChanged += (_, _) =>
+        Look.Follow(this, () =>
         {
             _look = Look.Of(this);
             if (_shown is { } frame) Draw(frame, hadFocus: HasFocus);
-        };
+        });
         Loaded += (_, _) => LayoutUpdated += OnLayout;
         Unloaded += (_, _) => Stop();
     }
@@ -126,6 +126,7 @@ internal sealed partial class TourOverlay : Grid
     {
         LayoutUpdated -= OnLayout;
         StopSliding();
+        _shown = null; // a measure that is already queued finds nothing to measure
     }
 
     public void Show(TourFrame frame)
@@ -192,7 +193,7 @@ internal sealed partial class TourOverlay : Grid
 
         var glass = _look.Brush("Acrylic").Color;
         glass.A = 255;
-        (_frame.Background, _frame.BorderBrush) = (new AcrylicBrush { TintColor = glass, TintOpacity = .8, FallbackColor = glass }, _look.Brush("AcrylicBorder"));
+        (_frame.Background, _frame.BorderBrush) = (_look.IsContrast ? _look.Brush("Acrylic") : new AcrylicBrush { TintColor = glass, TintOpacity = .8, FallbackColor = glass }, _look.Brush("AcrylicBorder"));
         _body.Child = step.Kicker is null ? step.Tags.Length == 0 ? Welcome(step) : Finale(step) : Numbered(step);
         _card.TabFocusNavigation = step.Interactive ? KeyboardNavigationMode.Local : KeyboardNavigationMode.Cycle;
         if (hadFocus) NextButton!.Focus(FocusState.Programmatic);
@@ -338,7 +339,7 @@ internal sealed partial class TourOverlay : Grid
             var line = new RectangleGeometry { Rect = new(isLeft ? dot : 0, middle - .75, Thread - dot, 1.5) };
             var end = new EllipseGeometry { Center = new(isLeft ? dot : Thread - dot, middle), RadiusX = dot, RadiusY = dot };
             // The colour that is seen on the veil in both themes.
-            return new Path { Data = new GeometryGroup { FillRule = FillRule.Nonzero, Children = { line, end } }, Fill = _look.OnFill, Width = Thread, Height = 2 * middle, VerticalAlignment = VerticalAlignment.Center };
+            return new Path { Data = new GeometryGroup { FillRule = FillRule.Nonzero, Children = { line, end } }, Fill = OnVeil, Width = Thread, Height = 2 * middle, VerticalAlignment = VerticalAlignment.Center };
         }
     }
 
@@ -521,14 +522,17 @@ internal sealed partial class TourOverlay : Grid
 
     private Vector3? _at;
 
+    /// <summary>In a contrast theme the veil has the colour of the windows, not a dark one.</summary>
+    private Brush OnVeil => _look.IsContrast ? _look.Brush("Label") : _look.OnFill;
+
     private void DrawCursor(Windows.UI.Color edge)
     {
-        _ripple.Stroke = _look.OnFill;
+        _ripple.Stroke = OnVeil;
         while (_pointer.Children.Count > 1) _pointer.Children.RemoveAt(1);
         // The arrow of the mockup, 16 by 22.
         var arrow = new PathFigure { StartPoint = new(0, 0), IsClosed = true };
         foreach (var (x, y) in new[] { (0, 17.2), (4.2, 13.3), (7.1, 19.9), (9.7, 18.8), (6.9, 12.4), (12.5, 12.2) }) arrow.Segments.Add(new LineSegment { Point = new(x * 1.3, y * 1.3) });
-        _pointer.Children.Add(new Path { Data = new PathGeometry { Figures = { arrow } }, Fill = _look.OnFill, Stroke = new SolidColorBrush(edge), StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round });
+        _pointer.Children.Add(new Path { Data = new PathGeometry { Figures = { arrow } }, Fill = OnVeil, Stroke = new SolidColorBrush(edge), StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round });
     }
 
     /// <summary>To the element of the script, or away when it is not on screen. An animation with an end, on the compositor.</summary>

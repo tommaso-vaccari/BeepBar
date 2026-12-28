@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import BeepbarCore
+import BeepbarEngine
 import SwiftUI
 
 /// A course's page (issue #339, slice 3b; mockup `course`): the cover with the course's name,

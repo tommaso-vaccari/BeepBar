@@ -166,15 +166,15 @@ internal sealed partial class LectureStage : UserControl
         {
             _hue = page.Hue;
             // Look.Course is the light one of the dark theme, which is seen on the dark bar.
-            foreach (string part in new[] { "SliderTrackValueFill", "SliderTrackValueFillPointerOver", "SliderTrackValueFillPressed", "SliderThumbBackground", "SliderThumbBackgroundPointerOver", "SliderThumbBackgroundPressed" })
-                _slider.Resources[part] = _look.Course(page.Hue);
+            foreach (string part in new[] { "SliderTrackValueFill", "SliderTrackValueFillPointerOver", "SliderTrackValueFillPressed" }) _slider.Resources[part] = _look.Course(page.Hue);
+            foreach (string part in new[] { "SliderThumbBackground", "SliderThumbBackgroundPointerOver", "SliderThumbBackgroundPressed" }) _slider.Resources[part] = _look.Brush("Label");
         }
         if (before?.Notice != page.Notice) DrawNotice(page.Notice);
         if (before is null || before.Audio != page.Audio)
         {
             string name = _text("enhanced_audio_36889d"), kind = _text(LectureAudio.Key(page.Audio?.Choice ?? AudioKind.Off));
             bool isOn = page.Audio is { Choice: not AudioKind.Off };
-            _audio.Content = _look.Text(isOn ? kind : name, "CaptionStrong");
+            _audio.Content = Look.Line(6, Look.Icon("\uE9D9", 14, _look.Brush("Label")), _look.Text(isOn ? kind : name, "CaptionStrong"));
             AutomationProperties.SetName(_audio, $"{name}: {kind}");
             ToolTipService.SetToolTip(_audio, $"{name}: {kind}");
             ShowAudio();
@@ -240,9 +240,9 @@ internal sealed partial class LectureStage : UserControl
         _speed.Visibility = _mute.Visibility = size == LectureSize.Mini ? Visibility.Collapsed : Visibility.Visible;
         _options.Children.Clear();
         _options.Children.Add(_mute);
+        _options.Children.Add(_speed);
         _options.Children.Add(_audio);
         ShowAudio();
-        _options.Children.Add(_speed);
         switch (size)
         {
             case LectureSize.Page:
@@ -274,7 +274,7 @@ internal sealed partial class LectureStage : UserControl
         words.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         Grid.SetColumn(day, 1);
         words.Children.Add(day);
-        var watch = Chip(Look.Line(6, Look.Icon(page.InWatchlist ? "\uE8A4" : "\uE8A4", 14, _look.OnFill), Ink(_text(page.InWatchlist ? "in_watchlist_7f5322" : "watchlist_c24fbf"))),
+        var watch = Chip(Look.Line(6, ShellIcons.Bookmark(16, _look.OnFill, page.InWatchlist), Ink(_text(page.InWatchlist ? "in_watchlist_7f5322" : "watchlist_c24fbf"))),
             _text(page.InWatchlist ? "remove_from_watchlist_5cc2b2" : "add_to_watchlist_d43743"), "player.watchlist", page.InWatchlist ? _look.CourseFill(page.Hue) : null);
         watch.IsEnabled = page.CanWatch;
         watch.Click += (_, _) => _session.Watch();
@@ -359,7 +359,7 @@ internal sealed partial class LectureStage : UserControl
         if (_page?.Audio is not { } audio) yield break;
         foreach (var kind in audio.Kinds.Prepend(AudioKind.Off))
         {
-            var item = new RadioMenuFlyoutItem { Text = _text(LectureAudio.Key(kind)), GroupName = "Audio", IsChecked = kind == audio.Choice };
+            var item = new ChoiceItem { Text = _text(LectureAudio.Key(kind)), GroupName = "Audio", IsChecked = kind == audio.Choice };
             AutomationProperties.SetName(item, $"{_text("enhanced_audio_36889d")}: {item.Text}");
             item.Click += (_, _) => _session.SetAudio(kind);
             yield return item;
@@ -371,7 +371,7 @@ internal sealed partial class LectureStage : UserControl
         menu.Items.Clear();
         foreach (double speed in _session.Speeds)
         {
-            var item = new RadioMenuFlyoutItem { Text = PlayerPreferences.Label(speed, CultureInfo.CurrentCulture), GroupName = "Speed", IsChecked = speed == _clock?.Speed };
+            var item = new ChoiceItem { Text = PlayerPreferences.Label(speed, CultureInfo.CurrentCulture), GroupName = "Speed", IsChecked = speed == _clock?.Speed };
             item.Click += (_, _) => _session.SetSpeed(speed);
             menu.Items.Add(item);
         }

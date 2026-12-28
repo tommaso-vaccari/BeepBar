@@ -92,7 +92,7 @@ internal sealed class PaletteMaker(Func<Palette, bool, string, uint> shipped)
         ("TextFillColorPrimaryBrush", "Label"), ("TextFillColorSecondaryBrush", "Secondary"), ("TextFillColorTertiaryBrush", "Tertiary"),
         ("ControlFillColorDefaultBrush", "Control"), ("ControlFillColorSecondaryBrush", "ControlHover"), ("ControlFillColorTertiaryBrush", "ControlPressed"), ("ControlStrokeColorDefaultBrush", "ControlBorder"),
         ("DividerStrokeColorDefaultBrush", "Hairline"), ("SubtleFillColorSecondaryBrush", "Fill"), ("SubtleFillColorTertiaryBrush", "Fill2"),
-        ("LayerFillColorDefaultBrush", "Layer"), ("CardBackgroundFillColorDefaultBrush", "Surface"), ("SolidBackgroundFillColorBaseBrush", "Mica"),
+        ("LayerFillColorDefaultBrush", "Layer"), ("CardBackgroundFillColorDefaultBrush", "Surface"), ("SolidBackgroundFillColorBaseBrush", "Mica"), ("ContentDialogTopOverlay", "LayerSolid"), ("ContentDialogBackground", "Mica"),
         ("SystemFillColorSuccessBrush", "Ok"), ("SystemFillColorCautionBrush", "Warn"), ("SystemFillColorCriticalBrush", "Bad"),
         ("SystemFillColorSuccessBackgroundBrush", "OkBackground"), ("SystemFillColorCautionBackgroundBrush", "WarnBackground"), ("SystemFillColorCriticalBackgroundBrush", "BadBackground"),
     ];

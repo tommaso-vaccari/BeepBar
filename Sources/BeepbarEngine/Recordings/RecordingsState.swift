@@ -15,10 +15,17 @@ public struct RecordingsPlatform: Sendable {
     public var listings: RecordingsListingCache.Storage
     /// Where `recordings-seen-v2.sqlite` is.
     public var historyDirectory: @Sendable () throws -> URL
+    /// Not in the initializer: only a test suite of this package asks for anything else.
+    package var historyDurability = StoreDurability.durable
     /// The address in the WeBeep profile of this user (id, token), for the Webex sign-in. Never logged.
     public var profileEmail: (@Sendable (Int, String) async -> String?)?
     /// `nil`: no enhanced audio.
     public var liveAudio: LiveAudioPlatform?
+
+    func seenHistory(namespace: UUID?) -> RecordingsSeenHistory {
+        RecordingsSeenHistory(store: RecordingsSeenStore(
+            directory: historyDirectory, namespace: namespace, removeFile: RecordingsSeenStore.unlinkFile, durability: historyDurability))
+    }
 
     public init(makeBrowser: @escaping @PageActor @Sendable () -> any RecordingsBrowser, session: RecmanSessionVault.Storage,
                 listings: RecordingsListingCache.Storage, historyDirectory: @escaping @Sendable () throws -> URL,

@@ -87,7 +87,7 @@ internal sealed class QuickLook
 
         var paper = new Border { Child = _page, Background = _look.Brush("Surface"), BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1), CornerRadius = Look.SmallRadius };
         // A ring around the whole page would be the loudest thing in the preview.
-        _page.GotFocus += (_, _) => paper.BorderBrush = _look.Brush("Accent");
+        _page.GotFocus += (_, _) => paper.BorderBrush = _look.Brush(_page.FocusState == FocusState.Keyboard ? "Accent" : "Hairline");
         _page.LostFocus += (_, _) => paper.BorderBrush = _look.Brush("Hairline");
         AutomationProperties.SetAutomationId(_page, "quickLook.page");
         AutomationProperties.SetAutomationId(_thumbs, "quickLook.thumbnails");
@@ -486,12 +486,15 @@ internal sealed class QuickLook
     private void SetUpThumbnails()
     {
         _thumbs.ItemContainerTransitions = null;
+        // The page that is open has a frame around its picture, and no ground of its own.
+        _thumbs.Resources["ListViewItemSelectionIndicatorVisualEnabled"] = false;
+        foreach (string state in new[] { "", "PointerOver", "Pressed" }) _thumbs.Resources["ListViewItemBackgroundSelected" + state] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         _thumbs.ItemContainerStyle = new Style(typeof(ListViewItem))
         {
             BasedOn = (Style)Application.Current.Resources["DefaultListViewItemStyle"],
             Setters = { new Setter(Control.PaddingProperty, new Thickness(4)), new Setter(FrameworkElement.MinHeightProperty, 0.0), new Setter(FrameworkElement.MinWidthProperty, 0.0), new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) },
         };
-        _thumbs.ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><StackPanel Spacing=\"2\"><Border BorderThickness=\"1\" MinHeight=\"42\"><Image Stretch=\"Uniform\"/></Border><TextBlock HorizontalAlignment=\"Center\"/></StackPanel></DataTemplate>");
+        _thumbs.ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><StackPanel Spacing=\"2\"><Border BorderThickness=\"2\" CornerRadius=\"4\" MinHeight=\"42\"><Image Stretch=\"Uniform\"/></Border><TextBlock HorizontalAlignment=\"Center\"/></StackPanel></DataTemplate>");
         _thumbs.ContainerContentChanging += (_, e) =>
         {
             if (e.ItemContainer.ContentTemplateRoot is not StackPanel { Children: [Border { Child: Image image } frame, TextBlock number] }) return;
@@ -499,12 +502,22 @@ internal sealed class QuickLook
             if (_thumbsBeingDrawn.Remove(e.ItemContainer, out var before)) before.Cancel();
             if (e.InRecycleQueue || e.Item is not int index) return;
             e.Handled = true;
-            (frame.Background, frame.BorderBrush, number.Style, number.Foreground) = (_look.OnFill, _look.Brush("Hairline"), (Style)Application.Current.Resources["BbCaptionTextStyle"], _look.Brush("Secondary"));
+            Frame(e.ItemContainer);
+            (frame.Background, number.Style, number.Foreground) = (_look.OnFill, (Style)Application.Current.Resources["BbCaptionTextStyle"], _look.Brush("Secondary"));
             number.Text = (index + 1).ToString(System.Globalization.CultureInfo.CurrentCulture);
             AutomationProperties.SetName(e.ItemContainer, PageName(index));
             Thumbnails = Task.WhenAll(Thumbnails.IsCompleted ? Task.CompletedTask : Thumbnails, ThumbnailAsync(image, e.ItemContainer, index, Draws(e.ItemContainer)));
         };
+        _thumbs.SelectionChanged += (_, e) =>
+        {
+            foreach (object page in e.RemovedItems.Concat(e.AddedItems)) if (_thumbs.ContainerFromItem(page) is SelectorItem shown) Frame(shown);
+        };
         _thumbs.SelectionChanged += (_, _) => { if (_thumbs.SelectedIndex is >= 0 and var index && index != _shownPage) GoTo(index); };
+
+        void Frame(SelectorItem container)
+        {
+            if (container.ContentTemplateRoot is StackPanel { Children: [Border frame, ..] }) frame.BorderBrush = _look.Brush(_thumbs.IndexFromContainer(container) == _thumbs.SelectedIndex ? "Accent" : "Hairline");
+        }
 
         CancellationToken Draws(SelectorItem container)
         {

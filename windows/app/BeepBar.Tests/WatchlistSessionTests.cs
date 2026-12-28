@@ -25,10 +25,17 @@ public sealed class WatchlistSessionTests : IDisposable
     private bool _running = true;
     private readonly Engine _engine;
     private int _answer = Status.Ok;
+    /// <summary>The one request for lessons that the engine never takes.</summary>
+    private string? _refused;
 
     public WatchlistSessionTests() => _engine = Engine.Create(new FixtureNative(_documents)
     {
-        Folders = (name, arguments) => { (name == "RecordingsRefresh" ? _lookups : _asked).Add($"{name} {string.Join(' ', arguments)}".TrimEnd()); return _answer; },
+        Folders = (name, arguments) =>
+        {
+            string asked = $"{name} {string.Join(' ', arguments)}".TrimEnd();
+            (name == "RecordingsRefresh" ? _lookups : _asked).Add(asked);
+            return asked == _refused ? Status.NotFound : _answer;
+        },
     }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
 
     public void Dispose() => _engine.Dispose();
@@ -314,6 +321,21 @@ public sealed class WatchlistSessionTests : IDisposable
         Synced(103, false);
         Session();
         Assert.Equal([Lookup, "RecordingsRefresh 103 False"], _lookups);
+    }
+
+    [Fact]
+    public void A_course_that_is_always_refused_does_not_have_everything_asked_again()
+    {
+        Synced(102, false);
+        Synced(103, false);
+        _refused = "RecordingsRefresh 102 False";
+        var session = Session();
+        for (int answer = 0; answer < 3; answer++)
+        {
+            session.Published(EngineEventKind.Recordings);
+            session.Published(EngineEventKind.Courses);
+        }
+        Assert.Equal([Lookup, "RecordingsRefresh 102 False", "RecordingsRefresh 103 False"], _lookups.Order());
     }
 
     /// <summary>A lesson added from a link is not in the list of its course.</summary>

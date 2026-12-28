@@ -82,9 +82,14 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
         if (_source.Watchlist is not { Access: WatchlistAccess.Ready } watchlist) { _lessons.Forget(); return; }
         var synced = (_source.Courses?.Courses ?? []).Where(course => course.IsEnabled).Select(course => course.Id).ToHashSet();
         var saved = watchlist.Lessons.Where(entry => entry.Group != WatchlistWatchlistLessonGroup.Added).Select(entry => entry.CourseId).OfType<long>().ToHashSet();
-        _lessons.Ask(Read<AccountModel>()?.UserId, synced.Union(saved), () => engine() is { } live
-            && live.RefreshRecordings(0, force: false) == Status.Ok
-            && saved.Except(synced).All(course => live.RefreshRecordings(course, force: false) == Status.Ok));
+        _lessons.Ask(Read<AccountModel>()?.UserId, synced.Union(saved), () =>
+        {
+            // «0» alone says whether the engine takes requests now. The answer to one course does not: making everything
+            // again for it, at each event that the accepted requests publish, would never end (#933).
+            if (engine() is not { } live || live.RefreshRecordings(0, force: false) != Status.Ok) return false;
+            foreach (long course in saved.Except(synced)) live.RefreshRecordings(course, force: false);
+            return true;
+        });
     }
 
     public void Fold(WatchlistRow group)

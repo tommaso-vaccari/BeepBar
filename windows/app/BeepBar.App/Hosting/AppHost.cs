@@ -242,18 +242,20 @@ internal sealed partial class AppHost
     private ShellView BuildView()
     {
         _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
-        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
+        var doubleClick = TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime);
+        var clicks = new LessonClicks(TimeProvider.System, doubleClick);
+        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile, clicks);
         if (_main is { Visible: false }) _home.Visible(false); // made again while minimised, which raises no event
-        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
+        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, doubleClick);
         _links = new LessonLinks(() => LiveEngine, _texts, Browse, ClipboardText.Copy);
-        _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go, _links);
+        _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go, _links, clicks);
         var player = new LecturePlayer(_queue);
         _lecture = new LectureSession(() => LiveEngine, new LectureBuilder(_texts), player, new LectureHost
         {
             Go = _shell.Go, OpenBrowser = Browse, ShowFile = ShowFile, Links = _links,
             Read = () => _look.Player ?? new(), Save = SavePlayer,
         }, TimeProvider.System, new DispatcherQueueDispatcher(_queue));
-        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile, _links, _look.Materials, SetMaterialsLayout);
+        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile, _links, _look.Materials, SetMaterialsLayout, clicks);
         _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
         {
             Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette, _look.Custom, _look.Player),

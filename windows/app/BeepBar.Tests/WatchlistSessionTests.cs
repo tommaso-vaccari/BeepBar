@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using BeepBar.App;
 using BeepBar.Core.Interop;
+using Microsoft.Extensions.Time.Testing;
 
 namespace BeepBar.Tests;
 
@@ -33,10 +34,12 @@ public sealed class WatchlistSessionTests : IDisposable
         return new ParityFixtures(json).Documents("WinWatchlist");
     }
 
+    private readonly FakeTimeProvider _time = new();
+
     private WatchlistSession Session()
     {
         var text = new EngineText(key => Texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock());
-        var session = new WatchlistSession(() => _engine, new WatchlistBuilder(text), _went.Add);
+        var session = new WatchlistSession(() => _engine, new WatchlistBuilder(text), _went.Add, clicks: new LessonClicks(_time, TimeSpan.FromMilliseconds(500)));
         session.Open(_drawn.Add);
         return session;
     }
@@ -120,6 +123,21 @@ public sealed class WatchlistSessionTests : IDisposable
         Assert.Null(Shown.Toast);
         session.Undo();
         Assert.Equal(3, _asked.Count);
+    }
+
+    [Fact]
+    public void The_second_click_of_a_double_click_does_not_tick_the_row_that_comes_after()
+    {
+        var session = Session();
+        session.Tick(Row("l101-15"));
+        Publish(session, model => Remove(model, "l101-15"));
+        var next = Shown.Rows.First(row => row is { Id: not null, CanCheck: true });
+        session.Tick(next);
+        Assert.Single(_asked);
+        Assert.Equal("Lezione 15 · Gradient descent and momentum segnata come fatta", Shown.Toast);
+        _time.Advance(TimeSpan.FromMilliseconds(500));
+        session.Tick(next);
+        Assert.Equal(2, _asked.Count);
     }
 
     /// <summary>A lesson from a link without a course is only here: its tick cannot take it off.</summary>

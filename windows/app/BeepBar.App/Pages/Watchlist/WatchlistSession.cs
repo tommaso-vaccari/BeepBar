@@ -7,7 +7,7 @@ namespace BeepBar.App;
 
 /// <summary>The page «Watchlist» without its controls: reads the engine while the page is open and passes the clicks on. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
-internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder builder, Action<ShellPage> go, LessonLinks? links = null)
+internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder builder, Action<ShellPage> go, LessonLinks? links = null, LessonClicks? clicks = null)
 {
     private const string Refused = "the_watchlist_can_t_be_changed_right_now_sign_in_d0806b";
     private static readonly WatchlistPage.Source Nothing = new(null, null);
@@ -102,7 +102,7 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     /// <summary>A tick here also takes the lesson off the list, once it is saved (spec 02).</summary>
     public void Tick(WatchlistRow row)
     {
-        if (row is not { Id: { } id, CanCheck: true }) return;
+        if (row is not { Id: { } id, CanCheck: true } || clicks?.Counts(id) == false) return;
         _ticked = row.IsDone ? null : (row, false);
         if (!Ask(live => live.SetLessonDone(id, !row.IsDone, !row.IsDone && row.CanLeave))) _ticked = null;
         Refresh();

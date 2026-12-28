@@ -557,7 +557,7 @@ internal static partial class ParityHarness
         // An error of WinUI reaches the handler below without the line that caused it.
         AppDomain.CurrentDomain.FirstChanceException += (_, e) => { if (e.Exception is System.Runtime.InteropServices.COMException { HResult: unchecked((int)0x80004005) }) Console.Error.WriteLine($"{board}: {e.Exception.Message}\n{Environment.StackTrace}"); };
         // An error in a callback closes the process with only a code: say which one it was.
-        Application.Current.UnhandledException += (_, e) => Console.Error.WriteLine($"{board} closed with 0x{e.Exception.HResult:X8}: {e.Message}\n{e.Exception}");
+        Application.Current.UnhandledException += (_, e) => Console.Error.WriteLine($"{board} closed with 0x{e.Exception.HResult:X8} after «{ShellCheck.Last}»: {e.Message}\n{e.Exception}");
         try { window = Show(board, page, snapshot); }
         catch (Exception error)
         {

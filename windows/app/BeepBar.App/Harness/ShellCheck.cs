@@ -118,6 +118,7 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         var size = (view.Width, view.Height);
         for (int round = 0; round < 8; round++)
         {
+            Last = $"round {round} of the sidebar's rows";
             Change(Model.Courses, courses => courses["courses"]!.AsArray().RemoveAt(0));
             session.Published(EngineEventKind.Courses);
             view.Recolour();
@@ -149,8 +150,12 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         if (_failures.Count > 0) throw new InvalidOperationException("The main window does not do this:\n" + string.Join('\n', _failures));
     }
 
+    /// <summary>The last thing that was checked: an error of WinUI that closes the app does not say where it was.</summary>
+    internal static string? Last { get; private set; }
+
     private void Expect(bool holds, string what)
     {
+        Last = what;
         if (!holds) _failures.Add(what);
     }
 

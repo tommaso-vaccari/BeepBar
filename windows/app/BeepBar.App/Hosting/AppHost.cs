@@ -59,6 +59,7 @@ internal sealed partial class AppHost
     private CrashReport? _crash;
     private bool _quitting;
     private bool _relaunch;
+    private bool _sessionEnds;
     /// <summary>A window was asked for that cannot be shown before the engine is there.</summary>
     private bool _isWindowDue;
     private bool _finished;
@@ -736,7 +737,7 @@ internal sealed partial class AppHost
         _commands?.Close(); // before this thread is held
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
         _cli?.DisposeAsync().AsTask().Wait(CliServer.DrainLimit); // nothing in it needs this thread
-        _installer = null; // the session ends: nothing is installed or started
+        (_installer, _sessionEnds) = (null, true); // nothing is installed or started, also when the user opens BeepBar meanwhile
         _queue.TryEnqueue(DispatcherQueuePriority.Low, () => Finish(false)); // the Restart Manager (an update) waits for the process to go; Low as in Quit, which may have just hidden the panel
     }
 
@@ -757,6 +758,7 @@ internal sealed partial class AppHost
             // The helper starts BeepBar again; a launch from here on starts its own process, which the installer closes.
             if (!UpdateHelper.Start(installer, background: !hadWindow && !_relaunch)) Relaunch(UpdateHelper.FailedArgument);
         }
+        else if (_sessionEnds) Program.Launches.Close(() => { });
         else if (Program.Launches.Close(() => Relaunch()) || _relaunch) Relaunch();
         Application.Current.Exit();
     }

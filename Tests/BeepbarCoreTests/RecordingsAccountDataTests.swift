@@ -34,6 +34,30 @@ struct RecordingsAccountDataTests {
         #expect(try isWatched(store, owner: 2))
     }
 
+    /// "Erase study data" leaves no byte of the account on disk, also not in pages SQLite freed or reshuffled before
+    /// the erasure was asked for. Enough rows, with another account's between them, to split pages many times.
+    @Test func nothingOfAnErasedAccountIsLeftInAnyFile() throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = RecordingsSeenStore(directory: { folder }, namespace: nil, removeFile: RecordingsSeenStore.unlinkFile, durability: .unflushed)
+        func ids(_ marker: String) -> [String] { (0..<600).map { "\(marker)-\(($0 * 7_919) % 600)-\(String(repeating: "x", count: 40))" } }
+        for start in stride(from: 0, to: 600, by: 50) {
+            for (owner, marker) in [(1, "erased"), (2, "kept")] {
+                let batch = Array(ids(marker)[start..<start + 50])
+                try store.acknowledge(owner: owner, key: key, ids: batch, legacy: nothing)
+                _ = try store.applyProgress(owner: owner, key: key, ids: batch, event: .manual(done: true))
+                _ = try store.applyProgress(owner: owner, key: key, ids: batch, event: .manual(done: false))
+            }
+        }
+        try store.erase(owner: 1)
+        // No journal or WAL stays behind, and the file holds only the other account's.
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        #expect(files == [store.databaseFileName])
+        let bytes = try Data(contentsOf: folder.appendingPathComponent(store.databaseFileName))
+        #expect(bytes.range(of: Data("erased-".utf8)) == nil)
+        #expect(bytes.range(of: Data("kept-".utf8)) != nil)
+    }
+
     @Test func erasingWithoutAFileCreatesNoneAndADamagedFileGoes() throws {
         let folder = try folder()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -80,5 +104,10 @@ struct RecordingsAccountDataTests {
         #expect(values == ["k": first])
         RecordingsAccountSlot.remove("k", owner: 1, read: read, write: write)
         #expect(values.isEmpty)
+        // A value nobody can be told to own is nobody's to keep: 4.1.0 reads it as none and writes over it too.
+        values["k"] = Data("damaged".utf8)
+        #expect(RecordingsAccountSlot.data("k", owner: 1, read: read) == nil)
+        RecordingsAccountSlot.store(first, in: "k", owner: 1, read: read, write: write)
+        #expect(values == ["k": first])
     }
 }

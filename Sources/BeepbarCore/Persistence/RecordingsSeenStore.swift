@@ -337,6 +337,11 @@ public struct RecordingsSeenStore: Sendable {
                         try run("DELETE FROM \(table) WHERE owner=?", [String(owner)], db: db)
                     }
                 }
+                // `secure_delete` covers what this erasure frees, not the copies earlier writes left in free space when
+                // pages split or rows were updated (kept by any SQLite not built with it on). Rebuilding the file
+                // drops them; if it fails the erasure is still owed. The journal is a rollback one, deleted at each
+                // commit, so there is no WAL to empty.
+                try run("VACUUM", [], db: db)
             }
         } catch {
             guard isDamaged(folder.appendingPathComponent(databaseFileName)) else { throw error }

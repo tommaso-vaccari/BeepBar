@@ -2320,6 +2320,29 @@ extension EngineRecordingsTests {
         }
     }
 
+    /// The history is kept, so the first sync after weeks away says what was published meanwhile as one notification,
+    /// as for an app that was closed that long, and says it once.
+    @Test func comingBackAfterWeeksGivesOneNotificationWithTheCount() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            await signOut(engine, recorder)
+            setup.archive.answer(Self.key, .success(["a", "b", "c", "d", "e"].map { Self.lecture($0) }))
+            setup.install.fakes.validator.answer("A", .success(FakeAccountValidator.info(userID: 1)))
+            #expect(engine.submit(.completeLogin(callbackURL: EngineCoursesTests().loginCallback("A"), cookies: [])) == .ok)
+            await untilSnapshot(engine, recorder) { $0.account.userID == 1 && $0.account.state == .connected && !$0.account.isAuthenticating }
+            await EngineCoursesTests().refreshAgain(engine, recorder)
+            await engine.settleRecordings()
+            #expect(await run(.offerSession(cookies: [Self.cookie("SSO")], owner: 1), engine, recorder) == nil)
+            for _ in 0..<2 {
+                let events = await engine.refreshRecordings(after: .completed(conflicts: 0, failures: 0), trigger: .manual)
+                await engine.publish(events, rejection: nil)
+                await engine.settleRecordings()
+                let items = engine.snapshot().notifications.items.filter { $0.kind == .newRecordings }
+                #expect(items.map(\.title.english) == ["2 new recordings"])
+            }
+        }
+    }
+
     /// A list on its way when the account signs out, and after a sync: it brings nothing back.
     @Test func signingOutWhileAListIsReadShowsNothingLateAndKeepsTheStudy() async throws {
         try await with { setup in

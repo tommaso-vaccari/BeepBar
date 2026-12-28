@@ -97,12 +97,12 @@ internal sealed partial class ShellView : UserControl
         (OrganizeButton.Label, FolderButton.Label) = (text("organize_538a0f"), text("open_folder_b4b8f7"));
         ToolTipService.SetToolTip(OrganizeButton, text("organize_folders_4e1909"));
         ToolTipService.SetToolTip(FolderButton, text("open_the_course_folder_04601e"));
-        CourseButton.Label = text("more_actions_8b9a91"); // seen only in the overflow menu of a narrow window
+        CourseButton.Label = text("more_actions_8b9a91"); // for the screen reader
         ToolTipService.SetToolTip(CourseButton, text("more_actions_8b9a91"));
         PlaybackButton.Label = text("LecturePlayback");
         ToolTipService.SetToolTip(PlaybackButton, PlaybackButton.Label);
         ToolTipService.SetToolTip(ViewButton, ViewButton.Label); // in a narrow window it has no words
-        BrowserButton.Label = text("open_in_browser_a1ce19"); // seen only in the overflow menu
+        BrowserButton.Label = text("open_in_browser_a1ce19"); // for the screen reader
         ToolTipService.SetToolTip(BrowserButton, text("open_in_browser_a1ce19"));
         DrawLinkButton(copied: false);
         _lecture.Copied += () => DrawLinkButton(copied: true);
@@ -288,7 +288,7 @@ internal sealed partial class ShellView : UserControl
         var (model, look) = (content.Model, Look.Of(this));
         // The boards have no arrow in the title bar. Alt+Left goes back.
         Bar.IsBackButtonEnabled = content.CanGoBack;
-        if (content.Page.Kind != ShellPageKind.Lesson) Name(content.Title, content.Subtitle); // a lecture says its own
+        if (content.Page.Kind != ShellPageKind.Lesson) ShowTitle(content.Title, content.Subtitle); // a lecture says its own
 
         DrawNavigation(model, look, redraw);
         var selected = content.Page.Kind == ShellPageKind.Settings ? null : _items.GetValueOrDefault(content.Page.Kind == ShellPageKind.Lesson ? ShellPage.Course(content.Page.CourseId) : content.Page);
@@ -346,7 +346,7 @@ internal sealed partial class ShellView : UserControl
     /// <summary>The palette editor has a title of its own.</summary>
     private void FitHeader(bool isShown = true) => PageHeader.Visibility = isShown ? Visibility.Visible : Visibility.Collapsed;
 
-    private void Name(string title, string subtitle)
+    private void ShowTitle(string title, string subtitle)
     {
         (PageTitle.Text, PageSubtitle.Text) = (title, subtitle);
         PageSubtitle.Visibility = subtitle.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -614,7 +614,7 @@ internal sealed partial class ShellView : UserControl
         DispatcherQueue.TryEnqueue(() =>
         {
             _fitsBar = false;
-            if (!_isClosed && Bar.ActualWidth > 0 && Bar.Visibility == Visibility.Visible) PlaceTitle();
+            if (!_isClosed && XamlRoot is not null && Bar.ActualWidth > 0 && Bar.Visibility == Visibility.Visible) PlaceTitle();
         });
     }
 

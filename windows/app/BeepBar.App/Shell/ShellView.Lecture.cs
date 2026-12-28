@@ -24,7 +24,7 @@ internal sealed partial class ShellView
         var stage = new LectureStage(_lecture, _text, _video(), ResizeLecture, ShowShortcuts);
         return _lectureView = new LectureView(_lecture, page.LessonId!, page.CourseId, _text, stage, named =>
         {
-            if (_page?.Kind == ShellPageKind.Lesson) Name(named.Title, named.Day);
+            if (_page?.Kind == ShellPageKind.Lesson) ShowTitle(named.Title, named.Day);
         }, on => BrowserButton.IsEnabled = LinkButton.IsEnabled = on);
     }
 

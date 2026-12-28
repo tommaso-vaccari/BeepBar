@@ -96,7 +96,19 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         }
         Expect(new[] { "titlebar.status", "titlebar.sync", "titlebar.shortcuts", "titlebar.search" }.All(id => Find(id) is FrameworkElement { ActualWidth: > 0 } part && Below(bar).Contains(part)), "the status, the sync and the shortcuts are beside the search");
 
+        void Apart(string when)
+        {
+            var title = (FrameworkElement)view.FindName("PageHeader");
+            double end = title.TransformToVisual(view).TransformPoint(new(title.ActualWidth, 0)).X, commands = Left("BarCommands"), start = Left("PageHeader");
+            double page = Navigation().IsPaneOpen ? Navigation().OpenPaneLength : 0;
+            Expect(start > page && end > start && end <= commands, $"{when}: the title goes from {start:0} to {end:0}, the commands start at {commands:0}");
+        }
+        double Left(string name) => ((UIElement)view.FindName(name)).TransformToVisual(view).TransformPoint(default).X;
+        await Settled();
+        Apart("in a wide window");
+
         await Press("titlebar.search");
+        Apart("with the search open");
         Expect(Find("titlebar.search.input") is AutoSuggestBox { Visibility: Visibility.Visible, ActualWidth: 320 } && ((UIElement)view.FindName("SearchButton")).Visibility == Visibility.Collapsed, "the search opens in place of its button");
         ((Control)view.FindName("SettingsButton")).Focus(FocusState.Programmatic);
         await Settled();

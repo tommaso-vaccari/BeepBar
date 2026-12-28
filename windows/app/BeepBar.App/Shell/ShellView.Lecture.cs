@@ -22,10 +22,7 @@ internal sealed partial class ShellView
     private LectureView LecturePageOf(ShellPage page)
     {
         var stage = new LectureStage(_lecture, _text, _video(), ResizeLecture, ShowShortcuts);
-        return _lectureView = new LectureView(_lecture, page.LessonId!, page.CourseId, _text, stage, named =>
-        {
-            if (_page?.Kind == ShellPageKind.Lesson) ShowTitle(named.Title, named.Day);
-        }, on => BrowserButton.IsEnabled = LinkButton.IsEnabled = on);
+        return _lectureView = new LectureView(_lecture, page.LessonId!, page.CourseId, _text, stage, on => BrowserButton.IsEnabled = LinkButton.IsEnabled = on);
     }
 
     /// <summary>The next lesson keeps the whole screen.</summary>
@@ -92,13 +89,13 @@ internal sealed partial class ShellView
         view.Stage.Show(size);
         Grid.SetRowSpan(view.Stage, 2);
         Layers.Children.Add(view.Stage);
-        Bar.Visibility = PageHeader.Visibility = Navigation.Visibility = Visibility.Collapsed; // nothing under it takes the keyboard or is drawn
+        Bar.Visibility = Navigation.Visibility = Visibility.Collapsed; // nothing under it takes the keyboard or is drawn
     }
 
     private void RestoreWindow()
     {
         _lectureSize = LectureSize.Page;
-        Bar.Visibility = PageHeader.Visibility = Navigation.Visibility = Visibility.Visible;
+        Bar.Visibility = Navigation.Visibility = Visibility.Visible;
         FitBar();
         if (_presenter is { } before) _window!.AppWindow.SetPresenter(before);
         _presenter = null;

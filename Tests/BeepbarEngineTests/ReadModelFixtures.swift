@@ -18,7 +18,7 @@ enum Fx {
     static func ago(_ hours: Double) -> Date { t0.addingTimeInterval(-hours * 3_600) }
 
     static func course(_ id: Int64, _ short: String, _ name: String, enabled: Bool = true) -> CourseSnapshot {
-        CourseSnapshot(id: id, shortName: "\(id) - \(name)", abbreviation: short, displayName: name, title: name, folder: short, isEnabled: enabled, isVisible: true,
+        CourseSnapshot(id: id, shortName: "\(id) - \(name)", abbreviation: short, displayName: name, title: name, sidebarName: name, folder: short, isEnabled: enabled, isVisible: true,
                        startDate: Date(timeIntervalSince1970: 1_790_000_000), endDate: nil, imageURL: nil, hueIndex: Int(id - 101))
     }
 

@@ -38,7 +38,7 @@ internal sealed partial class CourseView : UserControl
             (Title.Text, Note.TextTrimming) = (title, TextTrimming.CharacterEllipsis);
             AutomationProperties.SetHeadingLevel(Title, AutomationHeadingLevel.Level2);
             var header = Look.Row(10, Title, Note, filter);
-            (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(19, 0, 11, 0));
+            (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(Look.PaneInset, 0, Look.PaneInset, 0));
             Grid.Children.Add(header);
             Add(list, 2);
             Add(State, 2);
@@ -74,8 +74,8 @@ internal sealed partial class CourseView : UserControl
     private readonly CourseList _lessonList, _fileList;
     private readonly Pane _lessons, _files;
     private readonly Border _columns = new() { BorderThickness = new Thickness(0, 1, 0, 1) }, _footer = new() { BorderThickness = new Thickness(0, 1, 0, 0) };
-    private readonly Grid _split = new() { ColumnSpacing = Gap, RowSpacing = Gap, Margin = new Thickness(0, 16, 0, 0) };
-    private readonly Grid _page = new() { Margin = new Thickness(20, 4, 20, 20), RowDefinitions = { new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto }, new() } };
+    private readonly Grid _split = new() { ColumnSpacing = Look.PaneGap, RowSpacing = Look.PaneGap, Margin = new Thickness(0, Look.PaneGap, 0, 0) };
+    private readonly Grid _page = new() { Margin = new Thickness(Look.PageInset, 12, Look.PageInset, Look.PageInset), RowDefinitions = { new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto }, new() } };
     private readonly ScrollViewer _scroll;
     private Look _look;
     /// <summary>The user's text size, 1 to 2.25: what has a size of its own grows with it.</summary>
@@ -393,7 +393,7 @@ internal sealed partial class CourseView : UserControl
     private void DrawColumns(CourseChoices choices)
     {
         var grid = Columns(Column("name_aa7f99", FileSort.Name, HorizontalAlignment.Left), Column("modified_e62fac", FileSort.Date, HorizontalAlignment.Right), Column("size_378b8a", FileSort.Size, HorizontalAlignment.Right));
-        (grid.Margin, grid.MinHeight) = (new Thickness(9, 0, 9, 0), BarHeight - 2);
+        (grid.Margin, grid.MinHeight) = (new Thickness(13, 0, 9, 0), BarHeight - 2);
         Replace(_columns, grid);
 
         Button Column(string key, FileSort sort, HorizontalAlignment side)
@@ -418,10 +418,10 @@ internal sealed partial class CourseView : UserControl
             var label = _look.Text(says, "CaptionStrong");
             label.Foreground = _look.Brush("NewInk");
             link = _look.Plain(label, says, "course.materials.excluded", _session.ToggleExcluded);
-            link.Padding = new Thickness(6, 4, 6, 4);
+            (link.Padding, link.Margin) = (new Thickness(6, 4, 6, 4), new Thickness(0, 0, -6, 0));
         }
         var row = Look.Row(Gap, null, text, link);
-        (row.MinHeight, row.Padding) = (BarHeight - 1, new Thickness(15, 0, 15, 0));
+        (row.MinHeight, row.Padding) = (BarHeight - 1, new Thickness(Look.PaneInset, 0, Look.PaneInset, 0));
         Replace(_footer, row);
     }
 
@@ -481,7 +481,7 @@ internal sealed partial class CourseView : UserControl
         }
         var row = Look.Row(Gap, box, new StackPanel { Children = { _look.Text(lesson.Title, "BodyStrong", lesson.IsDone ? "Secondary" : "Label"), _look.Text(lesson.Detail, "Caption", "Secondary") } },
             Look.Line(Gap, track, lesson.InWatchlist ? ShellIcons.Bookmark(14, _look.Brush("Secondary"), isFilled: true) : null, lesson.Amount.Length > 0 ? _look.Text(lesson.Amount, "Caption", "Secondary") : null));
-        (row.MinHeight, row.Padding) = (LessonHeight + 2, new Thickness(8, 0, 8, 0));
+        (row.MinHeight, row.Padding) = (LessonHeight + 2, new Thickness(4, 0, 10, 0));
         ToolTipService.SetToolTip(row, lesson.Title);
         return row;
     }
@@ -500,7 +500,7 @@ internal sealed partial class CourseView : UserControl
         var name = Look.Row(10, icon, said, marks);
         // In a small window the name comes first: the badge stays in the tooltip and in what a screen reader says.
         if (marks is { Children.Count: > 0 }) name.SizeChanged += (_, e) => marks.Visibility = e.NewSize.Width < (fresh ? 170 : 220) * _scale ? Visibility.Collapsed : Visibility.Visible;
-        name.Margin = new Thickness((folder ? 6 : 10) + 20 * file.Depth, 0, 0, 0);
+        name.Margin = new Thickness((folder ? 10 : 14) + 20 * file.Depth, 0, 0, 0);
         var cells = away ? [name] : new FrameworkElement[] { name, Right(file.Time), Right(file.Size) };
         var row = Columns(cells);
         row.MinHeight = away ? ExcludedHeight : FileHeight + 2;
@@ -529,7 +529,7 @@ internal sealed partial class CourseView : UserControl
     private Grid Title(string title, string note)
     {
         var row = Look.Row(Gap, null, _look.Text(title, "CaptionStrong", "Secondary"), _look.Text(note, "Caption", "Secondary"));
-        (row.MinHeight, row.Padding) = (33, new Thickness(8, 8, 8, 0));
+        (row.MinHeight, row.Padding) = (33, new Thickness(10, 8, 10, 0));
         return row;
     }
 
@@ -538,7 +538,7 @@ internal sealed partial class CourseView : UserControl
     {
         var grid = new Grid
         {
-            Padding = new Thickness(0, 0, 8, 0),
+            Padding = new Thickness(0, 0, 10, 0),
             ColumnDefinitions = { new(), new() { Width = new GridLength(TimeWidth * _scale) }, new() { Width = new GridLength(SizeWidth * _scale) } },
         };
         for (int i = 0; i < cells.Length; i++)
@@ -577,7 +577,7 @@ internal sealed partial class CourseView : UserControl
     private Grid Skeleton(double height)
     {
         double[] widths = [.67, .52, .62, .58, .71, .48, .63, .54];
-        var rows = new Grid { Padding = new Thickness(18, 4, 18, 0), VerticalAlignment = VerticalAlignment.Top };
+        var rows = new Grid { Padding = new Thickness(Look.PaneInset, 4, Look.PaneInset, 0), VerticalAlignment = VerticalAlignment.Top };
         for (int i = 0; i < widths.Length; i++)
         {
             rows.RowDefinitions.Add(new RowDefinition { Height = new GridLength(height) });

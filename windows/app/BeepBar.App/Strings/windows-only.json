@@ -214,26 +214,6 @@
     "en": "No",
     "comment": "Settings preview with live Core values"
   },
-  "ShellView": {
-    "it": "Visualizza",
-    "en": "View",
-    "comment": "Main window, the button of the view menu"
-  },
-  "ShellTheme": {
-    "it": "Tema dell'app",
-    "en": "App theme",
-    "comment": "View menu"
-  },
-  "ShellThemeSystem": {
-    "it": "Usa l'impostazione di sistema",
-    "en": "Use system setting",
-    "comment": "View menu"
-  },
-  "ShellGoTo": {
-    "it": "Vai a",
-    "en": "Go to",
-    "comment": "View menu"
-  },
   "ShellSignIn": {
     "it": "Accedi a WeBeep",
     "en": "Sign in to WeBeep",

@@ -190,15 +190,11 @@
   <data name="SettingsUpdatesNever" xml:space="preserve"><value>Nessun controllo finora.</value><comment>Settings, Advanced, under the version</comment></data>
   <data name="SettingsUpdatesNone" xml:space="preserve"><value>Questa copia non si aggiorna da sola.</value><comment>Settings, Advanced, under the version</comment></data>
   <data name="ShellFileRange" xml:space="preserve"><value>Intervallo di file</value><comment>Shortcuts, selecting files with Shift</comment></data>
-  <data name="ShellGoTo" xml:space="preserve"><value>Vai a</value><comment>View menu</comment></data>
   <data name="ShellNoCourse" xml:space="preserve"><value>Nessun corso trovato</value><comment>Main window, search</comment></data>
   <data name="ShellPageMissing" xml:space="preserve"><value>Questa pagina non è ancora pronta.</value><comment>Main window, until the page is built (#481-#486)</comment></data>
   <data name="ShellShowInExplorer" xml:space="preserve"><value>Mostra in Esplora file</value><comment>Shortcuts (the Mac says Finder)</comment></data>
   <data name="ShellSignIn" xml:space="preserve"><value>Accedi a WeBeep</value><comment>A page whose account is gone. As a whole text, so that another university reads the name of its own platform</comment></data>
   <data name="ShellStop" xml:space="preserve"><value>Ferma</value><comment>Main window, stops the running sync</comment></data>
-  <data name="ShellTheme" xml:space="preserve"><value>Tema dell'app</value><comment>View menu</comment></data>
-  <data name="ShellThemeSystem" xml:space="preserve"><value>Usa l'impostazione di sistema</value><comment>View menu</comment></data>
-  <data name="ShellView" xml:space="preserve"><value>Visualizza</value><comment>Main window, the button of the view menu</comment></data>
   <data name="SignInRuntimeBody" xml:space="preserve"><value>BeepBar mostra la pagina di accesso con Microsoft Edge WebView2, che manca su questo PC. Installalo dal sito di Microsoft, poi riprova.</value><comment>Sign-in, the WebView2 runtime is missing</comment></data>
   <data name="SignInRuntimeGet" xml:space="preserve"><value>Scarica WebView2</value><comment>Sign-in, button that opens Microsoft's download page</comment></data>
   <data name="SignInRuntimeTitle" xml:space="preserve"><value>Per accedere serve WebView2</value><comment>Sign-in, the WebView2 runtime is missing</comment></data>

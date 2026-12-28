@@ -101,6 +101,7 @@
         "shortName",
         "displayName",
         "title",
+        "sidebarName",
         "folder",
         "isEnabled",
         "isVisible",
@@ -120,6 +121,9 @@
           "type": "string"
         },
         "title": {
+          "type": "string"
+        },
+        "sidebarName": {
           "type": "string"
         },
         "folder": {

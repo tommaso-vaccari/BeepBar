@@ -17,28 +17,6 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
 {
     private readonly List<string> _failures = [];
 
-    private string[] Menu() => Menu(view);
-
-    /// <summary>What the view menu offers now; a star is on what is chosen.</summary>
-    internal static string[] Menu(ShellView view)
-    {
-        view.FillViewMenu();
-        return [.. view.VisibleMenu.Items.OfType<MenuFlyoutItem>().Select(item => item.Text + (item is RadioMenuFlyoutItem { IsChecked: true } or ToggleMenuFlyoutItem { IsChecked: true } ? " *" : ""))];
-    }
-
-    internal static async Task ChooseAsync(ShellView view, string text)
-    {
-        view.FillViewMenu();
-        var item = view.VisibleMenu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == text);
-        var clicked = new TaskCompletionSource();
-        item.Click += (_, _) => clicked.SetResult(); // after what the menu does with it
-        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(item);
-        if (peer.GetPattern(PatternInterface.Toggle) is IToggleProvider toggle) toggle.Toggle();
-        else if (peer.GetPattern(PatternInterface.SelectionItem) is ISelectionItemProvider choice) choice.Select();
-        else ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
-        await clicked.Task.WaitAsync(TimeSpan.FromSeconds(5));
-    }
-
     public async Task RunAsync()
     {
         var before = new Dictionary<(int Model, long Argument), string>(documents);
@@ -75,7 +53,7 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         Expect(!view.IsDialogOpen, "a closed dialog is not in the way");
 
         double wide = view.Width;
-        view.Width = 900;
+        view.Width = 800; // from 832 the open sidebar moves the page
         view.UpdateLayout();
         await Settled();
         Navigation().IsPaneOpen = true;
@@ -98,6 +76,7 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         Expect(Unsynced() == unsynced, "another click brings them back");
 
         var bar = (TitleBar)view.FindName("Bar");
+        Expect(bar.Title == "BeepBar" && !Below(bar).OfType<TextBlock>().Any(words => words.Text == Title()), "the title bar says the app, not the page");
         Expect(bar.IsPaneToggleButtonVisible && Navigation().IsPaneOpen, "a wide window opens with the sidebar, and the button that puts it away");
         var toggle = Below(bar).OfType<Button>().FirstOrDefault(button => button.Name == "PART_PaneToggleButton");
         Expect(toggle is { ActualWidth: > 0 }, "that button is on the title bar");
@@ -105,16 +84,17 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         {
             if (toggle is not null) ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(toggle).GetPattern(PatternInterface.Invoke)).Invoke();
             await Settled();
+            var icon = ((NavigationViewItem)Find("nav.item[0]")!).Icon;
+            double Middle(FrameworkElement part) => part.TransformToVisual(view).TransformBounds(new(0, 0, part.ActualWidth, part.ActualHeight)) is var place ? place.X + place.Width / 2 : 0;
+            if (toggle is not null) Expect(Math.Abs(Middle(toggle) - 30) < 1 && Math.Abs(Middle(icon) - 30) < 1.5, $"the button is over the icons, open: {open} ({Middle(toggle):0.#}, {Middle(icon):0.#})");
             Expect(Navigation().IsPaneOpen == open, open ? "another click opens the sidebar again" : "a click makes the sidebar small");
         }
         Expect(new[] { "titlebar.status", "titlebar.sync", "titlebar.shortcuts", "titlebar.search" }.All(id => Find(id) is FrameworkElement { ActualWidth: > 0 } part && Below(bar).Contains(part)), "the status, the sync and the shortcuts are beside the search");
 
         void Apart(string when)
         {
-            var title = (FrameworkElement)view.FindName("PageHeader");
-            double end = title.TransformToVisual(view).TransformPoint(new(title.ActualWidth, 0)).X, commands = Left("BarCommands"), start = Left("PageHeader");
-            double page = Navigation().IsPaneOpen ? Navigation().OpenPaneLength : 0;
-            Expect(start > page && end > start && end <= commands, $"{when}: the title goes from {start:0} to {end:0}, the commands start at {commands:0}");
+            double commands = Left("BarCommands"), page = Navigation().IsPaneOpen ? Navigation().OpenPaneLength : 144;
+            Expect(commands >= page + 48, $"{when}: the sidebar ends at {page:0}, the commands start at {commands:0}");
         }
         double Left(string name) => ((UIElement)view.FindName(name)).TransformToVisual(view).TransformPoint(default).X;
         await Settled();
@@ -150,15 +130,30 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
                 await Settled();
             }
         }
+        foreach (double width in new[] { 900, 700 })
+        {
+            view.Width = width;
+            view.UpdateLayout();
+            await Settled();
+            await Settled();
+            Expect(!Navigation().IsPaneOpen && Titles() == 0, $"at {width}: the closed sidebar has no titles");
+            Expect(((UIElement)view.FindName("Portrait")).Visibility == Visibility.Collapsed, $"at {width}: the closed sidebar has no portrait");
+            Navigation().IsPaneOpen = true;
+            await Settled();
+            Expect(Titles() == 2, $"at {width}: the open sidebar has its titles");
+            bool pushes = Navigation().DisplayMode == NavigationViewDisplayMode.Expanded;
+            Expect(pushes == width > 832, $"at {width}: the open sidebar {(pushes ? "moves" : "covers")} the page");
+            Expect(pushes || ((SolidColorBrush)Navigation().Resources["NavigationViewDefaultPaneBackground"]).Color.A == 255, $"at {width}: the page shows through the open sidebar");
+            Navigation().IsPaneOpen = false;
+            await Settled();
+        }
+        int Titles() => new[] { "nav.section[0]", "nav.section[1]" }.Count(id => Find(id) is UIElement { Visibility: Visibility.Visible, Opacity: 1 });
+
         view.Width = size.Width;
         Expect(ReferenceEquals(course, Find("nav.item[3]")), "a course keeps its row when it goes and comes back, and when the colours change");
 
-        await ChooseAsync(view, "Palette e colori…");
-        Expect(Look.Below(view).OfType<SelectorBar>().First().SelectedItem?.Text == "Aspetto", "the palettes open in their tab");
-
         await Click("nav.item[0]");
         Expect(Title() == home, "Home opens again");
-        Expect(Menu() is var menu && menu.Contains("Disposizione dei corsi") && !menu.Contains("Materiali"), $"the view menu of Home: {string.Join(", ", Menu())}");
         while (((TitleBar)view.FindName("Bar")).IsBackButtonEnabled) session.Back();
         if (_failures.Count > 0) throw new InvalidOperationException("The main window does not do this:\n" + string.Join('\n', _failures));
     }
@@ -213,7 +208,7 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         return done.Task;
     }
 
-    private string Title() => ((TextBlock)view.FindName("PageTitle")).Text;
+    private string Title() => AutomationProperties.GetName((DependencyObject)((ContentControl)view.FindName("PageHost")).Content);
     private NavigationView Navigation() => (NavigationView)view.FindName("Navigation");
     private IEnumerable<NavigationViewItem> Rows() => Navigation().MenuItems.OfType<NavigationViewItem>();
 

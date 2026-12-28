@@ -25,7 +25,6 @@ WinLoading
 WinMarked
 WinMenuFile
 WinMenuLesson
-WinMenuView
 WinNebbia_Home
 WinNebbia_HomeDark
 WinNews

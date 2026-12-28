@@ -233,6 +233,9 @@ internal sealed class Look
         return brush;
     }
 
+    /// <summary>The spaces of every page: around it, between its panes, and inside a pane from its line to the words, the same on both sides.</summary>
+    public const double PageInset = 20, PaneGap = 16, PaneInset = 19;
+
     private static readonly ThemeShadow Shadow = new();
 
     /// <summary>The system's shadow of a card: Windows draws it once, and again only when the card changes.</summary>

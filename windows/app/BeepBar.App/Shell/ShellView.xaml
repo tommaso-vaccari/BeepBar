@@ -14,15 +14,21 @@
 
         <local:WindowBackdrop x:Name="Backdrop" Grid.RowSpan="2" />
 
-        <TitleBar x:Name="Bar" Height="48" AutomationProperties.AutomationId="titlebar" IsPaneToggleButtonVisible="True" BackRequested="OnBack" PaneToggleRequested="OnPaneToggle">
+        <TitleBar x:Name="Bar" Height="48" Title="BeepBar" AutomationProperties.AutomationId="titlebar" IsPaneToggleButtonVisible="True" BackRequested="OnBack" PaneToggleRequested="OnPaneToggle">
             <TitleBar.Resources>
                 <x:Double x:Key="TitleBarCompactHeight">48</x:Double>
                 <x:Double x:Key="TitleBarExpandedHeight">48</x:Double>
                 <!-- The whole middle of the bar moves the window: the 48 beside the system buttons are not needed for that. -->
                 <x:Double x:Key="TitleBarMinDragRegionWidth">0</x:Double>
-                <x:Double x:Key="TitleBarLeftHeaderPaddingWidth">16</x:Double>
                 <VerticalAlignment x:Key="TitleBarRightHeaderVerticalAlignment">Top</VerticalAlignment>
+                <!-- The cap has the size of the icons below it and starts where their words do. -->
+                <x:Double x:Key="TitleBarIconMaxWidth">20</x:Double>
+                <x:Double x:Key="TitleBarIconMaxHeight">20</x:Double>
+                <Thickness x:Key="TitleBarIconMargin">2,0,8,0</Thickness>
             </TitleBar.Resources>
+            <TitleBar.IconSource>
+                <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon/BeepBar.ico" />
+            </TitleBar.IconSource>
             <TitleBar.RightHeader>
                 <!-- The commands of the page, then what every page has. The margin is the one FitSystemButtons gives at 100%: without it the first frame has them above the window. -->
                 <StackPanel x:Name="BarCommands" Orientation="Horizontal" Spacing="2" Height="32" Margin="0,8,6,0" SizeChanged="OnBarCommandsSized">
@@ -54,14 +60,6 @@
                         </AppBarButton.Icon>
                         <AppBarButton.Flyout>
                             <MenuFlyout x:Name="PlaybackMenu" Placement="BottomEdgeAlignedRight" />
-                        </AppBarButton.Flyout>
-                    </AppBarButton>
-                    <AppBarButton x:Name="ViewButton" AutomationProperties.AutomationId="page.commandBar.button[0]">
-                        <AppBarButton.Icon>
-                            <FontIcon Glyph="&#xE890;" />
-                        </AppBarButton.Icon>
-                        <AppBarButton.Flyout>
-                            <MenuFlyout x:Name="ViewMenu" Placement="BottomEdgeAlignedRight" Opening="OnViewMenu" />
                         </AppBarButton.Flyout>
                     </AppBarButton>
                     <AppBarButton x:Name="CourseButton" Width="36" Visibility="Collapsed" LabelPosition="Collapsed">
@@ -103,14 +101,8 @@
             </TitleBar.RightHeader>
         </TitleBar>
 
-        <!-- The name of the page is on the title bar, as on the Mac, and starts where the page does. A click on it moves the window. -->
-        <StackPanel x:Name="PageHeader" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" AutomationProperties.AutomationId="page.header">
-            <TextBlock x:Name="PageTitle" Style="{StaticResource BbHeadingTextStyle}" Foreground="{ThemeResource BbLabelBrush}" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1" />
-            <TextBlock x:Name="PageSubtitle" Style="{StaticResource BbCaptionTextStyle}" Foreground="{ThemeResource BbSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-        </StackPanel>
-
         <NavigationView x:Name="Navigation" Grid.Row="1" IsSettingsVisible="False" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"
-                        PaneDisplayMode="Auto" CompactModeThresholdWidth="0" OpenPaneLength="272" ItemInvoked="OnItemInvoked" PaneOpening="OnPaneMoves" PaneClosing="OnPaneMoves" AutomationProperties.AutomationId="navigation">
+                        PaneDisplayMode="Auto" CompactModeThresholdWidth="0" OpenPaneLength="272" CompactPaneLength="60" ItemInvoked="OnItemInvoked" PaneOpening="OnPaneMoves" PaneClosing="OnPaneMoves" AutomationProperties.AutomationId="navigation">
             <NavigationView.Resources>
                 <ResourceDictionary>
                 <!-- The code gives these the colours of the palette. An alias would keep the brush it first found, also when another palette
@@ -169,17 +161,18 @@
             </NavigationView.Resources>
 
             <NavigationView.PaneFooter>
-                <Border x:Name="AccountCard" Height="64" Margin="6,6,6,-2" Padding="9,0,7,0" BorderThickness="1" CornerRadius="{StaticResource BbRadiusOverlay}"
+                <!-- On the ground of the sidebar, in line with the rows above it. -->
+                <Border x:Name="AccountCard" Height="64" Margin="0,6,0,-2" Padding="14,0,12,0"
                         AutomationProperties.AutomationId="nav.account">
-                    <Grid x:Name="AccountGrid" ColumnSpacing="10">
+                    <Grid x:Name="AccountGrid" ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Grid x:Name="Portrait" Width="40" Height="40">
+                        <Grid x:Name="Portrait" Width="32" Height="32">
                             <Ellipse x:Name="PortraitRing" />
-                            <PersonPicture x:Name="PortraitFace" Width="36" Height="36" AutomationProperties.AccessibilityView="Raw" />
+                            <PersonPicture x:Name="PortraitFace" Width="28" Height="28" AutomationProperties.AccessibilityView="Raw" />
                         </Grid>
                         <StackPanel x:Name="AccountTexts" Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock x:Name="AccountName" Style="{StaticResource BbBodyStrongTextStyle}" Foreground="{ThemeResource BbLabelBrush}" TextTrimming="CharacterEllipsis" />

@@ -35,7 +35,7 @@ internal sealed partial class HomeView
 
         var semester = new Grid
         {
-            RowSpacing = 12, Padding = new Thickness(14, 6, 14, 12), RowDefinitions = { new(), new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto } }, Children = { chart, key, chips },
+            RowSpacing = 12, Padding = new Thickness(Look.PaneInset, 6, Look.PaneInset, Look.PaneInset), RowDefinitions = { new(), new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto } }, Children = { chart, key, chips },
         };
         Grid.SetRow(key, 1);
         Grid.SetRow(chips, 2);

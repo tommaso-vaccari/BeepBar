@@ -98,7 +98,7 @@ internal sealed partial class PaletteEditor : UserControl
         AutomationProperties.SetAccessibilityView(_bar, AccessibilityView.Raw);
         var right = new StackPanel { Spacing = 8, Children = { reading, look.Text(text("light_ed9da6"), "Body"), _light, look.Text(text("dark_3854a6"), "Body"), _dark } };
 
-        var both = new Grid { Padding = new Thickness(32, 6, 32, 16), ColumnSpacing = 24, RowSpacing = 16, ColumnDefinitions = { new(), new() }, RowDefinitions = { new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto } }, Children = { left, right } };
+        var both = new Grid { Padding = new Thickness(Look.PageInset, 6, Look.PageInset, 16), ColumnSpacing = 24, RowSpacing = 16, ColumnDefinitions = { new(), new() }, RowDefinitions = { new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto } }, Children = { left, right } };
         SizeChanged += (_, e) => Arrange(e.NewSize.Width >= Wide);
         Arrange(true);
 
@@ -108,7 +108,7 @@ internal sealed partial class PaletteEditor : UserControl
         var here = look.Text(text("custom_f460a6"), "PageTitle");
         AutomationProperties.SetHeadingLevel(here, AutomationHeadingLevel.Level1);
         var head = Look.Line(12, back, Look.Icon("\uE76C", 14, look.Brush("Secondary")), here);
-        head.Margin = new Thickness(32, 0, 32, 2);
+        head.Margin = new Thickness(Look.PageInset, 0, Look.PageInset, 2);
 
         _save = new Button { Content = text("save_1e231f"), MinWidth = 106, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         Named(_save, "save_1e231f", "palette.save");
@@ -119,7 +119,7 @@ internal sealed partial class PaletteEditor : UserControl
         var reset = new Button { Content = text("reset_e880b1") };
         Named(reset, "reset_e880b1", "palette.reset");
         reset.Click += (_, _) => Change(_maker.Start(Draft.From, Draft.Name));
-        var bar = new Border { Child = Look.Row(8, Look.Line(8, _save, cancel), new Border(), reset), Padding = new Thickness(32, 14, 32, 14), BorderBrush = look.Brush("Hairline"), BorderThickness = new Thickness(0, 1, 0, 0) };
+        var bar = new Border { Child = Look.Row(8, Look.Line(8, _save, cancel), new Border(), reset), Padding = new Thickness(Look.PageInset, 14, Look.PageInset, 14), BorderBrush = look.Brush("Hairline"), BorderThickness = new Thickness(0, 1, 0, 0) };
 
         var scroll = new ScrollViewer { Content = both, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Grid.SetRow(scroll, 1);

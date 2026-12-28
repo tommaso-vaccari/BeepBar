@@ -255,8 +255,9 @@ struct EngineMaterialsTests {
 
         await f.act(.undoMaterialChange)
         #expect(f.materials.problem == .local(.undoUnavailable) && f.materials.undoDepth == 1, "\(String(describing: f.materials.problem))")
+        let pending = "\(String(describing: f.materials.lastUndo)) | \(try await f.database.excludedItems(rootID: f.rootID))"
         await f.act(.undoMaterialChange)
-        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem))")
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem)) | \(pending)")
         #expect(try await f.database.excludedItems(rootID: f.rootID).map(\.remoteID) == (ownFile ? [] : ["remote"]))
     }
 

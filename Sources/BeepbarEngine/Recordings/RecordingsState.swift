@@ -22,9 +22,10 @@ public struct RecordingsPlatform: Sendable {
     /// `nil`: no enhanced audio.
     public var liveAudio: LiveAudioPlatform?
 
-    func seenHistory(namespace: UUID?) -> RecordingsSeenHistory {
+    func seenHistory(namespace: UUID?, erasing: Set<Int> = [], after predecessor: RecordingsSeenHistory? = nil) -> RecordingsSeenHistory {
         RecordingsSeenHistory(store: RecordingsSeenStore(
-            directory: historyDirectory, namespace: namespace, removeFile: RecordingsSeenStore.unlinkFile, durability: historyDurability))
+            directory: historyDirectory, namespace: namespace, removeFile: RecordingsSeenStore.unlinkFile, durability: historyDurability),
+            erasing: erasing, after: predecessor)
     }
 
     public init(makeBrowser: @escaping @PageActor @Sendable () -> any RecordingsBrowser, session: RecmanSessionVault.Storage,

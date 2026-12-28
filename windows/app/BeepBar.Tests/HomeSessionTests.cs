@@ -4,6 +4,7 @@ using System.Xml.Linq;
 using BeepBar.App;
 using BeepBar.Core.Interop;
 using BeepBar.Core.Interop.Contract;
+using Microsoft.Extensions.Time.Testing;
 
 namespace BeepBar.Tests;
 
@@ -39,10 +40,10 @@ public sealed class HomeSessionTests : IDisposable
         return new ParityFixtures(json).Documents(board);
     }
 
-    private HomeSession Session(string language = "it")
+    private HomeSession Session(string language = "it", TimeProvider? time = null)
     {
         var texts = Texts(language);
-        var builder = new HomeBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()));
+        var builder = new HomeBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), time ?? new ParityClock()));
         var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), make => _make(make));
         session.Open(_drawn.Add);
         return session;
@@ -647,6 +648,7 @@ public sealed class HomeSessionTests : IDisposable
     {
         var waiting = Held();
         var session = Session();
+        Change(Model.Home, home => home["toResolve"] = 7);
         session.Published(EngineEventKind.News);
         Change(Model.Home, home => home["toResolve"] = 8);
         session.Published(EngineEventKind.News);
@@ -661,6 +663,22 @@ public sealed class HomeSessionTests : IDisposable
         Assert.Empty(waiting);
         Assert.Equal((2, HomeLayout.Week), (_drawn.Count, Shown.Layout));
         Assert.StartsWith("9 ", Shown.ToResolve);
+    }
+
+    [Fact]
+    public void The_window_that_comes_back_on_another_day_shows_that_day()
+    {
+        HomeFixtures.Fill(_documents);
+        var time = new FakeTimeProvider(new ParityClock().GetUtcNow());
+        var session = Session(time: time);
+        session.Layout = HomeLayout.Week;
+        DateOnly Today() => Shown.Week!.Current.Days.Single(day => day.IsToday).Date;
+        Assert.Equal(new(2026, 12, 2), Today());
+        time.Advance(TimeSpan.FromDays(1));
+        session.Activated(false);
+        Assert.Equal(new(2026, 12, 2), Today());
+        session.Activated(true);
+        Assert.Equal(new(2026, 12, 3), Today());
     }
 
     [Fact]

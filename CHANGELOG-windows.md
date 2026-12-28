@@ -40,6 +40,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - Quitting from the tray panel no longer ends in an error that Windows records as a crash.
 - Minimising the window no longer closes BeepBar.
 - “Sign in” and “Choose…” in the notices at the top of Home start the sign-in or the choice of the folder at once, as in the tray panel. Before, they only opened Settings.
+- With the icon behind the arrow next to the clock, the tray panel opens on the taskbar, unless the taskbar hides itself. Before, it stayed in mid-air when the icons closed.
 - The sidebar takes the colours of a palette as soon as you choose it. The titles of the sidebar are not cut with a larger Windows text size, and the tabs of Settings stay readable after a change of theme.
 - A PC clock that was wrong and is then corrected no longer stops automatic sync or BeepBar, and BeepBar no longer starts again while Windows signs out or an installer replaces it.
 - A double click on “In class” or on the box of a lecture marks one lecture, not the next one too. “Copy link” and “Open in browser” answer again after a lecture was started while the link was being looked for.

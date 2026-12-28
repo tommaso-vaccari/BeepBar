@@ -416,19 +416,19 @@ public actor LocalFileActions {
         if let excluded { try await database.restoreExcluded(rootID: rootID, excluded, at: path, identity: record.identity) }
     }
 
-    /// Undo of «Sposta nel Cestino» where the bin does not say where the item went (Windows, #920): a synced
+    /// Undo of «Sposta nel Cestino» where the file cannot be taken out of the bin (Windows, #920): a synced
     /// file's exclusion ends, so the next sync downloads it again; the copy in the bin is not touched. A file
     /// already put back by hand is tracked again. Refused, changing nothing: the student's own file, edits
     /// that only the bin holds (downloading would not bring them back), a file that is no longer excluded
     /// nor tracked, and a place that another file has taken.
-    public func undoWithoutBinLocation(_ record: LocalTrashRecord) async throws {
+    public func undoWithoutRestoring(_ record: LocalTrashRecord) async throws {
         guard let remoteID = record.remoteID else { throw LocalFileActionError.undoUnavailable }
         try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
-            try await self.undoWithoutBinLocationWithinLease(record, remoteID: remoteID)
+            try await self.undoWithoutRestoringWithinLease(record, remoteID: remoteID)
         }
     }
 
-    private func undoWithoutBinLocationWithinLease(_ record: LocalTrashRecord, remoteID: String) async throws {
+    private func undoWithoutRestoringWithinLease(_ record: LocalTrashRecord, remoteID: String) async throws {
         try Task.checkCancellation()
         try await settleJournals()
         // By identity too: a re-upload of the file takes the exclusion over under a new remote id.

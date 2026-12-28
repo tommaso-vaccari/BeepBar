@@ -33,8 +33,8 @@ struct EngineMaterialsTests {
                 try await install.database.upsertBaseline(rootID: install.rootID, baseline: Baseline(
                     remoteID: "remote", relativePath: path, sha256: snapshot.sha256, remoteRevision: "v1", courseID: 1, moduleID: 10))
             }, materials: { install in
-                var core = CoreMaterialsStore(database: install.database, gate: gate, fileStore: systemTrash ? nil : try! Self.store(install.root, trash: trash, locates: !opaqueBin))
-                if opaqueBin { core.binHidesLocations = true }
+                var core = CoreMaterialsStore(database: install.database, gate: gate, fileStore: systemTrash ? nil : try! Self.store(install.root, trash: trash))
+                if opaqueBin { core.binCannotRestore = true }
                 return wrap(core)
             })
             let fixture = Fixture(h: h, gate: gate, trash: trash)
@@ -42,15 +42,15 @@ struct EngineMaterialsTests {
             return fixture
         }
 
-        /// A synthetic Trash. Only macOS reports where an item went; `locates: false` is a bin that does not.
-        private static func store(_ root: URL, trash: URL, locates: Bool) throws -> FileStore {
+        /// A synthetic Trash. Only macOS can put an item back from it.
+        private static func store(_ root: URL, trash: URL) throws -> FileStore {
             #if os(Windows)
             try FileStore(root: root, trash: { try FileManager.default.moveItem(at: $0, to: trash.appendingPathComponent(UUID().uuidString)) })
             #else
             try FileStore(root: root, beforeMove: nil, locatingTrash: {
                 let destination = trash.appendingPathComponent(UUID().uuidString)
                 try FileManager.default.moveItem(at: $0, to: destination)
-                return locates ? destination : nil
+                return destination
             })
             #endif
         }
@@ -63,8 +63,8 @@ struct EngineMaterialsTests {
         }
         /// Submits an action and returns once it has ended and the listing was read again.
         func act(_ command: EngineCommand) async {
-            // Not `run`: it returns at any publish, the late one of the action before included (seen on Windows,
-            // #920). A wait sent after the command completes once the engine has taken the command.
+            // Not `run`: it returns at any publish, the late one of the action before included. A wait sent
+            // after the command completes once the engine has taken the command.
             let waits = h.snapshot.waitsCompleted
             #expect(h.engine.submit(command) == .ok)
             #expect(h.engine.submit(.wait(until: .distantPast)) == .ok)
@@ -163,7 +163,7 @@ struct EngineMaterialsTests {
         #endif
     }
 
-    // MARK: Undo where the bin does not say where the item went (#920)
+    // MARK: Undo where the file cannot be taken out of the bin, as on Windows (#920)
 
     static func addSynced(_ name: String, _ remote: String, to f: Fixture) async throws {
         try f.write(name, to: "Analisi I/Slides/\(name)")
@@ -255,9 +255,8 @@ struct EngineMaterialsTests {
 
         await f.act(.undoMaterialChange)
         #expect(f.materials.problem == .local(.undoUnavailable) && f.materials.undoDepth == 1, "\(String(describing: f.materials.problem))")
-        let pending = "\(String(describing: f.materials.lastUndo)) | \(try await f.database.excludedItems(rootID: f.rootID))"
         await f.act(.undoMaterialChange)
-        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem)) | \(pending)")
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem))")
         #expect(try await f.database.excludedItems(rootID: f.rootID).map(\.remoteID) == (ownFile ? [] : ["remote"]))
     }
 

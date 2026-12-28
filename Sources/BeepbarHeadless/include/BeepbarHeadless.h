@@ -218,8 +218,8 @@ int32_t beepbar_home_show(beepbar_engine_t engine, int32_t visible);
 int32_t beepbar_file_rename(beepbar_engine_t engine, int64_t course_id, const char *file_id, const char *name, int32_t extension_confirmed);
 /* folder: relative to the course, "/" separated; "" is the course folder itself. */
 int32_t beepbar_file_move(beepbar_engine_t engine, int64_t course_id, const char *file_id, const char *folder);
-/* To the Recycle Bin. A synced file is then left out of the next syncs. On Windows its undo always fails
-   (Windows does not say where the file went): offer download_again instead. */
+/* To the Recycle Bin. A synced file is then left out of the next syncs. Windows cannot take it out
+   of the bin: its undo ends the exclusion of a synced file that was not edited, and fails for any other. */
 int32_t beepbar_file_trash(beepbar_engine_t engine, int64_t course_id, const char *file_id);
 /* A file left out ("excluded") comes back with the next sync; E_STATE for any other. */
 int32_t beepbar_file_download_again(beepbar_engine_t engine, int64_t course_id, const char *file_id);

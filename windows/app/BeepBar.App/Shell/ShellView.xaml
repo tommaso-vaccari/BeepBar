@@ -20,7 +20,8 @@
                 <x:Double x:Key="TitleBarExpandedHeight">48</x:Double>
                 <!-- The whole middle of the bar moves the window: the 48 beside the system buttons are not needed for that. -->
                 <x:Double x:Key="TitleBarMinDragRegionWidth">0</x:Double>
-                <x:Double x:Key="TitleBarLeftHeaderPaddingWidth">16</x:Double>
+                <!-- The icon of the button that puts the sidebar away is over those of the rows, 18 from the edge. -->
+                <x:Double x:Key="TitleBarLeftPaddingWidth">4</x:Double>
                 <VerticalAlignment x:Key="TitleBarRightHeaderVerticalAlignment">Top</VerticalAlignment>
             </TitleBar.Resources>
             <TitleBar.RightHeader>
@@ -54,14 +55,6 @@
                         </AppBarButton.Icon>
                         <AppBarButton.Flyout>
                             <MenuFlyout x:Name="PlaybackMenu" Placement="BottomEdgeAlignedRight" />
-                        </AppBarButton.Flyout>
-                    </AppBarButton>
-                    <AppBarButton x:Name="ViewButton" AutomationProperties.AutomationId="page.commandBar.button[0]">
-                        <AppBarButton.Icon>
-                            <FontIcon Glyph="&#xE890;" />
-                        </AppBarButton.Icon>
-                        <AppBarButton.Flyout>
-                            <MenuFlyout x:Name="ViewMenu" Placement="BottomEdgeAlignedRight" Opening="OnViewMenu" />
                         </AppBarButton.Flyout>
                     </AppBarButton>
                     <AppBarButton x:Name="CourseButton" Width="36" Visibility="Collapsed" LabelPosition="Collapsed">
@@ -102,12 +95,6 @@
                 </StackPanel>
             </TitleBar.RightHeader>
         </TitleBar>
-
-        <!-- The name of the page is on the title bar, as on the Mac, and starts where the page does. A click on it moves the window. -->
-        <StackPanel x:Name="PageHeader" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" AutomationProperties.AutomationId="page.header">
-            <TextBlock x:Name="PageTitle" Style="{StaticResource BbHeadingTextStyle}" Foreground="{ThemeResource BbLabelBrush}" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1" />
-            <TextBlock x:Name="PageSubtitle" Style="{StaticResource BbCaptionTextStyle}" Foreground="{ThemeResource BbSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-        </StackPanel>
 
         <NavigationView x:Name="Navigation" Grid.Row="1" IsSettingsVisible="False" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"
                         PaneDisplayMode="Auto" CompactModeThresholdWidth="0" OpenPaneLength="272" ItemInvoked="OnItemInvoked" PaneOpening="OnPaneMoves" PaneClosing="OnPaneMoves" AutomationProperties.AutomationId="navigation">
@@ -171,7 +158,8 @@
             </NavigationView.Resources>
 
             <NavigationView.PaneFooter>
-                <Border x:Name="AccountCard" Height="64" Margin="6,6,6,-2" Padding="9,0,7,0" BorderThickness="1" CornerRadius="{StaticResource BbRadiusOverlay}"
+                <!-- On the ground of the sidebar, in line with the rows above it. -->
+                <Border x:Name="AccountCard" Height="64" Margin="0,6,0,-2" Padding="18,0,8,0"
                         AutomationProperties.AutomationId="nav.account">
                     <Grid x:Name="AccountGrid" ColumnSpacing="10">
                         <Grid.ColumnDefinitions>

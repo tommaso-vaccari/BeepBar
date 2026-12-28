@@ -110,7 +110,6 @@ internal static partial class ParityHarness
         ["ModuleFoldersDark"] = Shell(dark: true, state: "ModuleFolders", page: ShellPage.Course(101), sheet: true),
         ["WinCourseMenu"] = Shell(state: "WinHome", menu: (101, 100, 226)),
         ["WinCourseMenuDark"] = Shell(dark: true, state: "WinHome", menu: (101, 100, 226)),
-        ["WinMenuView"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, _, _) => ShowMenuAsync(view, view.VisibleMenu, 685, 98)),
         ["WinCourseCtx"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) =>
         {
             var flyout = new MenuFlyout();
@@ -304,7 +303,7 @@ internal static partial class ParityHarness
         var pause = new HeldTime();
         var enrolment = new EnrolmentSession(() => context.Engine, context.Text, () => { }, pause, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()));
         var tours = new TourCheck(context, on => { Look.Use(on ? Palette.Carta : options.Palette, options.Custom); view!.Recolour(); });
-        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, enrolment, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace, TourHost = tours.Host };
+        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, enrolment, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace, TourHost = tours.Host };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>

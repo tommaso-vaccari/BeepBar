@@ -39,8 +39,6 @@ internal sealed partial class SettingsView : UserControl
     /// <summary>A question is fully open: a button pressed earlier answers nothing.</summary>
     internal Action? QuestionOpened { get; set; }
     private bool _coloursOpen;
-    /// <summary>Told whether the page is under the title of the settings: the editor of a palette has its own.</summary>
-    internal Action<bool>? Titled { get; init; }
 
     /// <param name="tour">Opens the guided tour.</param>
     public SettingsView(SettingsSession session, Func<string, string> text, Action tour)
@@ -589,14 +587,12 @@ internal sealed partial class SettingsView : UserControl
             UpdateLayout();
             Look.Below(_body).OfType<Control>().FirstOrDefault(control => AutomationProperties.GetAutomationId(control) == "settings.palette.edit")?.Focus(FocusState.Programmatic);
         }, focused is { Length: > 0 } ? focused : "palette.name");
-        Titled?.Invoke(false);
         return _editor;
     }
 
     private void Close()
     {
         (_editor, Content) = (null, _page);
-        Titled?.Invoke(true);
     }
 
     /// <summary>The window in small. With the theme of Windows its lower right half is dark.</summary>

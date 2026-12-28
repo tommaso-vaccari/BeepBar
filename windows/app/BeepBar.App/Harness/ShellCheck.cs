@@ -17,28 +17,6 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
 {
     private readonly List<string> _failures = [];
 
-    private string[] Menu() => Menu(view);
-
-    /// <summary>What the view menu offers now; a star is on what is chosen.</summary>
-    internal static string[] Menu(ShellView view)
-    {
-        view.FillViewMenu();
-        return [.. view.VisibleMenu.Items.OfType<MenuFlyoutItem>().Select(item => item.Text + (item is RadioMenuFlyoutItem { IsChecked: true } or ToggleMenuFlyoutItem { IsChecked: true } ? " *" : ""))];
-    }
-
-    internal static async Task ChooseAsync(ShellView view, string text)
-    {
-        view.FillViewMenu();
-        var item = view.VisibleMenu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == text);
-        var clicked = new TaskCompletionSource();
-        item.Click += (_, _) => clicked.SetResult(); // after what the menu does with it
-        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(item);
-        if (peer.GetPattern(PatternInterface.Toggle) is IToggleProvider toggle) toggle.Toggle();
-        else if (peer.GetPattern(PatternInterface.SelectionItem) is ISelectionItemProvider choice) choice.Select();
-        else ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
-        await clicked.Task.WaitAsync(TimeSpan.FromSeconds(5));
-    }
-
     public async Task RunAsync()
     {
         var before = new Dictionary<(int Model, long Argument), string>(documents);
@@ -85,6 +63,7 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         Expect(Unsynced() == unsynced, "another click brings them back");
 
         var bar = (TitleBar)view.FindName("Bar");
+        Expect(bar.Title.Length == 0 && !Below(bar).OfType<TextBlock>().Any(words => words.Text == Title()), "the title bar says neither the app nor the page");
         Expect(bar.IsPaneToggleButtonVisible && Navigation().IsPaneOpen, "a wide window opens with the sidebar, and the button that puts it away");
         var toggle = Below(bar).OfType<Button>().FirstOrDefault(button => button.Name == "PART_PaneToggleButton");
         Expect(toggle is { ActualWidth: > 0 }, "that button is on the title bar");
@@ -98,10 +77,8 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
 
         void Apart(string when)
         {
-            var title = (FrameworkElement)view.FindName("PageHeader");
-            double end = title.TransformToVisual(view).TransformPoint(new(title.ActualWidth, 0)).X, commands = Left("BarCommands"), start = Left("PageHeader");
-            double page = Navigation().IsPaneOpen ? Navigation().OpenPaneLength : 0;
-            Expect(start > page && end > start && end <= commands, $"{when}: the title goes from {start:0} to {end:0}, the commands start at {commands:0}");
+            double commands = Left("BarCommands"), page = Navigation().IsPaneOpen ? Navigation().OpenPaneLength : Navigation().CompactPaneLength;
+            Expect(commands >= page + 48, $"{when}: the sidebar ends at {page:0}, the commands start at {commands:0}");
         }
         double Left(string name) => ((UIElement)view.FindName(name)).TransformToVisual(view).TransformPoint(default).X;
         await Settled();
@@ -140,12 +117,8 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         view.Width = size.Width;
         Expect(ReferenceEquals(course, Find("nav.item[3]")), "a course keeps its row when it goes and comes back, and when the colours change");
 
-        await ChooseAsync(view, "Palette e colori…");
-        Expect(Look.Below(view).OfType<SelectorBar>().First().SelectedItem?.Text == "Aspetto", "the palettes open in their tab");
-
         await Click("nav.item[0]");
         Expect(Title() == home, "Home opens again");
-        Expect(Menu() is var menu && menu.Contains("Disposizione dei corsi") && !menu.Contains("Materiali"), $"the view menu of Home: {string.Join(", ", Menu())}");
         while (((TitleBar)view.FindName("Bar")).IsBackButtonEnabled) session.Back();
         if (_failures.Count > 0) throw new InvalidOperationException("The main window does not do this:\n" + string.Join('\n', _failures));
     }
@@ -200,7 +173,7 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         return done.Task;
     }
 
-    private string Title() => ((TextBlock)view.FindName("PageTitle")).Text;
+    private string Title() => AutomationProperties.GetName((DependencyObject)((ContentControl)view.FindName("PageHost")).Content);
     private NavigationView Navigation() => (NavigationView)view.FindName("Navigation");
     private IEnumerable<NavigationViewItem> Rows() => Navigation().MenuItems.OfType<NavigationViewItem>();
 

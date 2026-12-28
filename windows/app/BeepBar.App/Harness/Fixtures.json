@@ -175,12 +175,12 @@
       "schemaVersion": 1, "generation": 1, "freshness": "current", "savedAt": null, "isLoading": false, "loadError": null, "renamingCourseId": null,
       "renameErrors": [], "recoveryBlocked": false, "rootError": null,
       "courses": [
-        {"id": 101, "shortName": "NAML", "displayName": "Numerical Analysis for Machine Learning", "title": "Numerical Analysis for Machine Learning", "folder": "NAML", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 1},
-        {"id": 105, "shortName": "FT", "displayName": "Fisica Tecnica", "title": "Fisica Tecnica", "folder": "Fisica Tecnica", "isEnabled": false, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 3},
-        {"id": 102, "shortName": "AMSC", "displayName": "Advanced Methods for Scientific Computing", "title": "Advanced Methods for Scientific Computing", "folder": "AMSC", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 0},
-        {"id": 103, "shortName": "PC", "displayName": "Parallel Computing", "title": "Parallel Computing", "folder": "Parallel Computing", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 8},
-        {"id": 104, "shortName": "NMPDE", "displayName": "Numerical Methods for Partial Differential Equations", "title": "Numerical Methods for Partial Differential Equations", "folder": "NMPDE", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 2},
-        {"id": 106, "shortName": "EOA", "displayName": "Economia e organizzazione aziendale", "title": "Economia e organizzazione aziendale", "folder": "Economia", "isEnabled": false, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 4}
+        {"id": 101, "shortName": "NAML", "displayName": "Numerical Analysis for Machine Learning", "title": "Numerical Analysis for Machine Learning", "sidebarName": "Numerical Analysis for Machine Learning", "folder": "NAML", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 1},
+        {"id": 105, "shortName": "FT", "displayName": "Fisica Tecnica", "title": "Fisica Tecnica", "sidebarName": "Fisica Tecnica", "folder": "Fisica Tecnica", "isEnabled": false, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 3},
+        {"id": 102, "shortName": "AMSC", "displayName": "Advanced Methods for Scientific Computing", "title": "Advanced Methods for Scientific Computing", "sidebarName": "Advanced Methods for Scientific Computing", "folder": "AMSC", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 0},
+        {"id": 103, "shortName": "PC", "displayName": "Parallel Computing", "title": "Parallel Computing", "sidebarName": "Parallel Computing", "folder": "Parallel Computing", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 8},
+        {"id": 104, "shortName": "NMPDE", "displayName": "Numerical Methods for Partial Differential Equations", "title": "Numerical Methods for Partial Differential Equations", "sidebarName": "Numerical Methods for Partial Differential Equations", "folder": "NMPDE", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 2},
+        {"id": 106, "shortName": "EOA", "displayName": "Economia e organizzazione aziendale", "title": "Economia e organizzazione aziendale", "sidebarName": "Economia e organizzazione aziendale", "folder": "Economia", "isEnabled": false, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 4}
       ]
     },
     "news": {"schemaVersion": 1, "generation": 1, "counts": {"all": 9, "lessons": 4, "files": 5, "toResolve": 0}, "items": []},
@@ -628,16 +628,16 @@
       "tray": {"icon": "needsYou", "shellState": "pending", "pendingChoices": 3},
       "syncStatus": {"phase": "conflicts", "conflictCount": 3},
       "news": { "counts": {"all": 9, "lessons": 3, "files": 6, "toResolve": 3}, "items": [
-        {"id": "n1", "courseId": 101, "kind": "added", "title": "Lecture 24 - Graph neural networks.pdf", "folder": "Slide", "detail": "Slide", "date": "2026-12-02T08:58:00Z"},
-        {"id": "n2", "courseId": 101, "kind": "added", "title": "Problem set 9.pdf", "folder": "Problem set", "detail": "Problem set", "date": "2026-12-02T09:41:00Z"},
-        {"id": "n3", "courseId": 102, "kind": "added", "title": "Lab 08 - MPI collectives.pdf", "folder": "Laboratori", "detail": "Laboratori", "date": "2026-12-02T08:30:00Z"},
-        {"id": "n4", "courseId": 104, "kind": "added", "title": "Lecture 16 - Navier-Stokes.pdf", "folder": "Slide", "detail": "Slide", "date": "2026-12-02T07:12:00Z"},
-        {"id": "n5", "courseId": 101, "kind": "lesson", "title": "Graph neural networks", "folder": "", "detail": "Lezione 24", "date": "2026-12-01T13:15:00Z"},
-        {"id": "n6", "courseId": 101, "kind": "moved", "title": "Lecture 15 - Gradient descent.pdf", "folder": "Slide", "detail": "Slide", "date": "2026-12-01T16:05:00Z"},
-        {"id": "n7", "courseId": 101, "kind": "added", "title": "Lab 07 - Autodiff.ipynb", "folder": "Esercitazioni", "detail": "Esercitazioni", "date": "2026-12-01T17:20:00Z"},
-        {"id": "n8", "courseId": 101, "kind": "updated", "title": "Exam 2025-06-16.pdf", "folder": "Esami", "detail": "Esami", "date": "2026-12-01T16:05:00Z"},
-        {"id": "n9", "courseId": 102, "kind": "lesson", "title": "Testing and CI", "folder": "", "detail": "Lezione 20", "date": "2026-12-01T09:15:00Z"},
-        {"id": "n10", "courseId": 104, "kind": "lesson", "title": "Navier–Stokes", "folder": "", "detail": "Lezione 16", "date": "2026-12-01T07:15:00Z"}
+        {"id": "n1", "courseId": 101, "kind": "added", "title": "Lecture 24 - Graph neural networks.pdf", "sidebarName": "Lecture 24 - Graph neural networks.pdf", "folder": "Slide", "detail": "Slide", "date": "2026-12-02T08:58:00Z"},
+        {"id": "n2", "courseId": 101, "kind": "added", "title": "Problem set 9.pdf", "sidebarName": "Problem set 9.pdf", "folder": "Problem set", "detail": "Problem set", "date": "2026-12-02T09:41:00Z"},
+        {"id": "n3", "courseId": 102, "kind": "added", "title": "Lab 08 - MPI collectives.pdf", "sidebarName": "Lab 08 - MPI collectives.pdf", "folder": "Laboratori", "detail": "Laboratori", "date": "2026-12-02T08:30:00Z"},
+        {"id": "n4", "courseId": 104, "kind": "added", "title": "Lecture 16 - Navier-Stokes.pdf", "sidebarName": "Lecture 16 - Navier-Stokes.pdf", "folder": "Slide", "detail": "Slide", "date": "2026-12-02T07:12:00Z"},
+        {"id": "n5", "courseId": 101, "kind": "lesson", "title": "Graph neural networks", "sidebarName": "Graph neural networks", "folder": "", "detail": "Lezione 24", "date": "2026-12-01T13:15:00Z"},
+        {"id": "n6", "courseId": 101, "kind": "moved", "title": "Lecture 15 - Gradient descent.pdf", "sidebarName": "Lecture 15 - Gradient descent.pdf", "folder": "Slide", "detail": "Slide", "date": "2026-12-01T16:05:00Z"},
+        {"id": "n7", "courseId": 101, "kind": "added", "title": "Lab 07 - Autodiff.ipynb", "sidebarName": "Lab 07 - Autodiff.ipynb", "folder": "Esercitazioni", "detail": "Esercitazioni", "date": "2026-12-01T17:20:00Z"},
+        {"id": "n8", "courseId": 101, "kind": "updated", "title": "Exam 2025-06-16.pdf", "sidebarName": "Exam 2025-06-16.pdf", "folder": "Esami", "detail": "Esami", "date": "2026-12-01T16:05:00Z"},
+        {"id": "n9", "courseId": 102, "kind": "lesson", "title": "Testing and CI", "sidebarName": "Testing and CI", "folder": "", "detail": "Lezione 20", "date": "2026-12-01T09:15:00Z"},
+        {"id": "n10", "courseId": 104, "kind": "lesson", "title": "Navier–Stokes", "sidebarName": "Navier–Stokes", "folder": "", "detail": "Lezione 16", "date": "2026-12-01T07:15:00Z"}
       ] },
       "pendingChoices": { "count": 3, "items": [
         {"id": "conflict-00000000-0000-0000-0000-000000000101", "kind": "conflict", "courseId": 101, "path": "NAML/I tuoi file/Homework 3.ipynb", "name": "Homework 3.ipynb", "directory": "NAML/I tuoi file", "detectedAt": "2026-12-02T09:32:00Z", "isLocallyModified": true, "options": ["keepLocal", "useRemote"]},

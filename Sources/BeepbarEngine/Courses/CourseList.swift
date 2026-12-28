@@ -17,6 +17,8 @@ public struct CourseSnapshot: Sendable, Equatable {
     public let displayName: String
     /// `displayName` without the archive code in front and the academic year at the end, for a heading.
     public let title: String
+    /// What a sidebar calls the course: `title`, until the student renames the folder (`RecmanCourseSidebar.sidebarName`).
+    public let sidebarName: String
     /// The folder under the root: the saved one, else the default.
     public let folder: String
     public internal(set) var isEnabled: Bool
@@ -160,9 +162,11 @@ extension BeepbarEngine {
         let hues = courseHues(for: runtime.list.map(\.id))
         state.courses.courses = runtime.list.map {
             let abbreviation = CourseAbbreviation.make($0.displayName)
+            let title = RecmanCourseSidebar.courseName($0)
             return CourseSnapshot(
                 id: $0.id, shortName: $0.shortName, abbreviation: abbreviation.isEmpty ? $0.shortName : abbreviation, displayName: $0.displayName,
-                title: RecmanCourseSidebar.courseName($0),
+                title: title,
+                sidebarName: RecmanCourseSidebar.sidebarName(courseName: title, courseDisplayName: $0.displayName, courseID: $0.id, localFolderName: runtime.folders[$0.id]),
                 folder: runtime.folders[$0.id] ?? defaults[$0.id] ?? LocalPathPolicy.defaultCourseFolder($0.displayName),
                 isEnabled: enabled.contains($0.id), isVisible: $0.isVisible, startDate: $0.startDate, endDate: $0.endDate,
                 imageURL: $0.imageURL, hueIndex: hues[$0.id] ?? 0)

@@ -23,7 +23,6 @@ internal sealed partial class LectureView : UserControl
     private readonly TextBlock _sideTitle = new(), _sideNote = new() { TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly CourseList _list;
     private readonly Border _side = new() { CornerRadius = Look.Radius, BorderThickness = new Thickness(1) };
-    private readonly Action<LecturePage> _named;
     private readonly Action<bool> _canLink;
     private readonly CourseList _files;
     private readonly TextBlock _filesTitle = new(), _filesNote = new() { TextTrimming = TextTrimming.CharacterEllipsis };
@@ -38,11 +37,10 @@ internal sealed partial class LectureView : UserControl
     /// <summary>The video, which the window can take from here (<see cref="Lend"/>).</summary>
     public LectureStage Stage { get; }
 
-    /// <param name="named">What the page is called is known, or is another.</param>
     /// <param name="canLink">Whether the buttons for its page on Webex do something.</param>
-    public LectureView(LectureSession session, string lesson, long course, Func<string, string> text, LectureStage stage, Action<LecturePage> named, Action<bool> canLink)
+    public LectureView(LectureSession session, string lesson, long course, Func<string, string> text, LectureStage stage, Action<bool> canLink)
     {
-        (_session, _lesson, _course, _text, _look, Stage, _named, _canLink) = (session, lesson, course, text, Look.Of(this), stage, named, canLink);
+        (_session, _lesson, _course, _text, _look, Stage, _canLink) = (session, lesson, course, text, Look.Of(this), stage, canLink);
         (_sideTitle.Text, _sideTitle.Style, _sideNote.Style) = (text("next_lessons_87f451"), (Style)Application.Current.Resources["BbSubtitleTextStyle"], (Style)Application.Current.Resources["BbCaptionTextStyle"]);
         AutomationProperties.SetHeadingLevel(_sideTitle, AutomationHeadingLevel.Level2);
         AutomationProperties.SetAutomationId(_problem, "lecture.problem");
@@ -140,7 +138,7 @@ internal sealed partial class LectureView : UserControl
             _sideTitle.Foreground = _filesTitle.Foreground = _look.Brush("Label");
             _sideNote.Foreground = _filesNote.Foreground = _look.Brush("Secondary");
         }
-        if (before is null || (before.Title, before.Day) != (page.Title, page.Day)) _named(page);
+        AutomationProperties.SetName(this, page.Title); // the window does not write it
         if (before?.CanLink != page.CanLink) _canLink(page.CanLink);
         Stage.Draw(page);
         _sideNote.Text = page.UpcomingNote;

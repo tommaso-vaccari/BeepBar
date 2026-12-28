@@ -36,7 +36,6 @@ internal sealed partial class ShellView : UserControl
     private HomeLayout _layout;
     private readonly Func<string, string> _text;
     private readonly Action<ShellCommand> _perform;
-    private readonly Action<ShellTheme> _setTheme;
     private readonly Dictionary<ShellPage, NavigationViewItem> _items = [];
     private readonly NavigationViewItem _home, _watchlist, _newsItem;
     private readonly InfoBadge _watchlistCount = new(), _newsCount = new(), _toResolve = new();
@@ -54,10 +53,10 @@ internal sealed partial class ShellView : UserControl
 
     /// <param name="organize">Shows its sheet over any page, like <paramref name="modules"/>.</param>
     /// <param name="home">The page «Home», which this view opens and closes like <paramref name="news"/>, «Novità», <paramref name="course"/> and <paramref name="settings"/>.</param>
-    public ShellView(ShellSession session, HomeSession home, WatchlistSession watchlist, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, FolderSession folder, EnrolmentSession enrolment, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout, LectureSession lecture, Func<FrameworkElement> video)
+    public ShellView(ShellSession session, HomeSession home, WatchlistSession watchlist, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, FolderSession folder, EnrolmentSession enrolment, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<HomeLayout> setLayout, LectureSession lecture, Func<FrameworkElement> video)
     {
         (_lecture, _video) = (lecture, video);
-        (_session, _homePage, _news, _course, _settings, _text, _perform, _setTheme, _setLayout, _layout) = (session, home, news, course, settings, text, perform, setTheme, setLayout, look.Home);
+        (_session, _homePage, _news, _course, _settings, _text, _perform, _setLayout, _layout) = (session, home, news, course, settings, text, perform, setLayout, look.Home);
         (_organize, _modules, _menus, _folder, _enrolment) = (organize, modules, menus, folder, enrolment);
         _course.AskExtension = AskExtension;
         _watched = watchlist;
@@ -67,9 +66,7 @@ internal sealed partial class ShellView : UserControl
         ShowTheme(look.Theme);
 
         BarButtons.Fit(Commands);
-        Bar.Title = "BeepBar";
-        // The control writes it in the regular weight and has nothing to change that.
-        Bar.Loaded += (_, _) => { if (Look.Below(Bar).OfType<TextBlock>().FirstOrDefault(words => words.Text == Bar.Title) is { } name) (_appName = name).FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; FitBar(); };
+        Bar.Loaded += (_, _) => FitBar();
         _home = Item(ShellPage.Home, ShellIcons.Home(), text("home_e1cbe5"));
         _watchlist = Item(new(ShellPageKind.Watchlist), ShellIcons.Bookmark(), text("watchlist_c24fbf"));
         _newsItem = Item(new(ShellPageKind.News), ShellIcons.Tray(), text("what_s_new_4e976d"));
@@ -89,9 +86,6 @@ internal sealed partial class ShellView : UserControl
         SearchBox.PlaceholderText = text("search_dd9969");
         AutomationProperties.SetName(SearchBox, text("search_courses_lessons_and_files_fdc523"));
         Label(SettingsButton, "settings_456822", "Ctrl+,");
-        // An AppBarButton has no arrow for its menu, and its label takes only a string: the arrow is a letter of the icon font.
-        ViewButton.Label = text("ShellView");
-        AutomationProperties.SetName(ViewButton, text("ShellView"));
         Label(ShortcutsButton, "keyboard_shortcuts_e627a0", "Ctrl+/");
 
         (OrganizeButton.Label, FolderButton.Label) = (text("organize_538a0f"), text("open_folder_b4b8f7"));
@@ -101,7 +95,6 @@ internal sealed partial class ShellView : UserControl
         ToolTipService.SetToolTip(CourseButton, text("more_actions_8b9a91"));
         PlaybackButton.Label = text("LecturePlayback");
         ToolTipService.SetToolTip(PlaybackButton, PlaybackButton.Label);
-        ToolTipService.SetToolTip(ViewButton, ViewButton.Label); // in a narrow window it has no words
         BrowserButton.Label = text("open_in_browser_a1ce19"); // for the screen reader
         ToolTipService.SetToolTip(BrowserButton, text("open_in_browser_a1ce19"));
         DrawLinkButton(copied: false);
@@ -288,7 +281,6 @@ internal sealed partial class ShellView : UserControl
         var (model, look) = (content.Model, Look.Of(this));
         // The boards have no arrow in the title bar. Alt+Left goes back.
         Bar.IsBackButtonEnabled = content.CanGoBack;
-        if (content.Page.Kind != ShellPageKind.Lesson) ShowTitle(content.Title, content.Subtitle); // a lecture says its own
 
         DrawNavigation(model, look, redraw);
         var selected = content.Page.Kind == ShellPageKind.Settings ? null : _items.GetValueOrDefault(content.Page.Kind == ShellPageKind.Lesson ? ShellPage.Course(content.Page.CourseId) : content.Page);
@@ -326,7 +318,11 @@ internal sealed partial class ShellView : UserControl
         bool settings = content.Page.Kind == ShellPageKind.Settings;
         SettingsButton.Background = settings ? look.Brush("RowSelected") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         SettingsButton.Foreground = look.Brush(settings ? "Accent" : "Label");
-        if (_page == content.Page) return;
+        if (_page == content.Page)
+        {
+            NamePage(content);
+            return;
+        }
         if (_page?.Kind == ShellPageKind.Watchlist) _watched.Close();
         if (_page?.Kind == ShellPageKind.News) _news.Close();
         if (_page?.Kind == ShellPageKind.Home) _homePage.Close();
@@ -334,34 +330,30 @@ internal sealed partial class ShellView : UserControl
         if (_page?.Kind == ShellPageKind.Settings) _settings.Close();
         if (_page?.Kind == ShellPageKind.Lesson) LeaveLecture(content.Page);
         _page = content.Page;
-        FitHeader();
         DrawPageCommands(content.Page.Kind);
         FitBar();
         PageHost.Content = Page(content.Page);
+        NamePage(content);
         SettingsGround.Visibility = content.Page.Kind == ShellPageKind.Settings && !WindowBackdrop.IsContrast ? Visibility.Visible : Visibility.Collapsed;
         EnterLecture();
         StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
     }
 
-    /// <summary>The palette editor has a title of its own.</summary>
-    private void FitHeader(bool isShown = true) => PageHeader.Visibility = isShown ? Visibility.Visible : Visibility.Collapsed;
-
-    private void ShowTitle(string title, string subtitle)
+    /// <summary>The window does not write what page it shows: the sidebar marks it. A screen reader hears it. A lecture says its own.</summary>
+    private void NamePage(ShellContent content)
     {
-        (PageTitle.Text, PageSubtitle.Text) = (title, subtitle);
-        PageSubtitle.Visibility = subtitle.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (content.Page.Kind != ShellPageKind.Lesson && PageHost.Content is FrameworkElement page) AutomationProperties.SetName(page, content.Title);
     }
 
-    /// <summary>The buttons are numbered as on the boards, where only the pages of a course and of a lecture have the first ones.</summary>
+    /// <summary>Only a course and a lecture have commands. Their numbers are those of the boards, where a course has another button before the last one.</summary>
     private void DrawPageCommands(ShellPageKind page)
     {
         bool course = page == ShellPageKind.Course, lesson = page == ShellPageKind.Lesson;
-        // The settings have no commands of their own.
-        Commands.Visibility = page == ShellPageKind.Settings ? Visibility.Collapsed : Visibility.Visible;
+        Commands.Visibility = course || lesson ? Visibility.Visible : Visibility.Collapsed;
         BrowserButton.Visibility = LinkButton.Visibility = PlaybackButton.Visibility = lesson ? Visibility.Visible : Visibility.Collapsed;
         OrganizeButton.Visibility = FolderButton.Visibility = CourseButton.Visibility = course ? Visibility.Visible : Visibility.Collapsed;
-        var buttons = course ? new[] { OrganizeButton, FolderButton, ViewButton, CourseButton } : lesson ? [BrowserButton, LinkButton, PlaybackButton, ViewButton] : [ViewButton];
-        for (int i = 0; i < buttons.Length; i++) AutomationProperties.SetAutomationId(buttons[i], $"page.commandBar.button[{i}]");
+        var buttons = course ? new[] { (OrganizeButton, 0), (FolderButton, 1), (CourseButton, 3) } : lesson ? [(BrowserButton, 0), (LinkButton, 1), (PlaybackButton, 2)] : [];
+        foreach (var (button, number) in buttons) AutomationProperties.SetAutomationId(button, $"page.commandBar.button[{number}]");
     }
 
     private void OnCourse(Action<long> click)
@@ -446,7 +438,7 @@ internal sealed partial class ShellView : UserControl
         int position = 0;
         foreach (var course in model.Courses)
         {
-            var item = CourseRow(course, isSynced: true, CourseArtwork.Icon(look, course.Id, course.ShortName, course.Hue, 24, 6), course.ShortName);
+            var item = CourseRow(course, isSynced: true, CourseArtwork.Icon(look, course.Id, course.ShortName, course.Hue, 24, 6), course.Label);
             int digit = position++ + 4;
             ToolTipService.SetToolTip(item, digit < 10 ? $"{course.Name} (Ctrl+{digit})" : course.Name);
             (item.InfoBadge.Background, item.InfoBadge.Foreground) = (look.Brush("New"), look.OnNew);
@@ -460,7 +452,7 @@ internal sealed partial class ShellView : UserControl
         }
         foreach (var course in model.Unsynced)
         {
-            var item = CourseRow(course, isSynced: false, ShellIcons.Tile(offTile!), course.Title);
+            var item = CourseRow(course, isSynced: false, ShellIcons.Tile(offTile!), course.Label);
             ToolTipService.SetToolTip(item, course.Name);
             item.Foreground = look.Brush("Secondary");
             Number(item);
@@ -489,10 +481,9 @@ internal sealed partial class ShellView : UserControl
         }
     }
 
-    /// <summary>The account card, the portrait and the ground of the settings.</summary>
+    /// <summary>The portrait and the ground of the settings.</summary>
     private void DrawGrounds(Look look)
     {
-        look.Frame(AccountCard, look.Card);
         look.Portrait(PortraitFace, PortraitRing);
         SettingsGround.Background = look.SettingsGround();
     }
@@ -601,7 +592,7 @@ internal sealed partial class ShellView : UserControl
         ShellPageKind.Home => new HomeView(_homePage, _text, _layout, ShowLayout, () => _content?.Model.HasWatchlist == true && _watched.CanAdd, AddLesson),
         ShellPageKind.Watchlist => new WatchlistView(_watched, _text, AddLesson),
         ShellPageKind.News => new NewsView(_news, _text),
-        ShellPageKind.Settings => new SettingsView(_settings, _text, StartTour) { Titled = FitHeader },
+        ShellPageKind.Settings => new SettingsView(_settings, _text, StartTour),
         ShellPageKind.Course => new CourseView(_course, page.CourseId, _text, AddLesson),
         ShellPageKind.Lesson => LecturePageOf(page),
         _ => new TextBlock
@@ -622,7 +613,6 @@ internal sealed partial class ShellView : UserControl
         FitAccount(open: !compact);
     }
 
-    private TextBlock? _appName;
     private bool _fitsBar;
 
     private void FitBar()
@@ -632,24 +622,22 @@ internal sealed partial class ShellView : UserControl
         DispatcherQueue.TryEnqueue(() =>
         {
             _fitsBar = false;
-            if (!_isClosed && XamlRoot is not null && Bar.ActualWidth > 0 && Bar.Visibility == Visibility.Visible) PlaceTitle();
+            if (!_isClosed && XamlRoot is not null && Bar.ActualWidth > 0 && Bar.Visibility == Visibility.Visible) FitCommands();
         });
     }
 
     /// <summary>
-    /// The title starts where the page does, or after the name of the app when the sidebar is small. The commands have the rest.
-    /// Where that is not enough for both, first those of the page lose their words, then the line about the last sync goes, which the account card has too, then «Sincronizza» loses its word.
+    /// The commands have the bar over the page, less a place to take the window by. Where that is not enough, first those of the
+    /// page lose their words, then the line about the last sync goes, which is over the settings too, then «Sincronizza» loses its word.
     /// </summary>
-    private void PlaceTitle()
+    private void FitCommands()
     {
-        const double gap = 20, enough = 220;
-        double left = Navigation.IsPaneOpen ? Navigation.OpenPaneLength + gap
-            : _appName is { } name ? name.TransformToVisual(Bar).TransformPoint(new(name.ActualWidth, 0)).X + gap : Navigation.CompactPaneLength + gap;
+        const double grip = 48;
         double inset = _window is { } window && AppWindowTitleBar.IsCustomizationSupported() ? window.AppWindow.TitleBar.RightInset / XamlRoot.RasterizationScale : 0;
-        double room = Bar.ActualWidth - inset - left - gap;
+        double room = Bar.ActualWidth - inset - (Navigation.IsPaneOpen ? Navigation.OpenPaneLength : Navigation.CompactPaneLength) - grip;
         for (int step = 0; step <= 3; step++)
         {
-            foreach (var button in new[] { OrganizeButton, FolderButton, PlaybackButton, ViewButton })
+            foreach (var button in new[] { OrganizeButton, FolderButton, PlaybackButton })
             {
                 button.LabelPosition = step < 1 ? CommandBarLabelPosition.Default : CommandBarLabelPosition.Collapsed;
                 button.Width = step < 1 ? double.NaN : ShortcutsButton.Width;
@@ -657,10 +645,8 @@ internal sealed partial class ShellView : UserControl
             Status.Visibility = step < 2 ? Visibility.Visible : Visibility.Collapsed;
             SyncLabel.Visibility = step < 3 ? Visibility.Visible : Visibility.Collapsed;
             BarCommands.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
-            if (BarCommands.DesiredSize.Width + enough <= room) break;
+            if (BarCommands.DesiredSize.Width <= room) break;
         }
-        PageHeader.Margin = new Thickness(left, 0, 0, 0);
-        PageHeader.MaxWidth = Math.Max(0, room - BarCommands.DesiredSize.Width);
     }
 
     /// <summary>The control leaves the clicks of its header to the page only where the header was when it last looked.</summary>
@@ -670,7 +656,7 @@ internal sealed partial class ShellView : UserControl
     private void FitAccount(bool open)
     {
         Portrait.Visibility = AccountTexts.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        (AccountCard.Padding, AccountGrid.ColumnSpacing) = open ? (new Thickness(9, 0, 7, 0), 10) : (new Thickness(0), 0);
+        (AccountCard.Padding, AccountGrid.ColumnSpacing) = open ? (new Thickness(18, 0, 8, 0), 10) : (new Thickness(6, 0, 6, 0), 0);
     }
 
     // Clicks.
@@ -725,7 +711,7 @@ internal sealed partial class ShellView : UserControl
     {
         (SearchButton.Visibility, SearchBox.Visibility) = open ? (Visibility.Collapsed, Visibility.Visible) : (Visibility.Visible, Visibility.Collapsed);
         // The title bar leaves clicks to its header only where the header was when it last looked.
-        PlaceTitle();
+        FitCommands();
         Bar.UpdateLayout();
         Bar.RecomputeDragRegions();
     }
@@ -772,60 +758,6 @@ internal sealed partial class ShellView : UserControl
         if ((args.ChosenSuggestion as ShellCourse ?? _session.Search(args.QueryText).FirstOrDefault()) is not { } course) return;
         CloseSearch(focus: false);
         _session.Go(ShellPage.Course(course.Id));
-    }
-
-    private void OnViewMenu(object? sender, object e) => FillViewMenu();
-
-    /// <summary>For the board and the check.</summary>
-    internal MenuFlyout VisibleMenu => ViewMenu;
-
-    /// <summary>How the page shows what it has, and the look of the app (board WinMenuView).</summary>
-    internal void FillViewMenu()
-    {
-        ViewMenu.Items.Clear();
-        if (_course.Shown is { } course)
-        {
-            if (course.ShowsLessons)
-            {
-                Filter("Lessons", "lessons_fd7e5a", course.Choices.Lessons, _course.Show, (LessonFilter.ToDo, "to_do_a08145"), (LessonFilter.All, "all_cdafc0"));
-            }
-            Filter("Files", "materials_c1d7e8", course.Choices.Files, _course.Show, (FileFilter.All, "all_4a237e"), (FileFilter.New, "new_8a5281"), (FileFilter.Mine, "yours_11edd9"));
-            var excluded = new ToggleMenuFlyoutItem { Text = _text("show_excluded_files_027171"), IsChecked = course.Choices.Excluded, IsEnabled = course.ExcludedLink is not null };
-            excluded.Click += (_, _) => _course.ToggleExcluded();
-            ViewMenu.Items.Add(excluded);
-            ViewMenu.Items.Add(new MenuFlyoutSeparator());
-        }
-        Filter("Theme", "ShellTheme", _theme, _setTheme, (ShellTheme.Light, "light_ed9da6"), (ShellTheme.Dark, "dark_3854a6"), (ShellTheme.System, "ShellThemeSystem"));
-        Add("palette_and_colours_2efc47", null, () => { _settings.Show(SettingsTab.Look); _session.Go(new(ShellPageKind.Settings)); });
-        ViewMenu.Items.Add(new MenuFlyoutSeparator());
-        if (PageHost.Content is HomeView) // as on the Mac: only where it applies
-        {
-            Filter("HomeLayout", "course_layout_107b94", _layout, ShowLayout, [.. HomeLayoutSwitch.Names]);
-            ViewMenu.Items.Add(new MenuFlyoutSeparator());
-        }
-        Header("ShellGoTo");
-        Add("home_e1cbe5", "Ctrl+1", () => _session.Go(ShellPage.Home));
-        if (_content?.Model.HasWatchlist == true) Add("watchlist_c24fbf", "Ctrl+2", () => _session.Go(new(ShellPageKind.Watchlist)));
-        Add("what_s_new_4e976d", "Ctrl+3", () => _session.Go(new(ShellPageKind.News)));
-
-        void Filter<T>(string group, string title, T now, Action<T> choose, params ReadOnlySpan<(T Value, string Key)> all)
-        {
-            Header(title);
-            foreach (var (value, key) in all)
-            {
-                var item = new ChoiceItem { Text = _text(key), GroupName = group, IsChecked = EqualityComparer<T>.Default.Equals(value, now) };
-                AutomationProperties.SetName(item, $"{_text(title)}: {item.Text}"); // the keyboard passes over the title
-                item.Click += (_, _) => choose(value);
-                ViewMenu.Items.Add(item);
-            }
-        }
-        void Header(string key) => ViewMenu.Items.Add(Look.Of(this).MenuTitle(_text(key)));
-        void Add(string key, string? keys, Action click)
-        {
-            var item = new MenuFlyoutItem { Text = _text(key), KeyboardAcceleratorTextOverride = keys ?? "" };
-            item.Click += (_, _) => click();
-            ViewMenu.Items.Add(item);
-        }
     }
 
     /// <summary>As on the Mac, choosing a layout from another page opens Home, where it shows.</summary>

@@ -215,6 +215,8 @@ internal sealed partial class ShellView : UserControl
         void FitSystemButtons()
         {
             if (isClosed || !view.IsLoaded || view.XamlRoot is not { } root) return;
+            // Below zero while the window is minimised, and GridLength throws: from a queued call that closes the app. It comes back here when the window does.
+            if (caption.RightInset < 0) return;
             double scale = root.RasterizationScale;
             bool moved = scale != fitted;
             fitted = scale;

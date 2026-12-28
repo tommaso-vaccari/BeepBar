@@ -8,7 +8,7 @@ namespace BeepBar.App;
 /// <summary>Home without its controls: reads the engine while the page is open and passes the clicks on. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
-internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show)
+internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, LessonClicks? clicks = null)
 {
     private static readonly HomePage.Source Nothing = new(null, null, null, null, null);
 
@@ -121,12 +121,12 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     /// <summary>«In aula»: the latest lesson of the course was seen there.</summary>
     public void Mark(HomeCard card)
     {
-        if (card.MarkTarget is { } id && _source.Home?.Cards.FirstOrDefault(item => item.CourseId == card.Id)?.Lessons.FirstOrDefault(lesson => lesson.Id == id) is { } lesson) Mark(id, builder.Marked(lesson));
+        if (card.MarkTarget is { } id && _source.Home?.Cards.FirstOrDefault(item => item.CourseId == card.Id)?.Lessons.FirstOrDefault(lesson => lesson.Id == id) is { } lesson && clicks?.Counts(id) != false) Mark(id, builder.Marked(lesson));
     }
 
     public void Tick(HomeLessonRow lesson)
     {
-        if (lesson.CanCheck) Mark(lesson.Id, builder.Marked(lesson));
+        if (lesson.CanCheck && clicks?.Counts(lesson.Id) != false) Mark(lesson.Id, builder.Marked(lesson));
     }
 
     /// <summary>The box of a lesson that stays where it is when it is done.</summary>

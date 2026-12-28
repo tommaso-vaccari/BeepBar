@@ -24,3 +24,5 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - Quitting from the tray panel no longer ends in an error that Windows records as a crash.
 - The sidebar takes the colours of a palette as soon as you choose it. In a narrow window the sidebar that opens over the page has its own background, its titles are not cut with a larger Windows text size, and the tabs of Settings stay readable after a change of theme.
 - A PC clock that was wrong and is then corrected no longer stops automatic sync or BeepBar, and BeepBar no longer starts again while Windows signs out or an installer replaces it.
+- A double click on “In class” or on the box of a lecture marks one lecture, not the next one too. “Copy link” and “Open in browser” answer again after a lecture was started while the link was being looked for.
+- On Windows N without the Media Feature Pack, opening a lecture offers the browser instead of closing BeepBar.

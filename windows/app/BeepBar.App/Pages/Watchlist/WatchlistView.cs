@@ -188,7 +188,7 @@ internal sealed partial class WatchlistView : UserControl
         switch (key, modifiers)
         {
             case (VirtualKey.Space, VirtualKeyModifiers.None) when row.Id is null: _session.Fold(row); return true;
-            case (VirtualKey.F, VirtualKeyModifiers.Shift): _session.Tick(row); return true;
+            case (VirtualKey.F, VirtualKeyModifiers.Shift): _session.Tick(row, byKey: true); return true;
             case (VirtualKey.Delete, VirtualKeyModifiers.None) or (VirtualKey.D, VirtualKeyModifiers.Control): _session.Remove(row); return true;
             default: return false;
         }

@@ -43,6 +43,7 @@
                       ..\BeepBar.App\Pages\Lecture\LectureModel.cs;
                       ..\BeepBar.App\Pages\Lecture\LectureSession.cs;
                       ..\BeepBar.App\Pages\Lecture\LessonLinks.cs;
+                      ..\BeepBar.App\Pages\LessonClicks.cs;
                       ..\BeepBar.App\Pages\News\NewsModel.cs;
                       ..\BeepBar.App\Pages\News\NewsSession.cs;
                       ..\BeepBar.App\Pages\Onboarding\OnboardingSession.cs;

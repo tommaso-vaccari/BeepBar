@@ -256,6 +256,19 @@ public sealed class LectureSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_search_that_the_engine_let_go_is_asked_again()
+    {
+        OpenAndPlay();
+        _session.Link(copies: true);
+        Link("l101-15");
+        Link(null); // another lecture started
+        _session.Link(copies: true);
+        Assert.Equal(2, _asked.Count(call => call == "RecordingsFindLink l101-15"));
+        Link("l101-15", "https://webex.example.invalid/15");
+        Assert.Single(_copied);
+    }
+
+    [Fact]
     public void Files_that_were_dropped_with_their_folder_are_asked_again()
     {
         Open();

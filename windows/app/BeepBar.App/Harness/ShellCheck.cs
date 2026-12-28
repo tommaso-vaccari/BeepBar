@@ -124,7 +124,7 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
             await Settled();
             await Settled();
             Expect(!Navigation().IsPaneOpen && Titles() == 0, $"at {width}: the closed sidebar has no titles");
-            Expect(((UIElement)view.FindName("Portrait")).Visibility == Visibility.Collapsed, $"at {width}: the closed sidebar has no portrait");
+            Expect(view.Portrait.Visibility == Visibility.Collapsed, $"at {width}: the closed sidebar has no portrait");
             Navigation().IsPaneOpen = true;
             await Settled();
             Expect(Titles() == 2, $"at {width}: the open sidebar has its titles");

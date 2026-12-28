@@ -166,7 +166,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <!-- Its ground is wider than what it holds, which stays in line with the rows. -->
-                        <Button x:Name="AccountButton" Height="48" MinHeight="0" Margin="-8,0,0,0" Padding="8,0" BorderThickness="0" CornerRadius="{StaticResource BbRadiusControl}" Background="Transparent"
+                        <Button x:Name="AccountButton" MinHeight="48" Margin="-8,0" Padding="8,0" BorderThickness="0" CornerRadius="{StaticResource BbRadiusControl}" Background="Transparent"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="OnAccount" AutomationProperties.AutomationId="nav.account.open">
                         <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>

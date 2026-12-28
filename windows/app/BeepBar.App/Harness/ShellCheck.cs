@@ -30,6 +30,7 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         Expect(Find("settings.tab[4]") is SelectorBarItem { IsSelected: false }, "the gear opens the settings where they were");
         await Click("nav.item[3]");
         await Click("nav.account.open");
+        await Settled(); // the page opens first, then its tab
         Expect(Find("settings.tab[4]") is SelectorBarItem { IsSelected: true }, "a click on the account opens its page of the settings");
 
         Change(Model.Tray, tray => tray["courses"]![0]!["newCount"] = 42);

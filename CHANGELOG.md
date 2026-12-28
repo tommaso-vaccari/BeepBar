@@ -2,11 +2,6 @@
 
 ## Unreleased
 
-### Fixed
-
-- A download asked by an agent is no longer cancelled when BeepBar finishes checking the materials folder while files are arriving.
-- On the command line, a misspelled agent subcommand such as `courses serch` is answered with the usage of the one you meant.
-
 ## 2026-12-26
 
 ### Release highlights
@@ -49,6 +44,8 @@
 - On Mac, the last step of Organize Folders names how to go back to the site's layout.
 - On a Mac with Microsoft Office, `.ods` and `.odp` files open directly again instead of only being shown in Finder.
 - When the university's server asks BeepBar to slow down, the sync stops at once, keeps what it has downloaded and waits as long as the server asked before trying again by itself.
+- A download asked by an agent is no longer cancelled when BeepBar finishes checking the materials folder while files are arriving.
+- On the command line, a misspelled agent subcommand such as `courses serch` is answered with the usage of the one you meant.
 
 ## 2026-12-20
 

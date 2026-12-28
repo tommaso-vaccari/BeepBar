@@ -65,7 +65,7 @@
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="NavigationViewItemHeader">
-                                <Grid x:Name="NavigationViewItemHeaderRootGrid" Height="36">
+                                <Grid x:Name="NavigationViewItemHeaderRootGrid" MinHeight="36">
                                     <VisualStateManager.VisualStateGroups>
                                         <VisualStateGroup x:Name="PaneStates">
                                             <VisualState x:Name="HeaderTextVisible" />

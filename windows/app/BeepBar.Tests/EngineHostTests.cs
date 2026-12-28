@@ -125,16 +125,21 @@ public sealed class EngineHostTests
         Assert.Equal(1, _native.Ticks);
     }
 
-    /// <summary>A clock that was wrong when the engine counted the date: .NET takes no timer longer than about 49 days.</summary>
-    [Fact]
-    public void A_date_further_than_a_timer_can_wait_is_still_kept()
+    /// <summary>The date was counted while the clock was ahead. .NET takes no timer longer than about 49 days.</summary>
+    [Theory]
+    [InlineData(60, false)]
+    [InlineData(60, true)]
+    [InlineData(5, false)]
+    [InlineData(5, true)]
+    public void A_clock_put_back_holds_the_run_for_a_day_at_most(int days, bool retry)
     {
-        const int days = 60;
-        Schedule(wanted: true, next: days * 24 * 60);
-        _ = NewHost();
-        for (int day = 1; day < days; day++) Advance(24 * 60);
+        Schedule(wanted: true, next: retry ? null : 30, retry: retry);
+        var host = NewHost();
+        _time.AdjustTime(_time.GetUtcNow() - TimeSpan.FromDays(days));
+        host.Resumed();
+        Advance(23 * 60);
         Assert.Equal(0, _native.Ticks);
-        Advance(24 * 60);
+        Advance(60);
         Assert.Equal(1, _native.Ticks);
     }
 

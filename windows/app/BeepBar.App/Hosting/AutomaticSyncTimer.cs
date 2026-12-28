@@ -11,7 +11,10 @@ internal sealed class AutomaticSyncTimer : IDisposable
 {
     /// <summary>When to offer a deferred run again. macOS picks this itself; the engine leaves it to the host.</summary>
     internal static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(15);
-    /// <summary>A date counted from a wrong clock can be further away than a .NET timer takes (about 49 days). Fire waits again.</summary>
+    /// <summary>
+    /// The longest interval is 8 hours: a date further away than this was counted before the clock was put back. It is not
+    /// waited for, or automatic sync would stand still until then; a .NET timer does not even take more than about 49 days.
+    /// </summary>
     private static readonly TimeSpan LongestWait = TimeSpan.FromDays(1);
 
     private readonly TimeProvider _time;
@@ -72,7 +75,8 @@ internal sealed class AutomaticSyncTimer : IDisposable
     {
         // The date may have moved between the timer's thread and this one.
         if (_due is not { } due || (_retry && _lowPower)) return;
-        if (_time.GetUtcNow() < due) { Arm(); return; }
+        var left = due - _time.GetUtcNow();
+        if (left > TimeSpan.Zero && left <= LongestWait) { Arm(); return; }
         if (!_retry) _ticked = due;
         // A tick that is deferred again changes nothing the engine would announce, so the retry is set here.
         _retry = true;

@@ -26,6 +26,10 @@ internal sealed partial class HomeView : UserControl
         /// <summary>Under what scrolls.</summary>
         public readonly Border Bottom = new();
         public readonly Border Root;
+        private readonly FrameworkElement _header;
+
+        /// <summary>What is around the rows, with the lines of the pane.</summary>
+        public double Around => _header.ActualHeight + Scroll.Margin.Top + Scroll.Margin.Bottom + 2;
 
         /// <param name="index">Its place on the boards.</param>
         public Pane(int index)
@@ -36,6 +40,7 @@ internal sealed partial class HomeView : UserControl
             AutomationProperties.SetHeadingLevel(Title, AutomationHeadingLevel.Level2);
             var header = Look.Row(10, Title, Note, Trailing);
             (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(Look.PaneInset, 0, Look.PaneInset, 6));
+            _header = header;
             var grid = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new(), new() { Height = GridLength.Auto } }, Children = { header, Scroll, Bottom } };
             Grid.SetRow(Scroll, 1);
             Grid.SetRow(Bottom, 2);
@@ -96,6 +101,7 @@ internal sealed partial class HomeView : UserControl
         _notices.SizeChanged += (_, _) => Arrange();
         _courses.Scroll.SizeChanged += (_, _) => FitCourses();
         _lessons.Scroll.VerticalAlignment = VerticalAlignment.Top;
+        _lessons.Scroll.Margin = _files.Scroll.Margin = new Thickness(0, 0, 0, 9); // here and not in the list, whose last row in sight is whole
         // Also said on the way into the window, where nothing changed, and out of it, where nobody looks.
         ActualThemeChanged += (_, _) => { if (IsLoaded && _shown is { } shown && !Look.Of(this).HasColoursOf(_look)) Draw(shown, redraw: true); };
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
@@ -134,6 +140,7 @@ internal sealed partial class HomeView : UserControl
         // As tall as the window, so that each pane scrolls by itself.
         _page.Height = wide ? Math.Max(Shortest + _notices.ActualHeight, _scroll.ActualHeight - _page.Margin.Top - _page.Margin.Bottom) : double.NaN;
         FitCourses();
+        FitRows();
 
         static void Place(Pane pane, int row, int column, int rows = 1, int columns = 1)
         {
@@ -142,6 +149,25 @@ internal sealed partial class HomeView : UserControl
             Grid.SetRowSpan(pane.Root, rows);
             Grid.SetColumnSpan(pane.Root, columns);
         }
+    }
+
+    /// <summary>The two lists end after a whole row. Again when their rows have other heights, which are known once they are laid out.</summary>
+    private void FitRows()
+    {
+        if (_shown is not { } shown || _lessons.Scroll.Content is not StackPanel lessons || _files.Scroll.Content is not StackPanel files) return;
+        var rows = _panes.RowDefinitions;
+        double space = HomeSplit.Space;
+        if (_panes.ColumnDefinitions.Count > 0)
+        {
+            double[] first = shown.ShowsLessons ? Heights(lessons) : [], second = Heights(files);
+            if (second.Contains(0) || first.Contains(0)) return; // not laid out yet
+            double around = shown.ShowsLessons ? _lessons.Around + _panes.RowSpacing : 0;
+            (double top, space) = HomeSplit.Of(_page.Height - _notices.ActualHeight - _notices.Margin.Bottom - around - _files.Around, 1.2, first, second);
+            if (shown.ShowsLessons) rows[0].Height = new GridLength(_lessons.Around + top);
+        }
+        (lessons.Spacing, files.Spacing) = (space, space);
+
+        static double[] Heights(StackPanel list) => [.. list.Children.Cast<FrameworkElement>().Select(row => row.ActualHeight + row.Margin.Top + row.Margin.Bottom)];
     }
 
     // ----- Drawing. A pane that says the same stays as it is. -----
@@ -311,7 +337,12 @@ internal sealed partial class HomeView : UserControl
 
     // ----- Parts -----
 
-    private static StackPanel Rows() => new() { Spacing = 2, Padding = new Thickness(9, 0, 9, 9) };
+    private StackPanel Rows()
+    {
+        var rows = new StackPanel { Spacing = HomeSplit.Space, Padding = new Thickness(9, 0, 9, 0) };
+        rows.SizeChanged += (_, _) => FitRows();
+        return rows;
+    }
 
     private Button Row(FrameworkElement content, string name, string id, Action click)
     {

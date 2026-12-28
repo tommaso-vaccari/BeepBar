@@ -12,6 +12,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - A button at the top left makes the sidebar small and opens it again, whatever the width of the window. The small sidebar has icons only, without cut titles; when it opens it moves the page, and in a very narrow window it covers it with a solid ground instead of mixing with it.
 - The notification area icon is the one of the Mac's menu bar: the outlined graduation cap, without a background, as wide as the icons next to it, dark on a light taskbar and white on a dark one. It moves as on the Mac: it fills with the progress of a sync, empties when you stop it and springs when it succeeds. A dot means that BeepBar needs you, a ring that it tries again on its own, a faint cap that it is paused or offline.
 - The corner of the window has the menu button, the cap and «BeepBar», in line with the icons and the words of the sidebar.
+- In Home, the lessons to watch and the new files end after a whole row at every window height.
 - Every page has the same space on its four sides, between its panes and inside them; checkboxes, icons, titles, times and buttons start and end on the same lines.
 - BeepBar no longer closes by itself when you change the palette, the theme or the courses to sync and then make the window or the sidebar narrower.
 - One arrow instead of two beside the order of the materials.

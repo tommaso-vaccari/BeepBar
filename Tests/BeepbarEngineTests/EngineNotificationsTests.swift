@@ -528,11 +528,18 @@ struct EngineNotificationsTests {
         await h.manualRun(added: 1, ends: 1)
         #expect(h.items.count == 1)
         try h.fakes.credentials.delete()
+        // Both engines share the settings: the first one must have stopped writing before the count.
+        h.engine.requestShutdown()
+        await h.until { $0.isShutDown }
         let writes = h.fakes.settings.writes.count
         let again = BeepbarEngine(config: EngineConfig(), platform: h.install.platform())
         #expect(again.snapshot().account.state == .notConnected)
         #expect(again.snapshot().notifications == NotificationsSnapshot(items: [], lastID: 1))
-        #expect(h.fakes.settings.writes.count == writes, "no extra I/O at launch")
+        // The second engine's launch task writes on its own: counted before it ends, the result depends on
+        // how far it got (#923). The account is gone, so it removes its saved result and queued items, once.
+        await again.settleLaunch()
+        let retired = [h.summaryKey, h.timeKey, EngineSettings.Key.savedResultRoots, EngineSettings.Key.notificationQueue]
+        #expect(h.fakes.settings.writes.dropFirst(writes).sorted() == retired.sorted(), "no extra I/O at launch")
         again.requestShutdown()
     }
 

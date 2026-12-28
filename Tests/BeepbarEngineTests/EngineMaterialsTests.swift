@@ -63,7 +63,12 @@ struct EngineMaterialsTests {
         }
         /// Submits an action and returns once it has ended and the listing was read again.
         func act(_ command: EngineCommand) async {
-            #expect(await h.run(command) == .ok)
+            // Not `run`: it returns at any publish, the late one of the action before included (seen on Windows,
+            // #920). A wait sent after the command completes once the engine has taken the command.
+            let waits = h.snapshot.waitsCompleted
+            #expect(h.engine.submit(command) == .ok)
+            #expect(h.engine.submit(.wait(until: .distantPast)) == .ok)
+            await h.until { $0.waitsCompleted > waits }
             await settled()
         }
         func settled() async { await h.until { !$0.materials.isBusy && $0.materials.loadingCourseID == nil } }

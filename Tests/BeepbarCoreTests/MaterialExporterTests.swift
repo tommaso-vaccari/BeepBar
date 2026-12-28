@@ -196,6 +196,22 @@ struct MaterialExporterTests {
         #expect(fixture.stageFiles.isEmpty)
     }
 
+    /// #942: what was downloaded stays, and the files after the refusal are not asked for.
+    @Test func aThrottleStopsTheExportAndAsksForNothingElse() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let files = ["a", "b", "c", "d"].map { fixture.file($0, "body") }
+        fixture.requests.refuse("b")
+
+        let report = try await fixture.export(files, concurrency: 1)
+
+        let refused = MaterialExportStatus.failed(.server(429))
+        #expect(report.results.map(\.status) == [.downloaded, refused, refused, refused])
+        #expect(fixture.requests.count == 2)
+        #expect(try fixture.read("Course/a.txt") == "body")
+        #expect(fixture.stageFiles.isEmpty)
+    }
+
     // MARK: Mark of origin
 
 #if os(macOS) || os(Windows)
@@ -447,7 +463,8 @@ private struct Fixture {
         let requests = requests
         let transport = FixtureHTTPTransport { request in
             let body = requests.answer(request.url!.lastPathComponent)
-            let response = HTTPURLResponse(url: request.url!, statusCode: body == nil ? 404 : 200, httpVersion: nil, headerFields: nil)!
+            let status = requests.isRefused(request.url!.lastPathComponent) ? 429 : body == nil ? 404 : 200
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
             return (response, Data((body ?? "").utf8))
         }
         guard let writeStage else { return RemoteDownloader(transport: transport) }
@@ -513,7 +530,10 @@ private final class Requests: @unchecked Sendable {
     private var bodies: [String: String] = [:]
     private var answered = 0
 
+    private var refused: Set<String> = []
     var count: Int { lock.withLock { answered } }
+    func refuse(_ name: String) { lock.withLock { _ = refused.insert(name) } }
+    func isRefused(_ name: String) -> Bool { lock.withLock { refused.contains(name) } }
     func serve(_ name: String, _ body: String) { lock.withLock { bodies[name] = body } }
     func answer(_ name: String) -> String? {
         lock.withLock {

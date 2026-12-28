@@ -62,10 +62,10 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         Expect(palettes.SelectedIndex == (int)used && Find("palette.cancel") is null, "the keyboard can pass over it");
         palettes.SelectedItem = create;
         await Later();
-        Expect(Find("palette.cancel") is not null && ((FrameworkElement)view.FindName("PageHeader")).Visibility == Visibility.Collapsed, "which opens the editor, under its own title");
+        Expect(Find("palette.cancel") is not null, "which opens the editor");
         Press("palette.cancel");
         await Later();
-        Expect(options().Palette == used && ((GridView)Find("settings.palette")!).SelectedIndex == (int)used && ((FrameworkElement)view.FindName("PageHeader")).Visibility == Visibility.Visible, "and leaving it changes nothing");
+        Expect(options().Palette == used && ((GridView)Find("settings.palette")!).SelectedIndex == (int)used, "and leaving it changes nothing");
         ((Control)Find("settings.palette.edit")!).Focus(FocusState.Keyboard);
         Below<SettingsView>().Single().Edit(new("Mia", Palette.Politecnico, "#2F8AF0", -.8, Palette.Politecnico));
         await Until(() => FocusManager.GetFocusedElement(view.XamlRoot) is TextBox name && ReferenceEquals(name, Find("palette.name"))); // or it takes the keyboard back later

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using BeepBar.Core.Interop;
@@ -110,7 +111,6 @@ internal static partial class ParityHarness
         ["ModuleFoldersDark"] = Shell(dark: true, state: "ModuleFolders", page: ShellPage.Course(101), sheet: true),
         ["WinCourseMenu"] = Shell(state: "WinHome", menu: (101, 100, 226)),
         ["WinCourseMenuDark"] = Shell(dark: true, state: "WinHome", menu: (101, 100, 226)),
-        ["WinMenuView"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, _, _) => ShowMenuAsync(view, view.VisibleMenu, 685, 98)),
         ["WinCourseCtx"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) =>
         {
             var flyout = new MenuFlyout();
@@ -304,7 +304,7 @@ internal static partial class ParityHarness
         var pause = new HeldTime();
         var enrolment = new EnrolmentSession(() => context.Engine, context.Text, () => { }, pause, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()));
         var tours = new TourCheck(context, on => { Look.Use(on ? Palette.Carta : options.Palette, options.Custom); view!.Recolour(); });
-        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, enrolment, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace, TourHost = tours.Host };
+        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, enrolment, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace, TourHost = tours.Host };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>
@@ -603,13 +603,35 @@ internal static partial class ParityHarness
                 if (board is "WinHome" or "WinHomeDark" && content is ShellView shell) await CheckCaptionAsync(window, shell, page.Dark);
                 if (context.Check is { } check) await check();
             }
+            if (content is ShellView moving) await StillAsync(moving);
             if (context.Ready is { } ready) await ready();
             await ImagesAsync(content);
+            if (content is ShellView still) await StillAsync(still);
             await Task.Yield();  // Let each loaded tile queue its background draw before awaiting the cache.
             await CourseArtwork.ReadyForCapture();
         });
         window.Activate();
         return window;
+    }
+
+    /// <summary>The sidebar opens and the page comes in with a movement of the control: a picture taken in the middle of it shows neither. It ends once the page has been in one place for half a second.</summary>
+    private static async Task StillAsync(ShellView view)
+    {
+        var page = (FrameworkElement)view.FindName("PageHost");
+        var done = new TaskCompletionSource();
+        long started = Stopwatch.GetTimestamp(), since = started;
+        (double X, double Width) place = default;
+        CompositionTarget.Rendering += Look;
+        await done.Task;
+
+        void Look(object? sender, object e)
+        {
+            var now = (page.TransformToVisual(view).TransformPoint(default).X, page.ActualWidth);
+            if (now != place) (place, since) = (now, Stopwatch.GetTimestamp());
+            if (Stopwatch.GetElapsedTime(since) < TimeSpan.FromSeconds(.5) && Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(5)) return;
+            CompositionTarget.Rendering -= Look;
+            done.SetResult();
+        }
     }
 
     /// <summary>The pictures outlive the window, as in the app: once it is closed nothing of it may still hear them.</summary>

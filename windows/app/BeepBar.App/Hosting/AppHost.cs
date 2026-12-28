@@ -266,7 +266,7 @@ internal sealed partial class AppHost
         _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
         _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
         _menus = new CourseMenuSession(() => LiveEngine, _strings.GetString, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ShowFile, address => Start(new ProcessStartInfo(address) { UseShellExecute = true }));
-        var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _enrolment, _strings.GetString, Perform, _look, SetTheme, SetLayout, _lecture, player.Show)
+        var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _enrolment, _strings.GetString, Perform, _look, SetLayout, _lecture, player.Show)
         {
             TourHost = new TourHost { Read = ReadTour, Opened = TourOpened, Demo = DemoPalette, OpenTaskbar = () => Start(new ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true }), Ui = new DispatcherQueueDispatcher(_queue) },
         };

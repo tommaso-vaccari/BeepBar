@@ -78,9 +78,6 @@ internal sealed class EngineText(Func<string, string> text, CultureInfo culture,
     public string Weekday(DateTimeOffset moment) => Weekday(DateOnly.FromDateTime(Local(moment).DateTime));
     public string Weekday(DateOnly day) => day.ToString("ddd d MMM", Language);
 
-    /// <summary>«mercoledì 2 dicembre».</summary>
-    public string Today() => time.GetLocalNow().ToString(Language.TwoLetterISOLanguageName == "it" ? "dddd d MMMM" : "dddd, MMMM d", Language);
-
     public string Files(long count) => Plural("new_file_4e303d_one", "new_file_4e303d_other", count);
     public string Plural(string one, string other, long count) => Format(count == 1 ? one : other, count);
     public string Format(string key, params object?[] values) => string.Format(culture, text(key), values);

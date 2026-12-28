@@ -6,6 +6,7 @@
     "shortName": "AMSC",
     "displayName": "Advanced Methods for Scientific Computing",
     "title": "Advanced Methods for Scientific Computing",
+    "sidebarName": "Advanced Methods for Scientific Computing",
     "folder": "AMSC",
     "isEnabled": true,
     "isVisible": true,

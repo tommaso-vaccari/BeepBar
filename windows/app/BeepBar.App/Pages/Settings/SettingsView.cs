@@ -20,8 +20,8 @@ internal sealed partial class SettingsView : UserControl
     private readonly SettingsSession _session;
     private readonly Func<string, string> _text;
     private readonly Action _tour;
-    private readonly SelectorBar _tabs = new() { Margin = new Thickness(31, 2, 20, 4) };
-    private readonly StackPanel _body = new() { Spacing = Gap, Padding = new Thickness(32, 4, 32, 24) };
+    private readonly SelectorBar _tabs = new() { Margin = new Thickness(6, 8, Look.PageInset, 4) };
+    private readonly StackPanel _body = new() { Spacing = Gap, Padding = new Thickness(Look.PageInset, 4, Look.PageInset, Look.PageInset) };
     private Look _look;
     private readonly Dictionary<Palette, Look.Swatches> _palettes = [];
     private SettingsPage? _shown;
@@ -39,8 +39,6 @@ internal sealed partial class SettingsView : UserControl
     /// <summary>A question is fully open: a button pressed earlier answers nothing.</summary>
     internal Action? QuestionOpened { get; set; }
     private bool _coloursOpen;
-    /// <summary>Told whether the page is under the title of the settings: the editor of a palette has its own.</summary>
-    internal Action<bool>? Titled { get; init; }
 
     /// <param name="tour">Opens the guided tour.</param>
     public SettingsView(SettingsSession session, Func<string, string> text, Action tour)
@@ -464,7 +462,7 @@ internal sealed partial class SettingsView : UserControl
         detail.TextWrapping = TextWrapping.Wrap;
         var expander = new Expander
         {
-            Header = Look.Row(16, null, new StackPanel { Margin = new Thickness(0, 10, 0, 10), Children = { _look.Text(_text("course_colours_b538cd"), "BodyStrong"), detail } }, reset),
+            Header = Look.Row(16, null, new StackPanel { Margin = new Thickness(3, 10, 0, 10), Children = { _look.Text(_text("course_colours_b538cd"), "BodyStrong"), detail } }, reset),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, IsExpanded = _coloursOpen, Margin = new Thickness(0, 16, 0, 0),
         };
         AutomationProperties.SetName(expander, _text("course_colours_b538cd"));
@@ -539,7 +537,7 @@ internal sealed partial class SettingsView : UserControl
             return (name, (FrameworkElement)new StackPanel { Width = 106, Spacing = 4, Children = { Picture(_palettes[page.Options.Palette], theme, 106, 60), label } });
         }), framed: true);
         var card = Card("theme_11ef4f", _text("SettingsThemeDetail"), themes);
-        (card.Margin, card.Padding) = (new Thickness(0, -4, 0, 0), new Thickness(18, 12, 18, 3)); // the list of the themes has a margin of its own below
+        (card.Margin, card.Padding) = (new Thickness(0, -4, 0, 0), new Thickness(Look.PaneInset, 12, Look.PaneInset, 3)); // the list of the themes has a margin of its own below
 
         Title("palette_d22892");
         _body.Children.Add(Tiles("palette_d22892", "settings.palette", page => (int)page.Options.Palette, index => _session.SetPalette((Palette)index), _palettes.Select(entry =>
@@ -589,14 +587,12 @@ internal sealed partial class SettingsView : UserControl
             UpdateLayout();
             Look.Below(_body).OfType<Control>().FirstOrDefault(control => AutomationProperties.GetAutomationId(control) == "settings.palette.edit")?.Focus(FocusState.Programmatic);
         }, focused is { Length: > 0 } ? focused : "palette.name");
-        Titled?.Invoke(false);
         return _editor;
     }
 
     private void Close()
     {
         (_editor, Content) = (null, _page);
-        Titled?.Invoke(true);
     }
 
     /// <summary>The window in small. With the theme of Windows its lower right half is dark.</summary>
@@ -739,7 +735,7 @@ internal sealed partial class SettingsView : UserControl
         }
         var card = new Border
         {
-            Child = Look.Row(16, leading, words, control), MinHeight = RowHeight, Padding = new Thickness(18, 10, 18, 10), CornerRadius = Look.SmallRadius,
+            Child = Look.Row(16, leading, words, control), MinHeight = RowHeight, Padding = new Thickness(Look.PaneInset, 10, Look.PaneInset, 10), CornerRadius = Look.SmallRadius,
             Background = _look.Card, BorderBrush = _look.Edge(), BorderThickness = new Thickness(1), BackgroundSizing = BackgroundSizing.OuterBorderEdge,
         };
         AutomationProperties.SetAutomationId(card, $"settings.row[{_rows++}]");
@@ -757,7 +753,7 @@ internal sealed partial class SettingsView : UserControl
 
     private ToggleSwitch Toggle(string name, string id, string detail, Func<SettingsPage, bool> isOn, Action<bool> set)
     {
-        var toggle = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, IsOn = isOn(_shown!) };
+        var toggle = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, Margin = new Thickness(0, 0, -12, 0), /* the control keeps 12 for its words */ IsOn = isOn(_shown!) };
         AutomationProperties.SetName(toggle, _text(name));
         AutomationProperties.SetAutomationId(toggle, id);
         AutomationProperties.SetHelpText(toggle, detail);

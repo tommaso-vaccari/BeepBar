@@ -153,7 +153,7 @@ internal sealed class OrganizeView
         Problem(page);
 
         string name = _text("also_move_files_with_your_notes_593553"), detail = _text("your_files_stay_where_you_put_them_anyway_ffca29");
-        var edited = new ToggleSwitch { IsOn = page.MovesEditedFiles, OnContent = "", OffContent = "", MinWidth = 0 };
+        var edited = new ToggleSwitch { IsOn = page.MovesEditedFiles, OnContent = "", OffContent = "", MinWidth = 0, Margin = new Thickness(0, 0, -12, 0) };
         AutomationProperties.SetName(edited, name);
         AutomationProperties.SetHelpText(edited, detail);
         AutomationProperties.SetAutomationId(edited, "organize.moveEdited");

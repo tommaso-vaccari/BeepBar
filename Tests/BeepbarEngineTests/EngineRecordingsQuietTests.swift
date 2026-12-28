@@ -22,7 +22,12 @@ extension EngineRecordingsTests {
             setup.archive.clear()
             #expect(engine.submit(.recordings(.warmUp(.menuOpened, appIsActive: true, pageIsVisible: false))) == .ok)
             await setup.archive.wait(for: "warm")
+            let waits = engine.snapshot().waitsCompleted
             leave(how, engine)
+            // Commands run in order: a counted wait says the engine has handled the one before it. Without it the
+            // warm-up can be released while the account is still there.
+            #expect(engine.submit(.wait(until: .distantPast)) == .ok)
+            await untilSnapshot(engine, recorder) { $0.waitsCompleted > waits }
             if how == .signOut { await until(engine, recorder) { $0.access == .off } }
             gate.open()
             await engine.settleRecordings()

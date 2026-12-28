@@ -179,7 +179,7 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
         }
         if (known.Any(card => card.ToWatch > 0)) return null;
         return new PanelSummary(false, text("all_caught_up_9c24b6"), text(tray.ShellState == TrayShellState.Caughtup
-            ? "you_ve_watched_every_lesson_nothing_new_94b246" : "you_ve_watched_every_lesson_i_ll_tell_you_when_a_599505"));
+            ? "PanelAllWatchedNothingNew" : "PanelAllWatched"));
     }
 
     private PanelCourse Course(HomeCardsItem card, TrayModel? tray, PanelAction? undo)

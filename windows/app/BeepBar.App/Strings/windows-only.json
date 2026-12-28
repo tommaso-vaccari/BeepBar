@@ -838,5 +838,15 @@
     "it": "circa {0} settimane di lezioni",
     "en": "about {0} weeks of lectures",
     "comment": "{0=weeks} Home, mosaic layout; the Mac pair is interpolated and cannot be converted"
+  },
+  "PanelAllWatched": {
+    "it": "Hai visto tutte le lezioni. Ti avviso quando ne arriva una nuova.",
+    "en": "You've watched every lesson. I'll tell you when a new one arrives.",
+    "comment": "Tray panel, every lesson watched; the Mac panel no longer shows this card"
+  },
+  "PanelAllWatchedNothingNew": {
+    "it": "Hai visto tutte le lezioni · nessuna novità",
+    "en": "You've watched every lesson · nothing new",
+    "comment": "Tray panel, every lesson watched; the Mac panel no longer shows this card"
   }
 }

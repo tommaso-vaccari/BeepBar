@@ -11,6 +11,7 @@ import BeepbarCore
 //   .build/debug/Beepbar --ui-preview --panel=<state> [--gallery-scheme=dark]
 //       [--language=it|en] [--panel-layout=list|grid] [--panel-progress=histogram|pie|hidden] [--panel-courses=N] [--panel-lessons=N] [--panel-long-names]
 //       [--panel-open=N]  (the Nth course, from 1, opened in place: the Expanded / GridOpen boards)
+//       [--panel-desktop]  (no sample wallpaper: the panel floats over the real desktop, as the pop-up does)
 //   .build/debug/Beepbar --ui-preview --panel=icons [--gallery-scheme=dark]
 //
 // `<state>` is a `ShellSyncState` (ok, syncing, pending, polimi, webeep, offline, saver,
@@ -101,6 +102,7 @@ import BeepbarCore
     static func start(_ authentication: WeBeepAuthenticationController) -> Bool {
         guard let state = arguments.contains("--menubar-icon-states") ? "icons" : value("panel") else { return false }
         NSApp.appearance = NSAppearance(named: PreviewFlags.isDark ? .darkAqua : .aqua)
+        let overDesktop = arguments.contains("--panel-desktop")
         let content: AnyView
         if state == "icons" {
             content = AnyView(IconsPreview())
@@ -125,7 +127,7 @@ import BeepbarCore
                 // comparison script. No GeometryReader sizing here: a background sized from the
                 // proxy fed the hosting view's intrinsic size back into itself (constraint loop).
                 .background(alignment: .topLeading) {
-                    PreviewWall().frame(width: 440, height: 1200).offset(x: -22, y: -10)
+                    if !overDesktop { PreviewWall().frame(width: 440, height: 1200).offset(x: -22, y: -10) }
                 }
                 .clipped())
         }
@@ -134,6 +136,10 @@ import BeepbarCore
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isOpaque = false
         window.backgroundColor = PreviewFlags.isDark ? NSColor(white: 0.12, alpha: 1) : NSColor(white: 0.93, alpha: 1)
+        if overDesktop {
+            window.backgroundColor = .clear
+            window.level = .popUpMenu
+        }
         window.contentView = host
         window.isReleasedWhenClosed = false
         window.setContentSize(host.fittingSize)

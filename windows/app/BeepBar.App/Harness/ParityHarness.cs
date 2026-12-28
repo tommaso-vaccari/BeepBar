@@ -680,8 +680,9 @@ internal static partial class ParityHarness
     /// </summary>
     private static void CheckHover(FrameworkElement view, string board)
     {
-        var buttons = Look.Below(view).OfType<Button>().Where(button => button.Resources.ContainsKey("ButtonBackgroundPointerOver")).ToList();
-        if (board == "WinHome" && buttons.Count == 0) throw new InvalidOperationException("Home has no button with a colour of its own under the pointer, so this checks nothing.");
+        var buttons = Look.Below(view).OfType<Button>().Where(button => Look.Below(button).OfType<ContentPresenter>().Any(part => part.BackgroundTransition is not null)
+            && button.Resources.ContainsKey("ButtonBackgroundPointerOver")).ToList();
+        if (board == "WinHome" && buttons.Count == 0) throw new InvalidOperationException("Home has no button that fades under the pointer, so this checks nothing.");
         // From nearly clear to nearly solid, or back, the tint of the clear one shows on the way.
         var flash = Contrast.IsOn ? [] : buttons.Where(button => button.Background is SolidColorBrush { Color: var rest } && button.Resources["ButtonBackgroundPointerOver"] is SolidColorBrush { Color: var over }
             && rest.A < 128 != over.A < 128 && new[] { rest.R - over.R, rest.G - over.G, rest.B - over.B }.Max(Math.Abs) > 40).Select(AutomationProperties.GetAutomationId).ToList();

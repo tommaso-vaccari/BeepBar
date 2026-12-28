@@ -485,7 +485,7 @@ extension EngineRecordingsTests {
         }
     }
 
-    @Test func droppingAnotherAccountsSessionForgetsItsAddedLessonsProgress() async throws {
+    @Test func droppingAnotherAccountsSessionKeepsWhatItStudied() async throws {
         try await with { setup in
             var lesson = ManualWebexLesson(title: "Added", courseName: "", link: Self.playerLink, addedAt: Date(timeIntervalSince1970: 0))
             lesson.progress = RecordingWatchEntry(furthest: 0.5, completed: .manual)
@@ -494,7 +494,7 @@ extension EngineRecordingsTests {
             let (engine, recorder) = await setup.launch()
             await refresh(engine, recorder)
             guard case .data(let data)? = setup.install.fakes.settings.value(RecordingsKey.added(8)) else { Issue.record("The list is gone"); return }
-            #expect(try PropertyListDecoder().decode(ManualWebexLessons.self, from: data).lessons.first?.progress != lesson.progress)
+            #expect(try PropertyListDecoder().decode(ManualWebexLessons.self, from: data).lessons.first?.progress == lesson.progress)
         }
     }
 

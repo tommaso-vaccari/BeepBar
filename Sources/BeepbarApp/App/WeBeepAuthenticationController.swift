@@ -317,14 +317,12 @@ enum AccountState: Equatable {
                 watchSummaries = [:]
                 return
             }
-            // The previous account's places in lectures, watch summaries and email opt-out go with the account
-            // (#148). The engine forgets on a change it sees (`forgetRecordings`); an earlier launch's copy for another account must not stay on disk. All the forgets
-            // are cheap and idempotent (one settings read, a removal only for another owner).
-            RecordingsController.forgetResumePoints(in: engineHost.defaults, notOwnedBy: userID)
-            RecordingsController.forgetWatchSummary(in: engineHost.defaults, notOwnedBy: userID)
+            // The previous account's email opt-out and expiry notice go with its session (#148): an earlier launch's copy
+            // for another account must not stay on disk. Cheap and idempotent (one settings read, a removal only for
+            // another owner). Its places and counts stay, under its own name, for when it is back (#916).
             RecordingsController.forgetEmailOptOut(in: engineHost.defaults, notOwnedBy: userID)
             RecordingsController.forgetExpiryNotice(in: engineHost.defaults, notOwnedBy: userID)
-            // After the forgets above, so a previous account's numbers can't be read back. Read
+            // Only this account's numbers are ever returned. Read
             // here, once per account, and never by creating the controller: the menu shows the
             // last known numbers without a request (lazy guarantee of `recordingsIfCreated`).
             let recordingsOn = (recordingsIfCreated?.isEnabled ?? RecordingsController.isSwitchedOn(in: engineHost.defaults))

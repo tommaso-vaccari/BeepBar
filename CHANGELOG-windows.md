@@ -5,6 +5,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 ## Unreleased
 
 - On the first launch, the choice for universities other than Politecnico di Milano has the same description for Padua as for the others.
+- Signing out no longer deletes what you watched: when you sign in again with the same account, watched marks, progress, resume points, Watchlist and added lessons are back. Another account never sees them. “Forget study data” still erases them.
 
 ## 2026-12-29
 

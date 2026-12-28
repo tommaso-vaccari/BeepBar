@@ -366,6 +366,7 @@ extension BeepbarEngine {
         let generation = runtime.scheduleGeneration
         let interruptedRestore = runtime.interruptedRestore
         endRun()
+        if case .completed? = outcome { endServerBackoff() }
         if let outcome {
             state.sync.recentRuns.append(RunEnd(
                 operationID: operationID, trigger: trigger, outcome: outcome, generation: state.generation + 1, summary: summary,
@@ -451,6 +452,7 @@ extension BeepbarEngine {
             }
             return
         }
+        noteServerRefusal(error)
         let failure = SyncServiceFailure(error)
         // 4.0.x `pausedMidRun`: with Data Saver on, a refusal because the network changed under the run is a
         // pause, not an outage. An ordinary network now means it was a real outage. Only the two causes the
@@ -480,7 +482,10 @@ extension BeepbarEngine {
             if automatic {
                 switch failure {
                 case .authenticationExpired: events += notifyIssue(.authenticationExpired)
-                case .serviceUnavailable: events += notifyIssue(.serviceUnavailable)
+                case .serviceUnavailable:
+                    // A server that asks to slow down is not down, and BeepBar comes back by itself (#866).
+                    if case .throttled = error { break }
+                    events += notifyIssue(.serviceUnavailable)
                 case .incompatibleResponse: events += notifyIssue(.incompatibleResponse)
                 case .connectivity: break
                 }

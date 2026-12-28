@@ -90,7 +90,7 @@ class Generated(unittest.TestCase):
         self.files = gen.generate(fake_css(), course_proto())
 
     def test_one_file_per_palette_plus_tokens(self):
-        self.assertEqual(sorted(self.files), ["Palette.Aurora.xaml", "Palette.Politecnico.xaml", "Tokens.xaml"])
+        self.assertEqual(sorted(self.files), ["HighContrast.xaml", "Palette.Aurora.xaml", "Palette.Politecnico.xaml", "Tokens.xaml"])
 
     def test_header_and_xml(self):
         for name, text in self.files.items():
@@ -115,6 +115,47 @@ class Generated(unittest.TestCase):
                   "AccentFillColorDefaultBrush", "TextOnAccentFillColorPrimaryBrush"):
             self.assertIn(k, a)
         self.assertEqual(len(a), len(set(a)), "duplicate keys")
+
+    def contrast(self):
+        """Key -> system colour in the contrast themes."""
+        root = ET.fromstring(self.files["HighContrast.xaml"])
+        by = {e.get(X + "Key"): e.get("Color") or e.get("ResourceKey") for d in root.iter(NS + "ResourceDictionary") if d.get(X + "Key") for e in d}
+        return {key: value.replace("{ThemeResource ", "").rstrip("}") for key, value in by.items()}
+
+    def test_contrast_themes_have_every_key_of_a_palette(self):
+        # A key left out would come from the palette's Light dictionary, next to system colours.
+        keys = self.keys(self.files["HighContrast.xaml"], "HighContrast")
+        self.assertEqual(len(keys), len(set(keys)), "duplicate keys")
+        states = {key for keys_ in gen.CONTRAST_STATES.values() for key in keys_}
+        self.assertEqual(set(keys), set(self.keys(self.files["Palette.Aurora.xaml"], "Light")) | set(self.keys(self.files["Tokens.xaml"], "Light")) | states)
+
+    def test_text_and_its_surface_are_one_system_pair(self):
+        by = self.contrast()
+        pairs = {("SystemColorWindowTextColor", "SystemColorWindowColor"), ("SystemColorHighlightTextColor", "SystemColorHighlightColor"),
+                 ("SystemColorButtonTextColor", "SystemColorButtonFaceColor")}
+        inks = ["Label", "Secondary", "Tertiary", "NewInk", "OkInk", "WarnInk", "BadInk"] + ["Course%02d" % i for i in range(1, 11)]
+        grounds = ["Mica", "Layer", "LayerSolid", "Surface", "Surface2", "Field", "Fill", "Fill2", "Selection", "SelectionStrong", "Control", "ControlHover",
+                   "ControlPressed", "RowHover", "RowSelected", "Acrylic", "NewBackground", "OkBackground", "WarnBackground", "BadBackground"]
+        for kind in ("Color", "Brush"):
+            for ink in inks:
+                for ground in grounds: self.assertIn((by["Bb%s%s" % (ink, kind)], by["Bb%s%s" % (ground, kind)]), pairs, (ink, ground))
+        for control in ("ListViewItem", "NavigationViewItem", "ToggleButton"):   # the inks of the content, not only the control's own
+            grounds = [key for key in by if key.startswith(control + "Background")]
+            self.assertEqual(len(grounds), 5, control)
+            for ground in grounds:
+                self.assertIn((by["BbSecondaryBrush"], by[ground]), pairs, ground)
+                self.assertIn((by[ground.replace("Background", "Foreground")], by[ground]), pairs, ground)
+        for kind in ("Color", "Brush"):
+            for ground in ("Accent", "AccentHover", "AccentPressed"): self.assertIn((by["BbOnAccent" + kind], by["Bb%s%s" % (ground, kind)]), pairs)
+        self.assertIn((by["TextOnAccentFillColorPrimaryBrush"], by["AccentFillColorDefaultBrush"]), pairs)
+        self.assertIn((by["TextFillColorPrimaryBrush"], by["CardBackgroundFillColorDefaultBrush"]), pairs)
+
+    def test_a_token_without_a_system_colour_is_an_error(self):
+        gen.COLORS.append(("brand-new", "BrandNew"))
+        try:
+            with self.assertRaises(SystemExit) as cm: gen.contrast_file()
+        finally: gen.COLORS.pop()
+        self.assertIn("BrandNew", str(cm.exception))
 
     def test_accent_override_is_the_graphite_accent_not_blue(self):
         root = ET.fromstring(self.files["Palette.Politecnico.xaml"])
@@ -201,7 +242,7 @@ class CommittedOutput(unittest.TestCase):
         for name, text in files.items():
             self.assertEqual((self.theme / name).read_text(encoding="utf-8"), text, name)
             ET.fromstring(text)
-        self.assertEqual(sorted(files), ["Palette.Aurora.xaml", "Palette.Carta.xaml", "Palette.Classica.xaml", "Palette.Nebbia.xaml",
+        self.assertEqual(sorted(files), ["HighContrast.xaml", "Palette.Aurora.xaml", "Palette.Carta.xaml", "Palette.Classica.xaml", "Palette.Nebbia.xaml",
                                          "Palette.Nitido.xaml", "Palette.Politecnico.xaml", "Tokens.xaml"])
 
     def test_the_accent_that_winui_reads_is_the_palettes_in_both_themes(self):

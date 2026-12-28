@@ -6,6 +6,7 @@
     "shortName": "NAML",
     "displayName": "Numerical Analysis for Machine Learning",
     "title": "Numerical Analysis for Machine Learning",
+    "sidebarName": "Numerical Analysis for Machine Learning",
     "folder": "NAML",
     "isEnabled": true,
     "isVisible": true,

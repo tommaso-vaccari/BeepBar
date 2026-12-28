@@ -203,7 +203,7 @@ public enum AgentCLIError: Error, Sendable, Equatable {
             switch error {
             case .invalidToken: self = .signInExpired
             case .network: self = .offline
-            case .transport(429): self = .rateLimited(retryAfter: 60)
+            case .throttled(let throttle): self = .rateLimited(retryAfter: throttle.retryAfter.map { max(1, Int($0.rounded(.up))) } ?? 60)
             case .transport, .missingRequiredFunction: self = .serviceUnavailable
             case .invalidResponse, .unexpectedRedirect, .responseTooLarge, .malformedPayload, .unexpectedSite:
                 self = .incompatibleResponse

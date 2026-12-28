@@ -87,7 +87,9 @@ extension WeBeepAPIClient {
             switch error {
             case .invalidToken, .missingRequiredFunction, .unexpectedSite: throw error
             case .transport(let status) where status < 500: throw error
-            case .invalidResponse, .unexpectedRedirect, .responseTooLarge, .malformedPayload, .transport, .network:
+            // Refused for its rate: Moodle did not act on it.
+            case .throttled(let throttle) where throttle.status < 500: throw error
+            case .invalidResponse, .unexpectedRedirect, .responseTooLarge, .malformedPayload, .transport, .throttled, .network:
                 throw CourseDiscoveryError.outcomeUnknown
             }
         } catch is CancellationError {

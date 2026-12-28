@@ -49,13 +49,13 @@ internal sealed partial class CourseView
         AutomationProperties.SetName(_listSelected, _text("add_to_watchlist_1611e5"));
         var none = Button("deselect_790f59", "none", "Esc", _lessonList.SelectedItems.Clear);
         var bar = Look.Row(8, null, _selected, Look.Line(8, _markSelected, _listSelected, none));
-        (bar.MinHeight, bar.Padding) = (48, new Thickness(19, 0, 11, 0));
+        (bar.MinHeight, bar.Padding) = (48, new Thickness(Look.PaneInset, 0, Look.PaneInset, 0));
         _selection.Child = bar;
         AutomationProperties.SetAutomationId(bar, "course.lessons.selection");
 
         _addLesson = new Button
         {
-            Content = new FontIcon { Glyph = "\uE710", FontSize = (double)Application.Current.Resources["BbTypeCaptionSize"] }, Width = 32, Height = 32, Padding = new Thickness(0),
+            Content = new FontIcon { Glyph = "\uE710", FontSize = (double)Application.Current.Resources["BbTypeCaptionSize"] }, Width = 32, Height = 32, Padding = new Thickness(0), Margin = new Thickness(0, 0, -10, 0), // the sign ends where the rows end
             Style = (Style)Application.Current.Resources["SubtleButtonStyle"], // it follows the theme by itself
         };
         AutomationProperties.SetName(_addLesson, _text("add_a_lesson_with_a_webex_link_6b215e"));

@@ -10,8 +10,9 @@ namespace BeepBar.App;
 /// </summary>
 internal sealed unsafe partial class HostWindow : IDisposable
 {
-    private const uint WmClose = 0x0010, WmEndSession = 0x0016, WmPowerBroadcast = 0x0218;
+    private const uint WmClose = 0x0010, WmEndSession = 0x0016, WmPowerBroadcast = 0x0218, WmSettingChange = 0x001A, WmSysColorChange = 0x0015;
     private const nuint ResumeAutomatic = 0x0012; // PBT_APMRESUMEAUTOMATIC: every resume, with or without the user
+    private const nuint SetHighContrast = 0x0043; // SPI_SETHIGHCONTRAST
     private const string ClassName = "BeepBar.Host";
     private static HostWindow? s_instance; // one per process, like the engine
 
@@ -24,6 +25,8 @@ internal sealed unsafe partial class HostWindow : IDisposable
     /// <summary>Another program asks BeepBar to quit (for example taskkill without /F).</summary>
     public event Action? CloseRequested;
     public event Action? Resumed;
+    /// <summary>A contrast theme came, changed or went (#850). AccessibilitySettings has an event for it, but only for apps with a CoreWindow.</summary>
+    public event Action? ColoursChanged;
 
     public HostWindow()
     {
@@ -50,6 +53,8 @@ internal sealed unsafe partial class HostWindow : IDisposable
                 case WmEndSession when wParam != 0: host.SessionEnding?.Invoke(); return 0;
                 case WmClose: host.CloseRequested?.Invoke(); return 0;
                 case WmPowerBroadcast when wParam == ResumeAutomatic: host.Resumed?.Invoke(); return 1;
+                case WmSettingChange when wParam == SetHighContrast:
+                case WmSysColorChange: host.ColoursChanged?.Invoke(); break;
             }
         }
         return DefWindowProc(window, message, wParam, lParam);

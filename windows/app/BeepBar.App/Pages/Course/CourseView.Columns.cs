@@ -230,6 +230,7 @@ internal sealed partial class CourseView
         (row.MinHeight, row.Padding) = (FileHeight, new Thickness(8, 0, 8, 0));
         // The folders on the way to the last column.
         if (file.IsOpen) (row.Background, row.CornerRadius) = (_look.Brush("Fill2"), Look.SmallRadius);
+        if (file.IsOpen && _look.IsContrast) (row.BorderBrush, row.BorderThickness) = (_look.Brush("Accent"), new Thickness(1)); // the ground is the page's there
         ToolTipService.SetToolTip(row, file.Name);
         AutomationProperties.SetAutomationId(row, folder ? "course.materials.folder" : "course.materials.file");
         return row;

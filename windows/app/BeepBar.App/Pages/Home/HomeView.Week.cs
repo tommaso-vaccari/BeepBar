@@ -23,12 +23,11 @@ internal sealed partial class HomeView
         var headers = new List<StackPanel>();
         var current = Days(plan.Current, isLast: false);
         var title = Look.Line(8, _look.Text(_text("last_week_b988f9"), "CaptionStrong"), _look.Text(plan.Last.Range, "Caption", "Secondary"));
-        title.Margin = new Thickness(4, 0, 4, 0);
         AutomationProperties.SetHeadingLevel(title.Children[0], AutomationHeadingLevel.Level3);
         var before = new StackPanel { Spacing = 6, Children = { title, Days(plan.Last, isLast: true) } };
         if (plan.Older is { } older) before.Children.Add(Older(older));
 
-        var weeks = new Grid { RowSpacing = 12, Padding = new Thickness(12, 2, 12, 12), RowDefinitions = { new(), new() { Height = GridLength.Auto } }, Children = { current, before } };
+        var weeks = new Grid { RowSpacing = 12, Padding = new Thickness(Look.PaneInset, 2, Look.PaneInset, Look.PaneInset), RowDefinitions = { new(), new() { Height = GridLength.Auto } }, Children = { current, before } };
         Grid.SetRow(before, 1);
         int most = plan.Current.Days.Max(day => day.Slots.Count);
         // This week takes the room that is left, with slots that stay readable; past that the pane scrolls.
@@ -111,7 +110,7 @@ internal sealed partial class HomeView
         if (!bare)
         {
             (open.BorderBrush, open.BorderThickness) = (_look.Brush(isToday ? "Accent" : "Hairline"), new Thickness(isToday ? 1.5 : 1));
-            open.Resources["ButtonBorderBrushPointerOver"] = open.Resources["ButtonBorderBrushPressed"] = open.BorderBrush;
+            if (!_look.IsContrast) open.Resources["ButtonBorderBrushPointerOver"] = open.Resources["ButtonBorderBrushPressed"] = open.BorderBrush;
         }
 
         var view = new Grid { Children = { open } };
@@ -160,7 +159,7 @@ internal sealed partial class HomeView
             Grid.SetColumn(open, i);
             bar.Children.Add(open);
         }
-        return new StackPanel { Margin = new Thickness(4, 6, 4, 0), Children = { Look.Row(8, null, _look.Text(older.Text, "CaptionStrong"), _look.Text(_text("you_ll_find_them_on_the_right_3429a2"), "Caption", "Secondary")), bar } };
+        return new StackPanel { Margin = new Thickness(0, 6, 0, 0), Children = { Look.Row(8, null, _look.Text(older.Text, "CaptionStrong"), _look.Text(_text("you_ll_find_them_on_the_right_3429a2"), "Caption", "Secondary")), bar } };
     }
 
     // ----- «Parti da qui» -----
@@ -181,7 +180,7 @@ internal sealed partial class HomeView
             : go.NeedsSignIn ? Look.Dot(36, _look.Brush("Warn"), Look.Icon("\uE77B", 14, _look.OnWarn)) : Look.Dot(36, _look.Brush("Accent"), Look.Icon("\uF5B0", 14, _look.Brush("OnAccent")));
         var row = Look.Row(11, cover, words, go.Button is null ? null : Look.Line(8, _look.Text(go.Button, "CaptionStrong", go.Kind == HomeGoKind.Files ? "NewInk" : "Secondary"), disc));
         (row.MinHeight, row.Padding) = (62, new Thickness(8, 8, 9, 8));
-        var margin = new Thickness(12, 0, 12, 12);
+        var margin = new Thickness(Look.PaneInset, 0, Look.PaneInset, Look.PaneInset);
         if (go.Button is null)
         {
             var calm = new Border { Child = row, Margin = margin, Background = _look.Brush("Fill"), BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1), CornerRadius = Look.Radius };

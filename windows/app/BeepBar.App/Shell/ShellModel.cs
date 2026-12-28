@@ -5,8 +5,8 @@ namespace BeepBar.App;
 
 /// <summary>A course in the navigation. <see cref="New"/> counts lessons and files.</summary>
 /// <param name="Name">In full, with the archive code and the year: two editions of a course differ only in that.</param>
-/// <param name="Title">Without them, for what is seen.</param>
-internal sealed record ShellCourse(long Id, string ShortName, string Name, string Title, long Hue, long New)
+/// <param name="Label">What the sidebar calls it: the name without them, or the one the user gave to its folder.</param>
+internal sealed record ShellCourse(long Id, string ShortName, string Name, string Label, long Hue, long New)
 {
     /// <summary>What the search list shows.</summary>
     public override string ToString() => Name;
@@ -17,8 +17,7 @@ internal sealed record ShellSync(PanelTone Tone, string Line, bool ShowsStop, bo
 
 /// <summary>What the main window shows around its pages, in one language: the Mac's sidebar and toolbar on the engine's read models.</summary>
 internal sealed record ShellModel(ShellSync Sync, IReadOnlyList<ShellCourse> Courses, IReadOnlyList<ShellCourse> Unsynced, bool HasWatchlist,
-    long News, long ToResolve, string AccountName, string Initials, long ToWatch, long NewFiles,
-    long InWatchlist = 0, string? LeftToWatch = null)
+    long News, long ToResolve, string AccountName, string Initials, long InWatchlist = 0)
 {
     internal sealed record Source(TrayModel? Tray, CoursesModel? Courses, NewsModel? News, AccountModel? Account, SettingsModel? Settings, WatchlistModel? Watchlist = null);
 
@@ -37,25 +36,22 @@ internal sealed class ShellModelBuilder(EngineText text)
     {
         var (tray, courses, news, account, settings, watchlist) = source;
         var fresh = (tray?.Courses ?? []).ToDictionary(course => course.CourseId, course => course.NewCount);
-        ShellCourse Course(CoursesCourseCard card) => new(card.Id, card.ShortName, card.DisplayName, card.Title, card.HueIndex, fresh.GetValueOrDefault(card.Id));
+        ShellCourse Course(CoursesCourseCard card) => new(card.Id, card.ShortName, card.DisplayName, card.SidebarName, card.HueIndex, fresh.GetValueOrDefault(card.Id));
         string? name = account is { State: not AccountState.NotConnected, DisplayName: { Length: > 0 } known } ? known : null;
         return new ShellModel(Sync(tray), [.. (courses?.Courses ?? []).Where(card => card.IsEnabled).Select(Course)],
             [.. (courses?.Courses ?? []).Where(card => !card.IsEnabled).Select(Course)],
             settings?.MoodleSite is null or "polimi" && settings?.Recordings.IsEnabled != false, // the only university with recordings
-            news?.Counts.All ?? 0, tray?.PendingChoices ?? 0, name ?? text["not_signed_in_240613"], Initials(name), tray?.ToWatchTotal ?? 0, tray?.NewFilesTotal ?? 0,
-            watchlist?.Lessons.Length ?? 0, watchlist?.RemainingText);
+            news?.Counts.All ?? 0, tray?.PendingChoices ?? 0, name ?? text["not_signed_in_240613"], Initials(name), watchlist?.Lessons.Length ?? 0);
     }
 
-    public (string Title, string Subtitle) Header(ShellPage page, ShellModel model) => page.Kind switch
+    /// <summary>What a screen reader calls the page: nothing writes it in the window.</summary>
+    public string Title(ShellPage page, ShellModel model) => page.Kind switch
     {
-        ShellPageKind.Home => (text["home_e1cbe5"], EngineText.Join(text.Today(),
-            model.ToWatch == 0 ? null : text.Plural("1_lesson_to_watch_b498f1", "lessons_to_watch_b3e20a", model.ToWatch),
-            model.NewFiles == 0 ? null : text.Files(model.NewFiles))),
-        ShellPageKind.Watchlist => (text["watchlist_c24fbf"], EngineText.Join(model.InWatchlist == 0 ? null : text.Plural("1_lesson_da350c", "lesson_a80e31_other", model.InWatchlist), model.LeftToWatch)),
-        ShellPageKind.News => (text["what_s_new_4e976d"], EngineText.Join(
-            model.News == 0 ? null : text.Format("since_the_last_sync_3bfdfd", model.News), model.ToResolve == 0 ? null : text.Format("to_resolve_ab4342", model.ToResolve))),
-        ShellPageKind.Settings => (text["settings_456822"], ""),
-        _ => model.Courses.FirstOrDefault(course => course.Id == page.CourseId) is { } open ? (open.ShortName, open.Title) : ("", ""),
+        ShellPageKind.Home => text["home_e1cbe5"],
+        ShellPageKind.Watchlist => text["watchlist_c24fbf"],
+        ShellPageKind.News => text["what_s_new_4e976d"],
+        ShellPageKind.Settings => text["settings_456822"],
+        _ => model.Courses.FirstOrDefault(course => course.Id == page.CourseId)?.Label ?? "",
     };
 
     /// <summary>The Mac's ShellSyncPresentation. Its owner keeps the dot yellow while files wait for a choice, where the boards have it green.</summary>

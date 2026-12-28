@@ -47,6 +47,16 @@ public actor SyncTransactionCoordinator {
         self.interruption = interruption
     }
 
+    /// `fileInUse` promises that nothing changed on disk, so there is nothing to recover: the row
+    /// goes at once. It is unique per destination, and one left behind made every later sync of
+    /// the file fail until the next launch, also once the file was closed.
+    private func journaled<T: Sendable>(_ id: UUID, _ change: () async throws -> T) async throws -> T {
+        do { return try await change() } catch FileStoreError.fileInUse {
+            try? await database.finishOperation(id: id)
+            throw FileStoreError.fileInUse
+        }
+    }
+
     public func install(rootID: UUID, remoteID: String, courseID: Int64? = nil, moduleID: Int64? = nil, destination: RelativePath, expectedLocal: LocalState, remote: RemoteState, artifact: StagedArtifact, weekStart: String? = nil) async throws -> TransactionOutcome {
         guard (courseID == nil) == (moduleID == nil) else { throw SyncDatabaseError.execution }
         let trace = PerformanceTrace.shared.begin("database.installTransaction", category: .database)
@@ -55,7 +65,7 @@ public actor SyncTransactionCoordinator {
         let operation = PendingOperation(rootID: rootID, remoteID: remoteID, destination: destination, stagePath: artifact.stagePath, expectedLocal: expectedLocal, remoteSHA256: remote.sha256, remoteRevision: remote.revision, courseID: courseID, moduleID: moduleID, weekStart: weekStart)
         try await database.beginOperation(operation, stagedIdentity: DirectoryIdentity(device: artifact.identity.device, inode: artifact.identity.inode))
         try interruption?(.journaled)
-        let result = try await fileStore.install(artifact, at: destination, expectedLocal: expectedLocal)
+        let result = try await journaled(operation.id) { try await fileStore.install(artifact, at: destination, expectedLocal: expectedLocal) }
         switch result {
         case .installedNew:
             try interruption?(.filesystemChanged)
@@ -73,7 +83,7 @@ public actor SyncTransactionCoordinator {
             return .installedReplacing
         case .localChanged:
             let conflictID = operation.id
-            let incoming = try await fileStore.preserveAsConflict(artifact, conflictID: conflictID, at: destination)
+            let incoming = try await journaled(operation.id) { try await fileStore.preserveAsConflict(artifact, conflictID: conflictID, at: destination) }
             try interruption?(.filesystemChanged)
             let local = try await fileStore.inspect(destination, checksCancellation: false)
             let conflict = ConflictRecord(id: conflictID, rootID: rootID, remoteID: remoteID, relativePath: destination, incomingPath: incoming, baseSHA256: expectedLocal.sha256, localSHA256: local.sha256, remoteSHA256: remote.sha256, remoteRevision: remote.revision, detectedAt: Date(), status: .open)
@@ -95,7 +105,7 @@ public actor SyncTransactionCoordinator {
         let operation = PendingOperation(rootID: rootID, remoteID: remoteID, destination: destination, stagePath: artifact.stagePath, expectedLocal: synced.map { .present(sha256: $0.sha256) } ?? .missing, remoteSHA256: remote.sha256, remoteRevision: remote.revision, courseID: courseID, moduleID: moduleID)
         try await database.beginOperation(operation, stagedIdentity: DirectoryIdentity(device: artifact.identity.device, inode: artifact.identity.inode))
         try interruption?(.journaled)
-        let incoming = try await fileStore.preserveAsConflict(artifact, conflictID: operation.id, at: destination)
+        let incoming = try await journaled(operation.id) { try await fileStore.preserveAsConflict(artifact, conflictID: operation.id, at: destination) }
         try interruption?(.filesystemChanged)
         let conflict = ConflictRecord(id: operation.id, rootID: rootID, remoteID: remoteID, relativePath: destination, incomingPath: incoming, baseSHA256: synced?.sha256, localSHA256: local.sha256, remoteSHA256: remote.sha256, remoteRevision: remote.revision, detectedAt: Date(), status: .open)
         try await database.finishAsConflict(id: operation.id, conflict: conflict)

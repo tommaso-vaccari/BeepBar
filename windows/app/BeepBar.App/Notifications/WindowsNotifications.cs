@@ -49,6 +49,14 @@ internal sealed partial class WindowsNotifications
         return await _registered && await Task.Run(() => Show(item));
     }
 
+    /// <summary>Takes away every notification of BeepBar that Windows still shows.</summary>
+    public async Task ClearAsync()
+    {
+        if (!await _registered && !await (_registered = Task.Run(Register))) return;
+        try { await Task.Run(async () => await AppNotificationManager.Default.RemoveAllAsync()); }
+        catch (Exception error) { Debug.WriteLine(error); }
+    }
+
     /// <summary>From here on a click starts BeepBar again.</summary>
     public void Close()
     {

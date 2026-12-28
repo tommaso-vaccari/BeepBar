@@ -72,6 +72,17 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
                 Expect(start >= 0 && start + button.ActualWidth <= pane.ActualWidth + 1, $"{other}: {AutomationProperties.GetAutomationId(button)} is inside its pane");
             }
             var home = Page();
+            foreach (double height in new[] { 560d, 640, 705, 760 })
+            {
+                (home.Width, home.Height) = (1000, height);
+                home.UpdateLayout();
+                foreach (string place in new[] { "home.pane[1]", "home.pane[2]" })
+                {
+                    var list = Below(Find(place)!).OfType<ScrollViewer>().First(scroll => scroll.Content is StackPanel);
+                    var cut = ((StackPanel)list.Content).Children.Cast<FrameworkElement>().FirstOrDefault(row => row.TransformToVisual(list).TransformPoint(new(0, 0)).Y is var top && top < list.ViewportHeight - 2 && top + row.ActualHeight > list.ViewportHeight + 1);
+                    Expect(cut is null, $"{other}: at {height} no row of {place} is cut");
+                }
+            }
             (home.Width, home.Height) = (600, 300); // what a small window at 200 % leaves
             foreach (var (place, id) in new[] { ("home.pane[1]", "home.toWatch"), ("home.pane[2]", "home.newFiles") })
             {

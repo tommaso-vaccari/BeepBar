@@ -458,6 +458,7 @@ struct EngineCoursesTests {
         #expect(engine.submit(.renameCourseFolder(id: 1, name: "Renamed")) == .ok)
         await until(engine, recorder) { $0.courses.courses.first?.folder == "Renamed" && $0.courses.renamingCourseID == nil }
         let courses = engine.snapshot().courses
+        #expect(courses.courses.first?.sidebarName == "Renamed" && courses.courses.first?.title == "Course", "a sidebar follows the student's name")
         #expect(courses.renameErrors.isEmpty)
         #expect(try String(contentsOf: install.root.appendingPathComponent("Renamed/notes.txt"), encoding: .utf8) == "local notes")
         #expect(try await install.database.scope(rootID: install.rootID, courseID: 1)?.managedDirectory == identity)

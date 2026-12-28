@@ -1,5 +1,5 @@
 import BeepbarCore
-@testable import BeepbarEngine  // `storedCookies`
+@testable import BeepbarEngine
 import Foundation
 import Testing
 
@@ -46,7 +46,6 @@ struct EngineAccountTests {
         #expect(account == AccountSnapshot(state: .connected, feedback: nil, isAuthenticating: false, userID: 7, validatedUserID: 7, accountEpoch: 1))
         #expect(fakes.credentials.stored == "TOK")
         #expect(recorder.recorded.map(\.event) == [.account, .account])
-        #expect(await engine.storedCookies == cookies)
     }
 
     @Test func loginClearsTheExpiredFlag() async {
@@ -77,7 +76,6 @@ struct EngineAccountTests {
             "Il token ricevuto non è valido. Accedi di nuovo alla piattaforma.",
             "The received token isn't valid. Sign in to the platform again."))
         #expect(fakes.credentials.stored == "OLD" && fakes.credentials.saves == 0)
-        #expect(await engine.storedCookies.isEmpty)
     }
 
     @Test func networkErrorAndSaveFailureAreNotSaved() async {
@@ -162,7 +160,6 @@ struct EngineAccountTests {
 
         #expect(engine.snapshot() == settled, "the late answer changed nothing and published nothing")
         #expect(fakes.credentials.stored == "B" && fakes.credentials.saves == 1)
-        #expect(await engine.storedCookies.map(\.name) == ["b"])
     }
 
     @Test func signOutDeletesTheTokenAndForgetsTheAccount() async {

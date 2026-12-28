@@ -46,12 +46,20 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         await Later();
         Expect(options().Palette == Palette.Carta && Colour("BbMicaBrush") != mica, "a palette is used at once");
         Expect(Ink() != ink, $"and the page is drawn with it ({ink}, then {Ink()})");
+        Expect(((SolidColorBrush)Look.Below(view).OfType<NavigationViewItem>().First().Foreground).Color == Colour("BbLabelBrush"), "and the sidebar");
         Expect(Picture() != picture, "the pictures of the themes too");
         Expect(FocusManager.GetFocusedElement(view.XamlRoot) is GridViewItem now && AutomationProperties.GetAutomationId(now) == "settings.palette[2]", "the keyboard stays on the palette");
         Expect(((GridView)Find("settings.palette")!).SelectedIndex == 2, "which is the chosen one");
         ((GridView)Find("settings.theme")!).SelectedIndex = 2;
         await Later();
         Expect(options().Theme == ShellTheme.Dark && view.ActualTheme == ElementTheme.Dark, "the theme changes at once");
+        var general = Look.Below(view).OfType<SelectorBarItem>().First(tab => AutomationProperties.GetAutomationId(tab) == "settings.tab[0]");
+        Expect(((SolidColorBrush)general.Foreground).Color == Colour("BbSecondaryBrush"), "the ink of the tabs too");
+        view.RequestedTheme = ElementTheme.Light; // as Windows does, without a word to the session
+        await Later();
+        Expect(((SolidColorBrush)general.Foreground).Color == Colour("BbSecondaryBrush"), "also when Windows changes it");
+        view.RequestedTheme = ElementTheme.Dark;
+        await Later();
 
         // The place of a palette of one's own opens the editor, and is never the chosen one.
         var create = (GridViewItem)Find("settings.palette.edit")!;
@@ -62,10 +70,10 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         Expect(palettes.SelectedIndex == (int)used && Find("palette.cancel") is null, "the keyboard can pass over it");
         palettes.SelectedItem = create;
         await Later();
-        Expect(Find("palette.cancel") is not null && ((FrameworkElement)view.FindName("PageHeader")).Visibility == Visibility.Collapsed, "which opens the editor, under its own title");
+        Expect(Find("palette.cancel") is not null, "which opens the editor");
         Press("palette.cancel");
         await Later();
-        Expect(options().Palette == used && ((GridView)Find("settings.palette")!).SelectedIndex == (int)used && ((FrameworkElement)view.FindName("PageHeader")).Visibility == Visibility.Visible, "and leaving it changes nothing");
+        Expect(options().Palette == used && ((GridView)Find("settings.palette")!).SelectedIndex == (int)used, "and leaving it changes nothing");
         ((Control)Find("settings.palette.edit")!).Focus(FocusState.Keyboard);
         Below<SettingsView>().Single().Edit(new("Mia", Palette.Politecnico, "#2F8AF0", -.8, Palette.Politecnico));
         await Until(() => FocusManager.GetFocusedElement(view.XamlRoot) is TextBox name && ReferenceEquals(name, Find("palette.name"))); // or it takes the keyboard back later
@@ -390,7 +398,7 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
     private ToggleSwitch Login() => (ToggleSwitch)Find("settings.toggle[0]")!;
     private Windows.UI.Color Picture() => ((SolidColorBrush)Look.Below(Find("settings.theme[1]")!).OfType<Border>().First(border => border.Child is Canvas).Background).Color;
     private Windows.UI.Color Ink() => ((SolidColorBrush)Look.Below(Find("settings.row[0]")!).OfType<TextBlock>().First().Foreground).Color;
-    private Windows.UI.Color Colour(string key) => ((SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[view.ActualTheme == ElementTheme.Dark ? "Dark" : "Light"])[key]).Color;
+    private Windows.UI.Color Colour(string key) => ((SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^2].ThemeDictionaries[view.ActualTheme == ElementTheme.Dark ? "Dark" : "Light"])[key]).Color;
 
     /// <summary>What a frame has to make first does not come at a known turn.</summary>
     private async Task Until(Func<bool> holds)

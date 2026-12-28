@@ -32,13 +32,14 @@ internal sealed partial class HomeView
 
     private StackPanel Column(HomePage page)
     {
-        var list = new StackPanel { Spacing = 8, Padding = new Thickness(13, 0, 13, 13) };
+        const double space = 12;
+        var list = new StackPanel { Spacing = space, Padding = new Thickness(Look.PaneInset, 0, Look.PaneInset, Look.PaneInset) };
         for (int i = 0; i < page.Cards.Count; i++) list.Children.Add(Card(page.Cards[i], i));
         // The cards share the height of the pane, as far as they stay readable; past that the pane scrolls.
         int count = page.Cards.Count;
         _fit = (_, height) =>
         {
-            foreach (FrameworkElement card in list.Children) card.Height = Math.Clamp((height - 13 - 8 * (count - 1)) / count, 143 * _scale, 176 * _scale);
+            foreach (FrameworkElement card in list.Children) card.Height = Math.Clamp((height - Look.PaneInset - space * (count - 1)) / count, 143 * _scale, 176 * _scale);
         };
         return list;
     }
@@ -63,7 +64,9 @@ internal sealed partial class HomeView
     {
         var button = Stretch(Look.Filled("", name, id, _look.Tint(hue, .17), click, _look.Tint(hue, .17, isOver: true), _look.Tint(hue, .24, isOver: true)));
         (button.VerticalAlignment, button.CornerRadius, button.BorderThickness) = (VerticalAlignment.Stretch, Look.Radius, new Thickness(1));
-        (button.BorderBrush, button.BackgroundSizing) = (_look.TintEdge(hue), BackgroundSizing.OuterBorderEdge);
+        button.BackgroundSizing = BackgroundSizing.OuterBorderEdge;
+        button.BorderBrush = _look.TintEdge(hue);
+        if (_look.IsContrast) return button; // under the pointer it is the edge of Look.Filled
         button.Resources["ButtonBorderBrushPointerOver"] = button.Resources["ButtonBorderBrushPressed"] = _look.TintEdge(hue, .38);
         Look.Lift(button);
         return button;

@@ -15,6 +15,33 @@ public sealed class HomeLayoutTests
 
     private static DateTimeOffset Day(int month, int day, int hour = 17) => new(2026, month, day, hour, 0, 0, TimeSpan.Zero);
 
+    [Fact]
+    public void The_lists_end_after_a_whole_row()
+    {
+        double[] lessons = [.. Enumerable.Repeat(48d, 12)], files = [40, .. Enumerable.Repeat(48d, 9)];
+        for (double height = 200; height <= 1100; height += 7)
+        {
+            var (first, space) = HomeSplit.Of(height, 1.2, lessons, files);
+            Assert.InRange(space, HomeSplit.Space, HomeSplit.Space + 17); // under a row, for three of them or more
+            Assert.True(EndsARow(lessons, first, space), $"the lessons at {height}: {first}");
+            Assert.True(EndsARow(files, height - first, space) || height - first >= files.Sum() + files.Length * space, $"the files at {height}: {height - first}");
+        }
+
+        static bool EndsARow(double[] rows, double height, double space)
+        {
+            double end = 0;
+            return rows.Any(row => Math.Abs((end += row + space) - height) < .01);
+        }
+    }
+
+    [Fact]
+    public void Lists_that_fit_keep_their_parts()
+    {
+        var (first, space) = HomeSplit.Of(605, 1.2, [48, 48], [48]);
+        Assert.Equal((330, HomeSplit.Space), (Math.Round(first, 6), space));
+        Assert.Equal((550, HomeSplit.Space), HomeSplit.Of(605, 1.2, [.. Enumerable.Repeat(48d, 11)], [48]));
+    }
+
     private static HomeLesson Lesson(long course, int number, DateTimeOffset when, bool done = false, double fraction = 0, long? minutes = 90, bool isNew = false) =>
         new($"{course}:{number}", course, number, $"T{number}", "Lezione", when, minutes, done ? 1 : fraction, done, isNew, true, true, false, false, null);
 

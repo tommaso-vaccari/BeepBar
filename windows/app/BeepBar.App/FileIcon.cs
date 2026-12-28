@@ -39,7 +39,7 @@ internal static partial class FileIcon
     /// <summary>The compact Mac folder silhouette, tinted with the current course palette.</summary>
     public static Grid Folder(Look look, long hue)
     {
-        var course = look.Course(hue).Color;
+        var course = look.Picture(hue).Color;
         var fill = new SolidColorBrush(look.IsDark ? Look.Mix(course, Resource<Color>("TintBlack"), .25)
             : Look.Mix(course, Resource<Color>("TintWhite"), .30));
         var folder = new Grid
@@ -73,7 +73,7 @@ internal static partial class FileIcon
             Width = 24, Height = 30, Background = look.Brush("Surface2"), BorderBrush = look.Brush("Hairline"), BorderThickness = new Thickness(1), CornerRadius = corners,
             Children =
             {
-                new Border { Child = text, Background = color, CornerRadius = Resource<CornerRadius>("LabelRadius"), Padding = new Thickness(2, 0, 2, 0), Margin = new Thickness(0, 0, 0, 3), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom },
+                new Border { Child = text, Background = look.IsContrast ? look.Brush("Label") : color, CornerRadius = Resource<CornerRadius>("LabelRadius"), Padding = new Thickness(2, 0, 2, 0), Margin = new Thickness(0, 0, 0, 3), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom },
             },
         };
         AutomationProperties.SetAccessibilityView(sheet, AccessibilityView.Raw);

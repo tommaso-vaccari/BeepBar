@@ -19,6 +19,9 @@ Palette.<Name>.xaml    One file per palette (Politecnico = default, Classica, Ca
                        time from the same keys and is not generated). Why not one file with every palette: WinUI
                        parses every merged dictionary at load, so six palettes would cost six times the startup
                        work (budget B1); a file per palette costs one.
+HighContrast.xaml      The same keys for a Windows contrast theme (#850), one file for every palette, the user's too: only
+                       a `HighContrast` theme dictionary, made of system colours. Merged after the palette: WinUI searches
+                       the last dictionary first, and a palette, which has no such dictionary, answers with its Light one.
 
 Keys (all start with `Bb`, PascalCase; `<T>` below is the token name)
 ------------------------------------------------------------------
@@ -62,7 +65,7 @@ blue exists only as `BbNew*` ("Nuovo"):
   SystemFillColorSuccessBrush=Ok, ...CautionBrush=Warn, ...CriticalBrush=Bad (+ ...BackgroundBrush = *Background)
 
 Not generated: shadows and the desktop wall (mockup-only), Mica tint gradients (the app uses real Mica; the
-`Mica*` colours are the fallback), taskbar colour, high-contrast dictionaries, letter-spacing of the display
+`Mica*` colours are the fallback), taskbar colour, letter-spacing of the display
 sizes (CSS -0.1..-0.4 px).
 """
 import argparse, pathlib, re, sys
@@ -99,6 +102,36 @@ OVERRIDES = [("AccentFillColorDefaultBrush", "Accent"), ("AccentFillColorSeconda
              ("SystemFillColorSuccessBrush", "Ok"), ("SystemFillColorCautionBrush", "Warn"), ("SystemFillColorCriticalBrush", "Bad"),
              ("SystemFillColorSuccessBackgroundBrush", "OkBackground"), ("SystemFillColorCautionBackgroundBrush", "WarnBackground"),
              ("SystemFillColorCriticalBackgroundBrush", "BadBackground")]
+# In a contrast theme (#850): system colour -> tokens. Text and what is behind it must be the two colours of one system pair
+# (Window/WindowText, Highlight/HighlightText, ButtonFace/ButtonText): Windows promises no contrast between any others. Every ink
+# but OnAccent can be on a row, a selection, a control or a tinted card, so all of those are Window; they show their state with an edge.
+CONTRAST = {
+    "Window": "Fill Fill2 Selection SelectionStrong NewBackground OkBackground WarnBackground BadBackground Mica Layer LayerSolid Surface Surface2 Field "
+              "Control ControlHover ControlPressed RowHover RowSelected Acrylic Scrim MicaTintA MicaTintB Tint1 Tint2 Tint3",
+    "WindowText": "Label Secondary Tertiary Hairline New NewInk Ok OkInk Warn WarnInk Bad BadInk ControlBorder ControlBorderBottom AcrylicBorder "
+                  + " ".join("Course%02d" % i for i in range(1, 11)),
+    "Highlight": "Accent AccentHover AccentPressed", "HighlightText": "OnAccent"}
+# The Fluent keys get the values that WinUI's own HighContrast dictionary gives them: here they only undo the palette's.
+CONTRAST_OVERRIDES = {
+    "Window": "AccentFillColorDefaultBrush AccentFillColorSecondaryBrush AccentFillColorTertiaryBrush LayerFillColorDefaultBrush CardBackgroundFillColorDefaultBrush "
+              "SolidBackgroundFillColorBaseBrush SystemFillColorSuccessBackgroundBrush SystemFillColorCautionBackgroundBrush SystemFillColorCriticalBackgroundBrush "
+              "ContentDialogTopOverlay ContentDialogBackground",
+    "WindowText": "TextOnAccentFillColorPrimaryBrush TextFillColorPrimaryBrush TextFillColorSecondaryBrush TextFillColorTertiaryBrush DividerStrokeColorDefaultBrush "
+                  "SystemFillColorSuccessBrush SystemFillColorCautionBrush SystemFillColorCriticalBrush",
+    "ButtonFace": "ControlFillColorDefaultBrush ControlFillColorSecondaryBrush ControlFillColorTertiaryBrush SubtleFillColorSecondaryBrush SubtleFillColorTertiaryBrush",
+    "ButtonText": "ControlStrokeColorDefaultBrush"}
+# States of WinUI's own controls whose content BeepBar draws with its inks. Under the pointer or selected, WinUI puts Highlight behind
+# them, and WindowText on Highlight is no pair: here the ground stays Window and the state is an edge or the mark beside the row.
+CONTRAST_STATES = {
+    "Window": ["%s%s" % (key, state) for key in ("ListViewItemBackground", "NavigationViewItemBackground") for state in ("PointerOver", "Pressed", "Selected", "SelectedPointerOver", "SelectedPressed")]
+              + ["ToggleButtonBackground" + state for state in ("PointerOver", "Pressed", "Checked", "CheckedPointerOver", "CheckedPressed")],
+    "WindowText": ["%s%s" % (key, state) for key in ("ListViewItemForeground", "NavigationViewItemForeground") for state in ("PointerOver", "Pressed", "Selected", "SelectedPointerOver", "SelectedPressed")]
+                  + ["ToggleButtonForeground" + state for state in ("PointerOver", "Pressed", "Checked", "CheckedPointerOver", "CheckedPressed")],
+    # WinUI's own menus and accent buttons, which the palettes give a gradient: their text turns to HighlightText with them.
+    "Highlight": ["AccentButtonBackground", "MenuFlyoutItemBackgroundPointerOver"]
+                 + ["ListViewItemSelectionIndicator%sBrush" % state for state in ("", "PointerOver", "Pressed")]
+                 + ["NavigationViewItemBorderBrush" + state for state in ("PointerOver", "Pressed", "SelectedPointerOver", "SelectedPressed")]
+                 + ["ToggleButtonBorderBrush" + state for state in ("PointerOver", "Pressed", "Checked", "CheckedPointerOver", "CheckedPressed")]}
 WEIGHTS = {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold"}
 XAML_WEIGHT = {"Regular": "Normal", "Medium": "Medium", "SemiBold": "SemiBold", "Bold": "Bold"}
 # type step names by (size, line height) for the `font:` shorthands of the CSS; unknown pairs get `Size<N>`.
@@ -330,6 +363,26 @@ def palette_file(pid, display, modes):
     body.append("</ResourceDictionary.ThemeDictionaries>")
     return wrap("palette %s (%s): merge exactly one Palette.*.xaml; same keys in every palette" % (display, pid), body)
 
+def contrast_file():
+    roles = {token: role for role, tokens in CONTRAST.items() for token in tokens.split()}
+    overrides = {key: role for role, keys in CONTRAST_OVERRIDES.items() for key in keys.split()}
+    missing = sorted({t for _, t in COLORS} - set(roles) | {k for k, _ in OVERRIDES} - set(overrides))
+    if missing: raise SystemExit("no system colour for %s (add them to CONTRAST in gen-tokens.py)" % ", ".join(missing))
+    # {ThemeResource}: another contrast theme changes the system colours while the app runs.
+    brush = lambda key, role: '<SolidColorBrush x:Key="%s" Color="{ThemeResource SystemColor%sColor}"/>' % (key, role)
+    color = lambda key, role: '<StaticResource x:Key="%s" ResourceKey="SystemColor%sColor"/>' % (key, role)
+    lines = []
+    for token in [t for _, t in COLORS] + ["Focus"]:
+        role = roles.get(token, "WindowText")
+        lines += [color("Bb%sColor" % token, role), brush("Bb%sBrush" % token, role)]
+    lines.append(brush("BbContentBrush", "Window"))   # a gradient of Tokens.xaml
+    lines += [color(key, "Highlight") for _, key in ACCENT_RAMP]
+    lines += [brush(key, overrides[key]) for key, _ in OVERRIDES]
+    lines += [brush(key, role) for role, keys in CONTRAST_STATES.items() for key in keys]
+    body = ["<ResourceDictionary.ThemeDictionaries>", '  <ResourceDictionary x:Key="HighContrast">'] + ["    " + l for l in lines]
+    body += ["  </ResourceDictionary>", "</ResourceDictionary.ThemeDictionaries>"]
+    return wrap("contrast themes of Windows, the same for every palette: merge after Tokens.xaml and the palette", body)
+
 def tokens_file(t):
     L = []
     L.append("<!-- fonts -->")
@@ -390,7 +443,7 @@ def generate(css, proto):
     if unknown: raise SystemExit("win.css: palettes %s have no name (add them to PALETTES)" % ", ".join(unknown))
     if proto: check_proto(proto, pals)
     shared = parse_shared(css)
-    out = {"Tokens.xaml": tokens_file(shared)}
+    out = {"Tokens.xaml": tokens_file(shared), "HighContrast.xaml": contrast_file()}
     for pid in (p for p in PALETTES if p in pals):
         out["Palette.%s.xaml" % PALETTES[pid]] = palette_file(pid, PALETTES[pid], pals[pid])
     return out

@@ -123,6 +123,34 @@ import Testing
         #expect(try Data(contentsOf: fixture.destination) == Data("base".utf8))
     }
 
+    #if os(Windows)
+    /// The teacher updates a PDF that the student is reading. Nothing changes and the reason is
+    /// "in use"; once the file is closed the next sync, in the same session, installs the update.
+    /// The journal row of the first attempt used to stay until the next launch, and every sync
+    /// before it failed on it with "Could not save the file".
+    @Test func anUpdateToAFileOpenElsewhereInstallsOnceItIsClosed() async throws {
+        let fixture = try await Fixture(remoteData: Data("base".utf8))
+        defer { fixture.remove() }
+        let engine = fixture.engine()
+        #expect(try await engine.sync(file: fixture.file(revision: "1"), destination: fixture.path, token: "token") == .installedNew)
+        IntegrationDownloadProtocol.data = Data("update".utf8)
+
+        try await whileOpenElsewhere(fixture.destination, forWriting: false) {
+            for _ in 0..<2 {
+                await #expect(throws: FileStoreError.fileInUse) {
+                    _ = try await engine.sync(file: fixture.file(revision: "2"), destination: fixture.path, token: "token")
+                }
+            }
+        }
+        #expect(try Data(contentsOf: fixture.destination) == Data("base".utf8))
+        #expect(try await fixture.database.pendingOperations().isEmpty)
+        #expect(fixture.stagedPartials().isEmpty)
+
+        #expect(try await engine.sync(file: fixture.file(revision: "2"), destination: fixture.path, token: "token") == .installedReplacing)
+        #expect(try Data(contentsOf: fixture.destination) == Data("update".utf8))
+    }
+    #endif
+
     @Test func loadsBaselinesForOneRootInOneSnapshot() async throws {
         let fixture = try await Fixture(remoteData: Data("base".utf8))
         defer { fixture.remove() }

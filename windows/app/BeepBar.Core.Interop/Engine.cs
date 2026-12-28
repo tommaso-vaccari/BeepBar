@@ -76,7 +76,8 @@ public sealed unsafe class Engine : IDisposable
     public Task ShutdownReady => _shutdownReady.Task;
 
     /// <summary>Hands over the address the sign-in ended on. It carries the token: it goes nowhere else, logs included. The outcome is in ACCOUNT.</summary>
-    public int CompleteLogin(string callbackUrl) => _disposed ? Status.State : _native.AccountCompleteLogin(_handle.DangerousGetHandle(), callbackUrl);
+    /// <param name="cookiesJson">Those of Polimi in the sign-in window, for the recordings. As secret as the token.</param>
+    public int CompleteLogin(string callbackUrl, string? cookiesJson = null) => _disposed ? Status.State : _native.AccountCompleteLogin(_handle.DangerousGetHandle(), callbackUrl, cookiesJson);
     /// <summary>Forgets the token. E_BUSY while a sync runs.</summary>
     public int SignOut() => _disposed ? Status.State : _native.AccountSignOut(_handle.DangerousGetHandle());
     /// <summary>Asks for another courses folder. E_BUSY while a sync runs. SETTINGS shows the folder once it is adopted, COURSES why it was not.</summary>

@@ -77,7 +77,7 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
         Marshal.FreeCoTaskMem(copy);
     }
 
-    public int AccountCompleteLogin(nint engine, string callbackUrl) => Status.Ok;
+    public int AccountCompleteLogin(nint engine, string callbackUrl, string? cookiesJson) => Status.Ok;
     public Func<string, int>? SetRoot { get; init; }
     public int RootSet(nint engine, string absolutePath) => SetRoot?.Invoke(absolutePath) ?? Status.Ok;
     public Func<int>? RefreshCourses { get; init; }

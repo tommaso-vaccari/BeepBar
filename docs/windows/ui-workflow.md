@@ -14,7 +14,7 @@ for every screen.
 | Colours, type ramp, radii, spacing, motion | `windows/app/BeepBar.App/Theme/*.xaml` (keys `Bb…`) | generated, `gen-tokens.py` |
 | Colours and type at a glance, light and dark | Debug build: `BeepBar.exe --preview-tokens [palette] --snapshot <file.png>` | `Pages/TokenGallery.cs` |
 | Every user-facing string, it + en | `windows/app/BeepBar.App/Strings/*/Resources.resw` | generated, `string-parity.py` |
-| Tray and app icons | `windows/app/BeepBar.App/Assets/` (`README.md` maps icon → engine status) | generated, `render-icons.sh` (macOS) |
+| App icon (the tray icon is drawn by `Tray/TrayIconDrawing.cs`) | `windows/app/BeepBar.App/Assets/` (`README.md` maps tray icon → engine status) | generated, `render-icons.sh` (macOS) |
 | Compare app vs reference | `scripts/windows/parity.py` | shared |
 | Which checks a change needs | `scripts/windows/affected.py` | shared |
 

@@ -93,7 +93,7 @@ static void *const exported[] = {
     (void *)beepbar_settings_set_agent_downloads,
     (void *)beepbar_engine_create, (void *)beepbar_engine_destroy, (void *)beepbar_engine_set_observer,
     (void *)beepbar_engine_request_shutdown, (void *)beepbar_engine_read, (void *)beepbar_string_free,
-    (void *)beepbar_account_complete_login, (void *)beepbar_account_sign_out, (void *)beepbar_root_set,
+    (void *)beepbar_account_complete_login, (void *)beepbar_account_complete_login_with_cookies, (void *)beepbar_account_sign_out, (void *)beepbar_root_set,
     (void *)beepbar_course_refresh, (void *)beepbar_course_set_enabled, (void *)beepbar_course_rename_folder,
     (void *)beepbar_course_set_color, (void *)beepbar_course_reset_colors, (void *)beepbar_course_set_list_visible,
     (void *)beepbar_course_load_image, (void *)beepbar_course_take_image,
@@ -138,9 +138,9 @@ static int escape_path(char *out, size_t cap, const char *in) {
 int main(int argc, char **argv) {
     CHECK(argc == 3);
     CHECK(exported[0] != NULL);
-    /* 0.3 = (0 << 16) | 3, and the shell and DLL agree. */
+    /* 0.4 = (0 << 16) | 4, and the shell and DLL agree. */
     CHECK(beepbar_abi_version() == BEEPBAR_ABI_VERSION);
-    CHECK(BEEPBAR_ABI_VERSION == ((0u << 16) | 3u));
+    CHECK(BEEPBAR_ABI_VERSION == ((0u << 16) | 4u));
 
     /* Config rejections are portable: they come before any platform work. */
     int32_t status = -999;
@@ -201,6 +201,8 @@ int main(int argc, char **argv) {
     CHECK(strstr(json, "\"state\":\"notConnected\"") != NULL);
     beepbar_string_free(json);
     CHECK(beepbar_account_complete_login(engine, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_account_complete_login_with_cookies(engine, NULL, "[]") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_account_complete_login_with_cookies(engine, "moodlemobile://token=", "{") == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_account_sign_out(engine) == BEEPBAR_OK);
 
     /* Courses and root: argument and account checks come before any work. */

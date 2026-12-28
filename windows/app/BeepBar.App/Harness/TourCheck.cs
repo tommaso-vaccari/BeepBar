@@ -68,7 +68,7 @@ internal sealed class TourCheck
             {
                 (view.Width, view.Height) = (width, height);
                 await Quiet(view);
-                string? away = ((TourOverlay)Find(view, "tour")!).Adrift();
+                string? away = await AdriftAsync(view);
                 Expect(away is null, $"step {step}, {width} x {height}: «{away}» is not where the tour points");
             }
             if (step == 1)
@@ -89,6 +89,8 @@ internal sealed class TourCheck
                 tile.Focus(FocusState.Keyboard);
                 await Quiet(view);
                 Expect(Focused(view) == "settings.palette[3]", "the palettes can be reached");
+                view.Height = 480; // the page fits in the window of the board
+                await Quiet(view);
                 var scroller = Look.Below((DependencyObject)view.FindName("PageHost")).OfType<ScrollViewer>().First(at => at.ScrollableHeight > 0);
                 foreach (double offset in new[] { scroller.ScrollableHeight / 2, scroller.ScrollableHeight, 0 })
                 {
@@ -100,9 +102,11 @@ internal sealed class TourCheck
                     catch (TimeoutException) { throw new TimeoutException($"The page does not scroll to {offset} of {scroller.ScrollableHeight}: it is at {scroller.VerticalOffset}."); }
                     scroller.ViewChanged -= OnMoved;
                     await Quiet(view);
-                    string? away = ((TourOverlay)Find(view, "tour")!).Adrift();
+                    string? away = await AdriftAsync(view);
                     Expect(away is null, $"scrolled to {offset}: «{away}» is not where the tour points");
                 }
+                view.Height = window.Height;
+                await Quiet(view);
                 settings.SetPalette(Palette.Nebbia);
                 await Quiet(view);
                 Expect(settings.Shown!.Options.Palette == Palette.Nebbia && Find(view, "tour.card") is not null, "a palette can be chosen, and the tour goes on");
@@ -151,6 +155,14 @@ internal sealed class TourCheck
     private void Expect(bool holds, string what)
     {
         if (!holds) _failures.Add(what);
+    }
+
+    /// <summary>What the tour does not follow. It follows one turn after the page, and on a slow computer the page still moves for some turns.</summary>
+    private static async Task<string?> AdriftAsync(ShellView view)
+    {
+        string? away = null;
+        for (int turn = 0; turn < 8 && (away = ((TourOverlay)Find(view, "tour")!).Adrift()) is not null; turn++) await Quiet(view);
+        return away;
     }
 
     /// <summary>After everything that is waiting for the UI thread, and the layout that follows it.</summary>

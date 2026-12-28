@@ -203,4 +203,6 @@ $env:BEEPBAR_READMODEL_BENCHMARK = 1; dotnet test windows/app/BeepBar.Tests -p:P
 
 AMD Ryzen AI 7 350, Release, 2026-12-27, medians: 2.3 ms (6x60) and 4.3 ms (20x150).
 
+The same command prints what making the page of Home takes afterwards, in each layout (#858). It is done away from the UI thread at every change, and on it when Home opens. Same PC, Release, 2026-12-28, medians: 0.07 to 0.26 ms (7 courses of 80 lessons) and 0.23 to 1.30 ms (20 of 150; the semester is the slowest).
+
 The first reading matters more, because it is on the UI thread before a page. The app reads the models with code that `gen-read-models.py` writes, not with the serializer, which compiles thousands of small methods when it meets each model and enum. In a precompiled program as the app is, same PC, the nine models of a start and a visit of each page took 180 ms with the serializer and take 15; `HOME` 6x60 alone 76 and 20 ms, its later readings 1 to 2 ms either way.

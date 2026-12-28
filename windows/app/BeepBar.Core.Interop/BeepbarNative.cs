@@ -46,7 +46,9 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
     public int EnrolmentAnswer(nint engine, string id, bool confirmed, nint key)
         => Guard(() => NativeMethods.beepbar_enrolment_answer(engine, id, confirmed ? 1 : 0, key));
 
-    public int AccountCompleteLogin(nint engine, string callbackUrl) => Guard(() => NativeMethods.beepbar_account_complete_login(engine, callbackUrl));
+    public int AccountCompleteLogin(nint engine, string callbackUrl, string? cookiesJson) => Guard(() => cookiesJson is null
+        ? NativeMethods.beepbar_account_complete_login(engine, callbackUrl)
+        : NativeMethods.beepbar_account_complete_login_with_cookies(engine, callbackUrl, cookiesJson));
     public int AccountSignOut(nint engine) => Guard(() => NativeMethods.beepbar_account_sign_out(engine));
     public int RootSet(nint engine, string absolutePath) => Guard(() => NativeMethods.beepbar_root_set(engine, absolutePath));
     public int CourseRefresh(nint engine) => Guard(() => NativeMethods.beepbar_course_refresh(engine));

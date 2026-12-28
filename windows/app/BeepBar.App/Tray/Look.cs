@@ -13,17 +13,24 @@ namespace BeepBar.App;
 
 /// <summary>
 /// The design's colours and small parts for screens built in code, in one theme. Code gets no {ThemeResource}: a screen
-/// asks for the Look of its ActualTheme and draws again when that changes.
+/// asks for the Look of its ActualTheme and draws again when that changes: see <see cref="Follow"/>.
+/// In a contrast theme (#850) every colour is a system one, and text and what is under it must be the two of one pair. So here
+/// nothing is a mix, a fade or a wash of colours, and what a ground says elsewhere (a state, the pointer) an edge says.
 /// </summary>
 internal sealed class Look
 {
-    private static readonly SolidColorBrush Clear = new(Microsoft.UI.Colors.Transparent);
+    public static readonly SolidColorBrush Clear = new(Microsoft.UI.Colors.Transparent);
     private readonly ResourceDictionary _palette;
 
     /// <summary>Colours that stay the same on a coloured button in both themes, as on the boards.</summary>
     private readonly ResourceDictionary _light, _dark;
 
+    /// <summary>The palette's own colours, which a contrast theme does not replace in pictures.</summary>
+    private readonly ResourceDictionary _own;
+    private readonly int _version = Contrast.Version;
+
     public bool IsDark { get; }
+    public bool IsContrast { get; } = Contrast.IsOn;
 
     private Look(ElementTheme theme)
     {
@@ -32,7 +39,51 @@ internal sealed class Look
             dictionary.ThemeDictionaries.TryGetValue("Light", out object? light) && ((ResourceDictionary)light).ContainsKey("BbLabelBrush"));
         _light = (ResourceDictionary)palette.ThemeDictionaries["Light"];
         _dark = (ResourceDictionary)palette.ThemeDictionaries["Dark"];
-        _palette = IsDark ? _dark : _light;
+        _own = IsDark ? _dark : _light;
+        // The brushes of the application's dictionary and not copies: WinUI gives them the new system colours by itself.
+        _palette = IsContrast ? (ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[Contrast.Dictionary(IsContrast, IsDark)] : _own;
+    }
+
+    /// <summary>Draws a screen again when its theme changes and when the contrast theme of Windows does.</summary>
+    public static void Follow(FrameworkElement screen, Action draw)
+    {
+        int drawn = Contrast.Version;
+        Look? last = null;
+        // Not twice for one change: to have WinUI read the resources again the theme goes there and back, see Reread.
+        screen.ActualThemeChanged += (_, _) =>
+        {
+            var look = Of(screen);
+            if (last?.HasColoursOf(look) == true) return;
+            last = look;
+            draw();
+        };
+        // A contrast theme can leave ActualTheme as it is, so it has an event of its own. That one outlives the screen: only while
+        // it is in the window, as for the text size in CourseView. An Unloaded can come after the next Loaded.
+        screen.Loaded += (_, _) =>
+        {
+            Contrast.Changed -= Again;
+            Contrast.Changed += Again;
+            if (drawn != Contrast.Version) Again();
+        };
+        screen.Unloaded += (_, _) => { if (!screen.IsLoaded) Contrast.Changed -= Again; };
+
+        void Again()
+        {
+            (drawn, last) = (Contrast.Version, Of(screen));
+            draw();
+            // What XAML itself took from the resources, such as the title of the page: once for a window, from its root.
+            if (ReferenceEquals(screen.XamlRoot?.Content, screen)) Reread(screen);
+        }
+    }
+
+    /// <summary>
+    /// A contrast theme came or went. The dictionary goes on giving its own brushes after the theme is gone, so it is read
+    /// again: before <see cref="Contrast.Read"/>, which has the screens drawn.
+    /// </summary>
+    public static void ReadContrastTheme()
+    {
+        var all = Application.Current.Resources.MergedDictionaries;
+        all[^1] = new ResourceDictionary { Source = all[^1].Source };
     }
 
     private static Palette _used; // App.xaml has the default
@@ -43,7 +94,7 @@ internal sealed class Look
         if (palette == _used && custom == _custom) return;
         (_used, _custom) = (palette, custom);
         CourseArtwork.Clear();
-        Application.Current.Resources.MergedDictionaries[^1] = palette == Palette.Custom ? Make(custom!) : Load(palette);
+        Application.Current.Resources.MergedDictionaries[^2] = palette == Palette.Custom ? Make(custom!) : Load(palette);
     }
 
     private static CustomPalette? _custom;
@@ -119,31 +170,56 @@ internal sealed class Look
     /// <summary>For what is over a video, in both themes.</summary>
     public static Look Dark => new(ElementTheme.Dark);
 
+    /// <summary>In a contrast theme Windows makes Mica one colour, but it does not say which: the window gets the one its inks are for.</summary>
+    public void CoverBackdrop(Grid window)
+    {
+        if (Contrast.Version > 0) window.Background = IsContrast ? Brush("Mica") : null; // 0: there was none since the start
+    }
+
+    /// <summary>The ground of the pages, from top to bottom.</summary>
+    public (Color Top, Color Bottom) PageGround
+    {
+        get
+        {
+            if (IsContrast) return (Brush("Mica").Color, Brush("Mica").Color);
+            var tokens = Application.Current.Resources.MergedDictionaries.First(dictionary =>
+                dictionary.ThemeDictionaries.TryGetValue("Light", out object? light) && ((ResourceDictionary)light).ContainsKey("BbContentBrush"));
+            var stops = ((LinearGradientBrush)((ResourceDictionary)tokens.ThemeDictionaries[IsDark ? "Dark" : "Light"])["BbContentBrush"]).GradientStops;
+            return (stops[0].Color, stops[1].Color);
+        }
+    }
+
     /// <summary>What was drawn with one looks the same with the other.</summary>
-    public bool HasColoursOf(Look other) => _palette == other._palette;
+    public bool HasColoursOf(Look other) => (_palette, _version) == (other._palette, other._version);
 
     public static CornerRadius Radius => (CornerRadius)Application.Current.Resources["BbRadiusOverlay"];
     public static CornerRadius SmallRadius => (CornerRadius)Application.Current.Resources["BbRadiusControl"];
 
     public SolidColorBrush Brush(string name) => (SolidColorBrush)_palette[$"Bb{name}Brush"];
     public SolidColorBrush Course(long hue) => Brush(CourseName(hue));
-    /// <summary>A course colour dark enough for white on it.</summary>
-    public SolidColorBrush CourseFill(long hue) => (SolidColorBrush)_light[$"Bb{CourseName(hue)}Brush"];
-    public SolidColorBrush OnFill => (SolidColorBrush)_light["BbOnAccentBrush"];
-    /// <summary>On a white button over a picture, in both themes.</summary>
-    public SolidColorBrush OnWhite => (SolidColorBrush)_light["BbLabelBrush"];
+    /// <summary>A course colour dark enough for <see cref="OnFill"/> on it.</summary>
+    public SolidColorBrush CourseFill(long hue) => IsContrast ? Course(hue) : Cover(hue);
+    public SolidColorBrush OnFill => IsContrast ? Brush("LayerSolid") : (SolidColorBrush)_light["BbOnAccentBrush"];
+    /// <summary>On a button that is itself in the colour of <see cref="OnFill"/>, over a picture, in both themes.</summary>
+    public SolidColorBrush OnWhite => IsContrast ? Brush("Label") : (SolidColorBrush)_light["BbLabelBrush"];
     /// <summary>On the yellow of a warning, which stays bright in both themes.</summary>
-    public SolidColorBrush OnWarn => Shared<SolidColorBrush>("WarnBadgeInkBrush");
+    public SolidColorBrush OnWarn => IsContrast ? OnFill : Shared<SolidColorBrush>("WarnBadgeInkBrush");
     /// <summary>On the blue of what is new, which is too pale for white in the dark theme.</summary>
-    public SolidColorBrush OnNew => IsDark ? Shared<SolidColorBrush>("BadgeInkDarkBrush") : OnFill;
+    public SolidColorBrush OnNew => IsDark && !IsContrast ? Shared<SolidColorBrush>("BadgeInkDarkBrush") : OnFill;
     /// <summary>For the words on a tinted ground, where the plain inks are too close to it (the last rules of the colour layer in win.css).</summary>
-    public SolidColorBrush NewInk => IsDark ? new(Mix(White, Brush("NewInk").Color, .72)) : Brush("NewInk");
-    public SolidColorBrush OkInk => new(IsDark ? Mix(White, Brush("OkInk").Color, .72) : Mix(Black, Brush("OkInk").Color, .82));
+    public SolidColorBrush NewInk => IsDark && !IsContrast ? new(Mix(White, Brush("NewInk").Color, .72)) : Brush("NewInk");
+    public SolidColorBrush OkInk => IsContrast ? Brush("OkInk") : new(IsDark ? Mix(White, Brush("OkInk").Color, .72) : Mix(Black, Brush("OkInk").Color, .82));
+    /// <summary>The colours that a course is known by, also in a contrast theme. For pictures and to choose one: never for text, nor under it.</summary>
+    public SolidColorBrush Picture(long hue) => (SolidColorBrush)_own[$"Bb{CourseName(hue)}Brush"];
+    /// <inheritdoc cref="Picture"/>
+    public SolidColorBrush Cover(long hue) => (SolidColorBrush)_light[$"Bb{CourseName(hue)}Brush"];
+    /// <summary>The empty part of a bar or a ring. In a contrast theme every surface has one colour, and it would not be seen.</summary>
+    private Brush Groove => IsContrast ? new SolidColorBrush(Brush("Label").Color) { Opacity = .35 } : Brush("Fill2");
 
     /// <summary>What the page is divided into: more solid than its ground, which still shows through (.pane in win.css).</summary>
-    public SolidColorBrush Pane => IsDark ? Shared<SolidColorBrush>("PaneDarkBrush") : new(Thin(Brush("Surface2").Color, .7));
+    public SolidColorBrush Pane => IsContrast ? Brush("LayerSolid") : IsDark ? Shared<SolidColorBrush>("PaneDarkBrush") : new(Thin(Brush("Surface2").Color, .7));
     /// <summary>A card, or a row that stands on its own (.rc and .fr).</summary>
-    public SolidColorBrush Card => IsDark ? Shared<SolidColorBrush>("PaneDarkBrush") : Brush("Surface");
+    public SolidColorBrush Card => IsDark && !IsContrast ? Shared<SolidColorBrush>("PaneDarkBrush") : Brush("Surface");
 
     private static Color White => Shared<Color>("FileTintWhite");
     private static Color Black => Shared<Color>("FileTintBlack");
@@ -188,8 +264,8 @@ internal sealed class Look
     private static LinearGradientBrush AccentWash(Color accent, bool isDark) => Gradient(new(0, 0), new(1, 0), (0, Fade(accent, isDark ? .20 : .11)), (1, Fade(accent, isDark ? .12 : .06)));
 
     /// <summary>The line around a card, with the light that falls on its top edge (--hl in win.css).</summary>
-    public LinearGradientBrush Edge(Color line) => FirstPixel(Over(line, Shared<Color>(IsDark ? "RimDarkColor" : "RimLightColor")), line);
-    public LinearGradientBrush Edge() => Edge(Brush("Hairline").Color);
+    public Brush Edge(Color line) => IsContrast ? Brush("Hairline") : FirstPixel(Over(line, Shared<Color>(IsDark ? "RimDarkColor" : "RimLightColor")), line);
+    public Brush Edge() => Edge(Brush("Hairline").Color);
 
     /// <summary>One colour for the first pixel from the top and another for the rest, however high the element is.</summary>
     private static LinearGradientBrush FirstPixel(Color first, Color rest)
@@ -211,17 +287,31 @@ internal sealed class Look
     {
         string[] keys = ["PersonPictureEllipseFillThemeBrush", "PersonPictureForegroundThemeBrush"];
         ring.Fill = ring.Stroke = null;
-        if (WindowBackdrop.IsContrast)
+        if (IsContrast)
         {
+            if (face.Tag is null) return;
             foreach (string key in keys) face.Resources.Remove(key);
             face.Tag = null;
+            Reread(face);
             return;
         }
         var (from, to) = ((Color)_palette["SystemAccentColor"], (Color)_palette["SystemAccentColorDark1"]);
         if (IsDark) (from, to) = (Mix(Black, from, .8), Mix(Black, to, .9));
         if (face.Tag is LinearGradientBrush known) (known.GradientStops[0].Color, known.GradientStops[1].Color) = (from, to); // as in Color(SelectorBar)
-        else (face.Tag, face.Resources[keys[1]]) = (face.Resources[keys[0]] = Gradient(new(.25, .07), new(.75, .93), (0, from), (1, to)), OnFill); // 150 degrees
+        else
+        {
+            (face.Tag, face.Resources[keys[1]]) = (face.Resources[keys[0]] = Gradient(new(.25, .07), new(.75, .93), (0, from), (1, to)), OnFill); // 150 degrees
+            if (face.IsLoaded) Reread(face); // a contrast theme has gone
+        }
         (ring.Fill, ring.Stroke, ring.StrokeThickness) = (Brush("Surface2"), new SolidColorBrush(Fade(Brush("Accent").Color, .24)), 1);
+    }
+
+    /// <summary>A control on screen looks for its resources again only when its theme changes.</summary>
+    private static void Reread(FrameworkElement control)
+    {
+        var theme = control.RequestedTheme;
+        control.RequestedTheme = control.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
+        control.RequestedTheme = theme;
     }
 
     /// <summary>The ground of the settings: the first colour of the window, gone after 260 (.setw).</summary>
@@ -232,6 +322,9 @@ internal sealed class Look
         brush.MappingMode = BrushMappingMode.Absolute;
         return brush;
     }
+
+    /// <summary>The spaces of every page: around it, between its panes, and inside a pane from its line to the words, the same on both sides.</summary>
+    public const double PageInset = 20, PaneGap = 16, PaneInset = 19;
 
     private static readonly ThemeShadow Shadow = new();
 
@@ -251,20 +344,22 @@ internal sealed class Look
     };
 
     /// <summary>The course colour laid lightly on a card of that course (.pcard in win.css), weaker in the dark theme.</summary>
-    public LinearGradientBrush Tint(long hue, double strength, bool isOver = false)
+    public Brush Tint(long hue, double strength, bool isOver = false)
     {
+        if (IsContrast) return Brush("LayerSolid");
         var (ground, color) = (isOver ? Brush("Surface2").Color : Card.Color, CourseFill(hue).Color);
         if (IsDark) strength *= .7;
         return Gradient(new(0, 0), new(1, 1), (0, Over(Fade(color, strength), ground)), (1, Over(Fade(color, strength * .3), ground)));
     }
 
     /// <summary>The line around that card.</summary>
-    public LinearGradientBrush TintEdge(long hue, double strength = .22) => TintEdge(CourseFill(hue).Color, strength);
-    public LinearGradientBrush TintEdge(Color color, double strength) => Edge(Blend(color, strength, Brush("Hairline").Color));
+    public Brush TintEdge(long hue, double strength = .22) => TintEdge(CourseFill(hue).Color, strength);
+    public Brush TintEdge(Color color, double strength) => IsContrast ? Brush("Hairline") : Edge(Blend(color, strength, Brush("Hairline").Color));
 
     /// <summary>The same on the panel, where a course has its two colours (--ta and --tb).</summary>
-    public LinearGradientBrush Wash(long hue, string ground = "Fill")
+    public Brush Wash(long hue, string ground = "Fill")
     {
+        if (IsContrast) return Brush("LayerSolid");
         var under = Brush(ground).Color;
         return Gradient(new(0, 0), new(1, 1), (0, Over(Fade(CourseFill(hue).Color, IsDark ? .17 : .085), under)), (1, Over(Fade(((SolidColorBrush)_dark[$"Bb{CourseName(hue)}Brush"]).Color, IsDark ? .04 : .035), under)));
     }
@@ -321,8 +416,8 @@ internal sealed class Look
     }
 
     /// <summary>The ground of a course's short name and the words on it, as on the Mac (CoursePalette.badgeFill and badgeInk).</summary>
-    public SolidColorBrush CourseBadge(long hue) => new(Fade(CourseFill(hue).Color, IsDark ? .30 : .13));
-    public SolidColorBrush CourseInk(long hue) => IsDark ? Course(hue) : new(Mix(Black, Course(hue).Color, .78));
+    public SolidColorBrush CourseBadge(long hue) => IsContrast ? Brush("Fill") : new(Fade(CourseFill(hue).Color, IsDark ? .30 : .13));
+    public SolidColorBrush CourseInk(long hue) => IsDark || IsContrast ? Course(hue) : new(Mix(Black, Course(hue).Color, .78));
 
     /// <summary>The short name of a course in its colour.</summary>
     public Border CoursePill(string name, long hue)
@@ -348,6 +443,12 @@ internal sealed class Look
         (badge.BorderBrush, badge.BorderThickness) = (Brush("LayerSolid"), new Thickness(1.5));
         (badge.HorizontalAlignment, badge.VerticalAlignment, badge.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Top, new Thickness(0, -6, -6, 0));
         return badge;
+    }
+
+    /// <summary>Words in <see cref="OnFill"/> over a picture get a solid ground in a contrast theme: a shade is not enough there.</summary>
+    public void Plate(StackPanel words)
+    {
+        if (IsContrast) (words.Background, words.Padding, words.CornerRadius) = (Brush("Label"), new Thickness(6, 4, 6, 4), SmallRadius);
     }
 
     public static StackPanel Line(double spacing, params UIElement?[] parts)
@@ -387,6 +488,14 @@ internal sealed class Look
             Content = content, Background = fill, BorderThickness = new Thickness(0), Padding = new Thickness(0), MinWidth = 0, MinHeight = 0,
             CornerRadius = SmallRadius, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
         };
+        if (Contrast.IsOn)
+        {
+            // The content has its own inks, made for this fill: not WinUI's Highlight, and nothing faded.
+            (over, pressed) = (fill, fill);
+            var edge = Of(ElementTheme.Light).Brush("Accent");
+            (button.BorderBrush, button.BorderThickness) = (Clear, new Thickness(1));
+            button.Resources["ButtonBorderBrushPointerOver"] = button.Resources["ButtonBorderBrushPressed"] = edge;
+        }
         button.Resources["ButtonBackgroundPointerOver"] = over ?? Fade(fill, .88);
         button.Resources["ButtonBackgroundPressed"] = pressed ?? Fade(fill, .76);
         button.Resources["ButtonBackgroundDisabled"] = fill;
@@ -405,8 +514,9 @@ internal sealed class Look
     }
 
     /// <summary>The line of a button, darker at the bottom in the light theme (--ctl-b and --ctl-bb), as WinUI draws its own.</summary>
-    private LinearGradientBrush ControlEdge()
+    private Brush ControlEdge()
     {
+        if (IsContrast) return Brush("ControlBorder");
         var line = Brush("ControlBorder").Color;
         var brush = FirstPixel(Over(line, Brush("ControlBorderBottom").Color), line);
         brush.RelativeTransform = new ScaleTransform { ScaleY = -1, CenterY = .5 };
@@ -437,7 +547,7 @@ internal sealed class Look
     public void Color(SelectorBar segments)
     {
         (segments.Background, segments.BorderBrush) = (Brush("Fill2"), Brush("Hairline"));
-        var raised = IsDark ? Fade(White, .14) : Brush("Surface2").Color;
+        var raised = IsDark && !IsContrast ? Fade(White, .14) : Brush("Surface2").Color;
         // A control that is on screen has already read its resources: the brush stays, in Tag, and changes its colour.
         // Resources.TryGetValue would also find the ones of WinUI, which every control shares.
         if (segments.Tag is SolidColorBrush known) known.Color = raised;
@@ -452,7 +562,7 @@ internal sealed class Look
     public static void Round(Button button, double size) => (button.Width, button.Height, button.CornerRadius) = (size, size, new CornerRadius(size / 2));
 
     /// <summary>The content has its own colours, so the disabled ones of WinUI would not show.</summary>
-    public static void Enable(Button button, bool enabled) => (button.IsEnabled, button.Opacity) = (enabled, enabled ? 1 : .4);
+    public static void Enable(Button button, bool enabled) => (button.IsEnabled, button.Opacity) = (enabled, enabled ? 1 : Contrast.IsOn ? .6 : .4);
 
     private static Brush Fade(Brush fill, double opacity) => fill is SolidColorBrush solid ? new SolidColorBrush(solid.Color) { Opacity = solid.Opacity * opacity } : fill;
 
@@ -467,7 +577,7 @@ internal sealed class Look
         var track = new Grid { Height = height };
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(fraction, GridUnitType.Star), MinWidth = fraction > 0 ? height : 0 });
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - fraction, GridUnitType.Star) });
-        var background = new Border { Background = Brush("Fill2"), CornerRadius = round };
+        var background = new Border { Background = Groove, CornerRadius = round };
         Grid.SetColumnSpan(background, 2);
         track.Children.Add(background);
         if (fraction > 0) track.Children.Add(new Border { Background = color, CornerRadius = round });
@@ -479,7 +589,7 @@ internal sealed class Look
     {
         fraction = Math.Clamp(fraction, 0, 1);
         var pie = new Grid { Width = size, Height = size };
-        pie.Children.Add(Dot(size, fraction >= 1 ? color : Brush("Fill2")));
+        pie.Children.Add(Dot(size, fraction >= 1 ? color : Groove));
         if (fraction is > 0 and < 1)
         {
             double r = size / 2, angle = 2 * Math.PI * fraction;
@@ -500,7 +610,7 @@ internal sealed class Look
     {
         fraction = Math.Clamp(fraction, 0, 1);
         var ring = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
-        ring.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Stroke = fraction >= 1 ? color : Brush("Fill2"), StrokeThickness = width });
+        ring.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Stroke = fraction >= 1 ? color : Groove, StrokeThickness = width });
         if (fraction is > 0 and < 1)
         {
             double middle = size / 2, r = middle - width / 2, angle = 2 * Math.PI * fraction;
@@ -525,7 +635,7 @@ internal sealed class Look
     {
         const double Edge = 1.5;
         var fresh = Brush("New");
-        var (empty, watched, added) = (Shape(Brush("Fill2")), Shape(color), outlined ? new Path { Stroke = fresh, StrokeThickness = Edge } : Shape(new SolidColorBrush(fresh.Color) { Opacity = .5 }));
+        var (empty, watched, added) = (Shape(Groove), Shape(color), outlined ? new Path { Stroke = fresh, StrokeThickness = Edge } : Shape(new SolidColorBrush(fresh.Color) { Opacity = .5 }));
         var canvas = new Canvas { Height = height, Children = { empty, watched, added } };
         canvas.SizeChanged += (_, size) =>
         {

@@ -613,6 +613,43 @@ private let courseFiles = 5
         }
     }
 
+    /// #866: the server is asked for nothing more, what was installed stays, and the rest comes later.
+    @Test(arguments: [(429, nil, nil), (429, "120", 120), (503, "120", 120)] as [(Int, String?, TimeInterval?)])
+    func aThrottledDownloadStopsTheRunAndLeavesNothingHalfDone(_ status: Int, _ header: String?, _ wait: TimeInterval?) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let files = 40
+        fixture.upstream.populate(courses: 1, filesPerCourse: files)
+        fixture.upstream.setStatus(course: 1, file: 12, status: status)
+        fixture.upstream.setRetryAfter(header)
+
+        await #expect(throws: WeBeepAPIError.throttled(ServerThrottle(status: status, retryAfter: wait))) {
+            try await fixture.synchronize(targets: [fixture.targets[0]])
+        }
+        #expect(fixture.upstream.downloadCount < files, "the files after the refusal are not asked for")
+        #expect(fixture.contents("Course 1/Lezioni/12.txt") == nil)
+        let installed = (0..<files).filter { fixture.contents("Course 1/Lezioni/\($0).txt") == "x" }
+        #expect(!installed.isEmpty, "what was installed before the refusal stays")
+
+        fixture.upstream.setStatus(course: 1, file: 12, status: 200)
+        fixture.upstream.resetDownloadCount()
+        let rest = try await fixture.synchronize(targets: [fixture.targets[0]])
+        #expect(rest.added == files - installed.count && fixture.upstream.downloadCount == rest.added, "only the rest is asked for")
+        for file in 0..<files { #expect(fixture.contents("Course 1/Lezioni/\(file).txt") == "x", "\(file)") }
+    }
+
+    @Test func aThrottledCourseStopsTheRunBeforeAnyDownload() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.failContents(course: 1, status: 429)
+        fixture.upstream.setRetryAfter("60")
+
+        await #expect(throws: WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: 60))) {
+            _ = try await fixture.synchronize(targets: fixture.targets)
+        }
+        #expect(fixture.upstream.downloadCount == 0)
+    }
+
     @Test(arguments: [401, 403])
     func validatesTokenOnceBeforeClassifyingDownloadAuthorizationFailure(_ status: Int) async throws {
         let fixture = try await Fixture()
@@ -1446,6 +1483,64 @@ private let courseFiles = 5
         #expect(fixture.trashedFiles() == ["0.txt"])
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: id) == nil)
         #expect(try await fixture.changes().isEmpty)
+    }
+
+    /// A file that Moodle no longer lists, or lists again elsewhere, cannot be read now: on Windows it is open in Word.
+    /// The other files still sync, nothing is downloaded beside it, and the next sync asks or moves. The run used to
+    /// fail for every course.
+    @Test(.enabled(if: onWindows || geteuid() != 0, "root reads every file"), arguments: [false, true])
+    func anUnreadableFileThatLeftMoodleDoesNotStopTheSync(uploadedAgain: Bool) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        let hash = String(repeating: "c", count: 40)
+        fixture.upstream.addModule(course: 1, id: 150, section: "Lab 0", name: "Esercizi")
+        fixture.upstream.addFile(course: 1, file: 500, filename: "es.txt", value: "exercise", revision: "1", contentHash: hash)
+        _ = try await fixture.synchronize(targets: [target])
+        fixture.upstream.removeFile(course: 1, file: 500)
+        if uploadedAgain {
+            fixture.upstream.addFile(course: 1, file: 501, filename: "es.txt", value: "exercise", revision: "1", module: 150, contentHash: hash)
+        }
+        fixture.upstream.addFile(course: 1, file: 502, filename: "new.txt", value: "new", revision: "1")
+
+        let result = try await whileUnreadable(fixture.root.appending(path: "Course 1/Lezioni/es.txt")) {
+            try await fixture.synchronize(targets: [target])
+        }
+        #expect(result.added == 1 && result.failures == 0)
+        #expect(fixture.contents("Course 1/Lezioni/new.txt") == "new")
+        #expect(fixture.contents("Course 1/Lab 0/Esercizi/es.txt") == nil)
+        #expect(try await fixture.changes().isEmpty)
+
+        let next = try await fixture.synchronize(targets: [target])
+        if uploadedAgain {
+            #expect(next.moved == 1)
+            #expect(fixture.contents("Course 1/Lab 0/Esercizi/es.txt") == "exercise")
+        } else {
+            #expect(try await fixture.change(for: fixture.remoteID(course: 1, file: 500, filename: "es.txt"))?.kind == .removed)
+        }
+    }
+
+    /// The student saves in Word while the new copy waits: the edit stays, and the next sync asks.
+    @Test(.enabled(if: onWindows || geteuid() != 0, "root reads every file"))
+    func anEditMadeWhileTheNewCopyWaitsIsKept() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        let hash = String(repeating: "c", count: 40)
+        fixture.upstream.addModule(course: 1, id: 150, section: "Lab 0", name: "Esercizi")
+        fixture.upstream.addFile(course: 1, file: 500, filename: "es.txt", value: "exercise", revision: "1", contentHash: hash)
+        _ = try await fixture.synchronize(targets: [target])
+        fixture.upstream.removeFile(course: 1, file: 500)
+        fixture.upstream.addFile(course: 1, file: 501, filename: "es.txt", value: "exercise", revision: "1", module: 150, contentHash: hash)
+        _ = try await whileUnreadable(fixture.root.appending(path: "Course 1/Lezioni/es.txt")) {
+            try await fixture.synchronize(targets: [target])
+        }
+        try fixture.write("my solution", to: "Course 1/Lezioni/es.txt")
+
+        #expect(try await fixture.synchronize(targets: [target]).added == 1)
+        #expect(fixture.contents("Course 1/Lezioni/es.txt") == "my solution")
+        #expect(fixture.contents("Course 1/Lab 0/Esercizi/es.txt") == "exercise")
+        #expect(try await fixture.change(for: fixture.remoteID(course: 1, file: 500, filename: "es.txt"))?.kind == .reuploaded)
     }
 
     /// #182: on a volume without hard links (exFAT/FAT, some network or FileProvider folders)
@@ -2406,6 +2501,7 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     private var validations = 0
     private var rejectedContents: [Int64: String] = [:]
     private var failedContents: [Int64: Int] = [:]
+    private var retryAfter: String?
     private var networkAccess: Set<RecordedNetworkAccess> = []
     private var contentsRequests = 0
     private var contentsAccess: Set<RecordedNetworkAccess> = []
@@ -2486,6 +2582,8 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     func setModuleName(course: Int64, name: String) { lock.withLock { moduleNames[course] = name } }
     func rejectContents(course: Int64, errorCode: String = "requireloginerror") { lock.withLock { rejectedContents[course] = errorCode } }
     func failContents(course: Int64, status: Int) { lock.withLock { failedContents[course] = status } }
+    /// Sent with every status that is not 200.
+    func setRetryAfter(_ value: String?) { lock.withLock { retryAfter = value } }
     func restoreContents(course: Int64) { lock.withLock { failedContents[course] = nil } }
     func setStatus(course: Int64, file: Int, status: Int) { lock.withLock { guard var value = files[course]?[file] else { return }; value.status = status; files[course]?[file] = value } }
     func addFile(course: Int64, file: Int, filename: String, value: String, revision: String, module: Int64? = nil, contentHash: String? = nil) {
@@ -2527,7 +2625,7 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
                     contentsAccess.insert(RecordedNetworkAccess(expensive: request.allowsExpensiveNetworkAccess, constrained: request.allowsConstrainedNetworkAccess))
                 }
                 if let status = failedContents[course] {
-                    return (HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "text/html"])!, Data(), false)
+                    return (HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: refusal(["Content-Type": "text/html"]))!, Data(), false)
                 }
                 let response = rejectedContents[course].map { Data(#"{"exception":"moodle_exception","errorcode":"\#($0)","message":"Refused."}"#.utf8) }
                     ?? contents(course: course)
@@ -2541,8 +2639,15 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
             networkAccess.insert(RecordedNetworkAccess(expensive: request.allowsExpensiveNetworkAccess, constrained: request.allowsConstrainedNetworkAccess))
             activeDownloads += 1
             peakDownloads = max(peakDownloads, activeDownloads)
-            return (HTTPURLResponse(url: url, statusCode: file.status, httpVersion: nil, headerFields: ["Content-Length": "\(file.value.count)"])!, file.value, true)
+            return (HTTPURLResponse(url: url, statusCode: file.status, httpVersion: nil, headerFields: file.status == 200 ? ["Content-Length": "\(file.value.count)"] : refusal(["Content-Length": "\(file.value.count)"]))!, file.value, true)
         }
+    }
+
+    /// Called with the lock held.
+    private func refusal(_ headers: [String: String]) -> [String: String] {
+        var headers = headers
+        headers["Retry-After"] = retryAfter
+        return headers
     }
 
     func finishDownload() { lock.withLock { activeDownloads = max(0, activeDownloads - 1) } }
@@ -3383,6 +3488,46 @@ extension SyncCoordinatorEndToEndTests {
         #expect(fixture.contents(first.relativePath.value) == nil)
         #expect(moved.sha256 == first.sha256)
     }
+
+    #if os(Windows)
+    /// The last file is open in a reader, so it can be read and not moved. Organizing stops with the others moved. With the
+    /// file closed the next sync finishes the move; with it still open the sync gives the move up,
+    /// every file stays tracked where it is, and the courses sync. They all used to fail until it was closed.
+    @Test(arguments: [false, true])
+    func organizeWithAFileOpenElsewhereDoesNotBlockTheSync(stillOpen: Bool) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        for file in 0..<courseFiles { fixture.upstream.setCreated(course: 1, file: file, at: Self.monday) }
+        let targets = Array(fixture.targets.prefix(2))
+        _ = try await fixture.synchronize(targets: targets)
+        let lastID = fixture.remoteID(course: 1, file: courseFiles - 1)
+        let last = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: lastID)).relativePath
+
+        try await whileOpenElsewhere(fixture.root.appending(path: last.value), forWriting: false) {
+            await #expect(throws: ModulePathMigrationError.unresolvedMove) { _ = try await organize(fixture, to: .week) }
+            #expect(try await fixture.database.pendingLayoutMoves(rootID: fixture.rootID).count == 1)
+            guard stillOpen else { return }
+            let result = try await fixture.synchronize(targets: targets)
+            #expect(result.failures == 0)
+        }
+        if !stillOpen {
+            let result = try await fixture.synchronize(targets: targets)
+            #expect(result.failures == 0)
+        }
+
+        #expect(try await fixture.database.pendingLayoutMoves(rootID: fixture.rootID).isEmpty)
+        let isWeek = try await fixture.database.scope(rootID: fixture.rootID, courseID: 1)?.layout == .week
+        #expect(isWeek == !stillOpen)
+        #expect(try await trackedFirst(fixture).relativePath.components[1] == weekFolder(Self.monday))
+        let lastNow = try #require(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: lastID)).relativePath
+        #expect(stillOpen ? lastNow == last : lastNow.components[1] == weekFolder(Self.monday))
+        for file in 0..<courseFiles {
+            let baseline = try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: file))
+            let path = try #require(baseline).relativePath.value
+            #expect(fixture.contents(path) == "x")
+        }
+    }
+    #endif
 
     /// A place held by a file BeepBar does not track blocks the operation, naming the path, and
     /// nothing moves.

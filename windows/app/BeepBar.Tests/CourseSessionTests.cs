@@ -11,6 +11,8 @@ namespace BeepBar.Tests;
 /// <summary>The page of a course: what each part says, with the Mac's words, and where a click goes.</summary>
 public sealed class CourseSessionTests : IDisposable
 {
+    private static readonly PointerSpot Spot = new(100, 200, 4);
+
     private readonly Dictionary<(int Model, long Argument), string> _documents = Documents();
     private readonly List<CoursePage?> _drawn = [];
     private readonly List<ShellPage> _went = [];
@@ -415,13 +417,13 @@ public sealed class CourseSessionTests : IDisposable
     {
         var session = Session();
         _asked.Clear();
-        session.Attend();
+        session.Attend(Spot);
         Change(Model.Course, course => course["markTargetLessonId"] = "l101-15");
         session.Published(EngineEventKind.Recordings);
-        session.Attend(); // the second click of a double click
+        session.Attend(Spot); // the second click of a double click
         Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
         _time.Advance(TimeSpan.FromMilliseconds(500));
-        session.Attend();
+        session.Attend(Spot);
         Assert.Equal("RecordingsSetDone l101-15 True False", _asked[^1]);
     }
 

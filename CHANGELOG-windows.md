@@ -4,6 +4,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 ## Unreleased
 
+- Ticking two different lessons in quick succession marks both, with the mouse, Space or the menu. Only the second click of a double click, on the lesson that slid under the pointer, is ignored.
 - The commands of a course and of a lecture are in the title bar, and the pages have no title over them: every page starts higher and has more room. In a narrow window the commands keep only their icons.
 - The sidebar shows the whole name of a course, also once it is synced. It changes only when you rename the course's folder.
 - “View” is gone: the filters are over the lists of a course, the course layout is in Home, theme and palettes are in Settings.

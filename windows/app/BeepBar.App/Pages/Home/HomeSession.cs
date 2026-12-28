@@ -124,14 +124,14 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     }
 
     /// <summary>«In aula»: the latest lesson of the course was seen there.</summary>
-    public void Mark(HomeCard card)
+    public void Mark(HomeCard card, PointerSpot? at)
     {
-        if (card.MarkTarget is { } id && _source.Home?.Cards.FirstOrDefault(item => item.CourseId == card.Id)?.Lessons.FirstOrDefault(lesson => lesson.Id == id) is { } lesson && clicks?.Counts(id) != false) Mark(id, builder.Marked(lesson));
+        if (card.MarkTarget is { } id && _source.Home?.Cards.FirstOrDefault(item => item.CourseId == card.Id)?.Lessons.FirstOrDefault(lesson => lesson.Id == id) is { } lesson && clicks?.Counts(id, at) != false) Mark(id, builder.Marked(lesson));
     }
 
-    public void Tick(HomeLessonRow lesson)
+    public void Tick(HomeLessonRow lesson, PointerSpot? at)
     {
-        if (lesson.CanCheck && clicks?.Counts(lesson.Id) != false) Mark(lesson.Id, builder.Marked(lesson));
+        if (lesson.CanCheck && clicks?.Counts(lesson.Id, at) != false) Mark(lesson.Id, builder.Marked(lesson));
     }
 
     /// <summary>The box of a lesson that stays where it is when it is done.</summary>

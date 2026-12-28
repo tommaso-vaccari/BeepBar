@@ -134,7 +134,7 @@ internal sealed partial class WatchlistView : UserControl
             (group.MinHeight, group.Padding) = (GroupHeight, new Thickness(10, 8, 10, 0));
             return group;
         }
-        var check = LessonCheck.Of(row.Title, row.IsDone, row.HasCheckbox, row.CanCheck, "watchlist.check", _text, () => _session.Tick(row));
+        var check = LessonCheck.Of(row.Title, row.IsDone, row.HasCheckbox, row.CanCheck, "watchlist.check", _text, at => _session.Tick(row, at));
         var pill = row.Hue is { } hue ? _look.CoursePill(row.Course, hue) : Look.AsCourse(_look.Pill(row.Course, _look.Brush("Fill2"), _look.Brush("Secondary")));
         Grid? track = null;
         if (row is { Progress: { } share, Hue: { } colour })
@@ -169,7 +169,7 @@ internal sealed partial class WatchlistView : UserControl
         Add("open_in_browser_a1ce19", "\uE774", row.CanPlay, () => _session.Link(row, copies: false));
         Add("copy_link_120a67", "\uE71B", row.CanPlay, () => _session.Link(row, copies: true));
         menu.Items.Add(new MenuFlyoutSeparator());
-        if (row.HasCheckbox) Add(row.IsDone ? "mark_as_to_do_220f3d" : "mark_as_done_fa58b8", "\uE73E", row.CanCheck, () => _session.Tick(row));
+        if (row.HasCheckbox) Add(row.IsDone ? "mark_as_to_do_220f3d" : "mark_as_done_fa58b8", "\uE73E", row.CanCheck, () => _session.Tick(row, null));
         if (row.CanLeave) Add("remove_from_watchlist_5cc2b2", "\uE77A", canEdit, () => _session.Remove(row));
         if (row.IsLinked) Add("delete_lesson_27d2d4", "\uE74D", canEdit, () => _session.AskDelete(row));
         return menu;
@@ -188,7 +188,7 @@ internal sealed partial class WatchlistView : UserControl
         switch (key, modifiers)
         {
             case (VirtualKey.Space, VirtualKeyModifiers.None) when row.Id is null: _session.Fold(row); return true;
-            case (VirtualKey.F, VirtualKeyModifiers.Shift): _session.Tick(row, byKey: true); return true;
+            case (VirtualKey.F, VirtualKeyModifiers.Shift): _session.Tick(row, null); return true;
             case (VirtualKey.Delete, VirtualKeyModifiers.None) or (VirtualKey.D, VirtualKeyModifiers.Control): _session.Remove(row); return true;
             default: return false;
         }

@@ -11,6 +11,8 @@ namespace BeepBar.Tests;
 /// <summary>Home: what each part says, with the Mac's words, and where a click goes.</summary>
 public sealed class HomeSessionTests : IDisposable
 {
+    private static readonly PointerSpot Spot = new(100, 200, 4);
+
     private static Dictionary<string, string> Texts(string language) =>
         XDocument.Load(Path.Combine(AppContext.BaseDirectory, $"Resources.{language}.resw")).Root!.Elements("data")
             .ToDictionary(data => (string)data.Attribute("name")!, data => data.Element("value")!.Value);
@@ -543,7 +545,7 @@ public sealed class HomeSessionTests : IDisposable
     {
         var session = Session();
         var lesson = Shown.Lessons[0];
-        session.Tick(lesson);
+        session.Tick(lesson, Spot);
         Assert.Equal(($"{lesson.Title} segnata come fatta", true), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
         session.Undo();
         Assert.Null(Shown.Toast);
@@ -555,7 +557,7 @@ public sealed class HomeSessionTests : IDisposable
     public void Attended_in_class_marks_the_latest_lesson_of_the_course()
     {
         var session = Session();
-        session.Mark(Shown.Cards[0]);
+        session.Mark(Shown.Cards[0], Spot);
         Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
         Assert.Equal("Lezione 24 segnata come fatta", Shown.Toast?.Text);
         session.HideToast();
@@ -566,23 +568,34 @@ public sealed class HomeSessionTests : IDisposable
     public void The_second_click_of_a_double_click_does_not_mark_the_lesson_that_comes_after()
     {
         var session = Session();
-        session.Mark(Shown.Cards[0]);
+        session.Mark(Shown.Cards[0], Spot);
         string after = "";
         Card(0, card => card["markTargetLessonId"] = after = (string)card["lessons"]!.AsArray().First(lesson => (string)lesson!["id"]! != "l101-24")!["id"]!);
         session.Published(EngineEventKind.Recordings);
-        session.Mark(Shown.Cards[0]);
+        session.Mark(Shown.Cards[0], Spot);
         Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
         Assert.Equal("Lezione 24 segnata come fatta", Shown.Toast?.Text);
         _time.Advance(DoubleClick);
-        session.Mark(Shown.Cards[0]);
+        session.Mark(Shown.Cards[0], Spot);
         Assert.Equal($"RecordingsSetDone {after} True False", _asked[^1]);
 
         var rows = Shown.Lessons.Where(row => row.Id != after).ToArray();
         _time.Advance(DoubleClick);
-        session.Tick(rows[0]);
-        session.Tick(rows[1]);
+        session.Tick(rows[0], Spot);
+        session.Tick(rows[1], Spot);
         Assert.Equal(3, _asked.Count);
         Assert.Equal($"RecordingsSetDone {rows[0].Id} True False", _asked[^1]);
+    }
+
+    [Fact]
+    public void Quick_ticks_on_boxes_in_different_places_or_by_key_and_menu_all_count()
+    {
+        var session = Session();
+        var rows = Shown.Lessons.ToArray();
+        session.Tick(rows[0], Spot);
+        session.Tick(rows[1], Spot with { Y = Spot.Y + 40 }); // another box, aimed at
+        session.Tick(rows[2], null); // Space, or a command of the menu
+        Assert.Equal(3, _asked.Count);
     }
 
     [Fact]
@@ -590,7 +603,7 @@ public sealed class HomeSessionTests : IDisposable
     {
         var session = Session();
         _answer = Status.State;
-        session.Tick(Shown.Lessons[0]);
+        session.Tick(Shown.Lessons[0], Spot);
         Assert.Equal(("Impossibile salvare lo stato della lezione. Riprova.", false), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
     }
 
@@ -727,7 +740,7 @@ public sealed class HomeSessionTests : IDisposable
         var session = Session();
         Change(Model.Home, home => home["toResolve"] = 9);
         session.Published(EngineEventKind.News);
-        session.Mark(Shown.Cards[0]);
+        session.Mark(Shown.Cards[0], Spot);
         Assert.True(Shown.Toast!.CanUndo);
         Assert.Single(waiting);
         waiting.Dequeue()();

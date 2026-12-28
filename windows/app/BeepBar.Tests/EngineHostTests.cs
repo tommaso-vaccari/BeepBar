@@ -131,16 +131,20 @@ public sealed class EngineHostTests
     [InlineData(60, true)]
     [InlineData(5, false)]
     [InlineData(5, true)]
-    public void A_clock_put_back_holds_the_run_for_a_day_at_most(int days, bool retry)
+    public void A_clock_put_back_does_not_hold_the_run(int days, bool retry)
     {
         Schedule(wanted: true, next: retry ? null : 30, retry: retry);
         var host = NewHost();
         _time.AdjustTime(_time.GetUtcNow() - TimeSpan.FromDays(days));
         host.Resumed();
-        Advance(23 * 60);
-        Assert.Equal(0, _native.Ticks);
-        Advance(60);
+        Advance(0);
         Assert.Equal(1, _native.Ticks);
+        // The engine still publishes the old date while it is busy: it is offered once, then every 15 minutes.
+        Publish(wanted: true, next: retry ? null : 30, retry: retry);
+        Advance(14);
+        Assert.Equal(1, _native.Ticks);
+        Advance(1);
+        Assert.Equal(2, _native.Ticks);
     }
 
     [Fact]

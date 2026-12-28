@@ -12,10 +12,12 @@ internal sealed class AutomaticSyncTimer : IDisposable
     /// <summary>When to offer a deferred run again. macOS picks this itself; the engine leaves it to the host.</summary>
     internal static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(15);
     /// <summary>
-    /// The longest interval is 8 hours: a date further away than this was counted before the clock was put back. It is not
-    /// waited for, or automatic sync would stand still until then; a .NET timer does not even take more than about 49 days.
+    /// The longest interval is 8 hours: a date further away than this was counted before the clock was put back. It counts as
+    /// due, or automatic sync would stand still until then; a .NET timer does not even take more than about 49 days.
     /// </summary>
     private static readonly TimeSpan LongestWait = TimeSpan.FromDays(1);
+
+    private TimeSpan Left(DateTimeOffset due) => due - _time.GetUtcNow() is var left && left > TimeSpan.Zero && left <= LongestWait ? left : TimeSpan.Zero;
 
     private readonly TimeProvider _time;
     private readonly Func<int> _tick;
@@ -67,7 +69,7 @@ internal sealed class AutomaticSyncTimer : IDisposable
         TimeSpan wait = Timeout.InfiniteTimeSpan;
         if (_started && _due is { } due && !(_retry && _lowPower))
             // Whole milliseconds, rounded up: a timer that fires a fraction early would only be armed again.
-            wait = TimeSpan.FromMilliseconds(Math.Clamp(Math.Ceiling((due - _time.GetUtcNow()).TotalMilliseconds), 0, LongestWait.TotalMilliseconds));
+            wait = TimeSpan.FromMilliseconds(Math.Ceiling(Left(due).TotalMilliseconds));
         _timer.Change(wait, Timeout.InfiniteTimeSpan);
     }
 
@@ -75,8 +77,7 @@ internal sealed class AutomaticSyncTimer : IDisposable
     {
         // The date may have moved between the timer's thread and this one.
         if (_due is not { } due || (_retry && _lowPower)) return;
-        var left = due - _time.GetUtcNow();
-        if (left > TimeSpan.Zero && left <= LongestWait) { Arm(); return; }
+        if (Left(due) > TimeSpan.Zero) { Arm(); return; }
         if (!_retry) _ticked = due;
         // A tick that is deferred again changes nothing the engine would announce, so the retry is set here.
         _retry = true;

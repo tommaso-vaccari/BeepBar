@@ -54,7 +54,12 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         await Later();
         Expect(options().Theme == ShellTheme.Dark && view.ActualTheme == ElementTheme.Dark, "the theme changes at once");
         var general = Look.Below(view).OfType<SelectorBarItem>().First(tab => AutomationProperties.GetAutomationId(tab) == "settings.tab[0]");
-        Expect(((SolidColorBrush)general.Foreground).Color == Colour("BbSecondaryBrush"), "another theme changes the ink of the tabs too");
+        Expect(((SolidColorBrush)general.Foreground).Color == Colour("BbSecondaryBrush"), "the ink of the tabs too");
+        view.RequestedTheme = ElementTheme.Light; // as Windows does, without a word to the session
+        await Later();
+        Expect(((SolidColorBrush)general.Foreground).Color == Colour("BbSecondaryBrush"), "also when Windows changes it");
+        view.RequestedTheme = ElementTheme.Dark;
+        await Later();
 
         // The place of a palette of one's own opens the editor, and is never the chosen one.
         var create = (GridViewItem)Find("settings.palette.edit")!;

@@ -9,7 +9,7 @@ windows/app/BeepBar.App/Harness/ParityHarness.cs:182 # the user's palette on the
 windows/app/BeepBar.App/Harness/ParityHarness.cs:183 # the user's palette on the board
 windows/app/BeepBar.App/Harness/ParityHarness.cs:195 # the user's palette on the board
 windows/app/BeepBar.App/Harness/ParityHarness.cs:204 # the user's palette on the board
-windows/app/BeepBar.App/Harness/SettingsCheck.cs:73 # a colour that the editor must refuse
+windows/app/BeepBar.App/Harness/SettingsCheck.cs:78 # a colour that the editor must refuse
 windows/app/BeepBar.Tests/CustomPaletteTests.cs # the design's own numbers
 windows/app/BeepBar.Tests/PreferenceTests.cs:54 # a colour that the user saved
 windows/app/BeepBar.App/Pages/Lecture/LectureStage.cs:21 # win.css .pfull and .vctl are the same in all palettes

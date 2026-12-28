@@ -4,6 +4,9 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 
 ## Unreleased
 
+- “Undo” after marking a lesson as done puts it back exactly as it was, so watching it to the end can still mark it. Before, it counted as unticked by you.
+- The new-file counts in the sidebar, on a course and on What's New, clear once you open them, as on the Mac.
+
 ## 2026-12-29
 
 - Ticking two different lessons in quick succession marks both, with the mouse, Space or the menu. Only the second click of a double click, on the lesson that slid under the pointer, is ignored.

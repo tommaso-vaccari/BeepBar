@@ -22,8 +22,9 @@ extern "C" {
    Major 0 is the preview and promises no stability between minors.
    0.2 since #463 slice 1: this value and @_cdecl("beepbar_abi_version") in Headless.swift
    change together, in the same PR as the first 0.2 export. 0.3 adds the agent CLI (#595),
-   0.4 the cookies of the sign-in (#849). */
-#define BEEPBAR_ABI_VERSION ((0u << 16) | 4u)
+   0.4 the cookies of the sign-in (#849).
+   0.5 the undo of a done lesson and the file news looked at (#933). */
+#define BEEPBAR_ABI_VERSION ((0u << 16) | 5u)
 uint32_t beepbar_abi_version(void);
 
 typedef void *beepbar_sync_t;
@@ -342,8 +343,16 @@ int32_t beepbar_recordings_sign_in(beepbar_engine_t engine);
 int32_t beepbar_recordings_refresh(beepbar_engine_t engine, int64_t course_id, int32_t force);
 /* The course's lessons have been on screen: none of them is new any more. */
 int32_t beepbar_recordings_mark_seen(beepbar_engine_t engine, int64_t course_id);
+/* 0.5. A course, or with course_id 0 What's New, was opened: the file news of the last sync shown there are read.
+ * TRAY.courses[].newCount stops counting that course's new files and TRAY.newsSeen counts the NEWS rows looked at,
+ * until another sync result. In memory only. Without a result it does nothing. */
+int32_t beepbar_news_mark_seen(beepbar_engine_t engine, int64_t course_id);
 /* leaves_watchlist = 1 for the tick of the Watchlist page: done also takes the lesson off it. */
 int32_t beepbar_recordings_set_done(beepbar_engine_t engine, const char *lesson_id, int32_t done, int32_t leaves_watchlist);
+/* 0.5. Takes back the last tick of the lesson made with set_done(1) since the launch, and what it did to the
+ * Watchlist: the progress is as before, so playback can still complete the lesson (set_done(0) is the student's
+ * untick, and blocks that). Without a tick to take back it is refused as lastRejection E_NOT_FOUND. */
+int32_t beepbar_recordings_undo_done(beepbar_engine_t engine, const char *lesson_id);
 int32_t beepbar_recordings_set_all_done(beepbar_engine_t engine, int64_t course_id, int32_t done);
 int32_t beepbar_recordings_set_watchlisted(beepbar_engine_t engine, const char *lesson_id, int64_t course_id, int32_t on);
 /* `title` may be NULL. BUSY: the link is already there. */

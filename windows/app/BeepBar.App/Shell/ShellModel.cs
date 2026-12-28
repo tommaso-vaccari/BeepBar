@@ -41,7 +41,8 @@ internal sealed class ShellModelBuilder(EngineText text)
         return new ShellModel(Sync(tray), [.. (courses?.Courses ?? []).Where(card => card.IsEnabled).Select(Course)],
             [.. (courses?.Courses ?? []).Where(card => !card.IsEnabled).Select(Course)],
             settings?.MoodleSite is null or "polimi" && settings?.Recordings.IsEnabled != false, // the only university with recordings
-            news?.Counts.All ?? 0, tray?.PendingChoices ?? 0, name ?? text["not_signed_in_240613"], Initials(name), watchlist?.Lessons.Length ?? 0);
+            // The badge forgets the file rows once What's New was opened (#933).
+            Math.Max(0, (news?.Counts.All ?? 0) - (tray?.NewsSeen ?? 0)), tray?.PendingChoices ?? 0, name ?? text["not_signed_in_240613"], Initials(name), watchlist?.Lessons.Length ?? 0);
     }
 
     /// <summary>What a screen reader calls the page: nothing writes it in the window.</summary>

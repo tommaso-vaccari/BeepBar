@@ -671,7 +671,8 @@ public sealed class HomeSessionTests : IDisposable
         session.Undo();
         Assert.Null(Shown.Toast);
         session.Undo();
-        Assert.Equal([$"RecordingsSetDone {lesson.Id} True False", $"RecordingsSetDone {lesson.Id} False False"], _asked);
+        // The engine's undo, not an untick, which would block the automatic completion (#933).
+        Assert.Equal([$"RecordingsSetDone {lesson.Id} True False", $"RecordingsUndoDone {lesson.Id}"], _asked);
     }
 
     [Fact]

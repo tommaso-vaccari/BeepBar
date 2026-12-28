@@ -183,6 +183,10 @@
                         </StackPanel>
                         <Button x:Name="SettingsButton" Grid.Column="2" Width="36" Height="36" Padding="0" BorderThickness="0" Background="Transparent" Click="OnSettings"
                                 AutomationProperties.AutomationId="nav.account.settings">
+                            <Button.Resources>
+                                <!-- The code gives it a colour: from the ground of the open settings the usual one would flash. -->
+                                <SolidColorBrush x:Key="ButtonBackgroundPointerOver" />
+                            </Button.Resources>
                             <FontIcon Glyph="&#xE713;" FontSize="{StaticResource BbTypeHeadingSize}" />
                         </Button>
                     </Grid>

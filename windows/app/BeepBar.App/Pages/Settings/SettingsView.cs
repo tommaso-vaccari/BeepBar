@@ -462,7 +462,7 @@ internal sealed partial class SettingsView : UserControl
         detail.TextWrapping = TextWrapping.Wrap;
         var expander = new Expander
         {
-            Header = Look.Row(16, null, new StackPanel { Margin = new Thickness(0, 10, 0, 10), Children = { _look.Text(_text("course_colours_b538cd"), "BodyStrong"), detail } }, reset),
+            Header = Look.Row(16, null, new StackPanel { Margin = new Thickness(3, 10, 0, 10), Children = { _look.Text(_text("course_colours_b538cd"), "BodyStrong"), detail } }, reset),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, IsExpanded = _coloursOpen, Margin = new Thickness(0, 16, 0, 0),
         };
         AutomationProperties.SetName(expander, _text("course_colours_b538cd"));
@@ -753,7 +753,7 @@ internal sealed partial class SettingsView : UserControl
 
     private ToggleSwitch Toggle(string name, string id, string detail, Func<SettingsPage, bool> isOn, Action<bool> set)
     {
-        var toggle = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, IsOn = isOn(_shown!) };
+        var toggle = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, Margin = new Thickness(0, 0, -12, 0), /* the control keeps 12 for its words */ IsOn = isOn(_shown!) };
         AutomationProperties.SetName(toggle, _text(name));
         AutomationProperties.SetAutomationId(toggle, id);
         AutomationProperties.SetHelpText(toggle, detail);

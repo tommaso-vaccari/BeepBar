@@ -59,7 +59,7 @@ public struct SignInSnapshot: Sendable, Equatable {
     public internal(set) var succeeded: UInt64? = nil
 }
 
-/// A Polimi session cookie handed over at sign-in. The engine keeps it opaque for Recordings (#446).
+/// A cookie of the sign-in window, for the recordings: `offerSession` decides which ones count (#849).
 public struct EngineCookie: Sendable, Equatable {
     public var name: String
     public var value: String
@@ -67,14 +67,16 @@ public struct EngineCookie: Sendable, Equatable {
     public var path: String
     public var expiresAt: Date?
     public var isSecure: Bool
+    public var isHTTPOnly: Bool
 
-    public init(name: String, value: String, domain: String, path: String = "/", expiresAt: Date? = nil, isSecure: Bool = true) {
+    public init(name: String, value: String, domain: String, path: String = "/", expiresAt: Date? = nil, isSecure: Bool = true, isHTTPOnly: Bool = false) {
         self.name = name
         self.value = value
         self.domain = domain
         self.path = path
         self.expiresAt = expiresAt
         self.isSecure = isSecure
+        self.isHTTPOnly = isHTTPOnly
     }
 }
 

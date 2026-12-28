@@ -64,7 +64,9 @@ internal sealed partial class HomeView
     {
         var button = Stretch(Look.Filled("", name, id, _look.Tint(hue, .17), click, _look.Tint(hue, .17, isOver: true), _look.Tint(hue, .24, isOver: true)));
         (button.VerticalAlignment, button.CornerRadius, button.BorderThickness) = (VerticalAlignment.Stretch, Look.Radius, new Thickness(1));
-        (button.BorderBrush, button.BackgroundSizing) = (_look.TintEdge(hue), BackgroundSizing.OuterBorderEdge);
+        button.BackgroundSizing = BackgroundSizing.OuterBorderEdge;
+        button.BorderBrush = _look.TintEdge(hue);
+        if (_look.IsContrast) return button; // under the pointer it is the edge of Look.Filled
         button.Resources["ButtonBorderBrushPointerOver"] = button.Resources["ButtonBorderBrushPressed"] = _look.TintEdge(hue, .38);
         Look.Lift(button);
         return button;

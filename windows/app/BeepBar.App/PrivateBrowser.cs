@@ -33,6 +33,10 @@ internal static class PrivateBrowser
         core.DownloadStarting += (_, e) => (e.Cancel, e.Handled) = (true, true);
     }
 
+    /// <summary>Every cookie the browser holds.</summary>
+    public static async Task<IEnumerable<PageCookie>> CookiesAsync(CoreWebView2 core) => (await core.CookieManager.GetCookiesAsync("")).Select(cookie =>
+        new PageCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path, cookie.IsSecure, cookie.IsHttpOnly, cookie.IsSession ? null : cookie.Expires));
+
     /// <summary>Private mode writes no cookie or password; this takes the empty profile away too. Not on the UI thread.</summary>
     public static void Forget(string folder)
     {

@@ -57,7 +57,7 @@ internal sealed partial class SettingsView : UserControl
         Grid.SetRow(scroll, 1);
         Content = _page = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { _tabs, scroll } };
 
-        ActualThemeChanged += (_, _) => { if (_shown is { } page) Draw(page, redraw: true); if (_editor is { } editor) editor.Next = Edit(editor.Draft, XamlRoot is null ? null : (FocusManager.GetFocusedElement(XamlRoot) as DependencyObject) is { } at ? AutomationProperties.GetAutomationId(at) : null); };
+        Look.Follow(this, () => { if (_shown is { } page) Draw(page, redraw: true); if (_editor is { } editor) editor.Next = Edit(editor.Draft, XamlRoot is null ? null : (FocusManager.GetFocusedElement(XamlRoot) as DependencyObject) is { } at ? AutomationProperties.GetAutomationId(at) : null); });
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loading += (_, _) => { if (_shown is null) session.Open(page => Draw(page, redraw: false)); };
     }
@@ -483,7 +483,7 @@ internal sealed partial class SettingsView : UserControl
 
         void Paint(SettingsCourse course, Button button, Border dot)
         {
-            dot.Background = _look.CourseFill(course.Hue);
+            dot.Background = _look.Cover(course.Hue);
             AutomationProperties.SetName(button, HuePicker.Says(_text, course.ShortName, course.Hue));
         }
 
@@ -498,7 +498,7 @@ internal sealed partial class SettingsView : UserControl
             for (int i = 0; i < courses.Count; i++)
             {
                 var course = courses[i];
-                var dot = Look.Dot(22, _look.CourseFill(course.Hue));
+                var dot = Look.Dot(22, _look.Cover(course.Hue));
                 var name = _look.Text(course.Name, "Caption", "Secondary");
                 name.TextTrimming = TextTrimming.CharacterEllipsis;
                 var button = _look.Plain(Look.Row(12, dot, new StackPanel { Children = { _look.Text(course.ShortName, "BodyStrong"), name } }, null), "", $"settings.colours.course[{i}]", () => { });

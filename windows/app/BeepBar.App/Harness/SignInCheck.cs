@@ -23,8 +23,9 @@ internal static class SignInCheck
         // A site that gives the token only right after a sign-in: here the first one is missed, and Reload has to begin a new session.
         bool misses = site.NeedsNewSession;
         SignInWindow? opened = null;
+        string? handed = null;
         bool isPrivate = false;
-        var window = new SignInWindow(site, folder, text, Microsoft.UI.Xaml.ElementTheme.Default, address => { answers++; done.TrySetResult(address); }, () => done.TrySetException(new InvalidOperationException("Sign-in: the browser does not start")))
+        var window = new SignInWindow(site, folder, text, Microsoft.UI.Xaml.ElementTheme.Default, (address, json) => { answers++; handed = json; done.TrySetResult(address); }, () => done.TrySetException(new InvalidOperationException("Sign-in: the browser does not start")))
         {
             Prepare = core =>
             {
@@ -70,6 +71,7 @@ internal static class SignInCheck
         if (await done.Task != Token || answers != 1) failures.Add("the engine gets the address as the site wrote it, once");
         if (!asked.Any(address => address.StartsWith(site.LoginUri, StringComparison.Ordinal))) failures.Add("it starts at the sign-in page");
         if ((starts, cookies) != (misses ? (2, 0) : (1, 1))) failures.Add($"Reload forgets the session where the site needs a new one ({starts} starts, {cookies} cookies at the last)");
+        if ((handed?.Contains("\"MoodleSession\"", StringComparison.Ordinal) ?? false) != site.IsPolimi) failures.Add("the cookies come with the token from Polimi, and from nobody else");
         if (!isPrivate) failures.Add("the browser is private, and works in the folder it was given");
         for (int i = 0; Directory.Exists(folder) && i < 100; i++) await Task.Delay(100);
         if (Directory.Exists(folder)) failures.Add("the browser's files are gone 10 s after the window");

@@ -25,6 +25,7 @@ internal sealed partial class AppHost
     private readonly AppText _strings;
     private readonly CrashMarker _marker = new(Path.Combine(DataDirectory, "running.json"));
     private readonly HostWindow _hostWindow = new();
+    private readonly ContrastWatch _contrast;
     private readonly TrayHost _tray;
     private readonly PanelSession _panel;
     private readonly CourseListVisibility _courseList;
@@ -105,6 +106,7 @@ internal sealed partial class AppHost
         _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit, () => _folder!.MenuLine, () => Perform(new PanelAction(PanelCommand.AnswerFolder)));
         _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
         Look.Use(_look.Palette, _look.Custom);
+        _contrast = new ContrastWatch(_hostWindow, _queue);
         _folder = new FolderSession(() => LiveEngine, _strings.GetString,
             // Not inside the click of a dialog that is closing.
             () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.ChooseFolder))), () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.SignInWeBeep))));
@@ -516,7 +518,12 @@ internal sealed partial class AppHost
         if (!SignInWindow.IsRuntimeInstalled) { await OfferRuntime(); return; }
         _signIn = new SignInWindow(site, Path.Combine(BrowserFolder, Guid.NewGuid().ToString("N")), _strings.GetString, _look.Theme.ToElementTheme(),
             // The engine sends the token to the site it has now, and never may that be another university.
-            address => { if (!MoodleSites.IsChosen(LiveEngine, site) || LiveEngine?.CompleteLogin(address) != Status.Ok) SignInFailed(); }, SignInFailed);
+            (address, cookies) =>
+            {
+                // Leave took the browser away, or the university changed while the cookies were read: this sign-in is nobody's any more.
+                if (_quitting || !MoodleSites.IsChosen(LiveEngine, site)) return;
+                if (LiveEngine?.CompleteLogin(address, cookies) != Status.Ok) SignInFailed();
+            }, SignInFailed);
         _signIn.Closed += (_, _) => _signIn = null;
         _signIn.Activate();
     }

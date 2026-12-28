@@ -79,7 +79,7 @@ internal sealed partial class WatchlistView : UserControl
         };
         KeyboardAccelerators.Add(undo);
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
-        ActualThemeChanged += (_, _) => { if (_opened) Draw(_shown!, redraw: true); };
+        Look.Follow(this, () => { if (_opened) Draw(_shown!, redraw: true); });
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loading += (_, _) =>
         {

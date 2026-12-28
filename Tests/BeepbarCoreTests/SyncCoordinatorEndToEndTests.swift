@@ -613,6 +613,43 @@ private let courseFiles = 5
         }
     }
 
+    /// #866: the server is asked for nothing more, what was installed stays, and the rest comes later.
+    @Test(arguments: [(429, nil, nil), (429, "120", 120), (503, "120", 120)] as [(Int, String?, TimeInterval?)])
+    func aThrottledDownloadStopsTheRunAndLeavesNothingHalfDone(_ status: Int, _ header: String?, _ wait: TimeInterval?) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let files = 40
+        fixture.upstream.populate(courses: 1, filesPerCourse: files)
+        fixture.upstream.setStatus(course: 1, file: 12, status: status)
+        fixture.upstream.setRetryAfter(header)
+
+        await #expect(throws: WeBeepAPIError.throttled(ServerThrottle(status: status, retryAfter: wait))) {
+            try await fixture.synchronize(targets: [fixture.targets[0]])
+        }
+        #expect(fixture.upstream.downloadCount < files, "the files after the refusal are not asked for")
+        #expect(fixture.contents("Course 1/Lezioni/12.txt") == nil)
+        let installed = (0..<files).filter { fixture.contents("Course 1/Lezioni/\($0).txt") == "x" }
+        #expect(!installed.isEmpty, "what was installed before the refusal stays")
+
+        fixture.upstream.setStatus(course: 1, file: 12, status: 200)
+        fixture.upstream.resetDownloadCount()
+        let rest = try await fixture.synchronize(targets: [fixture.targets[0]])
+        #expect(rest.added == files - installed.count && fixture.upstream.downloadCount == rest.added, "only the rest is asked for")
+        for file in 0..<files { #expect(fixture.contents("Course 1/Lezioni/\(file).txt") == "x", "\(file)") }
+    }
+
+    @Test func aThrottledCourseStopsTheRunBeforeAnyDownload() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.failContents(course: 1, status: 429)
+        fixture.upstream.setRetryAfter("60")
+
+        await #expect(throws: WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: 60))) {
+            _ = try await fixture.synchronize(targets: fixture.targets)
+        }
+        #expect(fixture.upstream.downloadCount == 0)
+    }
+
     @Test(arguments: [401, 403])
     func validatesTokenOnceBeforeClassifyingDownloadAuthorizationFailure(_ status: Int) async throws {
         let fixture = try await Fixture()
@@ -2464,6 +2501,7 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     private var validations = 0
     private var rejectedContents: [Int64: String] = [:]
     private var failedContents: [Int64: Int] = [:]
+    private var retryAfter: String?
     private var networkAccess: Set<RecordedNetworkAccess> = []
     private var contentsRequests = 0
     private var contentsAccess: Set<RecordedNetworkAccess> = []
@@ -2544,6 +2582,8 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     func setModuleName(course: Int64, name: String) { lock.withLock { moduleNames[course] = name } }
     func rejectContents(course: Int64, errorCode: String = "requireloginerror") { lock.withLock { rejectedContents[course] = errorCode } }
     func failContents(course: Int64, status: Int) { lock.withLock { failedContents[course] = status } }
+    /// Sent with every status that is not 200.
+    func setRetryAfter(_ value: String?) { lock.withLock { retryAfter = value } }
     func restoreContents(course: Int64) { lock.withLock { failedContents[course] = nil } }
     func setStatus(course: Int64, file: Int, status: Int) { lock.withLock { guard var value = files[course]?[file] else { return }; value.status = status; files[course]?[file] = value } }
     func addFile(course: Int64, file: Int, filename: String, value: String, revision: String, module: Int64? = nil, contentHash: String? = nil) {
@@ -2585,7 +2625,7 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
                     contentsAccess.insert(RecordedNetworkAccess(expensive: request.allowsExpensiveNetworkAccess, constrained: request.allowsConstrainedNetworkAccess))
                 }
                 if let status = failedContents[course] {
-                    return (HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "text/html"])!, Data(), false)
+                    return (HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: refusal(["Content-Type": "text/html"]))!, Data(), false)
                 }
                 let response = rejectedContents[course].map { Data(#"{"exception":"moodle_exception","errorcode":"\#($0)","message":"Refused."}"#.utf8) }
                     ?? contents(course: course)
@@ -2599,8 +2639,15 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
             networkAccess.insert(RecordedNetworkAccess(expensive: request.allowsExpensiveNetworkAccess, constrained: request.allowsConstrainedNetworkAccess))
             activeDownloads += 1
             peakDownloads = max(peakDownloads, activeDownloads)
-            return (HTTPURLResponse(url: url, statusCode: file.status, httpVersion: nil, headerFields: ["Content-Length": "\(file.value.count)"])!, file.value, true)
+            return (HTTPURLResponse(url: url, statusCode: file.status, httpVersion: nil, headerFields: file.status == 200 ? ["Content-Length": "\(file.value.count)"] : refusal(["Content-Length": "\(file.value.count)"]))!, file.value, true)
         }
+    }
+
+    /// Called with the lock held.
+    private func refusal(_ headers: [String: String]) -> [String: String] {
+        var headers = headers
+        headers["Retry-After"] = retryAfter
+        return headers
     }
 
     func finishDownload() { lock.withLock { activeDownloads = max(0, activeDownloads - 1) } }

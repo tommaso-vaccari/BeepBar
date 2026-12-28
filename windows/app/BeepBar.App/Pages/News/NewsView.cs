@@ -77,7 +77,7 @@ internal sealed partial class NewsView : UserControl
         _scroll.SizeChanged += (_, _) => MakeMore();
         _scroll.ViewChanged += (_, _) => MakeMore();
         header.SizeChanged += (_, e) => _lastSync.Visibility = e.NewSize.Width < 720 ? Visibility.Collapsed : Visibility.Visible; // the command bar has it too
-        ActualThemeChanged += (_, _) => { if (_page is { } shown) Draw(shown, redraw: true); };
+        Look.Follow(this, () => { if (_page is { } shown) Draw(shown, redraw: true); });
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loaded += (_, _) => MakeMore();
         Loading += (_, _) => { if (_page is null) session.Open(content => Draw(content, redraw: false)); };

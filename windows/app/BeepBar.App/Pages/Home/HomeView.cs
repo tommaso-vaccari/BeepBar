@@ -103,7 +103,7 @@ internal sealed partial class HomeView : UserControl
         _lessons.Scroll.VerticalAlignment = VerticalAlignment.Top;
         _lessons.Scroll.Margin = _files.Scroll.Margin = new Thickness(0, 0, 0, 9); // here and not in the list, whose last row in sight is whole
         // Also said on the way into the window, where nothing changed, and out of it, where nobody looks.
-        ActualThemeChanged += (_, _) => { if (IsLoaded && _shown is { } shown && !Look.Of(this).HasColoursOf(_look)) Draw(shown, redraw: true); };
+        Look.Follow(this, () => { if (IsLoaded && _shown is { } shown && !Look.Of(this).HasColoursOf(_look)) Draw(shown, redraw: true); });
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loading += (_, _) => { if (_shown is null) session.Open(page => Draw(page, redraw: false)); };
     }

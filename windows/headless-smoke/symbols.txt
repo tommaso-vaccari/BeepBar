@@ -1,5 +1,6 @@
 beepbar_abi_version
 beepbar_account_complete_login
+beepbar_account_complete_login_with_cookies
 beepbar_account_sign_out
 beepbar_choice_resolve
 beepbar_cli_execute

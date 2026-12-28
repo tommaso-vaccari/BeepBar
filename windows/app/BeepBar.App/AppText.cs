@@ -46,6 +46,10 @@ internal sealed class AppText
     public string GetString(string key)
     {
         var now = _now;
-        return now.Texts.GetOrAdd(key, static (key, from) => EngineText.Named(key, from._texts.TryGetValue(key, from.now.Context)?.ValueAsString ?? "", from.now.Platform), (_texts, now));
+        return now.Texts.GetOrAdd(key, static (key, from) =>
+        {
+            // A lookup writes the language into its context first, so two at once must not share it.
+            lock (from.now) return EngineText.Named(key, from._texts.TryGetValue(key, from.now.Context)?.ValueAsString ?? "", from.now.Platform);
+        }, (_texts, now));
     }
 }

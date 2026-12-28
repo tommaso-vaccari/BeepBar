@@ -2,10 +2,6 @@
 
 ## Unreleased
 
-### Fixed
-
-- On Mac, you can sign out when the saved sign-in cannot be read, in Settings › Account and in the account menu; signing out also lets you change university. Trying again and signing in are still offered.
-
 ## 2026-12-26
 
 ### Release highlights
@@ -50,6 +46,9 @@
 - When the university's server asks BeepBar to slow down, the sync stops at once, keeps what it has downloaded and waits as long as the server asked before trying again by itself.
 - A download asked by an agent is no longer cancelled when BeepBar finishes checking the materials folder while files are arriving.
 - On the command line, a misspelled agent subcommand such as `courses serch` is answered with the usage of the one you meant.
+- `beepbar status` and `beepbar doctor` report the materials folder as configured also while it cannot be reached.
+- `beepbar sync --wait` says that the materials folder was refused or could not be used during the run, instead of answering `superseded`.
+- On Mac, you can sign out when the saved sign-in cannot be read, in Settings › Account and in the account menu; signing out also lets you change university. Trying again and signing in are still offered.
 
 ## 2026-12-20
 

@@ -170,7 +170,8 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
         let floor = host.lastRunEndGeneration
         host.startTerminalSync()
         await host.engineHost.settle()
-        let sync = host.engineHost.engine.snapshot().sync
+        let started = host.engineHost.engine.snapshot()
+        let sync = started.sync
         guard let operationID = sync.activeOperationID
                 ?? sync.recentRuns.last(where: { $0.generation > floor && $0.trigger == .manual })?.operationID else {
             return TerminalOutput.error("unavailable", tr("BeepBar non ha potuto avviare la sincronizzazione.", "BeepBar could not start a sync."))
@@ -180,9 +181,37 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
         // By ID alone (#823): the run itself may open the folder, which forgets older runs and changes
         // the identity this command started under. A new account or folder empties the list, and a
         // superseded run records nothing, so an entry with this ID is this run's own result.
-        let run = terminalRuns.first { $0.id == operationID }
+        // The history is of one folder, so a run on a folder that never got an ID is not in it: the
+        // engine still has how it ended (#855).
+        let recorded = terminalRuns.first { $0.id == operationID }
+        let ended = host.engineHost.engine.snapshot()
+        let end = Self.runEnd(operationID, in: ended, startedIn: started)
+        if end?.outcome == .unconfigured, let refusal = Self.folderRefusal(ended.root.state) {
+            return TerminalOutput.success(["error": ["code": refusal.code, "message": refusal.message],
+                                           "runId": operationID.uuidString], exitCode: 1)
+        }
+        let run = recorded
+            ?? end.map { TerminalRun(id: operationID, end: SyncRuns.materialsEnd($0.outcome), summary: $0.summary, pendingChoiceCount: $0.pendingChoiceCount) }
             ?? TerminalRun(id: operationID, end: .superseded, summary: nil)
         return TerminalOutput.success(run.fields, exitCode: run.exitCode)
+    }
+
+    /// How the run ended, unless the account or the folder it started under is no longer the one here.
+    /// By path: a folder can get its ID during the run.
+    static func runEnd(_ id: UUID, in ended: EngineSnapshot, startedIn started: EngineSnapshot) -> RunEnd? {
+        guard ended.account.accountEpoch == started.account.accountEpoch,
+              ended.settings.rootPath == started.settings.rootPath else { return nil }
+        return ended.sync.recentRuns.last { $0.operationID == id }
+    }
+
+    /// Why no sync can use the folder; nil for one that a sync can at least try to open.
+    private static func folderRefusal(_ authorization: RootAuthorization) -> (code: String, message: String)? {
+        let chooseFolder = BilingualText("Scegli una cartella dei materiali in BeepBar.", "Choose a materials folder in BeepBar.")
+        guard authorization != .noRoot else { return ("folder_required", chooseFolder.text) }
+        guard authorization.mayBeUsable else {
+            return ("folder_not_authorized", authorization.ownershipMessage?.text ?? chooseFolder.text)
+        }
+        return nil
     }
 
     private func terminalSyncBlocker() -> (code: String, message: String)? {
@@ -192,12 +221,7 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
         guard !host.recoveryBlocked else { return ("recovery_required", tr("Apri BeepBar per riprovare il recupero locale.", "Open BeepBar to retry local recovery.")) }
         // Match engine admission (#838). An unverified folder may not have an ID yet, and
         // the app hides the URL of an unreachable folder that the engine can still retry.
-        let authorization = host.rootAuthorization
-        let chooseFolder = BilingualText("Scegli una cartella dei materiali in BeepBar.", "Choose a materials folder in BeepBar.")
-        guard authorization != .noRoot else { return ("folder_required", chooseFolder.text) }
-        guard authorization.mayBeUsable else {
-            return ("folder_not_authorized", authorization.ownershipMessage?.text ?? chooseFolder.text)
-        }
+        if let refusal = Self.folderRefusal(host.rootAuthorization) { return refusal }
         guard host.database != nil else { return ("database_unavailable", tr("Riapri BeepBar per riprovare a preparare lo stato locale.", "Reopen BeepBar to retry preparing local storage.")) }
         guard host.activeOperationID == nil else { return ("already_running", tr("Attendi il termine della sincronizzazione in corso.", "Wait for the active sync.")) }
         guard !host.isLoadingCourses else { return ("courses_loading", tr("Attendi che BeepBar finisca di caricare i corsi.", "Wait for BeepBar to finish loading courses.")) }
@@ -226,7 +250,10 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
         }
         var fields: [String: Any] = ["state": host.dataSaverPause == nil ? state : "paused", "message": host.syncState.detail,
                                       "account": host.accountState == .connected ? "connected" : host.accountState == .expired ? "expired" : "signed_out",
-                                      "folderConfigured": host.rootURL != nil, "folderState": host.rootAuthorization.terminalState,
+                                      // Whether a folder was chosen: the app hides the URL of one that is
+                                      // unreachable, and `folderState` says what is wrong with it (#854).
+                                      "folderConfigured": host.rootAuthorization != .noRoot,
+                                      "folderState": host.rootAuthorization.terminalState,
                                       "automaticSyncEnabled": host.automaticSyncEnabled]
         if let pause = host.dataSaverPause { fields["pauseReason"] = TerminalRun.pauseReason(pause) }
         if let activeOperationID = host.activeOperationID {

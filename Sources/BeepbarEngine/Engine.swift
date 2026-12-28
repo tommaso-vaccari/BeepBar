@@ -147,6 +147,9 @@ public enum EngineCommand: Sendable, Equatable {
     case recordings(RecordingsCommand)
     /// Dismisses the error of the course's last folder rename or selection save.
     case clearRenameError(id: Int64)
+    /// The student opened a course, or with nil What's New: the last sync's file news there are read (#384, #933).
+    /// Nothing without a summary.
+    case markFileNewsSeen(courseID: Int64?)
     /// Same as `requestShutdown()`, through the command path.
     case shutdown
 }
@@ -268,6 +271,8 @@ public struct EngineSnapshot: Sendable, Equatable {
     /// Whether the configured folder may be used, and by whom it must be confirmed (#581).
     public internal(set) var root = RootSnapshot()
     public internal(set) var sync: SyncStatusSnapshot
+    /// What of `sync.summary` the student has looked at (#384, #933).
+    public internal(set) var fileNewsSeen = FileNewsSeen()
     /// Notifications waiting for the host's acknowledgement (`NOTIFICATIONS`, model 11, #458).
     public internal(set) var notifications: NotificationsSnapshot
     /// Conflicts and remote changes waiting for a choice, and the recovery state (`PENDING_CHOICES`, model 9, #459).
@@ -648,6 +653,8 @@ public actor BeepbarEngine {
             if let refusal = refusal(of: command) { return refusal }
         case .clearRenameError(let id):
             guard id > 0 else { return .invalidArgument }
+        case .markFileNewsSeen(let id):
+            guard id ?? 1 > 0 else { return .invalidArgument }
         case .loadSavedCourses:
             guard platform.courseListCache != nil else { return .unsupported }
         case .refreshCourses:
@@ -962,6 +969,17 @@ public actor BeepbarEngine {
         case .clearRenameError(let id):
             state.courses.renameErrors[id] = nil
             event = .courses
+        case .markFileNewsSeen(let id):
+            var seen = state.fileNewsSeen
+            let summary = state.sync.summary.map(SyncSummaryIdentity.init)
+            if let id { seen.openCourse(id, summary: summary) } else { seen.openNews(summary: summary) }
+            // A host says this every time a page shows: nothing new, nothing to announce.
+            guard seen != state.fileNewsSeen else {
+                intake.ran()
+                return
+            }
+            state.fileNewsSeen = seen
+            event = .syncStatus
         case .loadSavedCourses:
             readSavedCourseList()
         case .refreshCourses:
@@ -1477,6 +1495,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .verifyCredential: "verifyCredential"
         case .recordings: "recordings"
         case .clearRenameError: "clearRenameError"
+        case .markFileNewsSeen: "markFileNewsSeen"
         case .shutdown: "shutdown"
         }
     }

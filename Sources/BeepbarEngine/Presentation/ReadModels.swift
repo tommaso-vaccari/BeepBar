@@ -464,6 +464,11 @@ public enum ReadModels {
     static func tray(_ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON {
         // The run's own count, also of files excluded since, as the Mac's panel.
         let added = Dictionary((s.sync.summary?.perCourse ?? []).map { ($0.courseID, $0.added) }, uniquingKeysWith: { first, _ in first })
+        // Only the sidebar's badges forget what was looked at (#384, #933): a course's own count, and on the What's New
+        // badge the file rows of NEWS. The panel's totals stay, as on the Mac. A flag, not a count: the host subtracts
+        // nothing it did not read from NEWS itself.
+        let identity = s.sync.summary.map(SyncSummaryIdentity.init)
+        let seenCourses = s.fileNewsSeen.seenCourses(for: identity)
         let courses = s.courses.courses.filter(\.isEnabled).map { c in
             (course: c, lessons: inputs.trayLessons[c.id], newFiles: added[c.id] ?? 0)
         }
@@ -488,13 +493,14 @@ public enum ReadModels {
             ("icon", .string(icon.rawValue)), ("progress", progress.map { .number($0) } ?? .null),
             ("shellState", .string(shell.rawValue)), ("canStop", .bool(s.sync.isActive)),
             ("pendingChoices", .int(s.choices.items.count)), ("newFilesTotal", .int(courses.reduce(0) { $0 + $1.newFiles })),
+            ("fileNewsSeen", .bool(s.fileNewsSeen.seesNews(for: identity))),
             ("toWatchTotal", .int(toWatch)), ("hoursTotal", .int(hours(fromMinutes: courses.reduce(0) { $0 + ($1.lessons?.minutes ?? 0) }))),
             ("lastSyncAt", .date(inputs.lastSyncAt ?? s.sync.lastSyncAt ?? s.sync.summary?.completedAt)), ("nextAutomaticRun", .date(s.sync.nextAutomaticRun)),
             ("pause", pause(visible, s.language)),
             ("nextLesson", next),
             ("courses", .array(courses.map { row in
                 .object([("courseId", .int(row.course.id)), ("shortName", .string(row.course.abbreviation)), ("hueIndex", .int(row.course.hueIndex)),
-                         ("newCount", .int((row.lessons?.new ?? 0) + row.newFiles)), ("toWatch", .int(row.lessons?.toWatch ?? 0))])
+                         ("newCount", .int((row.lessons?.new ?? 0) + (seenCourses.contains(row.course.id) ? 0 : row.newFiles))), ("toWatch", .int(row.lessons?.toWatch ?? 0))])
             })),
         ])
     }

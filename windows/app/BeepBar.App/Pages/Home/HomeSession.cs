@@ -166,7 +166,12 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
 
     public void Undo()
     {
-        if (_marked is { } lesson) engine()?.SetLessonDone(lesson, false, leavesWatchlist: false);
+        if (_marked is { } lesson && engine()?.UndoLessonDone(lesson) != Status.Ok)
+        {
+            _toast = builder.NotUndone;
+            DrawToast();
+            return;
+        }
         HideToast();
     }
 

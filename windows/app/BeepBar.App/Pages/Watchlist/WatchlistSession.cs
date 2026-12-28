@@ -133,12 +133,12 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
         Refresh();
     }
 
-    /// <summary>The lesson that was ticked last is to do again, and back on the list.</summary>
+    /// <summary>The lesson that was ticked last is as before the tick, and back on the list if that took it off: the engine's undo does both (#933).</summary>
     public void Undo()
     {
         if (_ticked is not { IsSaved: true, Row: { Id: { } id } row }) return;
-        _ticked = null;
-        if (Ask(live => live.SetLessonDone(id, false, false)) && row.CanLeave) Ask(live => live.SetLessonWatchlisted(id, row.CourseId, true));
+        if (Ask(live => live.UndoLessonDone(id))) _ticked = null;
+        else _problem = builder["couldn_t_undo_the_lesson_stays_marked_as_done_e4d7b8"]; // the Mac's words; still on offer
         Refresh();
     }
 

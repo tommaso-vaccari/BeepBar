@@ -11,6 +11,8 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - In News, a click on a new lesson plays it and a click on a file opens it, also for a course that is not synced. Before, it only opened the page of the course.
 - Home, as on the Mac: a course list that could not be read has “Retry”, a saved list says from when it is and has “Refresh”, and what the sign-in answered is shown with a way to the account.
 - The menu of a lesson in Home adds it to the Watchlist or removes it, and the menu of a file copies its path.
+- “Undo” after marking a lesson as done puts it back exactly as it was, so watching it to the end can still mark it. Before, it counted as unticked by you.
+- The new-file counts in the sidebar, on a course and on What's New, clear once you open them, as on the Mac.
 
 ## 2026-12-29
 

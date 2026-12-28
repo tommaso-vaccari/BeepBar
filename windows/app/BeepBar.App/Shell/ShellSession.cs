@@ -47,6 +47,8 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
         }
         var (before, tray) = (_source.Tray, Read<TrayModel>());
         _source = _source with { Tray = tray };
+        // A result that arrives with its course or What's New open is read there and then, as on the Mac (#933).
+        if (kind == EngineEventKind.RunEnded) MarkNewsSeen();
         // The engine makes the news from all of these and has no event for them. The progress of a sync, ten times a second, does not change them.
         // One change raises several events: the same generation is the same document, which can be 2 MB.
         if ((kind != EngineEventKind.SyncStatus || before?.CanStop != tray?.CanStop || before?.LastSyncAt != tray?.LastSyncAt)
@@ -70,7 +72,7 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
     public void Replace(ShellPage page)
     {
         _router.Replace(page);
-        if (_open) Refresh();
+        if (_open) Refresh(opens: false);
     }
 
     public void Back()
@@ -94,7 +96,8 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
             || course.Label.Contains(wanted, StringComparison.CurrentCultureIgnoreCase))];
     }
 
-    private void Refresh()
+    /// <param name="opens">False for the tour, which only walks past its pages.</param>
+    private void Refresh(bool opens = true)
     {
         var model = builder.Build(_source);
         // The same lists as before compare equal, and so does the content below.
@@ -108,8 +111,18 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
         var page = _model.Shows(_router.Page) ? _router.Page : ShellPage.Home;
         var content = new ShellContent(_model, page, builder.Title(page, _model), _router.CanGoBack(behind => behind != page && _model.Shows(behind)));
         if (content == _shown) return; // the progress of a sync, for example, is not in this window
+        var before = _shown?.Page;
         _shown = content;
+        if (opens && before != page) MarkNewsSeen();
         Changed?.Invoke(content);
+    }
+
+    /// <summary>Opening a course or What's New reads the last sync's file news (#384, #933). The engine keeps what was
+    /// read and ignores a repeat, so this only says which page is open.</summary>
+    private void MarkNewsSeen()
+    {
+        if (_shown?.Page is not { Kind: ShellPageKind.Course or ShellPageKind.News } page) return;
+        engine()?.MarkFileNewsSeen(page.Kind == ShellPageKind.News ? 0 : page.CourseId);
     }
 
     private void ReadAll() => _source = new(Read<TrayModel>(), Read<CoursesModel>(), Read<NewsModel>(), Read<AccountModel>(), Read<SettingsModel>(), Read<WatchlistModel>());

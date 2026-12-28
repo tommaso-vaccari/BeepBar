@@ -104,6 +104,7 @@ import Foundation
     /// Changes come with a `.sync` change, so what reads it is redrawn with the state.
     var lastSyncAt: Date? { sync.lastSyncAt }
     private var choices: ChoicesSnapshot
+    private var fileNewsSeen: FileNewsSeen
     private var notifications: NotificationsSnapshot
     private let needsOnboardingAtLaunch: Bool
     private var inputs: Inputs
@@ -158,6 +159,7 @@ import Foundation
         inputs = Inputs(snapshot)
         sync = snapshot.sync
         choices = snapshot.choices
+        fileNewsSeen = snapshot.fileNewsSeen
         notifications = snapshot.notifications
         recordingsSnapshot = snapshot.recordings
         viewState = EngineViewState(snapshot, needsOnboardingAtLaunch: launch.needsOnboarding)
@@ -350,6 +352,11 @@ import Foundation
         if snapshot.sync != sync {
             sync = snapshot.sync
             onChange?(.sync(sync))
+        }
+        // After the result it speaks of, so that a mark is never compared with the summary before.
+        if snapshot.fileNewsSeen != fileNewsSeen {
+            fileNewsSeen = snapshot.fileNewsSeen
+            onChange?(.fileNewsSeen(fileNewsSeen))
         }
         if snapshot.choices != choices {
             choices = snapshot.choices

@@ -36,6 +36,13 @@ public func beepbarRecordingsSetDone(_ engine: UnsafeMutableRawPointer?, _ lesso
     }
 }
 
+/// Takes back the last tick of the lesson with the engine's own undo (#933): `set_done(0)` would mean that the student
+/// unticked it, and playback would not complete it again.
+@_cdecl("beepbar_recordings_undo_done")
+public func beepbarRecordingsUndoDone(_ engine: UnsafeMutableRawPointer?, _ lessonID: UnsafePointer<CChar>?) -> Int32 {
+    submit(to: engine) { EngineFactory.string(fromC: lessonID).map { .recordings(.undoDone(lessonID: $0)) } }
+}
+
 @_cdecl("beepbar_recordings_set_all_done")
 public func beepbarRecordingsSetAllDone(_ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ done: Int32) -> Int32 {
     submit(to: engine) {

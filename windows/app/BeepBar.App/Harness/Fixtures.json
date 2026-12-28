@@ -12,6 +12,7 @@
       "canStop": false,
       "pendingChoices": 0,
       "newFilesTotal": 5,
+      "fileNewsSeen": false,
       "toWatchTotal": 27,
       "hoursTotal": 43,
       "lastSyncAt": "2026-12-02T09:42:00Z",
@@ -481,7 +482,7 @@
       ]}
     },
     "WinHomeNoNew": {
-      "tray": {"icon": "needsYou", "shellState": "pending", "pendingChoices": 3, "newFilesTotal": 0},
+      "tray": {"icon": "needsYou", "shellState": "pending", "pendingChoices": 3, "newFilesTotal": 0, "fileNewsSeen": false},
       "syncStatus": {"phase": "conflicts", "conflictCount": 3},
       "home": {
         "toResolve": 3, "moreLessons": 19, "newFilesTotal": 0,

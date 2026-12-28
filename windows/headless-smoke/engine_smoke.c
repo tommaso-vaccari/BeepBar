@@ -105,6 +105,7 @@ static void *const exported[] = {
     (void *)beepbar_module_folders_delete_rule, (void *)beepbar_module_folders_close,
     (void *)beepbar_recordings_set_enabled, (void *)beepbar_recordings_sign_in, (void *)beepbar_recordings_refresh,
     (void *)beepbar_recordings_mark_seen, (void *)beepbar_recordings_set_done, (void *)beepbar_recordings_set_all_done,
+    (void *)beepbar_recordings_undo_done, (void *)beepbar_news_mark_seen,
     (void *)beepbar_recordings_set_watchlisted, (void *)beepbar_recordings_add_lesson, (void *)beepbar_recordings_delete_lesson, (void *)beepbar_recordings_find_link,
     (void *)beepbar_recordings_show_account, (void *)beepbar_recordings_set_email, (void *)beepbar_recordings_forget_study_data,
     (void *)beepbar_recordings_retry_study_deletion, (void *)beepbar_recordings_retry_session_deletion,
@@ -138,9 +139,9 @@ static int escape_path(char *out, size_t cap, const char *in) {
 int main(int argc, char **argv) {
     CHECK(argc == 3);
     CHECK(exported[0] != NULL);
-    /* 0.4 = (0 << 16) | 4, and the shell and DLL agree. */
+    /* 0.5 = (0 << 16) | 5, and the shell and DLL agree. */
     CHECK(beepbar_abi_version() == BEEPBAR_ABI_VERSION);
-    CHECK(BEEPBAR_ABI_VERSION == ((0u << 16) | 4u));
+    CHECK(BEEPBAR_ABI_VERSION == ((0u << 16) | 5u));
 
     /* Config rejections are portable: they come before any platform work. */
     int32_t status = -999;
@@ -265,6 +266,10 @@ int main(int argc, char **argv) {
     CHECK(beepbar_recordings_set_done(engine, NULL, 1, 0) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_recordings_set_done(engine, "x", 1, 0) == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_recordings_set_all_done(engine, 1, 3) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_undo_done(engine, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_undo_done(engine, "x") == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_news_mark_seen(engine, -1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_news_mark_seen(engine, 0) == BEEPBAR_OK);
     CHECK(beepbar_recordings_set_watchlisted(engine, "x", -1, 1) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_recordings_add_lesson(engine, NULL, NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_recordings_delete_lesson(engine, "x") == BEEPBAR_E_NOT_SIGNED_IN);

@@ -540,6 +540,7 @@ enum AccountState: Equatable {
         case .moduleFolders(let value): moduleFolders = value
         case .recoveryBlocked(false): recoveryLifted()
         case .sync(let value): runs.apply(value)
+        case .fileNewsSeen(let value): fileNewsSeen = value
         case .choices(let value): choices.apply(value)
         case .notifications: notifications.deliver()
         case .enabledCourseIDs(let value): if enabledCourseIDs != value { enabledCourseIDs = value }
@@ -1083,7 +1084,7 @@ enum AccountState: Equatable {
         status = newState.detail
     }
 
-    /// What the student has opened of the last sync's file news (#384); see `FileNewsSeen`.
+    /// What the student has opened of the last sync's file news (#384); the engine keeps it (#933).
     @Published private(set) var fileNewsSeen = FileNewsSeen()
     /// What "last sync" says on every surface: the last complete one, which a later incomplete or failed run
     /// neither replaces nor erases; with none, the run on screen (#896). Same rule as the tray read model.
@@ -1091,13 +1092,11 @@ enum AccountState: Equatable {
     var lastSyncSummaryIdentity: SyncSummaryIdentity? { lastSyncSummary.map(SyncSummaryIdentity.init) }
     /// Opening a course or Novità reads its file news. Other pages change nothing.
     func markFileNewsSeen(opening page: ShellPage) {
-        var next = fileNewsSeen
         switch page {
-        case .course(let id): next.openCourse(id, summary: lastSyncSummaryIdentity)
-        case .news: next.openNews(summary: lastSyncSummaryIdentity)
+        case .course(let id): engineHost.submit(.markFileNewsSeen(courseID: id))
+        case .news: engineHost.submit(.markFileNewsSeen(courseID: nil))
         default: return
         }
-        if next != fileNewsSeen { fileNewsSeen = next }
     }
 
     var lastSyncSummary: SyncCompletionSummary? {

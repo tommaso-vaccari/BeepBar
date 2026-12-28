@@ -191,7 +191,66 @@ struct EngineNewsTests {
         #expect(try Self.rows(tray, "courses").compactMap { $0["newCount"] as? Int } == [0, 0, 0])
     }
 
+    /// What was opened leaves the sidebar's badges only (#384, #933): the panel's and Home's counts stay.
+    @Test func whatWasLookedAtLeavesTheBadgesButNotTheTotals() throws {
+        let courses = [Self.course(101, "NAML", [Self.added("a"), Self.added("b"), Self.updated("u")]), Self.course(102, "AMSC", [Self.added("c")])]
+        let identity = SyncSummaryIdentity(Self.summary(courses))
+        let s = Self.synced(courses) { $0.fileNewsSeen.openCourse(101, summary: identity) }
+        var tray = try Self.read(.tray, s)
+        #expect(try Self.rows(tray, "courses").compactMap { $0["newCount"] as? Int }.prefix(2) == [0, 1])
+        #expect(tray["newFilesTotal"] as? Int == 3 && tray["fileNewsSeen"] as? Bool == false)
+        #expect(try Self.read(.home, s)["newFilesTotal"] as? Int == 3)
+
+        var opened = s
+        opened.fileNewsSeen.openNews(summary: identity)
+        tray = try Self.read(.tray, opened)
+        #expect(tray["fileNewsSeen"] as? Bool == true)
+        #expect(try Self.rows(try Self.read(.news, opened)).count == 4, "the page still lists them")
+
+        // Another result: what was looked at says nothing about it.
+        var next = opened
+        next.sync.phase = .synced(Self.summary([Self.course(101, "NAML", [Self.added("d")])]))
+        tray = try Self.read(.tray, next)
+        #expect(try Self.rows(tray, "courses").compactMap { $0["newCount"] as? Int }.first == 1)
+        #expect(tray["fileNewsSeen"] as? Bool == false)
+    }
+
+    /// What's New's badge is then `counts.lessons`, so every row of the sync, whatever its course or kind, must be one of
+    /// the others: a course not synced any more, a failure without a file, an excluded file, the same id twice.
+    @Test func theRowsOfTheSyncAreAllButTheLessons() throws {
+        var s = Fx.recordings()
+        s.sync.phase = .synced(Self.summary([
+            Self.course(101, "NAML", [Self.added("a"), Self.added("a")], failed: [FailedSyncItem(id: "f", name: "f.pdf", reason: "x")]),
+            Self.course(104, "NMPDE", [Self.added("c")]), Self.course(102, "AMSC", failure: "x"),
+        ]))
+        s.materials.files = [101: [Fx.material("a", "a.pdf", .excluded)]]
+        let counts = try #require(try Self.read(.news, s)["counts"] as? [String: Int])
+        let lessons = try #require(counts["lessons"]), all = try #require(counts["all"])
+        #expect(lessons > 0 && all - lessons == 5)
+    }
+
     // MARK: The engine
+
+    @Test func theEngineKeepsWhatWasOpenedAndIgnoresARepeat() async throws {
+        let saved = Self.summary([Self.course(1, "Analisi I", [Self.added("a")])])
+        let h = try await RunHarness.make { install in
+            EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: install.fakes.settings, root: install.rootID)
+            EngineSettings.setLastSuccessfulReconciliation(saved.completedAt, in: install.fakes.settings, root: install.rootID)
+        }
+        defer { h.remove() }
+        await h.until { $0.sync.summary != nil }
+        #expect(h.engine.submit(.markFileNewsSeen(courseID: 0)) == .invalidArgument)
+
+        await h.run(.markFileNewsSeen(courseID: 1))
+        await h.run(.markFileNewsSeen(courseID: nil))
+        #expect(try Self.read(.tray, h.snapshot)["fileNewsSeen"] as? Bool == true)
+        let generation = h.snapshot.generation
+        #expect(h.engine.submit(.markFileNewsSeen(courseID: 1)) == .ok)
+        #expect(h.engine.submit(.markFileNewsSeen(courseID: nil)) == .ok)
+        await h.run(.wait(until: .distantPast))
+        #expect(h.snapshot.generation == generation + 1, "only the barrier publishes: a repeat has nothing to announce")
+    }
+
 
     @Test func aRestoredResultIsNewsAtLaunchAndASignOutTakesItAway() async throws {
         let saved = Self.summary([Self.course(1, "Analisi I", [Self.added("a")])])

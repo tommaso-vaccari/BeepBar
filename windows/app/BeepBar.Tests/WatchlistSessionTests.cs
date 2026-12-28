@@ -131,9 +131,26 @@ public sealed class WatchlistSessionTests : IDisposable
         Publish(session, model => Remove(model, "l101-15"));
         Assert.Equal("Lezione 15 · Gradient descent and momentum segnata come fatta", Shown.Toast);
         session.Undo();
-        Assert.Equal(["RecordingsSetDone l101-15 False False", "RecordingsSetWatchlisted l101-15 101 True"], _asked[1..]);
+        // The engine's undo, which also puts the lesson back on the list (#933).
+        Assert.Equal(["RecordingsUndoDone l101-15"], _asked[1..]);
         Assert.Null(Shown.Toast);
         session.Undo();
+        Assert.Equal(2, _asked.Count);
+    }
+
+    [Fact]
+    public void A_refused_undo_says_so_and_stays_on_offer()
+    {
+        var session = Session();
+        session.Tick(Row("l101-15"), Spot);
+        Publish(session, model => Remove(model, "l101-15"));
+        _answer = Status.State;
+        session.Undo();
+        Assert.Equal("Impossibile annullare: la lezione resta segnata come fatta", Shown.Problem);
+        Assert.NotNull(Shown.Toast);
+        _answer = Status.Ok;
+        session.Undo();
+        Assert.Null(Shown.Toast);
         Assert.Equal(3, _asked.Count);
     }
 
@@ -179,7 +196,7 @@ public sealed class WatchlistSessionTests : IDisposable
         Publish(session, model => Entry(model, "webex-seminar")["lesson"]!["isDone"] = true);
         Assert.Equal((true, "Seminario: Scientific Machine Learning segnata come fatta"), (Row("webex-seminar").IsDone, Shown.Toast));
         session.Undo();
-        Assert.Equal("RecordingsSetDone webex-seminar False False", Assert.Single(_asked[1..]));
+        Assert.Equal("RecordingsUndoDone webex-seminar", Assert.Single(_asked[1..]));
         session.Tick(Row("webex-seminar"), Spot);
         Assert.Equal("RecordingsSetDone webex-seminar False False", _asked[^1]);
     }

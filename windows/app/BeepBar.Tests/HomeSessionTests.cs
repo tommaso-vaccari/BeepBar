@@ -785,7 +785,22 @@ public sealed class HomeSessionTests : IDisposable
         session.Undo();
         Assert.Null(Shown.Toast);
         session.Undo();
-        Assert.Equal([$"RecordingsSetDone {lesson.Id} True False", $"RecordingsSetDone {lesson.Id} False False"], _asked);
+        // The engine's undo, not an untick, which would block the automatic completion (#933).
+        Assert.Equal([$"RecordingsSetDone {lesson.Id} True False", $"RecordingsUndoDone {lesson.Id}"], _asked);
+    }
+
+    [Fact]
+    public void A_refused_undo_says_so_and_stays_on_offer()
+    {
+        var session = Session();
+        session.Tick(Shown.Lessons[0], Spot);
+        _answer = Status.State;
+        session.Undo();
+        Assert.Equal(("Impossibile annullare: la lezione resta segnata come fatta", true), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
+        _answer = Status.Ok;
+        session.Undo();
+        Assert.Null(Shown.Toast);
+        Assert.Equal(3, _asked.Count);
     }
 
     [Fact]

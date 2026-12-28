@@ -52,6 +52,19 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         await closed;
         Expect(!view.IsDialogOpen, "a closed dialog is not in the way");
 
+        double wide = view.Width;
+        view.Width = 800; // from 832 the open sidebar moves the page
+        view.UpdateLayout();
+        await Settled();
+        Navigation().IsPaneOpen = true;
+        view.UpdateLayout();
+        var pane = Below(Navigation()).OfType<SplitView>().First();
+        Expect(pane is { DisplayMode: SplitViewDisplayMode.CompactOverlay, IsPaneOpen: true }, "in a narrow window the sidebar opens over the page");
+        Expect(pane.PaneBackground is not (null or SolidColorBrush { Color.A: 0 }), "the page is not read through the sidebar that is over it");
+        view.Width = wide;
+        view.UpdateLayout();
+        await Settled();
+
         int Unsynced() => Rows().Count(row => row is { SelectsOnInvoked: false, Tag: ShellPage, ActualHeight: > 0, Visibility: Visibility.Visible });
         int unsynced = Unsynced();
         Expect(unsynced > 0 && Find("nav.section[1]") is NavigationViewItem, "the courses that are not synced are there, under a title that can be clicked");

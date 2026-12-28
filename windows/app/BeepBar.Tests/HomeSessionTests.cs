@@ -4,6 +4,7 @@ using System.Xml.Linq;
 using BeepBar.App;
 using BeepBar.Core.Interop;
 using BeepBar.Core.Interop.Contract;
+using Microsoft.Extensions.Time.Testing;
 
 namespace BeepBar.Tests;
 
@@ -18,6 +19,8 @@ public sealed class HomeSessionTests : IDisposable
     private readonly List<HomePage> _drawn = [];
     private readonly List<ShellPage> _went = [];
     private readonly List<(string Path, bool Open)> _files = [];
+    private static readonly TimeSpan DoubleClick = TimeSpan.FromMilliseconds(500);
+    private readonly FakeTimeProvider _time = new();
     private readonly Engine _engine;
     private readonly List<string> _asked = [];
     private readonly List<bool> _told = [];
@@ -41,7 +44,7 @@ public sealed class HomeSessionTests : IDisposable
     {
         var texts = Texts(language);
         var builder = new HomeBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()));
-        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)));
+        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), new LessonClicks(_time, DoubleClick));
         session.Open(_drawn.Add);
         return session;
     }
@@ -541,6 +544,29 @@ public sealed class HomeSessionTests : IDisposable
         Assert.Equal("Lezione 24 segnata come fatta", Shown.Toast?.Text);
         session.HideToast();
         Assert.Null(Shown.Toast);
+    }
+
+    [Fact]
+    public void The_second_click_of_a_double_click_does_not_mark_the_lesson_that_comes_after()
+    {
+        var session = Session();
+        session.Mark(Shown.Cards[0]);
+        string after = "";
+        Card(0, card => card["markTargetLessonId"] = after = (string)card["lessons"]!.AsArray().First(lesson => (string)lesson!["id"]! != "l101-24")!["id"]!);
+        session.Published(EngineEventKind.Recordings);
+        session.Mark(Shown.Cards[0]);
+        Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
+        Assert.Equal("Lezione 24 segnata come fatta", Shown.Toast?.Text);
+        _time.Advance(DoubleClick);
+        session.Mark(Shown.Cards[0]);
+        Assert.Equal($"RecordingsSetDone {after} True False", _asked[^1]);
+
+        var rows = Shown.Lessons.Where(row => row.Id != after).ToArray();
+        _time.Advance(DoubleClick);
+        session.Tick(rows[0]);
+        session.Tick(rows[1]);
+        Assert.Equal(3, _asked.Count);
+        Assert.Equal($"RecordingsSetDone {rows[0].Id} True False", _asked[^1]);
     }
 
     [Fact]

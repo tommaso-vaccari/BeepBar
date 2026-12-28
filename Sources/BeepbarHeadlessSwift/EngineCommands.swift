@@ -21,11 +21,20 @@ func submit(to engine: UnsafeMutableRawPointer?, _ command: () -> EngineCommand?
 
 // MARK: Account
 
-/// The Polimi cookies the engine can carry are not part of this signature; they come with recordings.
 @_cdecl("beepbar_account_complete_login")
 public func beepbarAccountCompleteLogin(_ engine: UnsafeMutableRawPointer?, _ callbackURL: UnsafePointer<CChar>?) -> Int32 {
+    beepbarAccountCompleteLoginWithCookies(engine, callbackURL, nil)
+}
+
+/// The cookies are for the recordings (#849). The host passes what it read: which ones count is the engine's to say.
+@_cdecl("beepbar_account_complete_login_with_cookies")
+public func beepbarAccountCompleteLoginWithCookies(
+    _ engine: UnsafeMutableRawPointer?, _ callbackURL: UnsafePointer<CChar>?, _ cookiesJSON: UnsafePointer<CChar>?
+) -> Int32 {
     submit(to: engine) {
-        EngineFactory.string(fromC: callbackURL).flatMap { URL(string: $0) }.map { .completeLogin(callbackURL: $0, cookies: []) }
+        guard let url = EngineFactory.string(fromC: callbackURL).flatMap({ URL(string: $0) }) else { return nil }
+        guard cookiesJSON != nil else { return .completeLogin(callbackURL: url, cookies: []) }
+        return EngineFactory.string(fromC: cookiesJSON).flatMap(EngineCookie.decode).map { .completeLogin(callbackURL: url, cookies: $0) }
     }
 }
 

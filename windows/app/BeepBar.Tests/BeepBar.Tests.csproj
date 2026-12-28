@@ -55,6 +55,7 @@
                       ..\BeepBar.App\Pages\Watchlist\WatchlistSession.cs;
                       ..\BeepBar.App\PreferenceFile.cs;
                       ..\BeepBar.App\PrivacyNotice.cs;
+                      ..\BeepBar.App\Recordings\PageCookie.cs;
                       ..\BeepBar.App\Shell\CourseListVisibility.cs;
                       ..\BeepBar.App\Shell\CourseMenu.cs;
                       ..\BeepBar.App\Shell\EnrolmentSession.cs;

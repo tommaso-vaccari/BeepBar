@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace BeepBar.App;
 
 /// <summary>What the window does with an address: follow it, refuse it, ask Moodle for the token instead, or hand the token over.</summary>
@@ -30,6 +32,31 @@ internal sealed class SignInFlow(MoodleSite site)
 
     /// <summary>The user is not in yet, as far as the pages say.</summary>
     public bool IsSigningIn => _phase == Phase.SigningIn;
+
+    /// <summary>The token is here: whatever happens to the browser now, the sign-in did not fail.</summary>
+    public bool IsFinished => _phase == Phase.Finished;
+
+    /// <summary>
+    /// The Polimi cookies of the browser as the engine reads them, which spare the user a second sign-in for the recordings (#849). Null with another
+    /// university, and whenever they cannot be had: they never cost the sign-in.
+    /// </summary>
+    /// <param name="closed">The window went first, and a browser that is gone may never answer.</param>
+    public async Task<string?> CookiesAsync(Func<Task<IEnumerable<PageCookie>>> read, Task closed)
+    {
+        if (!site.IsPolimi) return null;
+        try
+        {
+            var reading = read();
+            if (await Task.WhenAny(reading, closed) != reading) return null;
+            // Which of them count is the engine's to say; those of other sites do not even leave the browser.
+            return PageCookie.Write((await reading).Where(cookie => ("." + cookie.Domain.TrimStart('.')).EndsWith(".polimi.it", StringComparison.OrdinalIgnoreCase)));
+        }
+        catch (Exception error) // whatever it is
+        {
+            Debug.WriteLine(error.GetType()); // its text could hold an address
+            return null;
+        }
+    }
 
     public void Loaded() => _retries = Retries;
 

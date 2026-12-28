@@ -21,8 +21,9 @@ extern "C" {
 /* major << 16 | minor. Minor adds functions or states; major breaks existing ones.
    Major 0 is the preview and promises no stability between minors.
    0.2 since #463 slice 1: this value and @_cdecl("beepbar_abi_version") in Headless.swift
-   change together, in the same PR as the first 0.2 export. 0.3 adds the agent CLI (#595). */
-#define BEEPBAR_ABI_VERSION ((0u << 16) | 3u)
+   change together, in the same PR as the first 0.2 export. 0.3 adds the agent CLI (#595),
+   0.4 the cookies of the sign-in (#849). */
+#define BEEPBAR_ABI_VERSION ((0u << 16) | 4u)
 uint32_t beepbar_abi_version(void);
 
 typedef void *beepbar_sync_t;
@@ -159,6 +160,11 @@ void beepbar_engine_destroy(beepbar_engine_t engine);
 /* callback_url: the URL the sign-in page redirected to (moodlemobile://token=...). Not a URL:
    E_INVALID_ARGUMENT. A URL without a usable token is accepted and reported in ACCOUNT.feedback. */
 int32_t beepbar_account_complete_login(beepbar_engine_t engine, const char *callback_url);
+/* 0.4. As above, with the cookies the sign-in window holds, so that the recordings need no second sign-in: a JSON
+   array of cookies as for beepbar_host_page_answer. NULL: none. Anything else is E_INVALID_ARGUMENT and signs nobody
+   in. The engine keeps them in memory, only for Polimi and only once the sign-in succeeded. */
+int32_t beepbar_account_complete_login_with_cookies(beepbar_engine_t engine, const char *callback_url,
+                                                    const char *cookies_json);
 /* E_BUSY while a sync runs. With no account: OK, and nothing changes. */
 int32_t beepbar_account_sign_out(beepbar_engine_t engine);
 /* Async: SETTINGS.rootPath shows the adopted folder, COURSES.rootError why one was refused.

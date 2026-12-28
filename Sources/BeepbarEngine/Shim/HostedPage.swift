@@ -293,3 +293,22 @@ struct HostedCookie: Codable, Equatable {
         return cookies.compactMap(\.cookie)
     }
 }
+
+extension EngineCookie {
+    /// From the JSON the host writes for its page too (`HostedCookie`); `nil` when the text is not an array of them.
+    public static func decode(_ json: String) -> [EngineCookie]? {
+        (try? JSONDecoder().decode([HostedCookie].self, from: Data(json.utf8)))?.map {
+            EngineCookie(name: $0.name, value: $0.value, domain: $0.domain, path: $0.path,
+                         expiresAt: $0.expires.map { Date(timeIntervalSince1970: $0) }, isSecure: $0.secure, isHTTPOnly: $0.httpOnly)
+        }
+    }
+
+    var httpCookie: HTTPCookie? { HostedCookie(self).cookie }
+}
+
+extension HostedCookie {
+    fileprivate init(_ cookie: EngineCookie) {
+        (name, value, domain, path) = (cookie.name, cookie.value, cookie.domain, cookie.path)
+        (expires, secure, httpOnly) = (cookie.expiresAt?.timeIntervalSince1970, cookie.isSecure, cookie.isHTTPOnly)
+    }
+}

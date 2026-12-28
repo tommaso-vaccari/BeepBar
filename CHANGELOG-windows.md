@@ -30,6 +30,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - On a new installation, automatic sync is now on (every 8 hours) once the first-run setup is completed.
 - Enhanced audio for recorded lectures: “Levelled voice”, in the player and in Settings, evens out the teacher's voice. The lecture starts at once and the better audio takes over by itself.
 - BeepBar updates itself: it checks for a new version every 8 hours, installs it when you say so and starts again. A sync that is running is stopped first.
+- With Politecnico, signing in to WeBeep now signs you in for the recordings too: before, BeepBar asked for a second Polimi sign-in.
 - News, a course and Home open faster the first time.
 - Signing out also takes BeepBar’s notifications away from the Windows notification centre.
 - With a Windows contrast theme on, all of BeepBar uses its colours: texts, cards, course covers, the player and the tray panel stay readable.

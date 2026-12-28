@@ -17,6 +17,10 @@ import Testing
         ("sync", false), ("sync --wait --json", false), ("status", false), ("runs", false), ("courses", false),
         ("courses 12", false), ("conflicts", false), ("capabilities", false), ("recordings --course 1", false), ("recordings", false),
         ("recordings play a --at 5", true), ("", false),
+        ("courses serch x", true), ("--json conflicts resolv x", true), ("recordings pla x", true), ("sync cancle x", true),
+        ("courses 1234", false), ("courses 0", false), ("courses -1", false), ("courses nonsense", false), ("conflicts 12", false),
+        ("conflicts 00000000-0000-0000-0000-000000000001", false), ("recordings 1234", false), ("recordings stop", false),
+        ("recordings --play", false), ("sync --cancel", false), ("sync --wait cancle", false), ("runs lst", false), ("status set", false),
     ])
     func commandsOnlyTheAgentGrammarHas(_ line: String, _ expected: Bool) {
         #expect(AgentCLI.isAgentOnly(line.split(separator: " ").map(String.init)) == expected)
@@ -73,6 +77,11 @@ import Testing
         (["runs", "NOPE"], .invalidValue, "NOPE", "runs [RUN_ID]"),
         (["download", "m:1:2:a", "--wait", "--wait"], .duplicateOption, "--wait", "download ID... [--dry-run] [--wait]"),
         (["courses", "info", "1", "2"], .unexpectedArgument, "2", "courses info COURSE_ID"),
+        (["courses", "serch", "x"], .invalidValue, "serch", "courses search TEXT [--offset N] [--limit N]"),
+        (["courses", "nonsense"], .invalidValue, "nonsense", "courses search|info|enrol|leave|joined|enable|disable"),
+        (["conflicts", "resolv", "X"], .invalidValue, "resolv", "conflicts resolve CONFLICT_ID --keep-both [--dry-run]"),
+        (["recordings", "pla", "x"], .unexpectedArgument, "pla", "recordings play ID [--at SECONDS]"),
+        (["sync", "cancle", "x"], .unexpectedArgument, "cancle", "sync cancel RUN_ID"),
     ])
     func argumentErrors(
         _ arguments: [String], _ reason: CLIArgumentError.Reason, _ argument: String, _ usage: String?
@@ -87,6 +96,42 @@ import Testing
         #expect(error["argument"] as? String == argument)
         #expect(error["usage"] as? String == usage)
         #expect(document["commands"] as? [String] == (reason == .unknownCommand ? AgentCLI.commandSyntax : nil))
+    }
+
+    /// #853. Every word one edit away from a subcommand is still refused, with that subcommand's usage.
+    @Test func misspelledSubcommandsAreRefusedWithTheirOwnUsage() throws {
+        let letters = Array("abcdefghijklmnopqrstuvwxyz0")
+        for verb in ["courses", "conflicts", "recordings", "sync"] {
+            let subcommands = AgentCLICommand.Form.subcommands(of: verb)
+            #expect(!subcommands.isEmpty)
+            let names = Set(subcommands.map(\.name))
+            for (name, form) in subcommands {
+                let word = Array(name)
+                var typos: Set<String> = []
+                for index in word.indices {
+                    typos.insert(String(word[..<index] + word[(index + 1)...]))
+                    for letter in letters {
+                        typos.insert(String(word[..<index] + [letter] + word[(index + 1)...]))
+                        typos.insert(String(word[..<index] + [letter] + word[index...]))
+                    }
+                    if index > 0 {
+                        var swapped = word
+                        swapped.swapAt(index - 1, index)
+                        typos.insert(String(swapped))
+                    }
+                }
+                for typo in typos.subtracting(names) {
+                    for arguments in [[verb, typo], [verb, typo, "1"], [verb, typo, "--limit", "1"], [verb, "--json", typo]] {
+                        #expect(AgentCLI.isAgentOnly(arguments), "\(arguments)")
+                        let error = #expect(throws: CLIArgumentError.self, "\(arguments)") { try AgentCLICommand(arguments) }
+                        #expect(error?.usage == form.usage && error?.argument == typo, "\(arguments)")
+                    }
+                }
+            }
+        }
+        // What a subcommand takes is not read as one.
+        #expect(try parse("recordings play play") == .playRecording(id: "play", at: nil))
+        #expect(try parse("courses search serch") == .searchCourses(text: "serch", paging: .init(offset: 0, limit: 20)))
     }
 
     @Test func argumentEchoIsBoundedAndLocalized() {

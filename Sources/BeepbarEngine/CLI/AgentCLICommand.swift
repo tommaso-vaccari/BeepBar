@@ -135,6 +135,44 @@ enum AgentCLICommand: Equatable {
             default: usage
             }
         }
+
+        /// The second words `verb` takes, with the form each one names.
+        static func subcommands(of verb: String) -> [(name: String, form: Form)] {
+            allCases.compactMap { form in
+                let words = form.rawValue.split(separator: " ")
+                return words.count == 2 && words[0] == verb ? (String(words[1]), form) : nil
+            }
+        }
+
+        /// The subcommand of `verb` that `argument` names or most likely misspells: one edit in three
+        /// letters at most, so an id or an option never matches.
+        static func subcommand(of verb: String, near argument: String) -> Form? {
+            guard !argument.hasPrefix("--") else { return nil }
+            return subcommands(of: verb)
+                .compactMap { name, form in
+                    editDistance(argument, name, atMost: name.count / 3).map { (distance: $0, form: form) }
+                }
+                .min { $0.distance < $1.distance }?.form
+        }
+
+        /// Insertions, deletions, substitutions and swaps of neighbours between two words, nil beyond `limit`.
+        private static func editDistance(_ first: String, _ second: String, atMost limit: Int) -> Int? {
+            let a = Array(first.utf8), b = Array(second.utf8)
+            // Also keeps a long argument cheap.
+            guard abs(a.count - b.count) <= limit else { return nil }
+            var beforeLast: [Int] = []
+            var last = Array(0...b.count)
+            for i in a.indices {
+                var row = [i + 1]
+                for j in b.indices {
+                    var best = min(last[j + 1] + 1, row[j] + 1, last[j] + (a[i] == b[j] ? 0 : 1))
+                    if i > 0, j > 0, a[i] == b[j - 1], a[i - 1] == b[j] { best = min(best, beforeLast[j - 1] + 1) }
+                    row.append(best)
+                }
+                (beforeLast, last) = (last, row)
+            }
+            return last[b.count] <= limit ? last[b.count] : nil
+        }
     }
 
     /// Each form owns its operands and options. A duplicate is rejected when its option is read.
@@ -153,11 +191,11 @@ enum AgentCLICommand: Equatable {
             let parsed: Form
             switch verb {
             case "courses":
-                parsed = try subcommand("courses", allowed: ["search", "info", "enrol", "leave", "joined", "enable", "disable"])
+                parsed = try subcommand("courses")
             case "conflicts":
-                parsed = try subcommand("conflicts", allowed: ["list", "resolve"])
+                parsed = try subcommand("conflicts")
             case "settings" where !rest.isEmpty:
-                parsed = try subcommand("settings", allowed: ["set"])
+                parsed = try subcommand("settings")
             case "sync" where rest.first == "cancel":
                 rest.removeFirst()
                 parsed = .cancel
@@ -168,6 +206,11 @@ enum AgentCLICommand: Equatable {
                 guard let verb else { throw error(.missingValue, "COMMAND") }
                 guard let value = Form(rawValue: verb), !verb.contains(" ") else {
                     throw error(.unknownCommand, verb)
+                }
+                // A verb that also stands alone takes only options, so a first word is refused either way.
+                if let argument = rest.first, let near = Form.subcommand(of: verb, near: argument) {
+                    form = near
+                    throw unexpected(argument)
                 }
                 parsed = value
             }
@@ -216,10 +259,12 @@ enum AgentCLICommand: Equatable {
             }
         }
 
-        mutating func subcommand(_ verb: String, allowed: [String]) throws -> Form {
+        mutating func subcommand(_ verb: String) throws -> Form {
             let argument = rest.popFirst()
             if let argument, let value = Form(rawValue: "\(verb) \(argument)") { return value }
-            let usage = "\(verb) \(allowed.joined(separator: "|"))"
+            let allowed = Form.subcommands(of: verb).map(\.name)
+            let near = argument.flatMap { Form.subcommand(of: verb, near: $0) }
+            let usage = near?.usage ?? "\(verb) \(allowed.joined(separator: "|"))"
             let reason: CLIArgumentError.Reason
             if let argument { reason = argument.hasPrefix("--") ? .unknownOption : .invalidValue }
             else { reason = .missingValue }

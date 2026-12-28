@@ -166,4 +166,4 @@ Development PRs target `dev`; see [development and verification](AGENTS.md) and,
 
 ---
 
-Made by **Tommaso Vaccari** and **Tommaso Zanatta**. [MIT](LICENSE). Builds with enhanced audio include [FFmpeg](https://ffmpeg.org/) (LGPL 2.1 or later); its source is on each [release page](https://github.com/tommaso-vaccari/BeepBar/releases). Not affiliated with Politecnico di Milano, Università di Padova or WeBeep.
+Made by **Tommaso Vaccari**, **Tommaso Zanatta** and **Lorenzo Vitale**. [MIT](LICENSE). Builds with enhanced audio include [FFmpeg](https://ffmpeg.org/) (LGPL 2.1 or later); its source is on each [release page](https://github.com/tommaso-vaccari/BeepBar/releases). Not affiliated with Politecnico di Milano, Università di Padova or WeBeep.

@@ -294,17 +294,15 @@ public actor AgentCLI {
     /// For a host that already has a command set of its own (the Mac's 4.0 one): whether these
     /// arguments name something only the agent grammar has. Arguments the host's grammar accepts
     /// stay the host's, so it asks this after refusing them. Malformed ones count too: the engine
-    /// answers what is wrong with them.
+    /// answers what is wrong with them. So does a near miss of a subcommand (#853): the engine refuses
+    /// every one, with the usage of the subcommand meant.
     public static func isAgentOnly(_ arguments: [String]) -> Bool {
         let words = arguments.filter { $0 != "--json" }
         guard let verb = words.first else { return false }
-        let next = words.dropFirst().first
+        if let next = words.dropFirst().first, AgentCLICommand.Form.subcommand(of: verb, near: next) != nil { return true }
         return switch verb {
         case "materials", "download", "operations", "settings": true
-        case "courses": ["search", "info", "enrol", "leave", "joined", "enable", "disable"].contains(next)
-        case "conflicts": ["list", "resolve"].contains(next)
-        case "recordings": next == "play"
-        case "sync": next == "cancel" || words.contains("--course")
+        case "sync": words.contains("--course")
         default: false
         }
     }

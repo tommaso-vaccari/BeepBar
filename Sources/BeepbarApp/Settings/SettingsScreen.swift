@@ -559,7 +559,7 @@ struct SettingsScreen: View {
             button(tr("Verifica", "Verify")) { authentication.validateConnection() }
                 .disabled(!authentication.hasStoredCredential || busy || authentication.organizeMoveInProgress)
                 .accessibilityIdentifier(SettingsFeature.verify.rawValue)
-            if AccountPresentation.showsSignOut(hasStoredCredential: authentication.hasStoredCredential) {
+            if AccountPresentation.showsSignOut(hasStoredCredential: authentication.hasStoredCredential, credentialUnreadable: authentication.credentialUnreadable) {
                 button(tr("Esci", "Sign Out")) { showSignOutConfirmation = true }
                     .disabled(AccountPresentation.signOutDisabled(isSyncActive: authentication.isSyncActive, isLoadingCourses: authentication.isLoadingCourses,
                                                                   isVerifying: authentication.isVerifying, isAuthenticating: authentication.isAuthenticating)

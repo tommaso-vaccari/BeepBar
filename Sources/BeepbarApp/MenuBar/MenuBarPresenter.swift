@@ -31,6 +31,7 @@ import Foundation
     var rootPrompt: RootPrompt? { get }
     var accountState: AccountState { get }
     var hasStoredCredential: Bool { get }
+    var credentialUnreadable: Bool { get }
     var needsRecovery: Bool { get }
     var canSynchronize: Bool { get }
 #if DEBUG
@@ -459,7 +460,8 @@ import Foundation
 
     var menuBarAction: MenuBarAction {
         let account: MenuBarAccountCondition
-        if case .failed(.credentialUnavailable) = syncState {
+        // A sign-out that could not delete the unreadable credential replaces the sync state: still a retry.
+        if syncState == .failed(.credentialUnavailable) || host.credentialUnreadable {
             account = .credentialUnavailable
         } else if accountState != .connected || !hasStoredCredential {
             account = .loginRequired

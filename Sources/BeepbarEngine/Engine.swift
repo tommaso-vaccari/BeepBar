@@ -1213,6 +1213,8 @@ public actor BeepbarEngine {
         state.root = rootSnapshot
         reconcileRecordings()
         reconcileIdlePhase()
+        // Only for the folder it was saved for, and never for nobody.
+        state.sync.lastCompleteSyncAt = runtime.lastComplete.flatMap { $0.rootID == state.settings.rootID && state.account.state != .notConnected ? $0.at : nil }
         reconcileWatches()
         reconcileHomeMaterials()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.

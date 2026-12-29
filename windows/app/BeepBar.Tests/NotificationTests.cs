@@ -59,6 +59,21 @@ public sealed class NotificationTests
         Assert.Equal(1, _cleared);
     }
 
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(2, 1)]
+    public async Task After_a_relaunch_only_another_account_clears_what_Windows_shows(long next, int cleared)
+    {
+        using var engine = NewEngine();
+        var delivery = new NotificationDelivery(engine, Show, Clear);
+        foreach (var (state, user) in new[] { ("connected", 1L), ("expired", 1L), ("connected", next) })
+        {
+            PublishAccount(state, user);
+            await delivery.AccountChangedAsync();
+        }
+        Assert.Equal(cleared, _cleared);
+    }
+
     [Fact]
     public async Task At_launch_nothing_is_shown_before_the_old_ones_are_taken_back()
     {

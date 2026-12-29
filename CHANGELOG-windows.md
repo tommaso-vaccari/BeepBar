@@ -20,6 +20,14 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 - “From Webex link” is in Home exactly while a lesson can be added.
 - The sign-in goes on after five seconds when its browser does not answer.
 - A file that the university lists but no longer serves does not make a sync incomplete any more.
+- With a recording paused, a click on the timeline shows the picture of the new place. Before, the old one could stay until you pressed play.
+- Signing in again with the same account after a restart no longer removes BeepBar's notifications from the notification centre. Those of another account still go.
+- BeepBar can install updates by itself, as on the Mac: turn on “Install updates automatically” in Settings, Advanced. It does so only while you are not using it: no window open, no lecture, no sync. If an update does not install, BeepBar asks you as before.
+- The large cover of a course has the same drawing as its tile.
+- Folders in the materials list have the folder symbol of Windows.
+- While Windows hides the BeepBar icon behind the arrow, its right-click menu has “Keep BeepBar in sight”, which opens the taskbar settings.
+- A click on the account at the bottom of the sidebar opens Settings › Account.
+- You can drag the edge of the sidebar to make it wider and read long course names. BeepBar remembers the width; a double click on the edge gives the usual one back.
 
 ## 2026-12-29
 

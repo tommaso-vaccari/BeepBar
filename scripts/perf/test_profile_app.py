@@ -2,6 +2,7 @@
 """Offline tests for profile-app.py ranking and safety checks. No app, build or Instruments is launched."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -59,6 +60,7 @@ class RankingTests(unittest.TestCase):
 
 
 class SafetyTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "the fake Mac app is a shell script")
     def test_bundle_without_fixture_identity_is_refused(self):
         with tempfile.TemporaryDirectory() as temporary:
             bundle = Path(temporary) / "X.app"

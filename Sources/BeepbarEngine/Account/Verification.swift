@@ -58,6 +58,7 @@ extension BeepbarEngine {
         }
         credentialUnreadable = false
         state.account.state = state.settings.credentialExpired ? .expired : .connected
+        state.account.recordedUserID = Self.recordedUserID(platform: platform, settings: state.settings, token: token)
         ownership.legacy = Self.loadLegacyRecord(platform: platform, settings: state.settings, token: token)
         ownership.scheduledAtLaunch = Self.launchSchedulePermission(
             platform: platform, settings: state.settings, token: token, legacy: ownership.legacy)

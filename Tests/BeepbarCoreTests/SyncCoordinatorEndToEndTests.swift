@@ -858,6 +858,82 @@ private let courseFiles = 5
         #expect(FileManager.default.fileExists(atPath: fixture.root.appending(path: destination.value).path))
     }
 
+    /// Up to 4.1.0 a name over 100 bytes was saved without its extension (#883): the file already on disk is neither moved nor downloaded again.
+    @Test func aLongNameSavedWithoutItsExtensionStaysWhereItIs() async throws {
+        let fixture = try await Fixture(filesPerCourse: 0)
+        defer { fixture.remove() }
+        let filename = String(repeating: "a", count: 120) + ".pdf"
+        fixture.upstream.addFile(course: 1, file: 0, filename: filename, value: "slides", revision: "1")
+        let remoteID = fixture.remoteID(course: 1, file: 0, filename: filename)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let old = try await fixture.saveUnderOldName(filename, remoteID: remoteID)
+        let downloads = fixture.upstream.downloadCount
+
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+
+        #expect(fixture.upstream.downloadCount == downloads)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: remoteID)?.relativePath == old)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.root.appending(path: "Course 1/Lezioni").path) == [old.components[2]])
+    }
+
+    /// The same file under its old name (#883), in the ways a sync recognizes a file by its place.
+    @Test(arguments: [false, true])
+    func aLongNameSavedWithoutItsExtensionIsKnownWhenUploadedAgain(edited: Bool) async throws {
+        let fixture = try await Fixture(filesPerCourse: 0)
+        defer { fixture.remove() }
+        let filename = String(repeating: "a", count: 120) + ".pdf", hash = String(repeating: "c", count: 40)
+        fixture.upstream.addFile(course: 1, file: 0, filename: filename, value: "slides", revision: "1", contentHash: hash)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let old = try await fixture.saveUnderOldName(filename, remoteID: fixture.remoteID(course: 1, file: 0, filename: filename))
+        if edited { try fixture.write("my notes", to: old.value) }
+        fixture.upstream.removeFile(course: 1, file: 0)
+        fixture.upstream.addModule(course: 1, id: 150, section: "Materiali", name: "Lezioni")
+        fixture.upstream.addFile(course: 1, file: 1, filename: filename, value: "slides", revision: "1", module: 150, contentHash: hash)
+        fixture.upstream.resetDownloadCount()
+
+        let result = try await fixture.synchronize(targets: [fixture.targets[0]])
+
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(result.conflicts == 0 && result.moved == 0)
+        #expect(fixture.contents(old.value) == (edited ? "my notes" : "slides"))
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 1, module: 150, filename: filename))?.relativePath == old)
+        #expect(try await fixture.changes().isEmpty)
+    }
+
+    @Test func aLongNameSavedWithoutItsExtensionIsKnownInARenamedModuleFolder() async throws {
+        let fixture = try await Fixture(filesPerCourse: 0)
+        defer { fixture.remove() }
+        let filename = String(repeating: "a", count: 120) + ".pdf"
+        fixture.upstream.addFile(course: 1, file: 0, filename: filename, value: "slides", revision: "1")
+        fixture.upstream.addFile(course: 1, file: 1, filename: "b.pdf", value: "more", revision: "1")
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        _ = try await fixture.saveUnderOldName(filename, remoteID: fixture.remoteID(course: 1, file: 0, filename: filename))
+        try FileManager.default.moveItem(at: fixture.root.appending(path: "Course 1/Lezioni"), to: fixture.root.appending(path: "Course 1/Mie slide"))
+        fixture.upstream.resetDownloadCount()
+
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(try await fixture.database.modulePathOverrides(rootID: fixture.rootID).map(\.localFolder) == ["Mie slide"])
+    }
+
+    @Test func aLongNameSavedWithoutItsExtensionIsKnownUnderALegacyID() async throws {
+        let fixture = try await Fixture(filesPerCourse: 0)
+        defer { fixture.remove() }
+        let filename = String(repeating: "a", count: 120) + ".pdf"
+        fixture.upstream.addFile(course: 1, file: 0, filename: filename, value: "slides", revision: "1")
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let remoteID = fixture.remoteID(course: 1, file: 0, filename: filename), legacyID = fixture.legacyRemoteID(course: 1, file: 0)
+        let old = try await fixture.saveUnderOldName(filename, remoteID: remoteID, as: legacyID)
+        fixture.upstream.resetDownloadCount()
+
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: legacyID) == nil)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: remoteID)?.relativePath == old)
+    }
+
     @Test func ghostBaselineWithNoLocalFileDoesNotStealAFreshFilesName() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -2615,6 +2691,19 @@ private final class Fixture: @unchecked Sendable {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(value.utf8).write(to: url)
         }
+        /// Puts a file that was just synced where 4.1.0 saved it: a name over 100 bytes had no extension.
+        func saveUnderOldName(_ filename: String, remoteID: String, as savedID: String? = nil) async throws -> RelativePath {
+            let new = try #require(await database.baseline(rootID: rootID, remoteID: remoteID))
+            #expect(new.relativePath.value.hasSuffix(".pdf"))
+            let old = try RelativePath((new.relativePath.components.dropLast() + [LocalPathPolicy.component(filename)]).joined(separator: "/"))
+            #expect(!old.value.hasSuffix(".pdf"))
+            try FileManager.default.moveItem(at: root.appending(path: new.relativePath.value), to: root.appending(path: old.value))
+            if savedID != nil { try await database.forgetBaseline(rootID: rootID, remoteID: remoteID, at: new.relativePath) }
+            try await database.upsertBaseline(rootID: rootID, baseline: Baseline(
+                remoteID: savedID ?? remoteID, relativePath: old, sha256: new.sha256, remoteRevision: new.remoteRevision, courseID: savedID == nil ? new.courseID : nil, moduleID: savedID == nil ? new.moduleID : nil))
+            return old
+        }
+
         func legacyRemoteID(course: Int64, file: Int) -> String { "\(course):\(course * 100):/webservice/pluginfile.php/\(course)/\(file).txt" }
 
         func stagingFiles() -> [URL] {

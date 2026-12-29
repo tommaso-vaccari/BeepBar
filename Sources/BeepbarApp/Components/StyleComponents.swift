@@ -600,6 +600,8 @@ nonisolated enum ProtoGlyph {
         case "tab.lessons":
             return stroke("M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 1 1 17 0z") + [.init(d: "M10 8.5v7l5.5-3.5z", filled: true)]
         case "tab.account": return stroke("M15.5 8.5a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0z", "M5 20c1.3-3.4 4-5 7-5s5.7 1.6 7 5")
+        // A four-point spark with a small one: the assistant (#985).
+        case "tab.agents": return stroke("M10 4c.8 4.2 2.8 6.2 7 7c-4.2.8-6.2 2.8-7 7c-.8-4.2-2.8-6.2-7-7c4.2-.8 6.2-2.8 7-7z", "M18.5 3.5v4M16.5 5.5h4")
         case "tab.advanced": return stroke("M4 7h10M18 7h2M4 17h4M12 17h8", "M18 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0z", "M12 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0z")
         case "stop.fill": return [.init(d: "M9 7h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z", filled: true)]
         case "keyboard":

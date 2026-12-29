@@ -2,13 +2,14 @@ import Foundation
 import AppKit
 import BeepbarCore
 
-// Slice 3h (#345): the decisions behind the mockup's five Settings tabs, kept out of the views so
+// Slice 3h (#345): the decisions behind the Settings tabs, kept out of the views so
 // Swift Testing can cover them. Nothing here persists anything of its own: every value is read
 // from, and every write goes to, the store that already owned it (see each model).
 
-/// The mockup's six tabs: Generali, Aspetto (15 Dec revision), Sincronizzazione, Lezioni, Account, Avanzate.
+/// The mockup's six tabs: Generali, Aspetto (15 Dec revision), Sincronizzazione, Lezioni, Account, Avanzate;
+/// and Agenti AI before Avanzate (#985).
 enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
-    case general, look, sync, lessons, account, advanced
+    case general, look, sync, lessons, account, agents, advanced
 
     var id: String { rawValue }
 
@@ -19,6 +20,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .sync: tr("Sincronizzazione", "Sync")
         case .lessons: tr("Lezioni", "Lessons")
         case .account: tr("Account", "Account")
+        case .agents: tr("Agenti AI", "AI agents")
         case .advanced: tr("Avanzate", "Advanced")
         }
     }
@@ -31,6 +33,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .sync: "arrow.triangle.2.circlepath"
         case .lessons: "tab.lessons"
         case .account: "tab.account"
+        case .agents: "tab.agents"
         case .advanced: "tab.advanced"
         }
     }
@@ -44,7 +47,9 @@ enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .sync, .notifications: self = .sync
         case .recordings: self = .lessons
         case .account: self = .account
-        case .privacy, .terminal: self = .advanced
+        case .privacy: self = .advanced
+        // The terminal command is set up for agents, on their tab (#985).
+        case .terminal: self = .agents
         }
     }
 }
@@ -60,7 +65,8 @@ enum SettingsFeature: String, CaseIterable, Sendable {
     case moodleSite, accountStatus, verify, signOut, signIn
     case retryStudyDeletion, retrySessionDeletion
     case automaticUpdates, version, checkForUpdates
-    case terminalCommand, copyCommand, agentAccess, agentDownloads, privacyNotice
+    case agentSetup, agentAccess, terminalCommand, copyCommand, agentInstructions, agentDownloads
+    case privacyNotice
 
     var tab: SettingsTab {
         switch self {
@@ -70,8 +76,8 @@ enum SettingsFeature: String, CaseIterable, Sendable {
         case .recordings, .audioEnhancement: .lessons
         case .polimiSignIn, .polimiEmail, .forgetStudyData, .moodleSite, .accountStatus, .verify, .signOut, .signIn,
              .retryStudyDeletion, .retrySessionDeletion: .account
-        case .automaticUpdates, .version, .checkForUpdates, .terminalCommand, .copyCommand,
-             .agentAccess, .agentDownloads, .privacyNotice: .advanced
+        case .agentSetup, .agentAccess, .terminalCommand, .copyCommand, .agentInstructions, .agentDownloads: .agents
+        case .automaticUpdates, .version, .checkForUpdates, .privacyNotice: .advanced
         }
     }
 }

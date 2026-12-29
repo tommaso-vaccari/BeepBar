@@ -68,6 +68,7 @@ internal sealed partial class CourseView : UserControl
     private readonly Func<string, string> _text;
     private readonly Border _cover = new() { CornerRadius = Look.Radius };
     /// <summary>The Moodle picture of the course under its shade, which keeps the title readable.</summary>
+    private readonly long _id;
     private readonly Border _picture = new() { CornerRadius = Look.Radius, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     private readonly InfoBar _problem = new() { Severity = InfoBarSeverity.Warning, IsClosable = true, Margin = new Thickness(0, Gap, 0, 0) };
     private readonly SelectorBar _lessonFilter, _fileFilter;
@@ -164,6 +165,7 @@ internal sealed partial class CourseView : UserControl
             _opened = true;
             session.Open(course, page => Draw(page, redraw: _shown is null));
         };
+        _id = course;
         SetUpPicture(course);
     }
 
@@ -383,8 +385,10 @@ internal sealed partial class CourseView : UserControl
         var shade = new Border { Background = Look.Gradient(new(0, 0), new(1, 0), (0, Look.Fade(night, .86)), (.55, Look.Fade(night, .55)), (1, Look.Fade(night, .1))), CornerRadius = Look.Radius, IsHitTestVisible = false };
         // Over the picture, which covers the whole of the cover.
         var edge = new Border { BorderBrush = new SolidColorBrush(Look.Fade(white.Color, .14)), BorderThickness = new Thickness(1), CornerRadius = Look.Radius, IsHitTestVisible = false };
+        // The drawing of the course's tile, until there is a photo over it.
+        var drawing = new Grid { CornerRadius = Look.Radius, IsHitTestVisible = false, Children = { new CoverPicture(_look, _id, cover.ShortName, cover.Hue) } };
         Look.Lift(_cover);
-        (_cover.Child, _cover.Background, _cover.MinHeight) = (new Grid { Children = { _picture, shade, edge, row } }, _look.Cover(cover.Hue), CoverHeight);
+        (_cover.Child, _cover.Background, _cover.MinHeight) = (new Grid { Children = { drawing, _picture, shade, edge, row } }, _look.Cover(cover.Hue), CoverHeight);
 
         TextBlock White(TextBlock text)
         {

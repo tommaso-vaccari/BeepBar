@@ -519,7 +519,8 @@ public actor BeepbarEngine {
         eventTap: (@Sendable (EngineEvent, UInt64, EngineSnapshot) -> Void)?
     ) {
         let settings = EngineSettings(reading: platform.settings)
-        let (account, token, unreadable) = Self.initialAccount(settings: settings, credentials: platform.credentials)
+        var (account, token, unreadable) = Self.initialAccount(settings: settings, credentials: platform.credentials)
+        account.recordedUserID = Self.recordedUserID(platform: platform, settings: settings, token: token)
         // Recorded before any command can run, and only over a credential that is known.
         let legacy = unreadable ? nil : Self.loadLegacyRecord(platform: platform, settings: settings, token: token)
         let launch = Self.launchSchedulePermission(platform: platform, settings: settings, token: token, legacy: legacy)
@@ -1299,12 +1300,21 @@ extension BeepbarEngine {
         guard let token, let path = settings.rootPath, let rootID = settings.rootID else { return nil }
         let site = MoodleSite.site(id: settings.moodleSite).id
         let fingerprint = CourseListSnapshot.credentialFingerprint(token: token, siteID: site)
-        var verified: VerifiedIdentityRecord?
-        if case .data(let data)? = platform.settings.value(EngineSettings.Key.verifiedIdentity) {
-            verified = try? JSONDecoder().decode(VerifiedIdentityRecord.self, from: data)
-        }
-        let known = verified?.fingerprint == fingerprint || (legacy?.rootID == rootID.uuidString && legacy?.fingerprint == fingerprint)
+        let known = verifiedRecord(platform: platform)?.fingerprint == fingerprint || (legacy?.rootID == rootID.uuidString && legacy?.fingerprint == fingerprint)
         return known ? (path, site) : nil
+    }
+
+    private static func verifiedRecord(platform: EnginePlatform) -> VerifiedIdentityRecord? {
+        guard case .data(let data)? = platform.settings.value(EngineSettings.Key.verifiedIdentity) else { return nil }
+        return try? JSONDecoder().decode(VerifiedIdentityRecord.self, from: data)
+    }
+
+    /// Whom Moodle named for the stored token, on this site, when it was last validated.
+    static func recordedUserID(platform: EnginePlatform, settings: EngineSettings, token: String?) -> Int? {
+        let site = MoodleSite.site(id: settings.moodleSite).id
+        guard let token, let record = verifiedRecord(platform: platform), record.version == 1, record.siteID == site,
+              record.fingerprint == CourseListSnapshot.credentialFingerprint(token: token, siteID: site) else { return nil }
+        return Int(record.userID)
     }
 
     private func beginLogin(token: String, cookies: [EngineCookie], validator: any AccountValidator) {

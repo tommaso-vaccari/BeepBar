@@ -140,7 +140,6 @@ class DependencyWalk(unittest.TestCase):
             wr.pe_info(b"not a dll" * 10)
 
 
-@unittest.skipUnless(HAS_CRYPTOGRAPHY, "cryptography is not installed")
 class Stage(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -180,6 +179,7 @@ class Stage(unittest.TestCase):
             self.stage()
 
 
+@unittest.skipUnless(HAS_CRYPTOGRAPHY, "cryptography is not installed")
 class Appcast(unittest.TestCase):
     def setUp(self):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey

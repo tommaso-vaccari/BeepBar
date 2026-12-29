@@ -162,9 +162,16 @@
                         AutomationProperties.AutomationId="nav.account">
                     <Grid x:Name="AccountGrid" ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <!-- Its ground is wider than what it holds, which stays in line with the rows. -->
+                        <Button x:Name="AccountButton" MinHeight="48" Margin="-8,0" Padding="8,0" BorderThickness="0" CornerRadius="{StaticResource BbRadiusControl}" Background="Transparent"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="OnAccount" AutomationProperties.AutomationId="nav.account.open">
+                        <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Grid x:Name="Portrait" x:FieldModifier="internal" Width="32" Height="32">
                             <Ellipse x:Name="PortraitRing" />
@@ -181,7 +188,9 @@
                                 <TextBlock x:Name="AccountLine" Grid.Column="1" Style="{StaticResource BbCaptionTextStyle}" Foreground="{ThemeResource BbSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                             </Grid>
                         </StackPanel>
-                        <Button x:Name="SettingsButton" Grid.Column="2" Width="36" Height="36" Padding="0" BorderThickness="0" Background="Transparent" Click="OnSettings"
+                        </Grid>
+                        </Button>
+                        <Button x:Name="SettingsButton" Grid.Column="1" Width="36" Height="36" Padding="0" BorderThickness="0" Background="Transparent" Click="OnSettings"
                                 AutomationProperties.AutomationId="nav.account.settings">
                             <Button.Resources>
                                 <!-- The code gives them their colours: from the ground of the open settings the usual ones would flash. -->
@@ -213,5 +222,7 @@
                                 AutomationProperties.AutomationId="page.content" />
             </Grid>
         </NavigationView>
+        <!-- On the page's side of the edge: the other one has the scroll bar of the courses. -->
+        <local:SidebarGrip x:Name="Grip" Grid.Row="1" Width="8" HorizontalAlignment="Left" Visibility="Collapsed" AutomationProperties.AutomationId="nav.grip" />
     </Grid>
 </UserControl>

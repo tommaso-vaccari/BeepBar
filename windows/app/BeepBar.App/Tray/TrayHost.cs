@@ -48,6 +48,8 @@ internal sealed partial class TrayHost : IDisposable
     public event Action? PanelOpening, PanelClosed;
     /// <summary>The user has the panel on screen, or no longer. Unlike <see cref="PanelOpening"/>, not raised when it is only made ready.</summary>
     public event Action<bool>? PanelShown;
+    /// <summary>Opens the page of Windows where the user keeps the icon next to the clock. No app can do it by itself.</summary>
+    public required Action KeepInSight { get; init; }
 
     public TrayHost(nint window, Func<string, string> text, Func<TrayHost, FrameworkElement> content, Action open, Action sync, Action quit, Func<string?> notice, Action ask)
     {
@@ -271,12 +273,14 @@ internal sealed partial class TrayHost : IDisposable
     {
         if (_disposed) return;
         Hide();
-        switch (_icon.ShowMenu(_text("open_beepbar_769d77"), _text("sync_now_875b23"), _text("quit_beepbar_337fc3"), TrayState.CanSync(_model), _notice()))
+        string? keep = _icon.TryGetBounds(out var bounds) && IsInOverflow(bounds, NativeTrayIcon.Edge()) ? _text("TourKeepInSight") : null;
+        switch (_icon.ShowMenu(_text("open_beepbar_769d77"), _text("sync_now_875b23"), _text("quit_beepbar_337fc3"), TrayState.CanSync(_model), _notice(), keep))
         {
             case 1: _open(); break;
             case 2: _sync(); break;
             case 3: _quit(); break;
             case 4: _ask(); break;
+            case 5: KeepInSight(); break;
         }
     }
 

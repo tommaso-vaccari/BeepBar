@@ -170,7 +170,8 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
     }
 
     /// <param name="notice">What needs the user, on top of the menu.</param>
-    internal uint ShowMenu(string open, string sync, string quit, bool canSync, string? notice = null)
+    /// <param name="keep">Offers to keep the icon in sight, for one in the overflow area.</param>
+    internal uint ShowMenu(string open, string sync, string quit, bool canSync, string? notice = null, string? keep = null)
     {
         nint popup = CreatePopupMenu();
         if (popup == 0) return 0;
@@ -183,6 +184,7 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
             }
             AppendMenu(popup, 0, 1, open);
             AppendMenu(popup, canSync ? 0u : 0x1u, 2, sync);
+            if (keep is not null) AppendMenu(popup, 0, 5, keep);
             AppendMenu(popup, 0x800, 0, null);
             AppendMenu(popup, 0, 3, quit);
             PointInt32 anchor = Anchor();

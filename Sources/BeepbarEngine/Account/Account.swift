@@ -27,6 +27,9 @@ public struct AccountSnapshot: Sendable, Equatable {
     /// refresh, in this launch or an earlier one; `nil` when the token was never validated. A host
     /// that needs the account's id without a sign-in in this launch reads this (#464).
     public internal(set) var validatedUserID: Int? = nil
+    /// Whose token the launch found stored, from the record of its last validation; `nil` with no such record
+    /// and after any sign-in or sign-out. Good for "is it still the same person", not a validation.
+    public internal(set) var recordedUserID: Int? = nil
     /// Bumped when a login succeeds and when the account is signed out or reset. A report about an
     /// account (`.expireCredential`, `.credentialStorageFailed`) carries the epoch it saw.
     public internal(set) var accountEpoch: UInt64

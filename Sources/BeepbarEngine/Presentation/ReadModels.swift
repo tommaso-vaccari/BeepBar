@@ -101,7 +101,7 @@ public enum ReadModels {
             ("displayName", .string(inputs.displayName ?? s.account.displayName)),
             ("isAuthenticating", .bool(s.account.isAuthenticating)),
             ("feedback", .string(s.account.feedback?.text(for: s.language))),
-            ("userId", .int(s.account.userID.map(Int64.init))),
+            ("userId", .int((s.account.userID ?? s.account.recordedUserID).map(Int64.init))),
         ])
     }
 

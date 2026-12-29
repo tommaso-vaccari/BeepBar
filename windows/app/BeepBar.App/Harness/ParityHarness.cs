@@ -105,6 +105,7 @@ internal static partial class ParityHarness
         ["WinNews"] = Shell(page: new(ShellPageKind.News)),
         ["WinNewsDark"] = Shell(dark: true, state: "WinNews", page: new(ShellPageKind.News)),
         ["WinCourse"] = Shell(page: ShellPage.Course(101)),
+        ["WinSidebarWide"] = Shell(state: "WinHome", files: (view, _, _) => { view.ResizeSidebar(420); view.UpdateLayout(); return Task.CompletedTask; }),
         ["WinCourseDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101)),
         ["WinCourseExcluded"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), excluded: true),
         ["WinLoading"] = Shell(page: ShellPage.Course(101)),
@@ -305,7 +306,7 @@ internal static partial class ParityHarness
             SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen, options.Custom); view!.Recolour(); },
             SaveCustom = custom => { options = options with { Custom = custom, Palette = Palette.Custom }; Look.Use(Palette.Custom, custom); view!.Recolour(); },
             ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, LeaveSignIn = () => { }, ShowExcluded = id => { course.ShowExcluded(id); session.Go(ShellPage.Course(id)); }, Organize = id => { session.Go(ShellPage.Course(id)); organize.Open(id, restore: false); }, PickFolder = () => Task.FromResult<string?>(null), PickAgentDownloads = () => Task.FromResult<string?>(@"D:\Agenti"), NotificationsBlocked = () => Task.FromResult(false), OpenWindowsNotifications = () => { },
-            Updates = () => updates, CheckForUpdates = () => updates = updates with { LastCheck = context.Time.GetUtcNow() }, SetAutomaticUpdates = isOn => updates = updates with { IsAutomatic = isOn },
+            Updates = () => updates, CheckForUpdates = () => updates = updates with { LastCheck = context.Time.GetUtcNow() }, SetAutomaticUpdates = isOn => updates = updates with { IsAutomatic = isOn }, SetInstallsUpdates = isOn => updates = updates with { Installs = isOn, IsAutomatic = isOn || updates.IsAutomatic },
         }, @"C:\Users\studente");
         settings.Show(tab);
         var modules = new ModuleFoldersSession(() => context.Engine, new OrganizeBuilder(texts));

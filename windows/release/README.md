@@ -7,8 +7,8 @@
 | | `stable` | `dev` (test builds, #475) |
 |---|---|---|
 | Source | a commit on `main` | `dev` |
-| Starts | by hand, or by pushing a `windows-v*` tag | every push to `dev` that changes the package; also by hand |
-| Version | chosen by the user, 1.0.0 or higher | `0.<1 + run // 65536>.<run % 65536>`, from the workflow run number |
+| Starts | after each macOS release (#945); fallback: by hand, or a `windows-v*` tag | every push to `dev` that changes the package; also by hand |
+| Version | the macOS release's; by hand, 1.0.0 or higher | `0.<1 + run // 65536>.<run % 65536>`, from the workflow run number |
 | Tag | `windows-v<version>` | `windows-dev-v<version>` |
 | Feed release | `windows-feed` | `windows-dev-feed` |
 | Architectures | x64, arm64 | x64; arm64 only by hand with `arm64` ticked |
@@ -60,14 +60,25 @@ Two checks run before anything is published:
 
 ## How to release
 
-Releasing a stable version is the user's decision alone, as on macOS. Test builds need no action: they publish on their own from `dev`.
+Releasing a stable version is the user's decision alone, as on macOS, and that decision is the merge into `main`. Test builds need no action: they publish on their own from `dev`.
+
+**Automatic (#945).** When a push to `main` has published the macOS release `v<version>`, the `Start Windows release` job of `ci.yml` dispatches this workflow on the ref `v<version>` with `channel: stable`, that version and `publish`. Both platforms are built from the same commit, under the same number, also when a fix concerns one platform. The tags (`windows-v*` and `v*`) and the workflows stay separate.
+
+- The job ends without starting anything when `windows-v<version>` already exists, or when a manual Windows run of that commit is not finished, so re-running it is safe.
+- A push to `main` that changes no path of the macOS release (`production` in `ci.yml`: for example only `windows/**` or `CHANGELOG-windows.md`) releases nothing on either platform. A fix for Windows alone ships with a dated section in `CHANGELOG.md`, which releases both.
+- Nothing checks `CHANGELOG-windows.md`: write its section before merging into `main`.
+
+**If the Windows run fails**, use **Re-run failed jobs** on it: it builds the same commit, and finishes the feeds if the release is already public.
+
+**By hand (fallback)**, when the run never started or cannot be re-run:
 
 1. Make sure the commit is on `main`. The workflow refuses to publish a stable version from any other commit.
-2. Do one of the following:
-   - Run **Actions → Windows Release → Run workflow**, enter the version and tick `publish`. Without `publish`, the run builds, signs (with the real key on `dev` or `main`) and keeps the installers and appcast as workflow artifacts (14 days), but creates no release.
-   - Push the tag: `git tag windows-v1.0.0 <commit> && git push origin windows-v1.0.0`. A pushed tag always publishes.
-3. Stable Windows and Mac releases come out together with the same version number, also when a fix concerns one platform: publish Windows with the number CI assigned to the Mac release. The tags (`windows-v*` and `v*`) and the workflows stay separate. WinSparkle offers the highest compatible `sparkle:version`, so the workflow refuses a version that is not above the last `windows-v*` tag, and a manual run refuses a tag that already exists. A dry run (without `publish`) works from any branch.
+2. Do one of the following, with the version of the macOS release:
+   - Run **Actions → Windows Release → Run workflow** on the ref `v<version>`, enter the version and tick `publish`. Without `publish`, the run builds, signs (with the real key on `dev` or `main`) and keeps the installers and appcast as workflow artifacts (14 days), but creates no release.
+   - Push the tag: `git tag windows-v<version> v<version> && git push origin windows-v<version>`. A pushed tag always publishes.
 
-4. After a stable release, set its version in the three Windows download links of the root `README.md` (and on the website). No URL serves "the latest Windows installer": `releases/latest` is the Mac's. Old links keep working, because stable releases are never deleted and the app updates itself.
+WinSparkle offers the highest compatible `sparkle:version`, so the workflow refuses a version that is not above the last `windows-v*` tag, and a manual run refuses a tag that already exists. A dry run (without `publish`) works from any branch.
+
+After a stable release, set its version in the three Windows download links of the root `README.md` (and on the website). No URL serves "the latest Windows installer": `releases/latest` is the Mac's. Old links keep working, because stable releases are never deleted and the app updates itself.
 
 A test build by hand: **Run workflow** on `dev` with `channel: dev`, the version empty, and `publish` ticked (without it, artifacts only, from any branch). Two publications never run at the same time, and a newer push to `dev` replaces the queued run, never the running one.

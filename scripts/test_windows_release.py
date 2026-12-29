@@ -10,6 +10,7 @@ import importlib.util
 import os
 import re
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -408,6 +409,56 @@ class DevChannel(unittest.TestCase):
             block = text[text.index("\n  push:"):text.index("\n  workflow_dispatch:")]
             return set(re.findall(r"^      - '([^']+)'$", block, re.M))
         self.assertLessEqual(push_paths("windows-installer.yml"), push_paths("windows-release.yml"))
+
+
+class ReleaseChain(unittest.TestCase):
+    """The stable Windows release that ci.yml starts after the Mac one (#945). Standard library only:
+    ci.yml runs this class on every pull request."""
+
+    CI = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    JOB = CI.split("\n  windows-release:\n", 1)[1]
+    SCRIPT = "\n".join(line[10:] for line in JOB.split("        run: |\n", 1)[1].splitlines())
+
+    def test_waits_for_the_mac_release_and_takes_its_version(self):
+        self.assertIn("\n    needs: [release-artifact]\n", self.JOB)
+        self.assertNotIn("\n    if:", self.JOB)  # `always()` here would publish Windows without a Mac release
+        self.assertIn("\n    permissions:\n      actions: write\n      contents: read\n    steps:", self.JOB)
+        self.assertIn("VERSION: ${{ needs.release-artifact.outputs.version }}", self.JOB)
+        mac = self.CI.split("\n  release-artifact:\n", 1)[1].split("\n  windows-release:\n", 1)[0]
+        self.assertIn("version: ${{ steps.version.outputs.version }}", mac)
+        self.assertIn("id: version\n", mac)
+        self.assertIn('echo "version=$FULL_VERSION" >> "$GITHUB_OUTPUT"', mac)
+
+    def dispatched(self, tags="", running=""):
+        """Runs the job's script against a fake `gh`; returns the `gh workflow run` arguments, if any."""
+        fake = """gh() {
+          case "$1 $2" in
+            "workflow run") echo "DISPATCH $*" ;;
+            "api "*matching-refs*) printf '%s' "$FAKE_TAGS" ;;
+            "api "*) printf '%s' "$FAKE_RUNNING" ;;
+          esac
+        }
+        """
+        env = dict(os.environ, VERSION="4.1.1", GITHUB_REPOSITORY="o/r", GITHUB_SHA="abc", FAKE_TAGS=tags, FAKE_RUNNING=running)
+        output = subprocess.run(["bash", "-e", "-c", fake + self.SCRIPT], env=env, capture_output=True, text=True, check=True).stdout
+        return [line for line in output.splitlines() if line.startswith("DISPATCH ")]
+
+    def test_dispatches_a_published_stable_release_of_the_mac_tag(self):
+        expected = ["DISPATCH workflow run windows-release.yml --repo o/r --ref v4.1.1 -f channel=stable -f version=4.1.1 -f publish=true"]
+        self.assertEqual(self.dispatched(), expected)
+        # matching-refs is a prefix match: windows-v4.1.10 is not windows-v4.1.1.
+        self.assertEqual(self.dispatched(tags="refs/tags/windows-v4.1.10"), expected)
+
+    def test_a_re_run_starts_nothing_twice(self):
+        self.assertEqual(self.dispatched(tags="refs/tags/windows-v4.1.1"), [])
+        self.assertEqual(self.dispatched(running="https://example.test/run/1"), [])
+
+    def test_no_windows_release_becomes_latest(self):
+        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
+        writes = re.findall(r"gh release (?:create|edit) (?:.*\\\n)*.*", text)
+        self.assertEqual(len(writes), 3)
+        for write in writes:
+            self.assertIn("--latest=false", write)
 
 
 if __name__ == "__main__":

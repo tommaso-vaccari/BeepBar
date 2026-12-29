@@ -35,7 +35,8 @@ private let courseFiles = 5
 
 // Serialized on purpose. Parallel was tried in #768: on the 4-core Windows x64 runner the fixtures starved each
 // other (three tests over the 10 s limit of `waitForDownloads`) and the Core pass did not get faster (143 s
-// against 140-170 s).
+// against 140-170 s). It is the end of that pass on Windows (188 and 204 s of it in two runs of 2026-12-29,
+// the other suites ended at about 90 s): still the reason to try again only with more cores or cheaper flushes.
 @Suite(.serialized) struct SyncCoordinatorEndToEndTests {
     @Test(arguments: [false, true])
     func directorySyncFailureRetainsRemoteMoveJournalAndStopsPlanning(_ swap: Bool) async throws {

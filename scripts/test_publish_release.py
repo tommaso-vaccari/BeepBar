@@ -290,8 +290,7 @@ class TestedTree(unittest.TestCase):
         self.assertIn("run: bash scripts/ci-local.sh release tests\n", job("gate.yml", "mac-tests"))
         self.assertIn("run: bash scripts/ci-local.sh release app\n", job("gate.yml", "mac-app"))
         verify = (ROOT / "scripts/verify.sh").read_text(encoding="utf-8")
-        self.assertIn('[[ "$part" == app ]] || run_checks\n[[ "$part" == app || "$part" == checks ]] || run_tests\n'
-                      '[[ "$mode" == --release && ( "$part" == all || "$part" == app ) ]] || exit 0\n', verify)
+        self.assertIn('[[ "$part" == app ]] || run_tests\n[[ "$mode" == --release && "$part" != tests ]] || exit 0\n', verify)
         self.assertNotIn("actions/cache", "".join(line for line in job("release-build.yml", "mac").splitlines() if "FFmpeg" in line))
         self.assertNotIn("BeepBar-build/ffmpeg", workflow("release-build.yml"))
         # Called by the gate, every test job runs whatever changed: a skipped job would still be green.
@@ -299,6 +298,9 @@ class TestedTree(unittest.TestCase):
                            ("windows-app.yml", ("windows-app", "windows-app-arm64"))):
             for key in jobs:
                 self.assertRegex(job(name, key), r"\n    if: inputs\.gate \|\| ")
+        # Only the cache build of a push to dev leaves the x64 tests out.
+        self.assertIn("if: github.event_name != 'push' || github.ref != 'refs/heads/dev' || inputs.gate\n",
+                      job("windows-core.yml", "windows-core"))
 
     def test_the_pr_and_the_release_ask_for_the_gate_and_test_nothing(self):
         for name, key in (("ci.yml", "test"), ("release.yml", "gate")):
@@ -309,63 +311,6 @@ class TestedTree(unittest.TestCase):
         for name in ("release.yml", "release-build.yml", "windows-build.yml"):
             for tests in ("ci-local.", "swift test", "test.ps1", "verify.sh", "dotnet test"):
                 self.assertNotIn(tests, workflow(name), name)
-
-
-class Proofs(unittest.TestCase):
-    """A gate job is skipped only for a PR job of this repository that passed on the same files (#959)."""
-
-    NAME = "proof-windows-core-x64-tc-aaaa"
-
-    def api(self, expired=False, fork=False, job="success", job_name="Windows Core x64", **run):
-        run = {"id": 9, "event": "pull_request", "path": ".github/workflows/windows-core.yml", "conclusion": "failure",
-               "head_repository": {"full_name": "O/BeepBar"}, **run}
-        artifact = {"name": self.NAME, "expired": expired,
-                    "workflow_run": {"id": 9, "repository_id": 1, "head_repository_id": 2 if fork else 1}}
-
-        def answer(path):
-            if "/artifacts?name=" in path:
-                return {"artifacts": [artifact] if path.split("name=")[1].split("&")[0] == self.NAME else []}
-            if "/jobs?" in path:
-                return {"jobs": [{"name": job_name, "conclusion": job}]}
-            return run
-        return answer
-
-    def proven(self, api, toolchain="tc", tree="aaaa"):
-        return tt.proof_run(api, REPO, "windows-core-x64", toolchain, tree)
-
-    def test_the_same_files_and_toolchain_passed(self):
-        # The run failed in another job: the job that records is the one that counts.
-        self.assertEqual(self.proven(self.api()), "9")
-
-    def test_any_doubt_runs(self):
-        def broken(path):
-            raise subprocess.CalledProcessError(1, "gh")
-        for name, run in {"another tree": self.proven(self.api(), tree="bbbb"),
-                          "another toolchain": self.proven(self.api(), toolchain="new"),
-                          "expired": self.proven(self.api(expired=True)), "fork": self.proven(self.api(fork=True)),
-                          "fork run": self.proven(self.api(head_repository={"full_name": "x/BeepBar"})),
-                          "not a pull request": self.proven(self.api(event="push")),
-                          "another workflow": self.proven(self.api(path=".github/workflows/other.yml")),
-                          "job failed": self.proven(self.api(job="failure")),
-                          "job skipped": self.proven(self.api(job="skipped")),
-                          "another job": self.proven(self.api(job_name="Windows Core arm64")),
-                          "API error": self.proven(broken)}.items():
-            with self.subTest(name):
-                self.assertIsNone(run)
-
-    def test_each_proof_names_a_job_that_records_it(self):
-        for key, (path, name) in tt.PROOFS.items():
-            text = (ROOT / path).read_text(encoding="utf-8")
-            self.assertRegex(text, rf"\n    name: .*{re.escape(name)}")
-            self.assertIn(f"proof-name {key} ", text)
-
-    def test_the_gate_saves_the_key_that_prs_and_caches_yml_use(self):
-        def keys(name):
-            return set(re.findall(r"swiftbuild-v2-\S.*?hashFiles\('Package.swift', 'Package.resolved'\) }}", workflow(name)))
-        for name in ("gate.yml", "caches.yml"):
-            saved = {key.replace("steps.toolchain.outputs.fingerprint", "X") for key in keys(name)}
-            self.assertEqual(saved, {"swiftbuild-v2-${{ X }}-${{ hashFiles('Package.swift', 'Package.resolved') }}"}, name)
-        self.assertIn('prefix=swiftbuild-v2-${fingerprint}-', workflow("ci.yml"))
 
 
 class Workflows(unittest.TestCase):

@@ -5,13 +5,6 @@ name: Full gate
 # what only the PR into main used to run: the macOS release gate (tests, Release build, packaging checks) and
 # the Windows Core and app tests on both architectures.
 #
-# A job a PR into dev already passed on the same files is not run again (scripts/tested_tree.py, #959): macOS
-# tests, Windows Core x64, Windows app x64. The job still passes, naming that run. Everything a PR does not
-# run stays: the Release app and its packaging (clean), Windows arm64 (our code compiled again, all tests),
-# the checks of `verify.sh --release`. A job that does run compiles our code again, never only what changed:
-# a PR's build is incremental and this is the proof a release rests on. It saves the caches PRs start from,
-# before the tests; caches.yml saves them for the jobs skipped here (#958).
-#
 # A newer push cancels the run of the older one: only the head of `dev` pays for it. A text-only push runs it
 # too, since its tree has no other proof.
 
@@ -27,8 +20,6 @@ concurrency:
 
 permissions:
   contents: read
-  # To read the PR run a job is skipped for.
-  actions: read
 
 jobs:
   # The two halves of `verify.sh --release`, side by side: each takes about as long as the other.
@@ -42,20 +33,8 @@ jobs:
         id: toolchain
         run: |
           bash scripts/checks/check-toolchain.sh
-          fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)
-          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
-          echo "proof_toolchain=${fingerprint}-$(sw_vers -productVersion)" >> "$GITHUB_OUTPUT"
-      - name: Look for a PR run that passed on these files
-        id: proof
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/tested_tree.py proven mac-tests "${{ steps.toolchain.outputs.proof_toolchain }}"
-      # What `verify.sh --release` runs besides `swift test`: a PR does not run all of it.
-      - name: Verify what the PR run did not
-        if: steps.proof.outputs.proven == 'true'
-        run: bash scripts/ci-local.sh release checks
+          echo "fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Cache package dependencies
-        if: steps.proof.outputs.proven != 'true'
         uses: actions/cache@v6
         with:
           path: |
@@ -64,21 +43,7 @@ jobs:
             .build/repositories
             build/SourcePackages
           key: packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Beepbar.xcodeproj/project.pbxproj', 'Beepbar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-      # A build from nothing, with the warnings and executor checks of the PR's build. The manifest lets a
-      # PR restore the mtimes of what it does not change.
-      - name: Build all targets and tests
-        if: steps.proof.outputs.proven != 'true'
-        run: |
-          python3 scripts/checks/ci-swift-inputs.py save
-          bash scripts/ci-local.sh build
-      - name: Save the build products
-        if: steps.proof.outputs.proven != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: .build
-          key: swiftbuild-v2-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
       - name: Verify tests
-        if: steps.proof.outputs.proven != 'true'
         run: bash scripts/ci-local.sh release tests
 
   mac-app:

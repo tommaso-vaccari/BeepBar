@@ -6,8 +6,7 @@ name: Windows Release
 # Stable Windows installers are part of the release `v<version>` of both platforms (release.yml, #945).
 #
 # - Pull requests that touch the build tooling run everything except publication, signing with an
-#   ephemeral key: x64 as a dev build and arm64 as a stable one, so both kinds of package are proven. Where
-#   the release dry run builds that arm64 package anyway, only x64 is built here (#962).
+#   ephemeral key: x64 as a dev build and arm64 as a stable one, so both kinds of package are proven.
 # - The real key is used only on `dev` or on `main`: never for unmerged code.
 #
 # No test release is ever marked "latest": the macOS app's feed (SUFeedURL in App/Info.plist) is
@@ -89,10 +88,7 @@ jobs:
       dev_feed: ${{ steps.version.outputs.dev_feed }}
       matrix: ${{ steps.version.outputs.matrix }}
     steps:
-      # HEAD of a PR is its merge commit: with its first parent, the files the PR changes.
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
       - id: version
         env:
           INPUT_PUBLISH: ${{ inputs.publish }}
@@ -119,14 +115,6 @@ jobs:
           ARM64=()
           if [ "$INPUT_ARM64" = true ]; then ARM64=(--arm64-channel dev); fi
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then ARM64=(--arm64-channel stable); fi
-          # A PR into dev that changes these files also runs the release dry run (release-build.yml), which
-          # builds the stable arm64 package with them: not twice (#962). A change to this workflow builds it
-          # here too, since the dry run does not use this file.
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = dev ]; then
-            CHANGED=$(git diff --name-only HEAD^1 HEAD)
-            if grep -qxE '\.github/workflows/windows-build\.yml|scripts/windows_release\.py' <<<"$CHANGED" &&
-               ! grep -qx '.github/workflows/windows-release.yml' <<<"$CHANGED"; then ARM64=(); fi
-          fi
           MATRIX=$(python3 scripts/windows_release.py matrix --channel dev "${ARM64[@]}")
           DEV_FEED=$(python3 scripts/windows_release.py feed-url --repository "$GITHUB_REPOSITORY" --channel dev)
           echo "Version $VERSION, tag $TAG, publish $PUBLISH, real key $REAL_KEY, run $RUN"

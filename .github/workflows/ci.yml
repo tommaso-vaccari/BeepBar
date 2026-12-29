@@ -4,9 +4,9 @@ on:
   pull_request:
     branches: [main, dev]
   push:
-    # Pushes to main publish releases, without tests. A push to dev runs nothing here: the full gate of dev
-    # is gate.yml (caches.yml for what it skips), and `Test` on dev → main PRs only asks for its result.
-    branches: [main]
+    # Pushes to main publish releases, without tests. A push to dev only builds here (`build`); the full
+    # gate of dev is gate.yml, and `Test` on dev → main PRs only asks for its result.
+    branches: [main, dev]
   workflow_dispatch:
     inputs:
       # The manual fallback of a release, from `main` only: the same gate and the same chain as a push.
@@ -16,8 +16,8 @@ on:
         default: false
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'push-dev' || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' || github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
 
 permissions:
   contents: read
@@ -122,10 +122,10 @@ jobs:
         run: python3 scripts/tested_tree.py require
 
   # Compiles every target and test target once. On a PR into dev it hands `.build` to the two test
-  # shards below as a one-day artifact, which the PR's next run also starts from (else dev's cache, which
-  # gate.yml or caches.yml saves under the same key), so a PR's build is incremental. A PR never saves a
-  # cache: it would be visible to that PR alone, and at ~400 MB a run it pushed the shared entries out of
-  # the repository's 10 GB.
+  # shards below as a one-day artifact, which the PR's next run also starts from (else dev's cache); on the push that merges into dev it is the whole job (no
+  # tests: the PR already ran them on the same tree) and it saves the cache the next PR starts from
+  # (restore-keys), so a PR's build is incremental. A PR never saves a cache: it would be visible to
+  # that PR alone, and at ~400 MB a run it pushed the shared entries out of the repository's 10 GB.
   build:
     name: Build tests
     runs-on: xcode-27
@@ -133,6 +133,7 @@ jobs:
     timeout-minutes: 25
     if: >-
       (github.event_name == 'pull_request' && github.base_ref == 'dev' && needs.changes.outputs.macos == 'true')
+      || (github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.changes.outputs.macos == 'true')
       || (github.event_name == 'workflow_dispatch' && !inputs.release)
     # `actions: read` finds and downloads the artifact of this PR's previous run.
     permissions:
@@ -140,7 +141,6 @@ jobs:
       actions: read
     outputs:
       artifact: ${{ steps.key.outputs.artifact }}
-      proof: ${{ steps.record.outputs.name }}
     steps:
       - uses: actions/checkout@v7
       - name: Verify toolchain
@@ -151,12 +151,6 @@ jobs:
           echo "prefix=swiftbuild-v2-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-" >> "$GITHUB_OUTPUT"
           echo "key=swiftbuild-v2-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}" >> "$GITHUB_OUTPUT"
           echo "artifact=build-products-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}" >> "$GITHUB_OUTPUT"
-          echo "proof_toolchain=${fingerprint}-$(sw_vers -productVersion)" >> "$GITHUB_OUTPUT"
-      # What `Test (dev)` records when the shards pass, for the gate of dev (#959).
-      - name: Name the record of these files
-        id: record
-        if: github.event_name == 'pull_request' && github.base_ref == 'dev'
-        run: python3 scripts/tested_tree.py proof-name mac-tests "${{ steps.key.outputs.proof_toolchain }}"
       # Same toolchain and lockfile (in the name), same branch of the same repository (a fork cannot
       # feed another PR). Any failure here falls back to dev's cache.
       - name: Find the build of this PR's previous run
@@ -208,6 +202,10 @@ jobs:
           python3 scripts/checks/ci-swift-inputs.py save
       - name: Build all targets and tests
         run: bash scripts/ci-local.sh build
+      # Nothing else compiles them, so a moved source would break them unnoticed.
+      - name: Type-check the Recordings probes
+        if: needs.changes.outputs.probes == 'true'
+        run: bash scripts/probes/check-probes.sh
       # One tar, so that mtimes and file modes reach the shards (a zip artifact keeps neither);
       # overwrite, so that re-running all jobs can upload it again.
       - name: Pack the build products for the test shards
@@ -236,7 +234,7 @@ jobs:
   test-shard:
     name: Test shard (${{ matrix.pass }})
     runs-on: xcode-27
-    needs: [changes, build]
+    needs: [build]
     timeout-minutes: 20
     if: github.event_name == 'pull_request' && github.base_ref == 'dev'
     strategy:
@@ -256,11 +254,6 @@ jobs:
           rm build.tar.zst
       - name: Swift tests
         run: bash scripts/ci-local.sh test ${{ matrix.pass }} --skip-build
-      # Nothing else compiles them, so a moved source would break them unnoticed. Here and not in `build`:
-      # this shard ends over a minute before the serial one, and the check needs no .build.
-      - name: Type-check the Recordings probes
-        if: matrix.pass == 'parallel' && needs.changes.outputs.probes == 'true'
-        run: bash scripts/probes/check-probes.sh
 
   # Stable single check name for dev: shards and the filter can change, this cannot. A PR that
   # touches no macOS-relevant path skips everything above and passes here.
@@ -277,18 +270,6 @@ jobs:
           if [ "${{ needs.changes.outputs.macos }}" = true ]; then
             [ "${{ needs.build.result }}" = success ] && [ "${{ needs.test-shard.result }}" = success ]
           fi
-      # The record the gate looks for (#959): after the step above, so only for shards that passed. A PR
-      # the path filter skipped tested nothing and records nothing.
-      - name: Write the record of these files
-        if: needs.changes.outputs.macos == 'true'
-        run: echo "$GITHUB_RUN_ID" > proof.txt
-      - uses: actions/upload-artifact@v7
-        if: needs.changes.outputs.macos == 'true'
-        with:
-          name: ${{ needs.build.outputs.proof }}
-          path: proof.txt
-          retention-days: 30
-          overwrite: true
 
   # One release `v<version>` with the Mac DMG and both Windows installers, public only when all of them are
   # built (#945): release.yml. The concurrency is here, on the caller, to cover the whole chain: a second push

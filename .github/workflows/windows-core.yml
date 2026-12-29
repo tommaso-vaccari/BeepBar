@@ -3,31 +3,31 @@ name: Windows Core
 # Job-level path filter (`changes`), not `on.paths`: a workflow skipped by `on.paths` never reports
 # its checks, so the required `Windows Core x64` check of the `windows` ruleset would stay pending
 # on a PR that touches no Windows path; a job skipped by `if` counts as passed.
-# Push runs only on the integration branches; a branch with a PR runs on the PR. dev has no push run of
-# its own: the full gate (gate.yml) calls this file and saves the build cache PRs start from, and where a PR
-# already passed on the same files, caches.yml calls it to save the cache alone (#958, #959).
+# Push runs only on the integration branches; a branch with a PR runs on the PR. A push to dev runs
+# no tests: it compiles everything and saves the build cache that PRs into dev start from.
 # The steps live in scripts/ci-local.ps1 (run it on a Windows machine to replicate this job).
 on:
   pull_request:
     branches: [dev, main, feature/new-ui, windows]
   push:
-    branches: [windows, feature/new-ui]
+    branches: [dev, windows, feature/new-ui]
   workflow_call:
     inputs:
       # From gate.yml: run everything, whatever changed.
       gate:
         type: boolean
         default: false
-      # From caches.yml: build and save the x64 cache if the gate skips these files, else nothing.
-      cache:
+  workflow_dispatch:
+    inputs:
+      gate:
+        description: 'Run as the full gate does: all jobs, our code compiled from nothing'
         type: boolean
         default: false
-  workflow_dispatch:
 
 concurrency:
   group: windows-core-${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  # Not for a push to dev: caches.yml must not lose its build to the next merge (the gate has its own
-  # cancellation, and saves its cache before the tests).
+  # A cache build on dev is not cancelled by the next merge: with merges closer together than one
+  # build, no cache would ever be saved (GitHub still replaces the queued run with the newest).
   cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
 
 permissions:
@@ -68,61 +68,37 @@ jobs:
               - '!**/*.md'
 
   windows-core:
-    name: ${{ inputs.cache && 'Windows build cache' || 'Windows Core x64' }}
+    # A push to dev takes another name, so a build without tests never reports the required check.
+    name: ${{ !inputs.gate && github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'Windows build cache' || 'Windows Core x64' }}
     needs: [changes]
-    if: inputs.gate || inputs.cache || ((github.event_name != 'pull_request' || github.base_ref == 'dev' || github.base_ref == 'feature/new-ui' || github.base_ref == 'windows') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true'))
+    if: inputs.gate || ((github.event_name != 'pull_request' || github.base_ref == 'dev' || github.base_ref == 'feature/new-ui' || github.base_ref == 'windows') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true'))
     timeout-minutes: 45
     # Swift 6.2.1's Clang predates the minimum required by the VS 2026 STL.
     runs-on: windows-2022
-    # `actions: read` looks for the PR run that already passed on these files.
-    permissions:
-      contents: read
-      actions: read
     env:
       # One value for the installed toolchain and the cache key: a bump cannot reuse an old .build.
       SWIFT_VERSION: '6.2.1'
     steps:
       - uses: actions/checkout@v7
-      # What names these files and this toolchain in a PR's record (scripts/tested_tree.py).
-      - name: Look for a PR run that passed on these files
-        id: proof
-        if: inputs.gate || inputs.cache
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python scripts/tested_tree.py proven windows-core-x64 "$env:ImageOS-$env:ImageVersion-swift$env:SWIFT_VERSION"
-      # A PR, a branch run and the gate of unproven files build and test. The gate of proven files does
-      # neither (the job passes); caches.yml then builds, for the cache alone.
-      - name: Decide what this run does
-        shell: bash
-        run: |
-          proven=${{ steps.proof.outputs.proven == 'true' }}
-          build=true test=true
-          if [ "${{ inputs.gate || false }}" = true ] && [ "$proven" = true ]; then build=false test=false; fi
-          if [ "${{ inputs.cache || false }}" = true ]; then build=$proven test=false; fi
-          printf 'BUILD=%s\nTEST=%s\n' "$build" "$test" >> "$GITHUB_ENV"
       - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
-        if: env.BUILD == 'true'
         with:
           swift-version: swift-${{ env.SWIFT_VERSION }}-release
           swift-build: ${{ env.SWIFT_VERSION }}-RELEASE
-      # The gate of unproven files recompiles our code; see the action.
+      # The full gate compiles all our code again and reuses only the pinned dependencies; see the action.
       - name: Restore the build cache
         id: cache
-        if: env.BUILD == 'true'
         uses: ./.github/actions/windows-build-cache
         with:
           arch: x64
           swift-version: ${{ env.SWIFT_VERSION }}
-          incremental: ${{ inputs.cache || !inputs.gate }}
+          incremental: ${{ !inputs.gate }}
       - name: Windows Core x64 build (scripts/ci-local.ps1)
         id: build
-        if: env.BUILD == 'true'
         shell: pwsh
         run: ./scripts/ci-local.ps1 -Arch x64 -BuildOnly
-      # Before the tests, so that a merge that cancels the gate does not leave PRs without it (#958).
-      # Pull requests only read: their caches would be visible to that PR alone and would push the
-      # shared ones out of the repository's 10 GB.
+      # Before the tests, so that a merge that cancels the gate still leaves the cache (#960). Pull requests
+      # only read: their caches would be visible to that PR alone and would push the shared ones out of the
+      # repository's 10 GB.
       - name: Save the build products
         if: always() && steps.build.outcome == 'success' && github.event_name != 'pull_request' && steps.cache.outputs.hit != 'true'
         uses: actions/cache/save@v6
@@ -133,32 +109,16 @@ jobs:
             ~/AppData/Local/clang/ModuleCache
           key: ${{ steps.cache.outputs.key }}
       - name: Windows Core x64 tests (scripts/ci-local.ps1)
-        if: env.TEST == 'true'
+        if: github.event_name != 'push' || github.ref != 'refs/heads/dev' || inputs.gate
         shell: pwsh
         run: ./scripts/ci-local.ps1 -Arch x64 -SkipBuild
-      # The record the gate looks for (#959). Only after everything above passed.
-      - name: Name the record of these files
-        id: record
-        if: github.event_name == 'pull_request' && github.base_ref == 'dev'
-        shell: pwsh
-        run: |
-          python scripts/tested_tree.py proof-name windows-core-x64 "$env:ImageOS-$env:ImageVersion-swift$env:SWIFT_VERSION"
-          "$env:GITHUB_RUN_ID" > proof.txt
-      - uses: actions/upload-artifact@v7
-        if: steps.record.outcome == 'success'
-        with:
-          name: ${{ steps.record.outputs.name }}
-          path: proof.txt
-          retention-days: 30
-          overwrite: true
 
   # arm64 is on the slower arm64 runner: not on PRs. It runs on push to windows / feature/new-ui (after the merge), in the full gate of dev
-  # (gate.yml), and by hand (workflow_dispatch). x64 is the PR gate. No PR ran it, so no record skips it: it
-  # is the Core's clean build and test of every push to dev, with only the dependencies from the cache.
+  # (gate.yml), and by hand (workflow_dispatch). x64 is the PR gate.
   windows-core-arm64:
     name: Windows Core arm64
     needs: [changes]
-    if: inputs.gate || (!inputs.cache && github.event_name != 'pull_request' && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true'))
+    if: inputs.gate || (github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/dev') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true'))
     timeout-minutes: 45
     # The only run of the arm64 Core tests that gates a release, through gate.yml (#945).
     runs-on: windows-11-arm

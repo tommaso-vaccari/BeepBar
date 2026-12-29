@@ -2,11 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Usage: verify.sh [--development|--release] [--part all|tests|app|checks] [--pass all|parallel|serial] [--skip-build]
+# Usage: verify.sh [--development|--release] [--part all|tests|app] [--pass all|parallel|serial] [--skip-build]
 #   --part        with --release: only the tests, or only the Release app and its packaging; gate.yml runs
-#                 the two on separate machines (#945). `all`, the default, is the whole gate. `checks` is
-#                 what `tests` runs besides `swift test`: the gate runs it alone when a PR already passed
-#                 the Swift tests on the same files (#959).
+#                 the two on separate machines (#945). `all`, the default, is the whole gate.
 #   --pass        run one of the test passes (CI shards them over parallel jobs); `all` is the default
 #   --skip-build  `swift test --skip-build`: reuse the .build restored by an earlier CI job
 mode=--release
@@ -16,10 +14,10 @@ skip_build=()
 while (( $# )); do
     case "$1" in
         --development|--release) mode=$1 ;;
-        --part) shift; part=${1:-}; [[ "$part" == all || "$part" == tests || "$part" == app || "$part" == checks ]] || { echo "Unknown part: $part" >&2; exit 2; } ;;
+        --part) shift; part=${1:-}; [[ "$part" == all || "$part" == tests || "$part" == app ]] || { echo "Unknown part: $part" >&2; exit 2; } ;;
         --pass) shift; pass=${1:-}; [[ "$pass" == all || "$pass" == parallel || "$pass" == serial ]] || { echo "Unknown pass: $pass" >&2; exit 2; } ;;
         --skip-build) skip_build=(--skip-build) ;;
-        *) echo "Usage: $0 [--development|--release] [--part all|tests|app|checks] [--pass all|parallel|serial] [--skip-build]" >&2; exit 2 ;;
+        *) echo "Usage: $0 [--development|--release] [--part all|tests|app] [--pass all|parallel|serial] [--skip-build]" >&2; exit 2 ;;
     esac
     shift
 done
@@ -37,8 +35,8 @@ bash scripts/checks/check-toolchain.sh
 test_log=$(mktemp)
 trap 'rm -f "$test_log"' EXIT
 
-# Left unindented: the two functions are `--part tests`, the first one alone is `--part checks`.
-run_checks() {
+# Left unindented: everything up to the closing brace is `--part tests`.
+run_tests() {
 bash scripts/checks/check-test-waits.sh
 bash scripts/checks/check-engine-imports.sh
 swift --version
@@ -60,8 +58,6 @@ if [[ "$mode" == --release ]]; then
     python3 scripts/test_windows_release.py
     bash scripts/checks/test-check-test-run-complete.sh
 fi
-}
-run_tests() {
 # The exit status of `swift test` does not show a test process that ended early (it exits 0), so
 # each log is checked too: every run that started must have printed its passing summary (#243).
 # One run per test target: the folders under Tests/ that hold Swift sources. Folders of fixtures
@@ -114,9 +110,8 @@ if [[ "$pass" == all || "$pass" == serial ]]; then
     bash scripts/checks/check-test-run-complete.sh "$test_log" 1 308
 fi
 }
-[[ "$part" == app ]] || run_checks
-[[ "$part" == app || "$part" == checks ]] || run_tests
-[[ "$mode" == --release && ( "$part" == all || "$part" == app ) ]] || exit 0
+[[ "$part" == app ]] || run_tests
+[[ "$mode" == --release && "$part" != tests ]] || exit 0
 bash scripts/probes/check-probes.sh
 bash scripts/release/test-release-notes.sh
 bash scripts/release/test-build-version.sh

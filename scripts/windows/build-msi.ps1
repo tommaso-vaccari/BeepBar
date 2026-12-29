@@ -33,6 +33,9 @@ $core = swift build -c release --show-bin-path @swiftFlags
 
 $platform = $Arch -eq 'arm64' ? 'ARM64' : 'x64'
 dotnet publish windows/app/BeepBar.App -p:Platform=$platform -c Release -r "win-$Arch" -p:Version=$($Version[0]) @($Property | ForEach-Object { "-p:$_" }) -o $payload
+# BeepBar.App.csproj leaves them out by name (#972): a .NET update that renames them would bring them back unseen.
+$debugging = @(Get-ChildItem $payload -File | Where-Object Name -match '^(mscordaccore|mscordbi|createdump|Microsoft\.DiaSymReader)')
+if ($debugging) { throw "debugging files in the app: $($debugging.Name -join ', ')" }
 # The agent CLI (#595): one native file beside the app, which is the only BeepBar.exe it starts.
 dotnet publish windows/app/BeepBar.Cli -p:Platform=$platform -c Release -r "win-$Arch" -p:Version=$($Version[0]) -p:PublishAot=true -o $payload
 

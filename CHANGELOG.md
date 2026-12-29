@@ -4,6 +4,8 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 ## Unreleased
 
+- Windows: BeepBar takes about 6 MB less on disk. Files that only developers use are no longer installed.
+
 ## 2026-12-29 (4.1.1)
 
 ### In short

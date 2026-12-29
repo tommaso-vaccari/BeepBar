@@ -2,18 +2,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Usage: verify.sh [--development|--release] [--pass all|parallel|serial] [--skip-build]
+# Usage: verify.sh [--development|--release] [--part all|tests|app] [--pass all|parallel|serial] [--skip-build]
+#   --part        with --release: only the tests, or only the Release app and its packaging; gate.yml runs
+#                 the two on separate machines (#945). `all`, the default, is the whole gate.
 #   --pass        run one of the test passes (CI shards them over parallel jobs); `all` is the default
 #   --skip-build  `swift test --skip-build`: reuse the .build restored by an earlier CI job
 mode=--release
+part=all
 pass=all
 skip_build=()
 while (( $# )); do
     case "$1" in
         --development|--release) mode=$1 ;;
+        --part) shift; part=${1:-}; [[ "$part" == all || "$part" == tests || "$part" == app ]] || { echo "Unknown part: $part" >&2; exit 2; } ;;
         --pass) shift; pass=${1:-}; [[ "$pass" == all || "$pass" == parallel || "$pass" == serial ]] || { echo "Unknown pass: $pass" >&2; exit 2; } ;;
         --skip-build) skip_build=(--skip-build) ;;
-        *) echo "Usage: $0 [--development|--release] [--pass all|parallel|serial] [--skip-build]" >&2; exit 2 ;;
+        *) echo "Usage: $0 [--development|--release] [--part all|tests|app] [--pass all|parallel|serial] [--skip-build]" >&2; exit 2 ;;
     esac
     shift
 done
@@ -22,7 +26,17 @@ if [[ "$mode" == --release && ( "$pass" != all || ${#skip_build[@]} -gt 0 ) ]]; 
     exit 2
 fi
 
+if [[ "$part" != all && "$mode" != --release ]]; then
+    echo "--part splits --release only" >&2
+    exit 2
+fi
+
 bash scripts/checks/check-toolchain.sh
+test_log=$(mktemp)
+trap 'rm -f "$test_log"' EXIT
+
+# Left unindented: everything up to the closing brace is `--part tests`.
+run_tests() {
 bash scripts/checks/check-test-waits.sh
 bash scripts/checks/check-engine-imports.sh
 swift --version
@@ -49,8 +63,6 @@ fi
 # One run per test target: the folders under Tests/ that hold Swift sources. Folders of fixtures
 # only (Tests/SyncOracle, the cross-platform oracle's scenarios and references, #256) are not
 # targets and start no run; counting them made the gate expect a run that never comes.
-test_log=$(mktemp)
-trap 'rm -f "$test_log"' EXIT
 test_targets=$(find Tests -mindepth 2 -name '*.swift' | cut -d/ -f2 | sort -u | wc -l | tr -d ' ')
 # Suites that drive a real WKWebView load the main thread
 # so heavily that, in one parallel queue of ~1000 tests, time-sensitive tests (theirs and other
@@ -97,7 +109,9 @@ if [[ "$pass" == all || "$pass" == serial ]]; then
     swift test $sb --no-parallel --filter "$serial_tests" 2>&1 | tee "$test_log"
     bash scripts/checks/check-test-run-complete.sh "$test_log" 1 308
 fi
-[[ "$mode" == --release ]] || exit 0
+}
+[[ "$part" == app ]] || run_tests
+[[ "$mode" == --release && "$part" != tests ]] || exit 0
 bash scripts/probes/check-probes.sh
 bash scripts/release/test-release-notes.sh
 bash scripts/release/test-build-version.sh

@@ -282,11 +282,17 @@ class TestedTree(unittest.TestCase):
 
     def test_only_a_gate_that_passed_every_job_records_the_tree(self):
         record = job("gate.yml", "record")
-        self.assertIn("needs: [mac, windows-core, windows-app, scripts]", record)
+        self.assertIn("needs: [mac-tests, mac-app, windows-core, windows-app, scripts]", record)
         self.assertNotIn("always()", workflow("gate.yml"))
         self.assertNotIn("continue-on-error", workflow("gate.yml"))
         self.assertIn("if: github.ref == 'refs/heads/dev'", record)
-        self.assertIn("bash scripts/ci-local.sh release", job("gate.yml", "mac"))
+        # Split in two machines, and nothing of `--release` left out.
+        self.assertIn("run: bash scripts/ci-local.sh release tests\n", job("gate.yml", "mac-tests"))
+        self.assertIn("run: bash scripts/ci-local.sh release app\n", job("gate.yml", "mac-app"))
+        verify = (ROOT / "scripts/verify.sh").read_text(encoding="utf-8")
+        self.assertIn('[[ "$part" == app ]] || run_tests\n[[ "$mode" == --release && "$part" != tests ]] || exit 0\n', verify)
+        self.assertNotIn("actions/cache", "".join(line for line in job("release-build.yml", "mac").splitlines() if "FFmpeg" in line))
+        self.assertNotIn("BeepBar-build/ffmpeg", workflow("release-build.yml"))
         # Called by the gate, every test job runs whatever changed: a skipped job would still be green.
         for name, jobs in (("windows-core.yml", ("windows-core", "windows-core-arm64")),
                            ("windows-app.yml", ("windows-app", "windows-app-arm64"))):

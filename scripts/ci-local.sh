@@ -6,7 +6,8 @@
 #   scripts/ci-local.sh full         everything `Test (dev)` runs: build + parallel + serial passes
 #   scripts/ci-local.sh build        toolchain check + `swift build --build-tests` + warnings check (job `Build tests`)
 #   scripts/ci-local.sh test parallel|serial [--skip-build]   one shard of `Test (dev)`
-#   scripts/ci-local.sh release      the macOS part of the full gate of dev (gate.yml): scripts/verify.sh --release
+#   scripts/ci-local.sh release      the macOS part of the full gate of dev: scripts/verify.sh --release
+#   scripts/ci-local.sh release tests|app   one of the two jobs gate.yml splits it into
 #
 # See docs/ci.md. Do not add new checks here only: put them in verify.sh or the workflow calls it.
 set -euo pipefail
@@ -40,7 +41,8 @@ case "$cmd" in
         bash scripts/verify.sh --development
         ;;
     release)
-        bash scripts/verify.sh --release
+        part=${1:-all}
+        bash scripts/verify.sh --release --part "$part"
         ;;
     fast)
         # Which part of the tree did this branch change against dev (or main)?

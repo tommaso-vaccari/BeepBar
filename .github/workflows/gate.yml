@@ -22,8 +22,9 @@ permissions:
   contents: read
 
 jobs:
-  mac:
-    name: Full gate macOS
+  # The two halves of `verify.sh --release`, side by side: each takes about as long as the other.
+  mac-tests:
+    name: Full gate macOS tests
     runs-on: xcode-27
     timeout-minutes: 40
     steps:
@@ -42,8 +43,36 @@ jobs:
             .build/repositories
             build/SourcePackages
           key: packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Beepbar.xcodeproj/project.pbxproj', 'Beepbar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-      - name: Verify tests and Release app
-        run: bash scripts/ci-local.sh release
+      - name: Verify tests
+        run: bash scripts/ci-local.sh release tests
+
+  mac-app:
+    name: Full gate macOS Release
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify toolchain
+        id: toolchain
+        run: |
+          bash scripts/checks/check-toolchain.sh
+          echo "fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      # Its own entry: mac-tests never fills build/SourcePackages and this job never fills .build, so one
+      # shared key would keep whichever half was saved first.
+      - name: Cache package dependencies
+        uses: actions/cache@v6
+        with:
+          path: build/SourcePackages
+          key: packages-app-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Beepbar.xcodeproj/project.pbxproj', 'Beepbar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      # For the gate only; release-build.yml compiles FFmpeg from source. build-ffmpeg.sh keys its entries
+      # by its own hash, compiler and SDK, and checks their sums, so a stale entry is never used.
+      - name: Cache FFmpeg
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/BeepBar-build/ffmpeg
+          key: gate-ffmpeg-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+      - name: Verify Release app
+        run: bash scripts/ci-local.sh release app
 
   windows-core:
     name: Windows Core
@@ -68,7 +97,7 @@ jobs:
   # leaves no record.
   record:
     name: Record the tree that passed
-    needs: [mac, windows-core, windows-app, scripts]
+    needs: [mac-tests, mac-app, windows-core, windows-app, scripts]
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     steps:

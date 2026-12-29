@@ -7,7 +7,21 @@ using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.App;
 
-internal enum SettingsTab { General, Look, Sync, Lessons, Account, Advanced }
+internal enum SettingsTab { General, Look, Sync, Lessons, Account, Agents, Advanced }
+
+/// <summary>What an assistant needs on this computer (#985). The command comes with BeepBar: nothing is installed, and PATH stays as it is.</summary>
+internal static class AgentSetup
+{
+    /// <summary>The full path of the command that is next to the app, null without it. Reads the disk: not for the UI thread.</summary>
+    public static string? Find(string directory)
+    {
+        string path = Path.Combine(directory, "beepbar-cli.exe");
+        return File.Exists(path) ? path : null;
+    }
+
+    /// <summary>As PowerShell runs it: between double quotes it would expand a «$» or a backtick of a folder's name.</summary>
+    public static string CommandLine(string path) => $"& \"{path.Replace("`", "``", StringComparison.Ordinal).Replace("$", "`$", StringComparison.Ordinal)}\"";
+}
 
 /// <summary>What this computer keeps by itself, without the engine.</summary>
 internal sealed record SettingsOptions(LoginItemStatus Login, bool CanChangeLogin, PanelPreferences Panel, ShellTheme Theme, Palette Palette, CustomPalette? Custom = null, PlayerPreferences? Player = null);
@@ -47,7 +61,16 @@ internal sealed class SettingsHost
     public required Action CheckForUpdates { get; init; }
     public required Action<bool> SetAutomaticUpdates { get; init; }
     public required Action<bool> SetInstallsUpdates { get; init; }
+    /// <summary>The full path of beepbar-cli.exe next to the app, null without it. Looks away from the UI thread.</summary>
+    public required Func<Task<string?>> AgentCommand { get; init; }
+    /// <summary>False when the clipboard did not take it.</summary>
+    public required Func<string, bool> Copy { get; init; }
+    /// <summary>The user allowed agents or turned them off: the notice about them is not needed any more.</summary>
+    public required Action AgentsChosen { get; init; }
 }
+
+/// <param name="Path">Of beepbar-cli.exe, null when it is not there.</param>
+internal sealed record SettingsCommand(string? Path);
 
 /// <param name="SignIn">What the button to sign in says, null when there is nothing to sign in to.</param>
 /// <param name="Site">Null when this version does not know it.</param>
@@ -86,8 +109,10 @@ internal sealed record SettingsLeftovers(bool History, bool Session, bool CanRet
 /// <param name="Agents">If beepbar-cli.exe may command BeepBar. Null while the engine does not say.</param>
 /// <param name="Colours">The synced courses with the colour each one has, only on the tab that shows them.</param>
 /// <param name="Lessons">Null for another university, which has no recordings, and while the engine does not say.</param>
+/// <param name="Command">Null until the disk has been looked at, and on the other tabs.</param>
+/// <param name="Copied">The instructions were just copied.</param>
 /// <param name="LoginNeedsWindows">Only Windows can turn it back on: the page leads there.</param>
-internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents, Values<SettingsCourse>? Colours, SettingsLessons? Lessons, SettingsPolimi? Polimi = null, long? User = null, string? Downloads = null, string? DownloadsPath = null, SettingsLeftovers? Leftovers = null);
+internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents, Values<SettingsCourse>? Colours, SettingsLessons? Lessons, SettingsPolimi? Polimi = null, long? User = null, string? Downloads = null, string? DownloadsPath = null, SettingsLeftovers? Leftovers = null, SettingsCommand? Command = null, bool Copied = false);
 
 /// <summary>The settings without their controls. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
@@ -102,7 +127,8 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     /// <summary>The last folder the user picked, what its command answered if not OK, and the reason of the engine that was already seen.</summary>
     private string? _picked, _notTaken, _seen;
     private MoodleSite? _site;
-    private bool _loginFailed, _signOutHeld, _signInFailed, _picking, _blocked, _refreshHeld;
+    private bool _loginFailed, _signOutHeld, _signInFailed, _picking, _blocked, _refreshHeld, _copied;
+    private SettingsCommand? _command;
     /// <summary>Why the engine refused the last university.</summary>
     private int _siteRefused;
     private SyncStatusPhase? _phase;
@@ -122,12 +148,14 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     public void Open(Action<SettingsPage> draw)
     {
         (_draw, _shown, _loginFailed, _signOutHeld, _siteRefused) = (draw, null, false, false, Status.Ok); // a sign-in may have failed before the page was there
+        _copied = false;
         ForgetPick();
         ForgetDraft();
         _unconfirmed = false;
         ReadRoot();
         Refresh();
         AccountAppeared();
+        LookForCommand();
     }
 
     /// <summary>The page is gone. The open tab stays for the next time.</summary>
@@ -183,17 +211,37 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         _loginFailed = false;
         Refresh();
         AskWindows();
+        LookForCommand(); // it may have been reinstalled meanwhile
     }
 
     public void Show(SettingsTab tab)
     {
-        (Tab, _loginFailed, _signOutHeld, _signInFailed, _siteRefused, _refreshHeld) = (tab, false, false, false, Status.Ok, false);
+        (Tab, _loginFailed, _signOutHeld, _signInFailed, _siteRefused, _refreshHeld, _copied) = (tab, false, false, false, Status.Ok, false, false);
         ForgetPick();
         ForgetDraft();
         _unconfirmed = false;
         Refresh();
         AccountAppeared();
         AskWindows();
+        LookForCommand();
+    }
+
+    /// <summary>Once each time the tab comes up, and the page is drawn again if the answer is new: nothing waits and nothing polls.</summary>
+    private async void LookForCommand()
+    {
+        if (_draw is null || Tab != SettingsTab.Agents) return;
+        var found = new SettingsCommand(await host.AgentCommand());
+        if (found == _command) return;
+        _command = found;
+        Refresh();
+    }
+
+    /// <summary>What the user pastes into their assistant (#985), with the command as this computer runs it.</summary>
+    public void CopyInstructions()
+    {
+        if (_command?.Path is not { } path) return;
+        _copied = host.Copy(text.Format("AgentsInstructions", AgentSetup.CommandLine(path)));
+        Refresh();
     }
 
     /// <summary>Windows may answer late: the page is drawn before, and again if notifications are blocked.</summary>
@@ -313,6 +361,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     public void SetAgents(bool on)
     {
         bool taken = engine()?.Set(EngineSetting.AgentAccess, on ? 1 : 0) == Status.Ok;
+        if (taken) host.AgentsChosen();
         if (_shown is { } page) _draw?.Invoke(_shown = taken ? page with { Agents = on } : page);
     }
 
@@ -325,7 +374,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         {
             if (await host.PickAgentDownloads() is not { } folder) return;
             bool taken = engine()?.SetAgentDownloads(folder) == Status.Ok;
-            if (_shown is { Tab: SettingsTab.Advanced } page) _draw?.Invoke(_shown = taken ? page with { Downloads = Short(folder), DownloadsPath = folder } : page);
+            if (_shown is { Tab: SettingsTab.Agents } page) _draw?.Invoke(_shown = taken ? page with { Downloads = Short(folder), DownloadsPath = folder } : page);
         }
         catch (Exception error) when (error is COMException or ArgumentException or UnauthorizedAccessException) { Debug.WriteLine(error); } // what the dialog of Windows fails with
         finally { _picking = false; }
@@ -375,8 +424,8 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         var options = host.Read();
         bool needsWindows = options.Login == LoginItemStatus.DisabledInWindows;
         string detail = _loginFailed ? "SettingsLoginFailed" : needsWindows ? "SettingsLoginOffInWindows" : options.CanChangeLogin ? "SettingsLoginDetail" : "SettingsLoginNotInstalled";
-        var advanced = Tab == SettingsTab.Advanced ? Read<SettingsModel>() : null;
-        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, advanced?.AgentAccess, Tab == SettingsTab.Look ? Synced(Read<CoursesModel>()) : null, Tab is SettingsTab.Lessons or SettingsTab.Account ? ReadLessons() : null, Tab == SettingsTab.Account ? ReadPolimi() : null, Tab == SettingsTab.Account ? UserId : null, advanced is null ? null : Short(advanced.AgentDownloadsDir), advanced?.AgentDownloadsDir, Tab == SettingsTab.Account ? ReadLeftovers() : null);
+        var agents = Tab == SettingsTab.Agents ? Read<SettingsModel>() : null;
+        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, agents?.AgentAccess, Tab == SettingsTab.Look ? Synced(Read<CoursesModel>()) : null, Tab is SettingsTab.Lessons or SettingsTab.Account ? ReadLessons() : null, Tab == SettingsTab.Account ? ReadPolimi() : null, Tab == SettingsTab.Account ? UserId : null, agents is null ? null : Short(agents.AgentDownloadsDir), agents?.AgentDownloadsDir, Tab == SettingsTab.Account ? ReadLeftovers() : null, Tab == SettingsTab.Agents ? _command : null, Tab == SettingsTab.Agents && _copied);
         if (page == _shown) return;
         _draw(_shown = page);
     }

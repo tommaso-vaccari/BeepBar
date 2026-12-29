@@ -21,6 +21,8 @@ internal sealed class TourHost
     public required Action Opened { get; init; }
     /// <summary>Shows another palette without choosing it, or the chosen one again.</summary>
     public required Action<bool> Demo { get; init; }
+    /// <summary>The step about AI agents is on screen: the notice about them has nothing left to say.</summary>
+    public Action? AgentsShown { get; init; }
     /// <summary>Opens the taskbar page of Windows' settings.</summary>
     public required Action OpenTaskbar { get; init; }
     public required IUiDispatcher Ui { get; init; }
@@ -38,6 +40,8 @@ internal sealed partial class ShellView
     private TourOverlay? _tourOverlay;
     private (ShellPage Page, SettingsTab Tab, string Focus) _beforeTour;
     private ShellPage _tourPage;
+    /// <summary>The tab of the settings that the step opened: two steps in a row are on that page.</summary>
+    private SettingsTab? _tourTab;
 
     private void StartTour() => TryStartTour();
 
@@ -58,6 +62,7 @@ internal sealed partial class ShellView
             if (_tourOverlay is not { } overlay) return;
             bool wasOpen = overlay.Open is not null;
             ShowScene(frame.Step.Scene);
+            if (frame.Step.Scene == TourStepsItemScene.SettingsAgents) host.AgentsShown?.Invoke();
             overlay.Show(frame);
             if (wasOpen != frame.Step.Interactive) TourChildrenChanged();
         };
@@ -125,12 +130,13 @@ internal sealed partial class ShellView
             // The page of a lecture would play it: as on the Mac, that step stays with the course.
             TourStepsItemScene.Course or TourStepsItemScene.Lecture when _content?.Model.Courses is [var first, ..] => ShellPage.Course(first.Id),
             TourStepsItemScene.News => new(ShellPageKind.News),
-            TourStepsItemScene.SettingsLook => new(ShellPageKind.Settings),
+            TourStepsItemScene.SettingsLook or TourStepsItemScene.SettingsAgents => new(ShellPageKind.Settings),
             _ => ShellPage.Home,
         };
-        if (page == _tourPage && page == _session.Page) return;
-        _tourPage = page;
-        if (page.Kind == ShellPageKind.Settings) _settings.Show(SettingsTab.Look);
+        SettingsTab? tab = scene switch { TourStepsItemScene.SettingsLook => SettingsTab.Look, TourStepsItemScene.SettingsAgents => SettingsTab.Agents, _ => null };
+        if (page == _tourPage && page == _session.Page && tab == _tourTab) return;
+        (_tourPage, _tourTab) = (page, tab);
+        if (tab is { } shown) _settings.Show(shown);
         _session.Replace(page);
     }
 
@@ -161,6 +167,9 @@ internal sealed partial class ShellView
             "news.toolbar" => BarCommands,
             "news.syncButton" => SyncButton,
             "settings.appearance" => PageHost, // also while the palette editor is open in it
+            "settings.agents" => PageHost,
+            "settings.agents.setup" => On("settings.agents.setup"), // gone once agents are allowed, and its label with it
+            "settings.agents.copy" => On("settings.agents.copy"),
             "settings.themeAuto" => On("settings.theme[0]"),
             "settings.palettes" => On($"settings.palette[{(int)Palette.Carta}]"),
             "settings.courseColors" => On("settings.colours"),

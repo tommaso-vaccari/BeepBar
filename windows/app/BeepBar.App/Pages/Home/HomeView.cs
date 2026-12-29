@@ -226,7 +226,8 @@ internal sealed partial class HomeView : UserControl
         for (int i = 0; i < page.Notices.Count; i++)
         {
             var notice = page.Notices[i];
-            var bar = new InfoBar { Severity = InfoBarSeverity.Warning, IsOpen = true, IsClosable = false, Title = notice.Title, Message = notice.Detail };
+            var bar = new InfoBar { Severity = notice.IsNews ? InfoBarSeverity.Informational : InfoBarSeverity.Warning, IsOpen = true, IsClosable = notice.IsNews, Title = notice.Title, Message = notice.Detail };
+            if (notice.IsNews) bar.CloseButtonClick += (_, _) => _session.DismissNews();
             AutomationProperties.SetAutomationId(bar, $"home.notice[{i}]");
             if (notice.Action is { } action)
             {

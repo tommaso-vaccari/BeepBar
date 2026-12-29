@@ -222,5 +222,7 @@
                                 AutomationProperties.AutomationId="page.content" />
             </Grid>
         </NavigationView>
+        <!-- On the page's side of the edge: the other one has the scroll bar of the courses. -->
+        <local:SidebarGrip x:Name="Grip" Grid.Row="1" Width="8" HorizontalAlignment="Left" Visibility="Collapsed" AutomationProperties.AutomationId="nav.grip" />
     </Grid>
 </UserControl>

@@ -23,7 +23,9 @@ internal sealed partial class ShellView : UserControl
     /// <summary>Below this width the navigation shows only its icons, or the page would have no room.</summary>
     private const double CompactWidth = 1024;
     /// <summary>From here the open sidebar moves the page, which keeps 560: the least the window can be. Under it the sidebar opens over the page.</summary>
-    private const double PushWidth = 832;
+    private const double PushWidth = SidebarWidth.Least + SidebarWidth.Page;
+    /// <summary>What the user wants: a smaller window can have less.</summary>
+    private double _sidebar;
     private (bool Opens, bool Pushes)? _room;
 
     private readonly ShellSession _session;
@@ -132,11 +134,14 @@ internal sealed partial class ShellView : UserControl
             _root = null;
         };
 
+        Navigation.OpenPaneLength = _sidebar = look.Sidebar; // from the first frame
+        AutomationProperties.SetName(Grip, text("SidebarWidth"));
+        (Grip.Read, Grip.Resize, Grip.Done) = (() => Navigation.OpenPaneLength, ResizeSidebar, () => SidebarResized?.Invoke(_sidebar));
         AddShortcuts();
         // The control goes from one mode to the other by itself: PaneDisplayMode set from here fails now and then while the window is resized, and closes the app.
         Navigation.ExpandedModeThresholdWidth = PushWidth;
         // It says nothing when it closes the pane with the window's width.
-        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => { FollowPane(Navigation.IsPaneOpen); FitBar(); });
+        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => { FollowPane(Navigation.IsPaneOpen); DispatcherQueue.TryEnqueue(FitSidebar); FitBar(); }); // the width too waits for the end of the change of mode
         // After the layout: NavigationView can fail, and take the app down, when its mode changes inside one.
         SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() => Fit(ActualWidth));
         Look.Follow(this, () => Draw(redraw: true));
@@ -660,12 +665,32 @@ internal sealed partial class ShellView : UserControl
 
     private void Fit(double width)
     {
+        FitSidebar();
         FitBar();
         var room = (Opens: width >= CompactWidth, Pushes: width >= PushWidth);
         if (_room == room) return;
         _room = room;
         Navigation.IsPaneOpen = room.Opens;
         FollowPane(room.Opens);
+    }
+
+    /// <summary>The user has chosen how wide the sidebar is.</summary>
+    internal Action<double>? SidebarResized { get; init; }
+
+    internal void ResizeSidebar(double width)
+    {
+        _sidebar = Math.Round(SidebarWidth.Fit(width, ActualWidth));
+        FitSidebar();
+        FitBar();
+    }
+
+    /// <summary>Over the page, in a narrow window, the sidebar keeps its usual width and has no grip.</summary>
+    private void FitSidebar()
+    {
+        double width = SidebarWidth.Fit(_sidebar, ActualWidth);
+        if (Navigation.OpenPaneLength != width) Navigation.OpenPaneLength = width;
+        Grip.Margin = new Thickness(width, 0, 0, 0);
+        Grip.Visibility = Navigation is { IsPaneOpen: true, Visibility: Visibility.Visible } && ActualWidth >= PushWidth ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private bool _fitsBar, _hasCommands;

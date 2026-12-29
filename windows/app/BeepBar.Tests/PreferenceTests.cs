@@ -93,4 +93,24 @@ public sealed class PreferenceTests : IDisposable
         var saved = ShellPreferences.Load(File);
         Assert.Equal((ShellTheme.Dark, CourseFileLayout.List), (saved.Theme, saved.Materials));
     }
+
+    [Theory]
+    [InlineData(400, 400)]
+    [InlineData(20, 272)]
+    [InlineData(5000, 272)]
+    public void The_width_of_the_sidebar_roundtrips_and_a_wrong_one_is_the_usual(double saved, double expected)
+    {
+        Assert.Equal(272, new ShellPreferences().Sidebar);
+        new ShellPreferences(ShellTheme.Dark, Sidebar: saved).Save(File);
+        Assert.Equal((ShellTheme.Dark, expected), (ShellPreferences.Load(File).Theme, ShellPreferences.Load(File).Sidebar));
+    }
+
+    [Theory]
+    [InlineData(400, 1300, 400)]
+    [InlineData(100, 1300, 272)]
+    [InlineData(900, 1300, 480)]
+    [InlineData(480, 900, 340)] // the page keeps 560
+    [InlineData(480, 700, 272)] // where the sidebar is over the page
+    public void The_sidebar_leaves_the_page_its_room(double wanted, double window, double expected) =>
+        Assert.Equal(expected, SidebarWidth.Fit(wanted, window));
 }

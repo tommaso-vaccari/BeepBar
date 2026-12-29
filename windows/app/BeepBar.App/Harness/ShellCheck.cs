@@ -152,6 +152,47 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
             Navigation().IsPaneOpen = false;
             await Settled();
         }
+        view.Width = 1300;
+        view.UpdateLayout();
+        await Settled();
+        await Settled();
+        var grip = (FrameworkElement)Find("nav.grip")!;
+        foreach (var (wanted, window, width) in new[] { (420d, 1300d, 420d), (900, 1300, 480), (420, 1300, 420), (420, 900, 340), (420, 1300, 420), (100, 1300, 272) })
+        {
+            if (view.Width != window)
+            {
+                view.Width = window;
+                view.UpdateLayout();
+                await Settled();
+                await Settled();
+                Navigation().IsPaneOpen = true;
+            }
+            else view.ResizeSidebar(wanted);
+            await Settled(); // the grip follows a pane that opens one turn later
+            view.UpdateLayout();
+            double edge = grip.TransformToVisual(view).TransformPoint(default).X;
+            Expect(Navigation().OpenPaneLength == width && grip.Visibility == Visibility.Visible && Math.Abs(edge - width) < 1,
+                $"at {window}, a sidebar of {wanted} is {width} wide with the grip on its edge ({Navigation().OpenPaneLength:0.#}, {grip.Visibility} at {edge:0.#})");
+            Apart($"with a sidebar of {width}");
+        }
+        // A wide sidebar while the window goes to the size where it is over the page, and back.
+        view.ResizeSidebar(420);
+        foreach (var (window, width) in new[] { (900d, 340d), (700, 272), (1300, 420), (700, 272), (1300, 420) })
+        {
+            view.Width = window;
+            view.UpdateLayout();
+            await Settled();
+            await Settled();
+            Expect(Navigation().OpenPaneLength == width, $"at {window}, the wide sidebar is {width} ({Navigation().OpenPaneLength:0.#})");
+            Expect(window > 832 || grip.Visibility == Visibility.Collapsed, $"at {window}, the sidebar over the page has no grip");
+        }
+        view.ResizeSidebar(272);
+        Navigation().IsPaneOpen = false;
+        await Settled();
+        Expect(grip.Visibility == Visibility.Collapsed, "a closed sidebar has no grip");
+        Navigation().IsPaneOpen = true;
+        await Settled();
+
         int Titles() => new[] { "nav.section[0]", "nav.section[1]" }.Count(id => Find(id) is UIElement { Visibility: Visibility.Visible, Opacity: 1 });
 
         view.Width = size.Width;

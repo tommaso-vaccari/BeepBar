@@ -90,12 +90,14 @@ internal sealed partial class ShellView
         Grid.SetRowSpan(view.Stage, 2);
         Layers.Children.Add(view.Stage);
         Bar.Visibility = Navigation.Visibility = Visibility.Collapsed; // nothing under it takes the keyboard or is drawn
+        FitSidebar();
     }
 
     private void RestoreWindow()
     {
         _lectureSize = LectureSize.Page;
         Bar.Visibility = Navigation.Visibility = Visibility.Visible;
+        FitSidebar();
         FitBar();
         if (_presenter is { } before) _window!.AppWindow.SetPresenter(before);
         _presenter = null;

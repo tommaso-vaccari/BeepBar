@@ -70,19 +70,3 @@ jobs:
     uses: ./.github/workflows/release.yml
     secrets:
       SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-
-  # TEMPORARY: proof that the two changed suites pass (#954). Removed right after the run.
-  changed-suites:
-    name: Changed suites
-    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref != 'refs/heads/main'
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - shell: bash
-        run: |
-          set -o pipefail
-          swift build --build-tests --disable-index-store > build.log 2>&1 || { grep -B3 -A6 'error:' build.log | head -60; exit 1; }
-          echo "compiler warnings: $(grep -c ': warning:' build.log || true)"
-          swift test --skip-build --disable-index-store --filter 'HomeModelTests|BenchmarkOptionsTests' > test.log 2>&1 || { tail -60 test.log; exit 1; }
-          grep -E 'Test run with|Suite .* (passed|failed)|rejects(BeforeWork|InvalidStartupOptions).*(passed|failed)' test.log

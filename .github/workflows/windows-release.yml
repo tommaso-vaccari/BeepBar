@@ -5,6 +5,8 @@ name: Windows Release
 #
 # - `stable`: a `windows-v<MAJOR.MINOR.PATCH>` tag, or a manual run with `channel: stable`, x64 and arm64.
 #   Publishing, like a macOS release, is the user's decision alone, and only a commit already on `main`.
+#   That decision is the merge into `main`: ci.yml dispatches this workflow on the new Mac tag
+#   `v<version>` once the Mac release is public (#945). The manual run and the tag are the fallback.
 # - `dev`: test builds. A push to `dev` that changes what goes into the package builds and publishes by
 #   itself (x64 only), and so does a manual run with `channel: dev` from `dev` (arm64 on request). Versions
 #   are 0.x, below every stable one; tags are `windows-dev-v*`; the app reads the `windows-dev-feed` release.

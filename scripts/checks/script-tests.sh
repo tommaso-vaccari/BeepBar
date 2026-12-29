@@ -14,8 +14,10 @@ for suite in scripts/windows/test_{affected,gen_tokens,string_parity,lint_visual
              scripts/perf/test_profile_{app,trace}.py; do
     python3 "$suite"
 done
+python3 scripts/publish_release.py check-changelogs
 python3 scripts/test_publish_release.py
 python3 scripts/test_windows_release.py
+python3 scripts/checks/test_ci_swift_inputs.py
 bash scripts/checks/test-check-warnings.sh
 bash scripts/checks/test-check-test-waits.sh
 # Waits must not grow against the base, even if the allowlist is raised: the commit this branch left dev at,

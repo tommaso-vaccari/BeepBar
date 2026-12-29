@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A file that the university lists but no longer serves does not make a sync incomplete any more.
+
 ## 2026-12-29
 
 ### Release highlights

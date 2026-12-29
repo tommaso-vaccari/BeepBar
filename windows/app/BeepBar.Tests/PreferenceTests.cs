@@ -18,8 +18,8 @@ public sealed class PreferenceTests : IDisposable
     {
         new ShellPreferences(ShellTheme.Dark).Save(File);
         Assert.Equal(ShellTheme.Dark, ShellPreferences.Load(File).Theme);
-        new ShellPreferences(ShellTheme.Light, HomeLayout.Mosaic, Palette.Carta, IsSetUp: true, ChecksForUpdates: false, Language: "en").Save(File);
-        Assert.Equal(new ShellPreferences(ShellTheme.Light, HomeLayout.Mosaic, Palette.Carta, IsSetUp: true, ChecksForUpdates: false, Language: "en"), ShellPreferences.Load(File));
+        new ShellPreferences(ShellTheme.Light, HomeLayout.Mosaic, Palette.Carta, IsSetUp: true, ChecksForUpdates: false, Language: "en", InstallsUpdates: true, TriedUpdate: "4.1.1").Save(File);
+        Assert.Equal(new ShellPreferences(ShellTheme.Light, HomeLayout.Mosaic, Palette.Carta, IsSetUp: true, ChecksForUpdates: false, Language: "en", InstallsUpdates: true, TriedUpdate: "4.1.1"), ShellPreferences.Load(File));
     }
 
     [Theory]

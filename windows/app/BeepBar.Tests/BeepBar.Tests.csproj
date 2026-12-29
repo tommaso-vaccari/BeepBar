@@ -83,6 +83,7 @@
                       ..\BeepBar.App\Tray\Panel\PanelSession.cs;
                       ..\BeepBar.App\Tray\TrayIconDrawing.cs;
                       ..\BeepBar.App\Tray\TrayState.cs;
+                      ..\BeepBar.App\Updates\UpdateFeed.cs;
                       ..\BeepBar.App\Updates\UpdateSchedule.cs"
              Link="Host\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\..\Sources\BeepbarApp\Resources\privacy-notice.md" LogicalName="BeepBar.PrivacyNotice.md" />

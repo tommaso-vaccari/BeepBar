@@ -68,7 +68,7 @@ public sealed class SettingsSessionTests : IDisposable
             PickFolder = () => _pick, PickAgentDownloads = () => _pick,
             NotificationsBlocked = () => Task.FromResult(_blocked),
             OpenWindowsNotifications = () => { },
-            Updates = () => _updates, CheckForUpdates = () => _checks++, SetAutomaticUpdates = isOn => _updates = _updates with { IsAutomatic = isOn },
+            Updates = () => _updates, CheckForUpdates = () => _checks++, SetAutomaticUpdates = isOn => _updates = _updates with { IsAutomatic = isOn }, SetInstallsUpdates = isOn => _updates = _updates with { Installs = isOn },
         }, @"C:\Users\studente");
         if (open) session.Open(_drawn.Add);
         return session;
@@ -116,17 +116,19 @@ public sealed class SettingsSessionTests : IDisposable
         var session = Session();
         Assert.Null(Shown.Updates); // WinSparkle is asked only when its tab is open
         session.Show(SettingsTab.Advanced);
-        Assert.Equal(new SettingsUpdates("4.1.0", "SettingsUpdatesNever", true, true), Shown.Updates);
+        Assert.Equal(new SettingsUpdates("4.1.0", "SettingsUpdatesNever", true, true, false), Shown.Updates);
         session.CheckForUpdates();
         Assert.Equal(1, _checks);
         _updates = _updates with { LastCheck = new ParityClock().GetUtcNow() };
         session.Activated(true); // its window closed
         Assert.StartsWith("checked today ", Shown.Updates!.Detail, StringComparison.Ordinal);
+        session.SetInstallsUpdates(true);
+        Assert.True(Shown.Updates.Installs);
         session.SetAutomaticUpdates(false);
-        Assert.False(Shown.Updates.IsAutomatic);
+        Assert.False(Shown.Updates.IsAutomatic || Shown.Updates.Installs); // nothing is looked for, so nothing installs
         _updates = _updates with { CanCheck = false, IsAutomatic = true };
         session.Refresh();
-        Assert.Equal(new SettingsUpdates("4.1.0", "SettingsUpdatesNone", false, false), Shown.Updates);
+        Assert.Equal(new SettingsUpdates("4.1.0", "SettingsUpdatesNone", false, false, false), Shown.Updates);
     }
 
     [Fact]

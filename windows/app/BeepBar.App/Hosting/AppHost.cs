@@ -131,7 +131,8 @@ internal sealed partial class AppHost
         if (!background) OpenWindow();
 #if !DEBUG
         // As on the Mac, a development build never updates itself.
-        Updater.Start(Version, _strings.Language, _look.ChecksForUpdates, installer => _queue.TryEnqueue(() => Install(installer)));
+        if (_look.InstallsUpdates) Updater.InstallAlone(DecideUpdate);
+        Updater.Start(Version, _strings.Language, _look.ChecksForUpdates, (installer, isAlone) => _queue.TryEnqueue(() => Downloaded(installer, isAlone)));
 #endif
         if (Environment.CommandLine.Contains(UpdateHelper.FailedArgument, StringComparison.Ordinal))
             _queue.TryEnqueue(DispatcherQueuePriority.Low, () => NativeDialog.Error(_strings.GetString("UpdateFailed")));
@@ -267,7 +268,7 @@ internal sealed partial class AppHost
             ShowExcluded = course => { _course.ShowExcluded(course); _shell.Go(ShellPage.Course(course)); }, Organize = course => { _shell.Go(ShellPage.Course(course)); _organize!.Open(course, restore: false); },
             SignIn = SignIn, LeaveSignIn = () => _signIn?.Close(), PickFolder = PickFolder, PickAgentDownloads = () => PickFolder("choose_where_files_downloaded_by_agents_are_save_c4ea28"), NotificationsBlocked = _notifications.BlockedAsync,
             OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
-            Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck), CheckForUpdates = Updater.Check, SetAutomaticUpdates = SetAutomaticUpdates,
+            Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck, _look.InstallsUpdates), CheckForUpdates = Updater.Check, SetAutomaticUpdates = SetAutomaticUpdates, SetInstallsUpdates = SetInstallsUpdates,
         }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
         _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
@@ -619,6 +620,62 @@ internal sealed partial class AppHost
         Updater.SetAutomatic(isAutomatic);
     }
 
+    /// <summary>It needs the automatic check, as on the Mac.</summary>
+    private void SetInstallsUpdates(bool installs)
+    {
+        _look = _look with { InstallsUpdates = installs };
+        _look.Save(LookFile);
+        Updater.InstallAlone(installs ? DecideUpdate : null);
+        if (installs && !_look.ChecksForUpdates) SetAutomaticUpdates(true);
+    }
+
+    /// <summary>
+    /// From the thread of the updater. Remembers a new version before it is tried, since the attempt ends this process, and
+    /// before the user is asked: installing without asking ignores what they answer, also «skip this version».
+    /// </summary>
+    private Task<UpdateStep> DecideUpdate(Version? offered)
+    {
+        var decided = new TaskCompletionSource<UpdateStep>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_queue.TryEnqueue(() =>
+            {
+                var current = System.Version.Parse(Version);
+                var step = _quitting ? UpdateStep.Later : UpdateSchedule.Next(offered, current, _look.TriedUpdate, IsIdle, IsSeen && UpdateSchedule.IsOverdue(Updater.LastCheck, DateTimeOffset.UtcNow));
+                if (step != UpdateStep.Later && offered > current && offered.ToString() != _look.TriedUpdate) Tried(offered.ToString());
+                decided.SetResult(step);
+            })) decided.SetResult(UpdateStep.Later);
+        return decided.Task;
+    }
+
+    private void Tried(string? version)
+    {
+        _look = _look with { TriedUpdate = version };
+        _look.Save(LookFile);
+    }
+
+    private bool IsSeen => Current?.AppWindow.IsVisible == true || _recordings?.Window?.IsVisible == true || _tray.IsPanelOpen;
+
+    /// <summary>Nobody is using BeepBar: no window, no lecture, no sync. A paused lecture is one somebody means to go on with.</summary>
+    private bool IsIdle
+    {
+        get
+        {
+            if (IsSeen || _isWindowDue || _signIn is not null || LiveEngine is not { } engine) return false;
+            try
+            {
+                return engine.Read<SyncStatusModel>(0, out var sync) == Status.Ok && sync!.Phase is not (SyncStatusPhase.Starting or SyncStatusPhase.Checking or SyncStatusPhase.Syncing or SyncStatusPhase.Cancelling)
+                    && engine.Read<PlaybackModel>(0, out var lecture) == Status.Ok && lecture!.Playback is null;
+            }
+            catch (JsonException error) { Debug.WriteLine(error); return false; }
+        }
+    }
+
+    /// <summary>The download took a while: somebody may have opened BeepBar meanwhile, or turned this off. Then a later check tries again.</summary>
+    private void Downloaded(string installer, bool isAlone)
+    {
+        if (isAlone && !(_look.InstallsUpdates && IsIdle)) { Tried(null); return; }
+        Install(installer);
+    }
+
     private void SetPalette(Palette palette)
     {
         _look = _look with { Palette = palette };
@@ -705,7 +762,7 @@ internal sealed partial class AppHost
     }
 
     /// <summary>
-    /// The user chose to install a downloaded update: quit, then install. As on the Mac, a running sync is cancelled and
+    /// The user chose to install a downloaded update, or lets BeepBar do it: quit, then install. As on the Mac, a running sync is cancelled and
     /// given the drain limit to stop; the journal recovers a run that needed longer.
     /// </summary>
     private void Install(string installer)

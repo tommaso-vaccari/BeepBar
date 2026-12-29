@@ -14,7 +14,7 @@ internal sealed record SettingsOptions(LoginItemStatus Login, bool CanChangeLogi
 
 /// <param name="CanCheck">False in a development build, which never updates itself, and without WinSparkle.</param>
 /// <param name="LastCheck">Null when it never checked.</param>
-internal sealed record UpdateStatus(string Version, bool CanCheck, bool IsAutomatic, DateTimeOffset? LastCheck);
+internal sealed record UpdateStatus(string Version, bool CanCheck, bool IsAutomatic, DateTimeOffset? LastCheck, bool Installs = false);
 
 /// <summary>What the page asks the app for.</summary>
 internal sealed class SettingsHost
@@ -46,6 +46,7 @@ internal sealed class SettingsHost
     public required Func<UpdateStatus> Updates { get; init; }
     public required Action CheckForUpdates { get; init; }
     public required Action<bool> SetAutomaticUpdates { get; init; }
+    public required Action<bool> SetInstallsUpdates { get; init; }
 }
 
 /// <param name="SignIn">What the button to sign in says, null when there is nothing to sign in to.</param>
@@ -61,7 +62,7 @@ internal sealed record SettingsCourse(long Id, string ShortName, string Name, lo
 internal sealed record SettingsSync(int Minutes, bool DataSaver, bool Notifications, bool NotificationsBlocked, string LastSync, string Courses, bool CanRefresh, Values<SettingsCourse> Synced, string Excluded, string Organize, bool CanOrganize);
 
 /// <param name="Detail">When it last checked, or why it never does.</param>
-internal sealed record SettingsUpdates(string Version, string Detail, bool CanCheck, bool IsAutomatic);
+internal sealed record SettingsUpdates(string Version, string Detail, bool CanCheck, bool IsAutomatic, bool Installs);
 
 /// <summary>The recordings of the Polimi: their switch, and the sign-in they need.</summary>
 /// <param name="Detail">What the switch is for, or why it cannot be used now.</param>
@@ -223,6 +224,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     public void SetPalette(Palette palette) => Do(() => host.SetPalette(palette));
     public void SaveCustom(CustomPalette custom) => Do(() => host.SaveCustom(custom));
     public void SetAutomaticUpdates(bool isAutomatic) => Do(() => host.SetAutomaticUpdates(isAutomatic));
+    public void SetInstallsUpdates(bool installs) => Do(() => host.SetInstallsUpdates(installs));
     public void CheckForUpdates() => host.CheckForUpdates();
     public void ShowFolder() => host.ShowFolder();
 
@@ -406,8 +408,8 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
 
     private SettingsUpdates ReadUpdates()
     {
-        var (version, canCheck, isAutomatic, last) = host.Updates();
-        return new(version, !canCheck ? Text("SettingsUpdatesNone") : last is { } at ? text.Format("SettingsUpdatesChecked", text.At(at)) : Text("SettingsUpdatesNever"), canCheck, canCheck && isAutomatic);
+        var (version, canCheck, isAutomatic, last, installs) = host.Updates();
+        return new(version, !canCheck ? Text("SettingsUpdatesNone") : last is { } at ? text.Format("SettingsUpdatesChecked", text.At(at)) : Text("SettingsUpdatesNever"), canCheck, canCheck && isAutomatic, canCheck && isAutomatic && installs);
     }
 
     private SettingsSync ReadSync()

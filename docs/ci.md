@@ -65,9 +65,9 @@ Dependabot (`.github/dependabot.yml`) opens one weekly PR into `dev` that bumps 
 
 ### Windows build cache
 
-`.github/actions/windows-build-cache` restores `.build`, vcpkg's `installed` tree (SQLite; `env.ps1` then skips `vcpkg install`) and clang's default module cache (Foundation and WinSDK, which SwiftPM needs to compile the `Package.swift` manifests). The key holds the architecture, the Swift version, the runner image and its version (MSVC, Windows SDK), the hash of `Package.swift`, `Package.resolved`, `scripts/ci-local.ps1` and `scripts/windows/env.ps1`, and the commit. Anything that changes how `.build` is compiled belongs in those two scripts or in the key itself. The restore falls back to the newest cache with the same key except the commit.
+`.github/actions/windows-build-cache` restores `.build`, vcpkg's `installed` tree (SQLite; `env.ps1` then skips `vcpkg install`) and clang's default module cache (Foundation and WinSDK, which SwiftPM needs to compile the `Package.swift` manifests). The key holds the architecture, the Swift version, the runner image and its version (MSVC, Windows SDK), the hash of `Package.swift`, `Package.resolved`, `scripts/ci-local.ps1` and `scripts/windows/env.ps1`, not the commit. Anything that changes how `.build` is compiled belongs in those two scripts or in the key itself. An entry is saved only when none has that key, and is not updated after that.
 
-No file gets its old mtime back, so SwiftPM compiles all our code again and reuses only the pinned dependencies (#960). The Core jobs (x64 and arm64) save right after their build and before the tests; the app jobs only read, to build the Core DLL (#961). The repository's 10 GB cache limit is shared with the macOS caches and eviction is by last use. To discard a bad cache, bump `winbuild-v2` in the action.
+No file gets its old mtime back, so SwiftPM compiles all our code again and reuses only the pinned dependencies (#960). The Core jobs (x64 and arm64) save right after their build and before the tests; the app jobs only read, to build the Core DLL (#961); when the key changes, the app jobs of that run find nothing. The repository's 10 GB cache limit is shared with the macOS caches and eviction is by last use. To discard a bad cache, bump `winbuild-v3` in the action.
 
 ## Run the same thing locally
 

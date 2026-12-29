@@ -53,7 +53,16 @@ struct EngineRecordingsTests {
         /// The host does not answer in time when it is asked for the cookies.
         var hidesCookies: Bool { get { lock.withLock { jarIsSilent } } set { lock.withLock { jarIsSilent = newValue } } }
         func answerLink(_ result: Result<URL, any Error>) { lock.withLock { linkAnswer = result } }
-        func link(_ id: String) throws -> URL { note("link \(id)"); return try lock.withLock { linkAnswer }.get() }
+        private var nextLinks: [Result<URL, any Error>] = []
+        private var linkGate: PlainGate?
+        /// Answers one link request, before what `answerLink` says.
+        func answerLinkOnce(_ result: Result<URL, any Error>) { lock.withLock { nextLinks.append(result) } }
+        func holdLinks(_ gate: PlainGate?) { lock.withLock { linkGate = gate } }
+        func link(_ id: String) async throws -> URL {
+            note("link \(id)")
+            await lock.withLock { linkGate }?.wait()
+            return try lock.withLock { nextLinks.isEmpty ? linkAnswer : nextLinks.removeFirst() }.get()
+        }
         var seen: [String] { lock.withLock { log } }
         private var expected: [String: PlainGate] = [:]
         func note(_ line: String) {
@@ -138,7 +147,7 @@ struct EngineRecordingsTests {
             try await archive.stream("recover \(recording.id)\(email == nil ? "" : " with email")")
         }
         func playbackURL(for recording: RecmanRecording) async throws -> URL {
-            try archive.link(recording.id)
+            try await archive.link(recording.id)
         }
         func warmArchive() async throws { try await archive.warm() }
         func renewWebexTicket(email: PolimiEmail) async throws { try await archive.renew() }
@@ -179,6 +188,10 @@ struct EngineRecordingsTests {
         /// The saved session ends then.
         var expiry: Date? { get { lock.withLock { data == nil ? nil : end } } set { lock.withLock { end = newValue } } }
         var value: Data? { get { lock.withLock { data } } set { lock.withLock { data = newValue } } }
+        private var saves = 0
+        /// How many times the engine has written the file, seeding by a test apart.
+        var writes: Int { lock.withLock { saves } }
+        func write(_ new: Data) { lock.withLock { data = new; saves += 1 } }
     }
 
     struct Setup {
@@ -199,7 +212,7 @@ struct EngineRecordingsTests {
                 session: .init(load: {
                     if session.isUnreadable { throw CocoaError(.fileReadUnknown) }
                     return session.read()
-                }, save: { session.value = $0 }, delete: { try session.delete() }, expirationDate: { session.expiry }),
+                }, save: { session.write($0) }, delete: { try session.delete() }, expirationDate: { session.expiry }),
                 listings: .init(load: { listings.value }, save: { listings.value = $0 }, delete: { try listings.delete() }),
                 historyDirectory: {
                     if disk.isLocked { throw CocoaError(.fileWriteOutOfSpace) }

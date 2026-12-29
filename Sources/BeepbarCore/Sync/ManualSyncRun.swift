@@ -245,8 +245,18 @@ public actor ManualSyncRun {
     private let maximumConcurrentDownloads: Int
     private let downloader: RemoteDownloader
     private let networkAccess: NetworkAccess
+    private let refusal: ServerRefusal
+    /// Tests only: awaited before (`false`) and after (`true`) the next file is handed to a worker.
+    private let aroundNextRequest: (@Sendable (_ queued: Bool) async -> Void)?
 
     public init(rootID: UUID, database: SyncDatabase, fileStore: FileStore, gate: RootOperationGate, downloader: RemoteDownloader, networkAccess: NetworkAccess, maximumConcurrentDownloads: Int = 3) {
+        self.init(rootID: rootID, database: database, fileStore: fileStore, gate: gate, downloader: downloader, networkAccess: networkAccess, maximumConcurrentDownloads: maximumConcurrentDownloads, refusal: ServerRefusal())
+    }
+
+    /// `refusal` is shared with the metadata phase of the same run.
+    init(rootID: UUID, database: SyncDatabase, fileStore: FileStore, gate: RootOperationGate, downloader: RemoteDownloader, networkAccess: NetworkAccess, maximumConcurrentDownloads: Int, refusal: ServerRefusal, aroundNextRequest: (@Sendable (_ queued: Bool) async -> Void)? = nil) {
+        self.refusal = refusal
+        self.aroundNextRequest = aroundNextRequest
         self.rootID = rootID
         self.database = database
         self.fileStore = fileStore
@@ -266,7 +276,13 @@ public actor ManualSyncRun {
     public func startWithinLease(items: [PreparedSyncItem], token: String, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
         let normalizedDestinations = items.map(\.destination.comparisonKey)
         guard Set(items.map(\.id)).count == items.count, Set(normalizedDestinations).count == items.count else { throw SyncDatabaseError.execution }
-        return try await execute(items: items, token: token, progress: progress)
+        do {
+            return try await execute(items: items, token: token, progress: progress)
+        } catch {
+            // Another request in flight may fail first: the run still ends for the refusal (#866).
+            if !Task.isCancelled, let refused = refusal.error { throw refused }
+            throw error
+        }
     }
 
     private func execute(items: [PreparedSyncItem], token: String, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
@@ -291,10 +307,10 @@ public actor ManualSyncRun {
             var next = 0
             var sawBytes = false
             func enqueue(_ item: PreparedSyncItem) {
-                group.addTask { [rootID, database, fileStore, downloader, networkAccess] in
+                group.addTask { [rootID, database, fileStore, downloader, networkAccess, refusal] in
                     do {
                         let engine = ManualSyncEngine(rootID: rootID, database: database, fileStore: fileStore, downloader: downloader, networkAccess: networkAccess)
-                        return .item(item, try await engine.sync(file: item.remote, destination: item.destination, token: token, transferProgress: transferProgress, weekStart: item.weekStart), nil, nil)
+                        return .item(item, try await engine.sync(file: item.remote, destination: item.destination, token: token, transferProgress: transferProgress, weekStart: item.weekStart, refusal: refusal), nil, nil)
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch let error as RemoteDownloadError {
@@ -304,6 +320,7 @@ public actor ManualSyncRun {
                         // Ends the run: the files still to come, and the retries they would bring, are what
                         // the server asked not to get. What is installed stays, the rest is discarded.
                         case .throttled(let throttle):
+                            refusal.record(.throttled(throttle))
                             throw WeBeepAPIError.throttled(throttle)
                         case .transport(let status) where status == 401 || status == 403:
                             throw SyncDownloadError.authorizationRejected(status)
@@ -368,7 +385,11 @@ public actor ManualSyncRun {
                         firstServiceStatus = firstServiceStatus ?? serviceStatus
                     }
                 }
-                if next < items.count { enqueue(items[next]); next += 1 }
+                if next < items.count {
+                    await aroundNextRequest?(false)
+                    enqueue(items[next]); next += 1
+                    await aroundNextRequest?(true)
+                }
                 await progress(SyncProgress(completed: completed, total: items.count, added: added, updated: updated, preservedLocal: preservedLocal, unchanged: unchanged, conflicts: conflicts, failures: failures, transfer: transferProgress.snapshot()))
                 if completed == items.count { group.cancelAll(); break }
             }

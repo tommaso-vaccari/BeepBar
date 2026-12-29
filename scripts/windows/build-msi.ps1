@@ -38,7 +38,10 @@ dotnet publish windows/app/BeepBar.Cli -p:Platform=$platform -c Release -r "win-
 
 # Restarts BeepBar after an update (#475). Static CRT: it runs from a folder with nothing else in it.
 $helperObjects = New-Item -ItemType Directory -Force (Join-Path $out 'helper-obj') | ForEach-Object FullName
-cl /nologo /O1 /W4 /WX /MT /DUNICODE /D_UNICODE windows/installer/update-helper/main.c "/Fo$helperObjects\" "/Fe$(Join-Path $payload 'BeepBarUpdate.exe')" /link /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup shell32.lib ole32.lib
+cl /nologo /O1 /W4 /WX /MT /DUNICODE /D_UNICODE windows/installer/update-helper/main.c "/Fo$helperObjects\" "/Fe$(Join-Path $payload 'BeepBarUpdate.exe')" /link /MANIFEST:EMBED /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup shell32.lib ole32.lib
+# The linker's manifest says asInvoker. Without one Windows can take a program with "Update" in its name for an installer
+# and refuse to start it without elevation (error 740, seen on Arm64): the update then never runs.
+if (-not (Select-String -LiteralPath (Join-Path $payload 'BeepBarUpdate.exe') -SimpleMatch 'asInvoker' -Quiet)) { throw 'BeepBarUpdate.exe has no asInvoker manifest' }
 
 if (-not (Test-Path (Join-Path $payload 'WinSparkle.dll'))) { throw 'WinSparkle.dll was not published with the app' }
 

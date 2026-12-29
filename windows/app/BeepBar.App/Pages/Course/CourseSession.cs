@@ -205,9 +205,9 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     public void MarkDone(IEnumerable<CourseLessonRow> lessons) => Mark([.. lessons.Where(lesson => lesson is { Id: not null, CanCheck: true, IsDone: false }).Select(lesson => lesson.Id!)], true);
 
     /// <summary>«In aula»: the latest lesson was seen there.</summary>
-    public void Attend()
+    public void Attend(PointerSpot? at)
     {
-        if (_source.Course is { MarkTargetLessonId: { } id } course && course.Lessons.Any(lesson => lesson.Id == id && lesson.CheckboxEnabled) && clicks?.Counts(id) != false) Mark([id], true);
+        if (_source.Course is { MarkTargetLessonId: { } id } course && course.Lessons.Any(lesson => lesson.Id == id && lesson.CheckboxEnabled) && clicks?.Counts(id, at) != false) Mark([id], true);
     }
 
     public void Watch(CourseLessonRow lesson)

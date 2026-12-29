@@ -100,10 +100,10 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     }
 
     /// <summary>A tick here also takes the lesson off the list, once it is saved (spec 02).</summary>
-    /// <param name="byKey">The keys move on to the next row by themselves: two quick ones are two answers.</param>
-    public void Tick(WatchlistRow row, bool byKey = false)
+    /// <param name="at">Where the pointer pressed; null from the keys or the menu.</param>
+    public void Tick(WatchlistRow row, PointerSpot? at)
     {
-        if (row is not { Id: { } id, CanCheck: true } || !byKey && clicks?.Counts(id) == false) return;
+        if (row is not { Id: { } id, CanCheck: true } || clicks?.Counts(id, at) == false) return;
         _ticked = row.IsDone ? null : (row, false);
         if (!Ask(live => live.SetLessonDone(id, !row.IsDone, !row.IsDone && row.CanLeave))) _ticked = null;
         Refresh();

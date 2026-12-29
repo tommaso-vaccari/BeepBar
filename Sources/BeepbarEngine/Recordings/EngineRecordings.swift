@@ -95,7 +95,8 @@ struct RecordingsRuntime {
     var candidatesOffered = 0
     /// The one deadline at the saved session's end.
     var sessionEnd: Task<Void, Never>?
-    /// The open browser has the candidate's cookies and nothing has proved them yet.
+    /// The open browser has the candidate's cookies and the archive has not accepted them yet: they are not saved.
+    /// Webex playing is no proof, it serves a lesson's link without the archive.
     var browserHasCandidate = false
     /// The bookmarks taken off last, by identity. Forgotten with the account.
     var unbookmarked: [String: RecordingsStudyState.Bookmark] = [:]
@@ -637,6 +638,7 @@ extension BeepbarEngine {
         }
         guard epoch == recordingsRuntime.epoch else { return }
         recordingsRuntime.browserHasSession = true
+        recordingsRuntime.browserHasCandidate = false // the archive opened
         (recordingsRuntime.warm.stopped, recordingsRuntime.warm.failedAt) = (false, nil)
         sessionWorks()
         // Ready only once it is saved: `forgetStudyData` can end this work in between, and then there is no session to come back to.
@@ -722,8 +724,10 @@ extension BeepbarEngine {
         recordingsRuntime.candidate = kept
     }
 
+    /// Every write of the cookies goes through here. A sign-in's cookies the archive has not accepted are not written,
+    /// so that they never replace a saved session that works.
     func saveRecordingsSession(_ browser: any RecordingsBrowser, epoch: UInt64) async {
-        guard let vault = recordingsVault(), let owner = recordingsRuntime.identity?.owner else { return }
+        guard !recordingsRuntime.browserHasCandidate, let vault = recordingsVault(), let owner = recordingsRuntime.identity?.owner else { return }
         let vaultEpoch = vault.epoch
         let cookies = await browser.cookies()
         // After a page that needed the session there are some: none means that the host did not answer.
@@ -1106,6 +1110,7 @@ extension BeepbarEngine {
             do {
                 let recordings = try await browser.recordings(for: key)
                 guard epoch == recordingsRuntime.epoch else { return }
+                recordingsRuntime.browserHasCandidate = false
                 await record(recordings, for: key, epoch: epoch)
                 guard epoch == recordingsRuntime.epoch else { return }
                 succeeded = true

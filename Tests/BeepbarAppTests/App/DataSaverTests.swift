@@ -943,9 +943,9 @@ private extension BeepbarEngine {
     private(set) var active = false
     private var callbacks: [@Sendable (@escaping NSBackgroundActivityScheduler.CompletionHandler) -> Void] = []
     var registrations: Int { callbacks.count }
-    func register(_ interval: TimeInterval, _ callback: @escaping @Sendable (@escaping NSBackgroundActivityScheduler.CompletionHandler) -> Void) -> BackgroundActivityRegistration {
+    func register(_ request: BackgroundActivityRequest, _ callback: @escaping @Sendable (@escaping NSBackgroundActivityScheduler.CompletionHandler) -> Void) -> BackgroundActivityRegistration {
         callbacks.append(callback)
-        deadline = now + interval
+        deadline = now + request.interval
         active = true
         return BackgroundActivityRegistration(invalidate: { self.active = false; self.deadline = nil }, shouldDefer: { false })
     }

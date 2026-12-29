@@ -175,6 +175,148 @@ extension EngineRecordingsTests {
         }
     }
 
+    // MARK: Only the archive vouches for the sign-in's cookies
+
+    private static let lessonLink = "https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/playback/0123456789abcdef0123456789abcdef"
+
+    private func savedNames(_ setup: Setup) throws -> [String]? { try saved(setup)?.cookies.map(\.name) }
+
+    /// A valid saved session, then the cookies of a new WeBeep sign-in, not yet tried.
+    private func offeredOverASavedSession(_ setup: Setup) async throws -> (BeepbarEngine, EventRecorder) {
+        setup.session.value = try session(setup)
+        let (engine, recorder) = await setup.launch()
+        await offer(engine, recorder)
+        setup.archive.answerStream(.success(Self.stream()))
+        return (engine, recorder)
+    }
+
+    private func addedLesson(_ engine: BeepbarEngine, _ recorder: EventRecorder) async throws -> String {
+        #expect(await run(.addLesson(link: Self.lessonLink, title: "Ospite", courseID: nil), engine, recorder) == nil)
+        await engine.settleRecordings()
+        return RecordingsStudyState.identity(try #require(engine.snapshot().recordings.added.lessons.first).recording)
+    }
+
+    /// Webex alone plays a lesson added by its link: that is no proof that the archive takes the cookies.
+    @Test(arguments: [RecmanBrowserError.needsSignIn, .unavailable])
+    func aLessonAddedByLinkDoesNotSaveCookiesTheArchiveHasNotAccepted(_ refusal: RecmanBrowserError) async throws {
+        try await with { setup in
+            let (engine, recorder) = try await offeredOverASavedSession(setup)
+            let lesson = try await addedLesson(engine, recorder)
+            setup.archive.answerWarm(.failure(refusal))
+            #expect(await run(.play(lessonID: lesson, courseID: nil), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.playback?.phase == .ready && engine.snapshot().recordings.access == .ready)
+            #expect(setup.session.writes == 0)
+            let names = try savedNames(setup)
+            #expect(names == ["SSO"])
+        }
+    }
+
+    @Test func aLessonAddedByLinkSavesTheCookiesOnlyAfterTheArchiveAcceptedThem() async throws {
+        try await with { setup in
+            let (engine, recorder) = try await offeredOverASavedSession(setup)
+            let lesson = try await addedLesson(engine, recorder)
+            let gate = PlainGate()
+            setup.archive.holdWarm(gate)
+            #expect(await run(.play(lessonID: lesson, courseID: nil), engine, recorder) == nil)
+            await setup.archive.wait(for: "warm")
+            #expect(engine.snapshot().recordings.playback?.phase == .ready, "the video does not wait for the archive")
+            #expect(setup.session.writes == 0)
+            gate.open()
+            await engine.settleRecordings()
+            let names = try savedNames(setup)
+            #expect(names == ["WEBEEP"])
+        }
+    }
+
+    /// The same for a lecture whose player is already known.
+    @Test(arguments: [false, true]) func aKnownPlayerDoesNotVouchForTheCookies(archiveAccepts: Bool) async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.findLink(lessonID: Self.identity("a")), engine, recorder) == nil)
+            await engine.settleRecordings()
+            await offer(engine, recorder)
+            setup.archive.clear()
+            setup.archive.answerStream(.success(Self.stream()))
+            if !archiveAccepts { setup.archive.answerWarm(.failure(RecmanBrowserError.needsSignIn)) }
+            let writes = setup.session.writes
+            #expect(await run(.play(lessonID: Self.identity("a"), courseID: 1), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(setup.archive.seen.contains("recover a"), "\(setup.archive.seen)")
+            let names = try savedNames(setup)
+            #expect(names == [archiveAccepts ? "WEBEEP" : "SSO"])
+            #expect(setup.session.writes == writes + (archiveAccepts ? 1 : 0))
+        }
+    }
+
+    @Test func cookiesStillBeingCheckedAreDroppedWithTheirAccount() async throws {
+        try await with { setup in
+            let (engine, recorder) = try await offeredOverASavedSession(setup)
+            let lesson = try await addedLesson(engine, recorder)
+            let gate = PlainGate()
+            setup.archive.holdWarm(gate)
+            #expect(await run(.play(lessonID: lesson, courseID: nil), engine, recorder) == nil)
+            await setup.archive.wait(for: "warm")
+            connect("B", userID: 22, setup, engine)
+            await connected(22, engine, recorder)
+            gate.open()
+            await engine.settleRecordings()
+            #expect(setup.session.writes == 0)
+        }
+    }
+
+    // MARK: A link with refused sign-in cookies
+
+    private func signedInWithNewCookies(_ setup: Setup) async -> (BeepbarEngine, EventRecorder) {
+        let (engine, recorder) = await signedIn(setup)
+        await offer(engine, recorder)
+        setup.archive.clear()
+        return (engine, recorder)
+    }
+
+    @Test func aLinkTriesTheSavedSessionWhenTheSignInsCookiesAreRefused() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedInWithNewCookies(setup)
+            setup.archive.answerLinkOnce(.failure(RecmanBrowserError.needsSignIn))
+            #expect(await run(.findLink(lessonID: Self.identity("a")), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(opened(setup) == ["open WEBEEP", "open SSO"], "\(setup.archive.seen)")
+            #expect(engine.snapshot().recordings.link?.url == Self.playerLink && engine.snapshot().recordings.access == .ready)
+            let names = try savedNames(setup)
+            #expect(names == ["SSO"])
+        }
+    }
+
+    @Test func aLinkRefusedWithBothSessionsAsksForTheSignIn() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedInWithNewCookies(setup)
+            setup.archive.answerLink(.failure(RecmanBrowserError.needsSignIn))
+            let writes = setup.session.writes
+            #expect(await run(.findLink(lessonID: Self.identity("a")), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(opened(setup) == ["open WEBEEP", "open SSO"], "\(setup.archive.seen)")
+            let recordings = engine.snapshot().recordings
+            #expect(recordings.access == .needsSignIn && recordings.link?.url == nil && recordings.link?.problem != nil)
+            #expect(setup.session.writes == writes)
+        }
+    }
+
+    @Test func aRefusedLinkIsNotRetriedForAnotherAccount() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedInWithNewCookies(setup)
+            let gate = PlainGate()
+            setup.archive.holdLinks(gate)
+            setup.archive.answerLinkOnce(.failure(RecmanBrowserError.needsSignIn))
+            #expect(engine.submit(.recordings(.findLink(lessonID: Self.identity("a")))) == .ok)
+            await setup.archive.wait(for: "link a")
+            connect("B", userID: 22, setup, engine)
+            await connected(22, engine, recorder)
+            gate.open()
+            await engine.settleRecordings()
+            #expect(opened(setup) == ["open WEBEEP"], "\(setup.archive.seen)")
+        }
+    }
+
     // MARK: Cookies that come with the sign-in itself (#849)
 
     private static func windowCookie(_ name: String, domain: String = ".polimi.it", expiresAt: Date? = nil) -> EngineCookie {

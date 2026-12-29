@@ -55,11 +55,13 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
 /// to the coordinator, which asks macOS. Runs are scripted; automatic sync is on.
 @MainActor private struct NotifyingApp {
     let fixture: ScriptedRunFixture
+    let clock: ManualEngineClock
     var controller: WeBeepAuthenticationController { fixture.controller }
 
     static func make(_ center: FakeNotificationCenter, defaults: UserDefaults? = nil) async throws -> NotifyingApp {
-        let fixture = try await ScriptedRunFixture.make(defaults: defaults, notificationCenter: center)
-        let app = NotifyingApp(fixture: fixture)
+        let clock = ManualEngineClock()
+        let fixture = try await ScriptedRunFixture.make(clock: clock, defaults: defaults, notificationCenter: center)
+        let app = NotifyingApp(fixture: fixture, clock: clock)
         await app.enableAutomaticSync()
         return app
     }
@@ -90,6 +92,8 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
             return
         }
         await controller.failRunForTesting(run, with: error)
+        // A 503 holds automatic sync back until the next run is due (#866): these tests are later than that.
+        if error as? WeBeepAPIError == .transport(503) { clock.advance(by: 86_400) }
         await drainMainQueue()
         await controller.waitForNotificationDeliveryForTesting()
     }

@@ -82,8 +82,8 @@
     <Compile Remove="Harness\**" />
   </ItemGroup>
   <!-- What only a debugger or a dump tool loads from the .NET runtime (#972). Taken out here and not from the finished folder,
-       so that BeepBar.deps.json does not list files that are not there. -->
-  <Target Name="BbLeaveOutDebuggingFiles" AfterTargets="ResolveRuntimePackAssets" Condition="'$(Configuration)' != 'Debug'">
+       so that BeepBar.deps.json does not list files that are not there. The second case is the build that measure.ps1 measures. -->
+  <Target Name="BbLeaveOutDebuggingFiles" AfterTargets="ResolveRuntimePackAssets" Condition="'$(Configuration)' != 'Debug' or '$(Optimize)' == 'true'">
     <ItemGroup>
       <_BbDebugging Include="@(RuntimePackAsset)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)%(Extension)', '^(mscordaccore.*\.dll|mscordbi\.dll|createdump\.exe|Microsoft\.DiaSymReader\.Native\..*\.dll)$'))" />
       <RuntimePackAsset Remove="@(_BbDebugging)" />

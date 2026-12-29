@@ -41,7 +41,7 @@ nonisolated enum AgentCommandLink {
         // Another spelling of this copy (letter case, a linked folder) is this copy.
         if isSameFile(absolute, executable) { return .current }
         let parts = (URL(fileURLWithPath: absolute).standardized.path as NSString).pathComponents
-        guard parts.count >= 5, Array(parts.suffix(3)) == ["Contents", "MacOS", "Beepbar"],
+        guard parts.count >= 5, parts.suffix(3).joined(separator: "/") == "Contents/MacOS/Beepbar",
               parts[parts.count - 4].lowercased().hasSuffix(".app") else { return .occupied }
         let app = NSString.path(withComponents: Array(parts.dropLast(3)))
         return .otherCopy(app: app, broken: !FileManager.default.fileExists(atPath: absolute))

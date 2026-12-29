@@ -122,6 +122,7 @@ bash scripts/release/test-build-version.sh
 commit=$(git rev-parse --short=8 HEAD)
 # ARCHS on the command line reaches the package targets too; the project sets arm64 on the app target only,
 # so CSQLite, Core and Engine were also built for x86_64, which is never shipped.
+bash scripts/release/resolve-packages.sh build/SourcePackages
 xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -clonedSourcePackagesDirPath build/SourcePackages build \
     CODE_SIGNING_ALLOWED=NO ARCHS=arm64 "BEEPBAR_COMMIT=$commit" 2>&1 | tee "$test_log"
 bash scripts/checks/check-warnings.sh "$test_log"

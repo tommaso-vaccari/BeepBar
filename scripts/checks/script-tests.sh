@@ -20,6 +20,7 @@ python3 scripts/test_windows_release.py
 python3 scripts/checks/test_ci_swift_inputs.py
 bash scripts/checks/test-check-warnings.sh
 bash scripts/checks/test-check-test-waits.sh
+bash scripts/release/test-resolve-packages.sh
 # Waits must not grow against the base, even if the allowlist is raised: the commit this branch left dev at,
 # or the previous commit on dev itself.
 base=$(git merge-base HEAD origin/dev 2>/dev/null) || base=

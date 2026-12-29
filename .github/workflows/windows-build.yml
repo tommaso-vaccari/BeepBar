@@ -1,8 +1,8 @@
 name: Windows Build
 
-# Builds the per-user MSIs (BeepBar, its Core and runtimes), signs them with the Sparkle EdDSA key and writes
-# the WinSparkle appcast, into the artifact `windows-release`. It publishes nothing. Callers: the test builds
-# from dev (windows-release.yml) and the release of both platforms (release-build.yml, #945), so that the two
+# Builds the per-user MSIs (BeepBar, its Core and runtimes) and collects them into the artifact
+# `windows-release`. It has no key and publishes nothing: release.yml signs the appcast. Callers: the test builds
+# (windows-release.yml) and the release of both platforms (release-build.yml, #945), so that the two
 # channels share these steps. See windows/release/README.md.
 
 on:

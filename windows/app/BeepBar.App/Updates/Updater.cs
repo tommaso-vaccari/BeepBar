@@ -13,8 +13,15 @@ namespace BeepBar.App;
 internal static class Updater
 {
     private static Action<string, bool>? s_downloaded;
-    /// <summary>The last check installs what it finds without asking. Nothing says when one ends without a download, so each check sets it.</summary>
+    /// <summary>The download under way, if any, installs without asking.</summary>
     private static volatile bool s_installsAlone;
+    /// <summary>
+    /// The last check asks about what it finds. It turns <see cref="s_installsAlone"/> off only once it has found something:
+    /// an automatic download may be under way, and until then its window goes on to install it, which must still count as
+    /// not asked (#865).
+    /// </summary>
+    private static volatile bool s_foundAsks;
+    private static volatile TaskCompletionSource? s_found, s_answered;
     private static Task? s_started;
     /// <summary>WinSparkle is set up: it can be asked from here on, also while something else waits for its turn.</summary>
     private static volatile bool s_isReady;
@@ -43,9 +50,30 @@ internal static class Updater
     /// <summary>What the user asked for in the settings: with a window, also when there is nothing new.</summary>
     public static void Check() => Then(() =>
     {
-        s_installsAlone = false;
+        s_foundAsks = true;
         WinSparkle.Check();
     });
+
+    /// <summary>
+    /// For a BeepBar that cannot run, whose only cure may be a release (#865): no more automatic checks, and one like
+    /// <see cref="Check"/> at once. Its window also offers a version the user skipped.
+    /// </summary>
+    /// <returns>Answered: the window was closed, or handed a download over. Found: there is a new version.</returns>
+    public static (Task Answered, Task Found) Offer()
+    {
+        TaskCompletionSource answered = new(TaskCreationOptions.RunContinuationsAsynchronously), found = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        (s_answered, s_found, s_decide) = (answered, found, null);
+        Then(() =>
+        {
+            lock (s_lock)
+            {
+                s_next?.Dispose();
+                s_next = null;
+            }
+        });
+        Check();
+        return (answered.Task, found.Task);
+    }
 
     public static void SetAutomatic(bool isAutomatic) => Then(() => Plan(isAutomatic));
 
@@ -85,9 +113,16 @@ internal static class Updater
             lock (s_lock)
             {
                 if (s_next is null) return;
-                s_installsAlone = step == UpdateStep.Install;
-                if (step == UpdateStep.Install) WinSparkle.CheckAndInstall();
-                else if (step == UpdateStep.Ask) WinSparkle.CheckQuietly(); // it keeps the time of the check
+                if (step == UpdateStep.Install)
+                {
+                    (s_installsAlone, s_foundAsks) = (true, false);
+                    WinSparkle.CheckAndInstall();
+                }
+                else if (step == UpdateStep.Ask)
+                {
+                    s_foundAsks = true;
+                    WinSparkle.CheckQuietly(); // it keeps the time of the check
+                }
             }
         }, () =>
         {
@@ -144,6 +179,8 @@ internal static class Updater
         WinSparkle.SetLanguage(language); // its windows keep it until the next start
         WinSparkle.SetAutomaticChecks(0); // set, not left unset: WinSparkle would otherwise ask on the second start
         WinSparkle.SetRunInstallerCallback(&OnDownloaded);
+        WinSparkle.SetFoundCallback(&OnFound);
+        WinSparkle.SetDismissedCallback(&OnDismissed);
         WinSparkle.Init();
         s_isReady = true;
 #if BEEPBAR_UPDATE_TEST
@@ -181,6 +218,16 @@ internal static class Updater
 #endif
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnFound()
+    {
+        if (s_foundAsks) s_installsAlone = false;
+        s_found?.TrySetResult();
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnDismissed() => s_answered?.TrySetResult();
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe int OnDownloaded(char* path)
     {
         try
@@ -190,6 +237,7 @@ internal static class Updater
             if (s_testLog is not null) Report("downloaded");
 #endif
             downloaded(new string(path), s_installsAlone);
+            s_answered?.TrySetResult(); // after the app has the file: it ends once it has taken it
             return 1; // WinSparkle must not run it: the app is still running
         }
         catch { return -1; /* WINSPARKLE_RETURN_ERROR; an exception must not cross into native code */ }

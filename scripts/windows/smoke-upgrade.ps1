@@ -49,6 +49,7 @@ $settings = [ordered]@{
     "${prefix}auto-sync.v1" = $false
     "${prefix}auto-sync-interval.v1" = 3600
     "${prefix}notifications-enabled.v1" = $false
+    "${prefix}agent-access.v1" = $true
 }
 $look = [ordered]@{ Theme = 2; Home = 4; Palette = 2; IsSetUp = $true; ChecksForUpdates = $false; Language = 'it'; TourSeen = $true; Materials = 0 }
 $settings | ConvertTo-Json | Set-Content (Join-Path $data 'settings.json')
@@ -82,9 +83,13 @@ Check ($LASTEXITCODE -eq 0) 'the database is seeded'
 $rows = python -c $dump $database
 $blob = (Get-FileHash $credential).Hash
 
-# The app and the Core are up once the command line is answered: agents are not allowed, and BeepBar says so.
+# The command line answers `settings` only once BeepBar has read the profile: agents allowed, and a sign-in that
+# decrypts. The values are not the defaults (sync-interval 480, notifications on), so they can only come from the file.
 function Wait-Answer([string]$What) {
-    $null = Wait-Until { $script:answer = (& (Join-Path $install 'beepbar-cli.exe') operations) -join ''; $LASTEXITCODE -eq 1 -and $script:answer -match '"agent_access_disabled"' } $What
+    $null = Wait-Until { $script:answer = (& (Join-Path $install 'beepbar-cli.exe') settings) -join ''; $LASTEXITCODE -eq 0 } $What
+    $read = @{}
+    foreach ($item in ($script:answer | ConvertFrom-Json).items) { $read[$item.key] = $item.value }
+    Check ($read['sync-interval'] -eq '60' -and $read['notifications'] -eq 'off') "$What with the settings of the profile ($script:answer)"
 }
 function Get-Installed { @(Get-Process BeepBar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe) }
 function Stop-App($App) {

@@ -120,4 +120,43 @@ public sealed class UpdateScheduleTests
         Assert.Null(Newest(Feed("")));
         Assert.Throws<System.Xml.XmlException>(() => Newest("<!DOCTYPE rss [<!ENTITY a \"b\">]>" + Feed(items)));
     }
+
+    [Theory]
+    [InlineData(false, null, false)]
+    [InlineData(true, null, true)]
+    [InlineData(false, 1, true)]   // put off by an earlier process
+    public void A_saved_waiting_time_counts_as_put_off(bool inThisProcess, int? hoursAgo, bool expected) =>
+        Assert.Equal(expected, UpdateSchedule.WasPutOff(inThisProcess, hoursAgo is { } hours ? DateTimeOffset.UnixEpoch.AddHours(-hours) : null));
+
+    /// <summary>Sessions of less than an hour, always in use at their first check: the update is asked about after three days.</summary>
+    [Fact]
+    public void Short_sessions_are_asked_once_the_wait_is_over()
+    {
+        Version offered = new(4, 1, 2), current = new(4, 1, 1);
+        DateTimeOffset? since = null;
+        List<UpdateStep> steps = [];
+        for (int day = 0; day < 4; day++)
+        {
+            var now = DateTimeOffset.UnixEpoch.AddDays(day);
+            var step = UpdateSchedule.Next(offered, current, tried: null, isIdle: false, isSeen: true, UpdateSchedule.WasPutOff(false, since), UpdateSchedule.IsOverdue(since ?? now, now));
+            since = UpdateSchedule.Since(step, offered, since, now, now);
+            steps.Add(step);
+        }
+        Assert.Equal([UpdateStep.Later, UpdateStep.Later, UpdateStep.Later, UpdateStep.Ask], steps);
+    }
+
+    [Theory]
+    [InlineData(false, false, false, false)] // nothing yet
+    [InlineData(false, false, true, true)]   // no network: the limit
+    [InlineData(true, false, false, true)]   // nothing new, window closed
+    [InlineData(false, true, true, false)]   // a new version: the limit no longer counts
+    [InlineData(true, true, false, true)]    // answered
+    public void A_BeepBar_that_cannot_run_waits_for_the_answer(bool isAnswered, bool isFound, bool isTimeUp, bool isOver)
+    {
+        TaskCompletionSource answered = new(), found = new(), limit = new();
+        if (isAnswered) answered.SetResult();
+        if (isFound) found.SetResult();
+        if (isTimeUp) limit.SetResult();
+        Assert.Equal(isOver, UpdateSchedule.Answered(answered.Task, found.Task, limit.Task).IsCompleted);
+    }
 }

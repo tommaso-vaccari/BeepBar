@@ -34,6 +34,16 @@ internal static unsafe partial class WinSparkle
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void SetRunInstallerCallback(delegate* unmanaged[Cdecl]<char*, int> callback);
 
+    /// <summary>A check found a new version. Called before its window shows it.</summary>
+    [LibraryImport(Library, EntryPoint = "win_sparkle_set_did_find_update_callback")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void SetFoundCallback(delegate* unmanaged[Cdecl]<void> callback);
+
+    /// <summary>The user closed the window, whatever it showed.</summary>
+    [LibraryImport(Library, EntryPoint = "win_sparkle_set_update_dismissed_callback")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void SetDismissedCallback(delegate* unmanaged[Cdecl]<void> callback);
+
     /// <returns>Seconds since 1970, -1 before the first check.</returns>
     [LibraryImport(Library, EntryPoint = "win_sparkle_get_last_check_time")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

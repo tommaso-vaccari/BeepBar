@@ -145,6 +145,13 @@ struct LocalPathPolicyTests {
         let fits = String(repeating: "a", count: 96) + ".pdf"
         #expect(try name(fits) == fits)
         #expect(try name("a" + fits).hasSuffix(".pdf"))
+        // Cut between characters: 27 of 3 bytes fit in the 83 left for the title, and so do 3 of 25 bytes.
+        #expect(try name(String(repeating: "讲", count: 50) + ".pdf").wholeMatch(of: /讲{27}-[0-9a-f]{12}\.pdf/) != nil)
+        let family = "👨‍👩‍👧‍👦"
+        #expect(try name(String(repeating: family, count: 9) + ".pdf").hasPrefix(String(repeating: family, count: 3) + "-"))
+        // Up to 16 bytes it is an extension.
+        #expect(try name(fits + String(repeating: "x", count: 13)).hasSuffix(".pdf" + String(repeating: "x", count: 13)))
+        #expect(try !name(fits + String(repeating: "x", count: 14)).contains("."))
         // A dot in the title starts no extension.
         let title = try name("Cap. " + String(repeating: "senza estensione", count: 10))
         #expect(!title.contains("..") && title.utf8.count <= 100 && title.wholeMatch(of: /Cap\. .*-[0-9a-f]{12}/) != nil, "\(title)")

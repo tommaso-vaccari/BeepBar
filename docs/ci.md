@@ -1,6 +1,6 @@
 # CI: what runs where, and how to run it locally
 
-Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows Core), `windows-app.yml` (Windows app, C#), `release-pr.yml` and `release-build.yml` (the release build, on the `dev` → `main` PR), `release.yml` (signing and publication, called by `ci.yml`), `gate.yml` (the full gate of `dev`), `windows-release.yml` (Windows test builds from `dev`), `windows-build.yml` (the MSI build both use) and the Windows-only ones for FFmpeg, screens, installer and measurements. The steps of the macOS and Windows Core jobs live in scripts, not in the YAML, so the same command runs on a dev machine.
+Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows Core), `windows-app.yml` (Windows app, C#), `release-pr.yml` and `release-build.yml` (the release build, on the `dev` → `main` PR), `release.yml` (signing and publication, called by `ci.yml`), `gate.yml` (the full gate of `dev`), `windows-release.yml` (Windows test builds, by hand), `windows-build.yml` (the MSI build both use) and the Windows-only ones for FFmpeg, screens, installer and measurements. The steps of the macOS and Windows Core jobs live in scripts, not in the YAML, so the same command runs on a dev machine.
 
 ## What runs when
 
@@ -10,7 +10,7 @@ A pull request into `dev` runs nothing: run the [local checks](#before-a-push) a
 |---|---|
 | PR into `dev` | nothing |
 | push to `dev` (a PR merged) | the **full gate** (`gate.yml`, below) |
-| push to `dev` that changes the Windows package | also `windows-release.yml`, which publishes a test build (x64, about 20 min; #475) |
+| by hand: `Windows Release` on `dev` with `publish` ticked | a Windows test build (x64; arm64 on request; #475), only when a tester needs one |
 | PR `dev` → `main` | `Release PR` (`release-pr.yml`): no tests. It checks that the merge tree passed the full gate of `dev`, then builds the DMG and MSIs once. **`Test`** passes only when those files exist ([how](../windows/release/README.md#how-to-release), #956) |
 | push to `main` | No tests. For production changes `Release` checks the gate, takes the files the PR built, signs and publishes one `v<version>`; it compiles nothing ([how](../windows/release/README.md#how-to-release), #945, #956) |
 | by hand: `CI` on `main` with `release` ticked | `Release`, with the same gate check; builds only what is missing or expired |
@@ -49,7 +49,7 @@ The required check of `main` is **`Test`**: never rename it, and it runs with `a
 
 **Windows theme and strings (`scripts/checks/windows-strings.sh`).** Part of the local and gate checks: it fails when the read models, `Theme/*.xaml` or the `.resw` files are not what `gen-read-models.py`, `gen-tokens.py` and `string-parity.py` write, when the app asks for a string key that does not exist, or when XAML or C# holds a colour, font size, weight or radius that is not a theme resource (`lint-visual-values.py`). After a new or changed Mac text run `python3 scripts/windows/string-parity.py` from the repository root (`gen-tokens.py` for the theme) and commit the result.
 
-**Windows installer (`windows-installer.yml`, #474).** Builds the MSI, installs, upgrades and uninstalls it, and updates it through WinSparkle, x64 and arm64, by hand only. On the way to a release the MSI is built, installed, upgraded and uninstalled by every test build of `dev` (x64) and by the release PR (both), which also updates through WinSparkle when the updater changed (`.github/update-test-paths.yml`).
+**Windows installer (`windows-installer.yml`, #474).** Builds the MSI, installs, upgrades and uninstalls it, and updates it through WinSparkle, x64 and arm64, by hand only. On the way to a release the MSI is built, installed, upgraded and uninstalled by the release PR (both architectures), and by any test build started by hand, which also updates through WinSparkle when the updater changed (`.github/update-test-paths.yml`).
 
 **Windows screens (`windows-parity.yml`, #477).** In the full gate and by hand. Builds the app with its previews, checks the capture on a page of known colours and positions (any difference fails), then captures every board of `scripts/windows/parity-app-boards.txt` and uploads the side-by-side report as `windows-screen-parity`. A board that cannot be captured fails; a low score does not, people judge the report. The runner has no Segoe UI Variable, so compare fonts on a Windows 11 PC. How to use it on one screen: [windows/ui-workflow.md](windows/ui-workflow.md).
 
@@ -110,4 +110,4 @@ It only writes `pre-push`. The existing pull/merge hook that runs `scripts/verif
 
 Tom's Mac with the label `macOS-self` and a Windows machine would take jobs when online, with GitHub-hosted fallback: `runs-on: ${{ vars.CI_MAC_RUNNER || 'xcode-27' }}` (repository variable switches runners without a PR). Risks to settle first: a self-hosted runner executes PR code from branches (restrict to the repo's own branches, never fork PRs, run as an unprivileged user), and the test suite touches Keychain, Dock and app state on a personal machine (use a dedicated user or VM). No change until decided.
 
-`windows-release.yml` runs on a push to `dev` that changes the package, or by hand. Its x64 test builds keep their own release build cache (`winbuild-v1-release-*`, saved on `dev` only); stable releases (`release-build.yml`) are built without cache.
+`windows-release.yml` runs by hand only. Its x64 test builds keep their own release build cache (`winbuild-v1-release-*`, saved on `dev` only); stable releases (`release-build.yml`) are built without cache.

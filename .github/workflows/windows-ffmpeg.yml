@@ -3,7 +3,7 @@ name: Windows FFmpeg
 # Builds the minimal LGPL ffmpeg.exe for lecture-audio enhancement (#491) and runs it on a
 # fixture segment.
 # arm64 is cross-compiled on the x64 runner and tested on an arm64 one.
-# No pull request or push trigger: the test builds of dev (windows-release.yml) and the release builds call it.
+# No pull request or push trigger: test builds (windows-release.yml) and release builds call it.
 on:
   workflow_dispatch:
   # windows-build.yml and windows-installer.yml call it: their run gets the artifacts `ffmpeg-windows-<arch>`.

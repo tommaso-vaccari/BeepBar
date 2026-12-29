@@ -1,12 +1,11 @@
 name: Windows Release
 
-# Test builds of BeepBar for Windows from `dev` (#475): every push to `dev` that changes what goes into the
-# package publishes a `windows-dev-v*` prerelease (x64), and so does a manual run from `dev` (arm64 on
-# request). Versions are 0.x, below every stable one; the app reads the `windows-dev-feed` release.
+# Test builds of BeepBar for Windows (#475), by hand only, when a tester needs one: a run from `dev` with
+# `publish` publishes a `windows-dev-v*` prerelease (x64, arm64 on request). Versions are 0.x, below every
+# stable one; the app reads the `windows-dev-feed` release. Nothing publishes on a push (#954): it compiled
+# the Core a second time after the gate.
 # Stable Windows installers are part of the release `v<version>` of both platforms (release.yml, #945).
 #
-# - Pull requests that touch the build tooling run everything except publication, signing with an
-#   ephemeral key: x64 as a dev build and arm64 as a stable one, so both kinds of package are proven.
 # - The real key is used only on `dev` or on `main`: never for unmerged code.
 #
 # No test release is ever marked "latest": the macOS app's feed (SUFeedURL in App/Info.plist) is
@@ -14,35 +13,6 @@ name: Windows Release
 # that numbers releases.
 
 on:
-  push:
-    branches: [dev]
-    # What goes into the package (scripts/test_windows_release.py holds the minimum list).
-    paths:
-      - 'windows/installer/**'
-      - 'scripts/windows/build-msi.ps1'
-      - 'scripts/windows/env.ps1'
-      - 'scripts/windows/check-release-app.ps1'
-      - 'scripts/windows/smoke-msi.ps1'
-      - 'scripts/windows/msi-common.ps1'
-      - 'scripts/windows/smoke-update.ps1'
-      - 'scripts/windows_release.py'
-      - '.github/workflows/windows-release.yml'
-      - '.github/workflows/windows-build.yml'
-      - '.github/workflows/windows-installer.yml'
-      - '.github/workflows/windows-ffmpeg.yml'
-      - 'scripts/build-ffmpeg.*'
-      - 'windows/ffmpeg/**'
-      - 'windows/app/**'
-      - 'Package.swift'
-      - 'Package.resolved'
-      - 'Sources/BeepbarCore/**'
-      - 'Sources/BeepbarEngine/**'
-      - 'Sources/BeepbarHeadless/**'
-      - 'Sources/BeepbarHeadlessSwift/**'
-      - 'Sources/CSQLite/**'
-      - 'Sources/CWinFilesystem/**'
-      - 'Sources/CWinHTTP/**'
-      - '!**/*.md'
   workflow_dispatch:
     inputs:
       publish:
@@ -57,10 +27,10 @@ on:
 permissions:
   contents: read
 
-# A newer push to dev replaces the queued run, never the running one: runs do not pile up and a
-# publication is never cut in half. Manual runs queue apart, so one never takes the place of a push's.
+# One run at a time: a newer one replaces the queued one, never the running one, so a publication is never
+# cut in half.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -82,11 +52,7 @@ jobs:
           INPUT_PUBLISH: ${{ inputs.publish }}
           INPUT_ARM64: ${{ inputs.arm64 }}
         run: |
-          case "$GITHUB_EVENT_NAME" in
-            push) PUBLISH=true ;;
-            workflow_dispatch) PUBLISH=$INPUT_PUBLISH ;;
-            *) PUBLISH=false ;;
-          esac
+          PUBLISH=$INPUT_PUBLISH
           VERSION=$(python3 scripts/windows_release.py dev-version --run-number "$GITHUB_RUN_NUMBER")
           TAG=windows-dev-v$VERSION
           # Until the app reaches dev there is nothing to package.
@@ -96,13 +62,10 @@ jobs:
             echo "Test builds are published from dev only, not $GITHUB_REF" >&2; exit 1
           fi
           REAL_KEY=false
-          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
-            case "$GITHUB_REF" in refs/heads/dev|refs/heads/main) REAL_KEY=true ;; esac
-          fi
+          case "$GITHUB_REF" in refs/heads/dev|refs/heads/main) REAL_KEY=true ;; esac
           # x64 only unless asked: arm64 takes twice as long and the testers' PCs are x64.
           ARM64=()
           if [ "$INPUT_ARM64" = true ]; then ARM64=(--arm64-channel dev); fi
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then ARM64=(--arm64-channel stable); fi
           MATRIX=$(python3 scripts/windows_release.py matrix --channel dev "${ARM64[@]}")
           DEV_FEED=$(python3 scripts/windows_release.py feed-url --repository "$GITHUB_REPOSITORY" --channel dev)
           echo "Version $VERSION, tag $TAG, publish $PUBLISH, real key $REAL_KEY, run $RUN"
@@ -122,12 +85,12 @@ jobs:
       dev_feed: ${{ needs.prepare.outputs.dev_feed }}
       real_key: ${{ needs.prepare.outputs.real_key == 'true' }}
     secrets:
-      SPARKLE_PRIVATE_KEY: ${{ needs.prepare.outputs.real_key == 'true' && github.event_name != 'pull_request' && secrets.SPARKLE_PRIVATE_KEY || '' }}
+      SPARKLE_PRIVATE_KEY: ${{ needs.prepare.outputs.real_key == 'true' && secrets.SPARKLE_PRIVATE_KEY || '' }}
 
   publish:
     name: Publish
     needs: [prepare, build]
-    if: needs.prepare.outputs.publish == 'true' && github.event_name != 'pull_request'
+    if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write

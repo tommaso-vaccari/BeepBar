@@ -2,9 +2,9 @@ name: Windows Installer
 
 # Builds the per-user MSI and installs, upgrades and uninstalls it on the runner (#474). Artifacts only:
 # never a tag or a release. Publishing stays in windows-release.yml (#475).
-# By hand only, x64 and arm64. Its checks run elsewhere on the way to a release: the MSI is built, installed,
-# upgraded and uninstalled by every test build of dev (windows-release.yml, x64) and by the release pull request
-# (both), which also updates through WinSparkle when the updater changed (release-build.yml, #956).
+# By hand only, x64 and arm64. Its checks run on the way to a release: the release pull request builds,
+# installs, upgrades and uninstalls both MSIs, and updates through WinSparkle when the updater changed
+# (release-build.yml, #956).
 on:
   workflow_dispatch:
 

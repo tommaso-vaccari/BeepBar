@@ -7,7 +7,7 @@
 | | `stable` | `dev` (test builds, #475) |
 |---|---|---|
 | Source | a commit on `main` | `dev` |
-| Starts | a push to `main` that changes what either app ships (#945); fallback: by hand | every push to `dev` that changes the package; also by hand |
+| Starts | a push to `main` that changes what either app ships (#945); fallback: by hand | by hand only |
 | Version | the release's, the same on both platforms | `0.<1 + run // 65536>.<run % 65536>`, from the workflow run number |
 | Tag | `v<version>`, with the macOS DMG (`windows-v*` up to 4.1.0) | `windows-dev-v<version>` |
 | Feed release | `windows-feed` | `windows-dev-feed` |
@@ -62,7 +62,7 @@ Two checks run before anything is published:
 
 ## How to release
 
-Releasing a stable version is the user's decision alone, and that decision is the merge into `main`. Test builds need no action: they publish on their own from `dev`.
+Releasing a stable version is the user's decision alone, and that decision is the merge into `main`. Test builds are started by hand when a tester needs one (below); nothing publishes them on a push.
 
 First the full gate must be green on the `dev` head ([what it runs](../../docs/ci.md#full-gate-of-dev)). The release runs no test and stops when the files of `main` did not pass it.
 
@@ -85,4 +85,4 @@ About 3 minutes from merge to published (estimate until the first release). Rele
 
 **Dry run:** **Actions → CI → Run workflow** on any branch with `dry_run` ticked runs `release-build.yml` and signs with a throwaway key, with no write access. The run's summary lists the files and shows the notes.
 
-A test build by hand: **Actions → Windows Release → Run workflow** on `dev` with `publish` ticked (without it, artifacts only, from any branch). Two publications never run at the same time, and a newer push to `dev` replaces the queued run, never the running one.
+A test build by hand: **Actions → Windows Release → Run workflow** on `dev` with `publish` ticked (without it, artifacts only, from any branch). Two publications never run at the same time, and a newer run replaces the queued one, never the running one.

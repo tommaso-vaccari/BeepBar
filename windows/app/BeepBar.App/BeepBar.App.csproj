@@ -19,7 +19,8 @@
     <PublishReadyToRun>true</PublishReadyToRun>
     <!-- Only Microsoft.Windows.SDK.NET.dll is trimmed, see BbTrimOnlyWindowsSdk (#972). WinUI 3 + XAML trimming is fragile
          (#440 section 8.1), so every other assembly is copied as it is, and the switches that trimming turns off stay on. -->
-    <PublishTrimmed Condition="'$(Configuration)' != 'Debug'">true</PublishTrimmed>
+    <!-- The second case is the build that scripts/windows/measure.ps1 measures: it has to be the app that ships. -->
+    <PublishTrimmed Condition="'$(Configuration)' != 'Debug' or '$(Optimize)' == 'true'">true</PublishTrimmed>
     <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>

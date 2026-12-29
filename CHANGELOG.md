@@ -5,6 +5,7 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 ## Unreleased
 
 - Windows: BeepBar takes about 6 MB less on disk. Files that only developers use are no longer installed.
+- Windows: BeepBar takes about 54 MB less on disk and 11 MB less to download. It no longer carries the parts of a Windows library that it does not use.
 
 ## 2026-12-29 (4.1.1)
 

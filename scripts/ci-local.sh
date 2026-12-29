@@ -1,14 +1,15 @@
 #!/bin/bash
-# Runs the macOS CI jobs' steps on this machine, with the same commands and flags the workflows
-# use (.github/workflows/ci.yml calls this script, so there is one definition).
+# Runs the macOS checks on this machine, with the commands and flags of the full gate (gate.yml).
 #
 #   scripts/ci-local.sh fast         changed-target subset, for the pre-push hook (default)
-#   scripts/ci-local.sh full         everything `Test (dev)` runs: build + parallel + serial passes
-#   scripts/ci-local.sh build        toolchain check + `swift build --build-tests` + warnings check (job `Build tests`)
-#   scripts/ci-local.sh test parallel|serial [--skip-build]   one shard of `Test (dev)`
-#   scripts/ci-local.sh release      the dev -> main gate (`Test`): scripts/verify.sh --release
+#   scripts/ci-local.sh full         the whole test suite: build + parallel + serial passes
+#   scripts/ci-local.sh build        toolchain check + `swift build --build-tests` + warnings and executor checks
+#   scripts/ci-local.sh test parallel|serial [--skip-build]   one pass
+#   scripts/ci-local.sh release      the macOS part of the full gate of dev: scripts/verify.sh --release
+#   scripts/ci-local.sh release tests|app   one of the two jobs gate.yml splits it into
 #
-# See docs/ci.md. Do not add new checks here only: put them in verify.sh or the workflow calls it.
+# The checks that need no build are scripts/checks/script-tests.sh. See docs/ci.md. Do not add new checks here
+# only: put them in verify.sh or script-tests.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,7 +41,8 @@ case "$cmd" in
         bash scripts/verify.sh --development
         ;;
     release)
-        bash scripts/verify.sh --release
+        part=${1:-all}
+        bash scripts/verify.sh --release --part "$part"
         ;;
     fast)
         # Which part of the tree did this branch change against dev (or main)?
@@ -58,7 +60,7 @@ case "$cmd" in
         # Core is pure logic and runs in parallel without a hosted UI: the quick signal. The App
         # suites (AppKit, web views, player) are what `full` is for.
         swift test --skip-build --filter 'BeepbarCoreTests\.' --skip '^BeepbarCoreTests\.MetadataHTTPTests/'
-        echo "ci-local fast: OK. Run 'scripts/ci-local.sh full' for the whole Test (dev) job."
+        echo "ci-local fast: OK. Run 'scripts/ci-local.sh full' for the whole suite."
         ;;
     *)
         echo "Usage: $0 fast|full|build|test <pass>|release" >&2

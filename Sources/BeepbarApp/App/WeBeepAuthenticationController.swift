@@ -189,6 +189,10 @@ enum AccountState: Equatable {
             // Update on state transitions, never on a panel open (#347).
             if let summary = lastSyncSummary, summary.failures == 0 {
                 menu.lastSuccess = summary.completedAt
+            } else if let at = engineHost.lastSyncAt {
+                // The complete sync behind an incomplete result, or the incomplete one when there was none, as
+                // on Windows (#896).
+                menu.lastSuccess = at
             }
             refreshMenuBarSnapshot()
         }
@@ -313,14 +317,12 @@ enum AccountState: Equatable {
                 watchSummaries = [:]
                 return
             }
-            // The previous account's places in lectures, watch summaries and email opt-out go with the account
-            // (#148). The engine forgets on a change it sees (`forgetRecordings`); an earlier launch's copy for another account must not stay on disk. All the forgets
-            // are cheap and idempotent (one settings read, a removal only for another owner).
-            RecordingsController.forgetResumePoints(in: engineHost.defaults, notOwnedBy: userID)
-            RecordingsController.forgetWatchSummary(in: engineHost.defaults, notOwnedBy: userID)
+            // The previous account's email opt-out and expiry notice go with its session (#148): an earlier launch's copy
+            // for another account must not stay on disk. Cheap and idempotent (one settings read, a removal only for
+            // another owner). Its places and counts stay, under its own name, for when it is back (#916).
             RecordingsController.forgetEmailOptOut(in: engineHost.defaults, notOwnedBy: userID)
             RecordingsController.forgetExpiryNotice(in: engineHost.defaults, notOwnedBy: userID)
-            // After the forgets above, so a previous account's numbers can't be read back. Read
+            // Only this account's numbers are ever returned. Read
             // here, once per account, and never by creating the controller: the menu shows the
             // last known numbers without a request (lazy guarantee of `recordingsIfCreated`).
             let recordingsOn = (recordingsIfCreated?.isEnabled ?? RecordingsController.isSwitchedOn(in: engineHost.defaults))
@@ -538,6 +540,7 @@ enum AccountState: Equatable {
         case .moduleFolders(let value): moduleFolders = value
         case .recoveryBlocked(false): recoveryLifted()
         case .sync(let value): runs.apply(value)
+        case .fileNewsSeen(let value): fileNewsSeen = value
         case .choices(let value): choices.apply(value)
         case .notifications: notifications.deliver()
         case .enabledCourseIDs(let value): if enabledCourseIDs != value { enabledCourseIDs = value }
@@ -1081,18 +1084,19 @@ enum AccountState: Equatable {
         status = newState.detail
     }
 
-    /// What the student has opened of the last sync's file news (#384); see `FileNewsSeen`.
+    /// What the student has opened of the last sync's file news (#384); the engine keeps it (#933).
     @Published private(set) var fileNewsSeen = FileNewsSeen()
+    /// What "last sync" says on every surface: the last complete one, which a later incomplete or failed run
+    /// neither replaces nor erases; with none, the run on screen (#896). Same rule as the tray read model.
+    var lastSyncAt: Date? { engineHost.lastSyncAt ?? lastSyncSummary?.completedAt }
     var lastSyncSummaryIdentity: SyncSummaryIdentity? { lastSyncSummary.map(SyncSummaryIdentity.init) }
     /// Opening a course or Novità reads its file news. Other pages change nothing.
     func markFileNewsSeen(opening page: ShellPage) {
-        var next = fileNewsSeen
         switch page {
-        case .course(let id): next.openCourse(id, summary: lastSyncSummaryIdentity)
-        case .news: next.openNews(summary: lastSyncSummaryIdentity)
+        case .course(let id): engineHost.submit(.markFileNewsSeen(courseID: id))
+        case .news: engineHost.submit(.markFileNewsSeen(courseID: nil))
         default: return
         }
-        if next != fileNewsSeen { fileNewsSeen = next }
     }
 
     var lastSyncSummary: SyncCompletionSummary? {

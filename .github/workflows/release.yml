@@ -1,0 +1,136 @@
+name: Release
+
+# Publishes the one release `v<version>` of macOS and Windows (#945). Called only by ci.yml: on a push to
+# `main`, or its manual fallback. The merge into `main` is the user's decision to release.
+#
+# It compiles nothing and runs no test (#956): it stops unless these files passed the full gate on `dev`
+# (gate.yml), takes the DMG and MSIs that the release pull request built for this git tree and version
+# (release-pr.yml), checks their SHA-256, signs both appcasts over those bytes and publishes them. Only the
+# manual run builds, when those files are missing or expired.
+#
+# `publish_release.py` creates a draft, attaches every file, makes it public and latest in one edit, then
+# moves the Windows feeds. "Re-run failed jobs" is safe at any point.
+#
+# The `latest` tag and its "Legacy update feed" release are frozen at v2.2.35 and must stay
+# published, together with the `v2.2.35` release and its `00-Beepbar.dmg`: the frozen
+# appcast's enclosure points to that DMG. Builds 2.0.31–2.0.42 (before v2.0.44) still look
+# for `T-vaccari/Beepbar/releases/download/latest/appcast.xml`, which GitHub redirects
+# here. They update to v2.2.35, whose SUFeedURL points to
+# `releases/latest/download/appcast.xml`, and from there they follow the versioned
+# releases published here. Deleting either release would leave them without updates.
+
+on:
+  workflow_call:
+    secrets:
+      SPARKLE_PRIVATE_KEY:
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  find:
+    name: Files of this release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.find.outputs.version }}
+      artifact: ${{ steps.find.outputs.artifact }}
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Require the full gate of these files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/tested_tree.py require
+      - name: Verify release notes
+        run: python3 scripts/publish_release.py notes --repository "$GITHUB_REPOSITORY"
+      - name: Find the built files
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The caller's event: the manual run may build what is missing, a push never does.
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          EXTRA=(--required)
+          if [ "$MANUAL" = true ]; then EXTRA=(); fi
+          python3 scripts/publish_release.py find --repository "$GITHUB_REPOSITORY" "${EXTRA[@]}"
+
+  build:
+    name: Build
+    needs: [find]
+    if: github.event_name == 'workflow_dispatch' && needs.find.outputs.run == ''
+    uses: ./.github/workflows/release-build.yml
+    with:
+      release: true
+      ref: ${{ github.sha }}
+
+  # Apart from publication so that "Re-run failed jobs" after it keeps the same appcasts: publish refuses a
+  # public release that differs from its files, and a second signing has another date.
+  sign:
+    name: Sign
+    needs: [find, build]
+    if: ${{ !cancelled() && needs.find.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.find.outputs.artifact }}
+          path: built
+          run-id: ${{ needs.find.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Check the files and sign the appcasts
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          VERSION: ${{ needs.find.outputs.version }}
+        run: |
+          python -m pip install --disable-pip-version-check cryptography==46.0.1
+          python scripts/publish_release.py notes --repository "$GITHUB_REPOSITORY" --out notes
+          python scripts/publish_release.py sign --built built --release release --notes notes \
+            --repository "$GITHUB_REPOSITORY" --version "$VERSION" --key-env SPARKLE_PRIVATE_KEY
+          cat release/assets/appcast.xml release/assets/appcast-windows.xml
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  publish:
+    name: Publish
+    needs: [find, sign]
+    # `build` is skipped on a push, and the implicit success() would skip every job after it.
+    if: ${{ !cancelled() && needs.sign.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Shared with the test builds of dev (windows-release.yml): both write the dev feed.
+    concurrency:
+      group: windows-release-publish
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.find.outputs.version }}
+        run: |
+          python3 scripts/publish_release.py publish --repository "$GITHUB_REPOSITORY" --version "$VERSION" \
+            --sha "$GITHUB_SHA" --assets release/assets --notes release/body.md

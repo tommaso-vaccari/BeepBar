@@ -248,7 +248,8 @@ internal sealed partial class AppHost
         var clicks = new LessonClicks(TimeProvider.System, doubleClick);
         _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile, command => Perform(new PanelAction(command)), clicks);
         if (_main is { Visible: false }) _home.Visible(false); // made again while minimised, which raises no event
-        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, doubleClick);
+        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, ShowFile,
+            (root, path) => Task.Run(() => NewsSession.Look(root, path)), TimeProvider.System, doubleClick);
         _links = new LessonLinks(() => LiveEngine, _texts, Browse, ClipboardText.Copy);
         _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go, _links, clicks);
         var player = new LecturePlayer(_queue);
@@ -419,6 +420,8 @@ internal sealed partial class AppHost
             case PanelCommand.OpenFolder: OpenFolder(); return true;
             case PanelCommand.Quit: Quit(); return true;
             case PanelCommand.OpenSettings: OpenWindow(new(ShellPageKind.Settings)); return true;
+            case PanelCommand.OpenAccount: OpenWindow(new(ShellPageKind.Settings), () => _settings?.Show(SettingsTab.Account)); return true;
+            case PanelCommand.RefreshCourses: return LiveEngine?.RefreshCourses() == Status.Ok;
             case PanelCommand.OpenNews: OpenWindow(new(ShellPageKind.News)); return true;
             case PanelCommand.Resolve:
                 OpenWindow(new(ShellPageKind.News), () => _news?.Show(NewsTab.Resolve));
@@ -427,8 +430,10 @@ internal sealed partial class AppHost
             case PanelCommand.OpenApp: OpenWindow(); return true;
             case PanelCommand.Play: OpenWindow(ShellPage.Lesson(action.LessonId!, action.CourseId)); return true;
             case PanelCommand.MarkDone or PanelCommand.Undo:
-                if (LiveEngine?.SetLessonDone(action.LessonId!, action.Command == PanelCommand.MarkDone, leavesWatchlist: false) == Status.Ok) return true;
-                OpenWindow(ShellPage.Course(action.CourseId)); // where the user can see why
+                int? asked = action.Command == PanelCommand.MarkDone
+                    ? LiveEngine?.SetLessonDone(action.LessonId!, true, leavesWatchlist: false) : LiveEngine?.UndoLessonDone(action.LessonId!);
+                if (asked == Status.Ok) return true;
+                if (action.Command == PanelCommand.MarkDone) OpenWindow(ShellPage.Course(action.CourseId)); // where the user can see why
                 return false;
             case PanelCommand.SignInWeBeep:
                 OpenWindow(new(ShellPageKind.Settings), () => { _settings?.Show(SettingsTab.Account); _settings?.SignIn(); });

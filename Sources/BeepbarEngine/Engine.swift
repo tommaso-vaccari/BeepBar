@@ -147,6 +147,9 @@ public enum EngineCommand: Sendable, Equatable {
     case recordings(RecordingsCommand)
     /// Dismisses the error of the course's last folder rename or selection save.
     case clearRenameError(id: Int64)
+    /// The student opened a course, or with nil What's New: the last sync's file news there are read (#384, #933).
+    /// Nothing without a summary.
+    case markFileNewsSeen(courseID: Int64?)
     /// Same as `requestShutdown()`, through the command path.
     case shutdown
 }
@@ -222,9 +225,6 @@ public struct EnginePlatform: Sendable {
     /// `CourseFiles.apply` asks again at once for every dropped listing, so each sync, automatic ones too, would
     /// read from disk every course listed since the launch instead of only the page on screen.
     public var dropsListingsAfterRun: Bool
-    /// Whether a new installation starts with the courses of the current academic year selected
-    /// (`CourseFolders.firstSelection`). `false` on macOS, where the user picks them.
-    public var selectsCurrentCoursesAtFirst: Bool
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
@@ -235,7 +235,7 @@ public struct EnginePlatform: Sendable {
         syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)? = nil, materials: (any MaterialsStore)? = nil,
         courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil, recordings: RecordingsPlatform? = nil,
         priorAccount: (@Sendable () -> PriorAccount?)? = nil, watchesNetworkForSchedule: Bool = true,
-        dropsListingsAfterRun: Bool = true, selectsCurrentCoursesAtFirst: Bool = false
+        dropsListingsAfterRun: Bool = true
     ) {
         self.clock = clock
         self.settings = settings
@@ -255,7 +255,6 @@ public struct EnginePlatform: Sendable {
         self.priorAccount = priorAccount
         self.watchesNetworkForSchedule = watchesNetworkForSchedule
         self.dropsListingsAfterRun = dropsListingsAfterRun
-        self.selectsCurrentCoursesAtFirst = selectsCurrentCoursesAtFirst
     }
 }
 
@@ -272,6 +271,8 @@ public struct EngineSnapshot: Sendable, Equatable {
     /// Whether the configured folder may be used, and by whom it must be confirmed (#581).
     public internal(set) var root = RootSnapshot()
     public internal(set) var sync: SyncStatusSnapshot
+    /// What of `sync.summary` the student has looked at (#384, #933).
+    public internal(set) var fileNewsSeen = FileNewsSeen()
     /// Notifications waiting for the host's acknowledgement (`NOTIFICATIONS`, model 11, #458).
     public internal(set) var notifications: NotificationsSnapshot
     /// Conflicts and remote changes waiting for a choice, and the recovery state (`PENDING_CHOICES`, model 9, #459).
@@ -652,6 +653,8 @@ public actor BeepbarEngine {
             if let refusal = refusal(of: command) { return refusal }
         case .clearRenameError(let id):
             guard id > 0 else { return .invalidArgument }
+        case .markFileNewsSeen(let id):
+            guard id ?? 1 > 0 else { return .invalidArgument }
         case .loadSavedCourses:
             guard platform.courseListCache != nil else { return .unsupported }
         case .refreshCourses:
@@ -966,6 +969,17 @@ public actor BeepbarEngine {
         case .clearRenameError(let id):
             state.courses.renameErrors[id] = nil
             event = .courses
+        case .markFileNewsSeen(let id):
+            var seen = state.fileNewsSeen
+            let summary = state.sync.summary.map(SyncSummaryIdentity.init)
+            if let id { seen.openCourse(id, summary: summary) } else { seen.openNews(summary: summary) }
+            // A host says this every time a page shows: nothing new, nothing to announce.
+            guard seen != state.fileNewsSeen else {
+                intake.ran()
+                return
+            }
+            state.fileNewsSeen = seen
+            event = .syncStatus
         case .loadSavedCourses:
             readSavedCourseList()
         case .refreshCourses:
@@ -1213,6 +1227,12 @@ public actor BeepbarEngine {
         state.root = rootSnapshot
         reconcileRecordings()
         reconcileIdlePhase()
+        // Only for the folder it was saved for, and never for nobody.
+        func ofThisFolder(_ saved: (rootID: UUID, at: Date)?) -> Date? {
+            saved.flatMap { $0.rootID == state.settings.rootID && state.account.state != .notConnected ? $0.at : nil }
+        }
+        state.sync.lastCompleteSyncAt = ofThisFolder(runtime.lastComplete)
+        state.sync.lastIncompleteSyncAt = ofThisFolder(runtime.lastIncomplete)
         reconcileWatches()
         reconcileHomeMaterials()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.
@@ -1475,6 +1495,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .verifyCredential: "verifyCredential"
         case .recordings: "recordings"
         case .clearRenameError: "clearRenameError"
+        case .markFileNewsSeen: "markFileNewsSeen"
         case .shutdown: "shutdown"
         }
     }

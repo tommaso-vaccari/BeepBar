@@ -193,8 +193,37 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         view.Width = size.Width;
         Expect(ReferenceEquals(course, Find("nav.item[3]")), "a course keeps its row when it goes and comes back, and when the colours change");
 
+        await Click("nav.item[3]");
+        foreach (double width in new[] { 900, 700, 560 })
+        {
+            view.Width = width;
+            view.UpdateLayout();
+            await Settled();
+            await Settled();
+            await Press("titlebar.search");
+            await Settled();
+            Apart($"at {width}, with the search of a course open");
+            double field = ((FrameworkElement)view.FindName("SearchBox")).ActualWidth;
+            Expect(field is >= 120 and <= 320, $"at {width}: the search has room for some words ({field:0})");
+            ((Control)view.FindName("SettingsButton")).Focus(FocusState.Programmatic);
+            await Settled();
+            Expect(((UIElement)view.FindName("Commands")).Visibility == Visibility.Visible, $"at {width}: the commands of the course are there when the search closes");
+        }
+        view.Width = size.Width;
+        view.UpdateLayout();
+        await Settled();
+
         await Click("nav.item[0]");
         Expect(Title() == home, "Home opens again");
+        foreach (bool can in new[] { true, false, true })
+        {
+            Change(Model.Watchlist, watchlist => watchlist["canAddLessons"] = can);
+            session.Published(EngineEventKind.Recordings);
+            await Settled();
+            Expect(Find("home.toWatch.add") is not null == can, $"the button that adds a lesson is in Home only while one can be added: {can}");
+        }
+        foreach (var (key, json) in before) documents[key] = json;
+        session.Published(EngineEventKind.Recordings);
         while (((TitleBar)view.FindName("Bar")).IsBackButtonEnabled) session.Back();
         if (_failures.Count > 0) throw new InvalidOperationException("The main window does not do this:\n" + string.Join('\n', _failures));
     }

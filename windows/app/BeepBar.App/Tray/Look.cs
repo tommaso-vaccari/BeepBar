@@ -190,7 +190,7 @@ internal sealed class Look
     }
 
     /// <summary>What was drawn with one looks the same with the other.</summary>
-    public bool HasColoursOf(Look other) => (_palette, _version) == (other._palette, other._version);
+    public bool HasColoursOf(Look other) => (_palette, _own, _version) == (other._palette, other._own, other._version); // the pictures keep the palette in a contrast theme (#914)
 
     public static CornerRadius Radius => (CornerRadius)Application.Current.Resources["BbRadiusOverlay"];
     public static CornerRadius SmallRadius => (CornerRadius)Application.Current.Resources["BbRadiusControl"];

@@ -66,7 +66,6 @@ internal sealed partial class HomeView : UserControl
     private readonly ScrollViewer _scroll;
     private readonly Toast _toast;
     private readonly Action<HomeLayout> _choose;
-    private readonly Func<bool> _canAdd;
     private readonly Action _add;
     private HomeLayoutSwitch? _layouts;
     private Look _look;
@@ -75,10 +74,10 @@ internal sealed partial class HomeView : UserControl
     private HomePage? _shown;
 
     /// <param name="choose">The user chose another layout, which comes back with <see cref="SetLayout"/>.</param>
-    /// <param name="canAdd">Whether a lesson can be added now with a Webex link, which is what <paramref name="add"/> asks for.</param>
-    public HomeView(HomeSession session, Func<string, string> text, HomeLayout layout, Action<HomeLayout> choose, Func<bool> canAdd, Action add)
+    /// <param name="add">Asks for a Webex link, see <see cref="CanAdd"/>.</param>
+    public HomeView(HomeSession session, Func<string, string> text, HomeLayout layout, Action<HomeLayout> choose, Action add)
     {
-        (_session, _text, _look, _choose, _canAdd, _add) = (session, text, Look.Of(this), choose, canAdd, add);
+        (_session, _text, _look, _choose, _add) = (session, text, Look.Of(this), choose, add);
         session.Layout = layout;
         foreach (var pane in new[] { _courses, _lessons, _files }) _panes.Children.Add(pane.Root);
         AutomationProperties.SetAutomationId(_page, "home");
@@ -186,8 +185,7 @@ internal sealed partial class HomeView : UserControl
             foreach (var pane in new[] { _courses, _lessons, _files }) pane.Color(_look);
             _courses.Trailing.Content = _layouts = new HomeLayoutSwitch(_text, _choose); // WinUI reads the brushes of a button once
         }
-        if (redraw) _lessons.Trailing.Content = null;
-        if (_lessons.Trailing.Content is null && _canAdd()) _lessons.Trailing.Content = AddButton();
+        if (redraw) DrawAdd();
         if (redraw || !before!.Notices.Equals(page.Notices)) DrawNotices(page);
         if (redraw || !before!.HasCoursesOf(page)) DrawCourses(page);
         if (redraw || before!.Layout != page.Layout) _layouts!.Show(_look, page.Layout);
@@ -257,6 +255,20 @@ internal sealed partial class HomeView : UserControl
         }
         _lessons.Scroll.Content = rows;
     }
+
+    /// <summary>Whether a lesson can be added now with a Webex link. The window says it, also when nothing on the page changes with it (#911).</summary>
+    public bool CanAdd
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (_shown is not null) DrawAdd(); // before that it does not know the window's theme
+        }
+    }
+
+    private void DrawAdd() => _lessons.Trailing.Content = CanAdd ? AddButton() : null;
 
     private Button AddButton()
     {

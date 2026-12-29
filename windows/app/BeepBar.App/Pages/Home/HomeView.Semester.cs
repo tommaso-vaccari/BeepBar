@@ -156,7 +156,7 @@ internal sealed partial class HomeView
     private Button Chip(HomeCard card, string id, FrameworkElement? state)
     {
         var chip = Look.Filled(Look.Line(6, new Border { Width = 18, Height = 18, CornerRadius = Look.SmallRadius, Background = _look.Course(card.Hue) }, _look.Text(card.ShortName, "CaptionStrong"), state),
-            Said(card.Name, card.Meta, card.StatusText, card.PendingNote), id, _look.Brush("Fill2"), () => _session.OpenCourse(card.Id), _look.Brush("SelectionStrong"));
+            Said(card.Name, card.Meta, card.StatusText, card.PendingNote), id, _look.Brush("Fill2"), () => _session.OpenCourse(card.Id), _look.Held);
         (chip.MinHeight, chip.Padding, chip.CornerRadius, chip.Tag) = (30, new Thickness(6, 0, 10, 0), Look.Radius, $"chip {card.Id}");
         AutomationProperties.SetHelpText(chip, _text("open_the_course_in_beepbar_37023a"));
         return chip;

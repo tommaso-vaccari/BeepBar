@@ -617,7 +617,11 @@ internal static partial class ParityHarness
                 if (board is "WinShortcuts" or "WinOnboarding1") await CheckMinimisedAsync(window, content);
             }
             if (content is ShellView moving) await StillAsync(moving);
-            if (context.Ready is { } ready) await ready();
+            if (context.Ready is { } ready)
+            {
+                await ready();
+                CheckHover(content, board); // what it drew too
+            }
             await ImagesAsync(content);
             if (content is ShellView still) await StillAsync(still);
             await Task.Yield();  // Let each loaded tile queue its background draw before awaiting the cache.
@@ -682,7 +686,7 @@ internal static partial class ParityHarness
     {
         var buttons = Look.Below(view).OfType<Button>().Where(button => Look.Below(button).OfType<ContentPresenter>().Any(part => part.BackgroundTransition is not null)
             && button.Resources.ContainsKey("ButtonBackgroundPointerOver")).ToList();
-        if (board == "WinHome" && buttons.Count == 0) throw new InvalidOperationException("Home has no button that fades under the pointer, so this checks nothing.");
+        if (board == "WinHome" && buttons.All(button => button.Name == "SettingsButton")) throw new InvalidOperationException("Home has no button that fades under the pointer, so this checks nothing.");
         // From nearly clear to nearly solid, or back, the tint of the clear one shows on the way.
         var flash = Contrast.IsOn ? [] : buttons.Where(button => Flashes(button.Background, Of(button, "PointerOver")) || Flashes(Of(button, "PointerOver"), Of(button, "Pressed")))
             .Select(AutomationProperties.GetAutomationId).ToList();

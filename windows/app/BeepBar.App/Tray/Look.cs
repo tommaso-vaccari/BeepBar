@@ -227,6 +227,9 @@ internal sealed class Look
     private static T Shared<T>(string name) => (T)Application.Current.Resources["Bb" + name];
     private static string CourseName(long hue) => $"Course{(hue % 10 + 10) % 10 + 1:00}";
 
+    /// <summary>One step beyond Fill2, for a button held down: Classica has the same colour for Fill2 and SelectionStrong.</summary>
+    public SolidColorBrush Held => new(Brush("Fill2").Color with { A = (byte)Math.Min(255, Brush("Fill2").Color.A * 3 / 2) });
+
     /// <summary>The colour with this much of it left, from 0 to 1.</summary>
     public static Color Fade(Color color, double strength) => color with { A = (byte)Math.Round(255 * strength) };
 

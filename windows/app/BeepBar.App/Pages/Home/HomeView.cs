@@ -296,7 +296,7 @@ internal sealed partial class HomeView : UserControl
         {
             var banner = Look.Filled(Look.Row(8, Look.Dot(8, _look.Brush("Warn")),
                 Look.Line(4, _look.Text(waiting, "CaptionStrong"), _look.Text(_text("choose_what_to_keep_2ffa54"), "Caption", "Secondary")), Chevron()),
-                $"{waiting}, {_text("choose_what_to_keep_bccf54")}", "home.newFiles.banner", _look.Brush("Fill"), _session.OpenNews, _look.Brush("Fill2"), _look.Brush("SelectionStrong"));
+                $"{waiting}, {_text("choose_what_to_keep_bccf54")}", "home.newFiles.banner", _look.Brush("Fill"), _session.OpenNews, _look.Brush("Fill2"), _look.Held);
             (banner.MinHeight, banner.Padding, banner.Margin) = (36, new Thickness(10, 0, 10, 0), new Thickness(0, 0, 0, 4));
             rows.Children.Add(Stretch(banner));
         }

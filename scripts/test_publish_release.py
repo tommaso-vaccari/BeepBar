@@ -232,6 +232,8 @@ class Notes(unittest.TestCase):
             self.assertIn(f"releases/latest/download/{name}", body)
         for name in ("ffmpeg-source.tar.gz", wr.STABLE_FFMPEG_SOURCE):
             self.assertIn(f"releases/download/v4.1.1/{name}", body)
+        # Tom wants every release to close with it, as 4.1.0 did.
+        self.assertTrue(body.endswith(f"\nFound a problem? [Issues](https://github.com/{REPO}/issues) and pull requests are welcome.\n"))
 
 
 def workflow(name):

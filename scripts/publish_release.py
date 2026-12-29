@@ -91,6 +91,8 @@ Uninstalling on Windows removes your sign-in from the PC and keeps your settings
 ---
 
 Includes [FFmpeg](https://ffmpeg.org/) under the LGPL 2.1 or later. Corresponding source and build scripts: [macOS]({assets}/ffmpeg-source.tar.gz), [Windows]({assets}/{wr.STABLE_FFMPEG_SOURCE}).
+
+Found a problem? [Issues](https://github.com/{repository}/issues) and pull requests are welcome.
 """
 
 

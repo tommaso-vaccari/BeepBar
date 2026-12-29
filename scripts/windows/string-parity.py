@@ -540,12 +540,18 @@ def main(argv=None):
         known = set(base_file.read_text(encoding="utf-8").splitlines()) if base_file.exists() else set()
         new = [l for l in lines if l not in known]
         if bad:
-            print("stale (run scripts/windows/string-parity.py): " + ", ".join(bad), file=sys.stderr)
+            print("stale: " + ", ".join(bad) + "\nfix: from the repository root run `python3 scripts/windows/string-parity.py` and commit the result", file=sys.stderr)
         for l in new:
             print("new mismatch: " + l, file=sys.stderr)
+        if new:
+            print("fix: pass string literals with simple interpolations to tr(), or accept them with "
+                  "`python3 scripts/windows/string-parity.py --update-baseline` and commit the result", file=sys.stderr)
         unknown = unknown_keys(cfg, entries)
         for k in unknown:
             print("unknown key: " + k, file=sys.stderr)
+        if unknown:
+            print("fix: the Mac text behind a key changed: run `python3 scripts/windows/string-parity.py`, then use the new "
+                  "key in the file named", file=sys.stderr)
         if not mock:
             print("no Win*.dc.html boards in this checkout: mockup texts not checked")
         print("string parity: %d keys, %d skipped, %d mockup-only, %d windows-only" % (len(entries), len(skipped), len(only), len(windows_only)))

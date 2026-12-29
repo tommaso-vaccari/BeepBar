@@ -10,6 +10,8 @@ namespace BeepBar.Tests;
 /// <summary>The page «Watchlist»: what it lists, and what its clicks ask of the engine.</summary>
 public sealed class WatchlistSessionTests : IDisposable
 {
+    private static readonly PointerSpot Spot = new(100, 200, 4);
+
     private static readonly Dictionary<string, string> Texts =
         XDocument.Load(Path.Combine(AppContext.BaseDirectory, "Resources.it.resw")).Root!.Elements("data")
             .ToDictionary(data => (string)data.Attribute("name")!, data => data.Element("value")!.Value);
@@ -113,7 +115,7 @@ public sealed class WatchlistSessionTests : IDisposable
     public void A_tick_takes_the_lesson_off_and_can_be_undone()
     {
         var session = Session();
-        session.Tick(Row("l101-15"));
+        session.Tick(Row("l101-15"), Spot);
         Assert.Equal(["RecordingsSetDone l101-15 True True"], _asked);
         Assert.Null(Shown.Toast); // not before the engine has saved it
         Publish(session, model => Remove(model, "l101-15"));
@@ -129,20 +131,30 @@ public sealed class WatchlistSessionTests : IDisposable
     public void The_second_click_of_a_double_click_does_not_tick_the_row_that_comes_after()
     {
         var session = Session();
-        session.Tick(Row("l101-15"));
+        session.Tick(Row("l101-15"), Spot);
         Publish(session, model => Remove(model, "l101-15"));
         var next = Shown.Rows.First(row => row is { Id: not null, CanCheck: true });
-        session.Tick(next);
+        session.Tick(next, Spot);
         Assert.Single(_asked);
         Assert.Equal("Lezione 15 · Gradient descent and momentum segnata come fatta", Shown.Toast);
         _time.Advance(TimeSpan.FromMilliseconds(300));
-        session.Tick(next);
+        session.Tick(next, Spot);
         Assert.Single(_asked);
         _time.Advance(TimeSpan.FromMilliseconds(200)); // since the click that counted
-        session.Tick(next);
+        session.Tick(next, Spot);
         Assert.Equal(2, _asked.Count);
-        session.Tick(Shown.Rows.First(row => row is { Id: not null, CanCheck: true } && row.Id != next.Id), byKey: true);
+        session.Tick(Shown.Rows.First(row => row is { Id: not null, CanCheck: true } && row.Id != next.Id), null);
         Assert.Equal(3, _asked.Count);
+    }
+
+    [Fact]
+    public void A_quick_tick_on_another_row_counts()
+    {
+        var session = Session();
+        var rows = Shown.Rows.Where(row => row is { Id: not null, CanCheck: true }).Take(2).ToArray();
+        session.Tick(rows[0], Spot);
+        session.Tick(rows[1], Spot with { Y = Spot.Y + 40 });
+        Assert.Equal(2, _asked.Count);
     }
 
     /// <summary>A lesson from a link without a course is only here: its tick cannot take it off.</summary>
@@ -152,13 +164,13 @@ public sealed class WatchlistSessionTests : IDisposable
         var session = Session();
         Publish(session, model => (Entry(model, "webex-seminar")["canLeave"], Entry(model, "webex-seminar")["courseId"]) = (false, null));
         Assert.Equal(("Link Webex", (long?)null), (Row("webex-seminar").Course, Row("webex-seminar").Hue));
-        session.Tick(Row("webex-seminar"));
+        session.Tick(Row("webex-seminar"), Spot);
         Assert.Equal(["RecordingsSetDone webex-seminar True False"], _asked);
         Publish(session, model => Entry(model, "webex-seminar")["lesson"]!["isDone"] = true);
         Assert.Equal((true, "Seminario: Scientific Machine Learning segnata come fatta"), (Row("webex-seminar").IsDone, Shown.Toast));
         session.Undo();
         Assert.Equal("RecordingsSetDone webex-seminar False False", Assert.Single(_asked[1..]));
-        session.Tick(Row("webex-seminar"));
+        session.Tick(Row("webex-seminar"), Spot);
         Assert.Equal("RecordingsSetDone webex-seminar False False", _asked[^1]);
     }
 

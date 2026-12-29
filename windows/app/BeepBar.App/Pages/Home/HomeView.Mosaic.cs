@@ -103,7 +103,9 @@ internal sealed partial class HomeView
         }
         else if (!small && hasLessons && card.MarkTarget is not null)
         {
-            mark = Look.Filled(Look.Check(11, _look.Brush("OkInk")), $"{card.MarkLabel}, {card.Name}", $"home.course.attendance[{index}]", _look.Brush("LayerSolid"), () => _session.Mark(card), _look.Brush("OkBackground"));
+            Func<PointerSpot?> pressed = null!;
+            mark = Look.Filled(Look.Check(11, _look.Brush("OkInk")), $"{card.MarkLabel}, {card.Name}", $"home.course.attendance[{index}]", _look.Brush("LayerSolid"), () => _session.Mark(card, pressed()), _look.Brush("OkBackground"));
+            pressed = PointerPresses.Of(mark);
             Look.Round(mark, 28);
             Corner(mark, HorizontalAlignment.Right, VerticalAlignment.Top);
             (mark.Tag, mark.Opacity, mark.IsHitTestVisible) = ($"mark {card.Id}", 0, false); // a tap must not find what is not seen

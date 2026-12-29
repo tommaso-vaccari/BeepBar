@@ -26,6 +26,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 - The large cover of a course has the same drawing as its tile.
 - Folders in the materials list have the folder symbol of Windows.
 - While Windows hides the BeepBar icon behind the arrow, its right-click menu has “Keep BeepBar in sight”, which opens the taskbar settings.
+- A click on the account at the bottom of the sidebar opens Settings › Account.
 
 ## 2026-12-29
 

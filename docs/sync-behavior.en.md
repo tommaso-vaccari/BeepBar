@@ -219,6 +219,8 @@ BeepBar only recognizes a file uploaded again in the same course, and only when 
 
 On the first sync after updating, the files the teacher removed from Moodle before the update, and that are still on your Mac, appear under To resolve in What's New as removed, all at once: nothing is deleted, and you choose file by file. Files tracked by very old versions of BeepBar, which did not record their course, are never reported as removed.
 
+**[unreleased, #883]** A Moodle file name over 100 bytes is shortened and keeps its extension. A file saved by an earlier version, whose shortened name has no extension, keeps the name it has: no sync renames it or downloads it again.
+
 ## 5. Folders and organization
 
 | Action | What happens |

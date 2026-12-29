@@ -2,32 +2,14 @@ name: Windows Installer
 
 # Builds the per-user MSI and installs, upgrades and uninstalls it on the runner (#474). Artifacts only:
 # never a tag or a release. Publishing stays in windows-release.yml (#475).
-# No push trigger: every push to dev that changes the package already builds and smoke-tests the x64 MSI there.
-# arm64 and the WinSparkle update after a change outside the paths below: run this by hand (too slow for every push).
+# By hand only, x64 and arm64. Its checks run elsewhere on the way to a release: the MSI is built, installed,
+# upgraded and uninstalled by every test build of dev (windows-release.yml, x64) and by the release pull request
+# (both), which also updates through WinSparkle when the updater changed (release-build.yml, #956).
 on:
-  pull_request:
-    branches: [dev, main]
-    paths:
-      - 'windows/app/BeepBar.App/Updates/**'
-      - 'windows/app/BeepBar.App/Hosting/AppHost.cs'
-      - 'scripts/windows/msi-common.ps1'
-      - 'scripts/windows/smoke-update.ps1'
-      - 'windows/installer/**'
-      - 'windows/app/BeepBar.Cli/**'
-      - 'windows/app/BeepBar.App/Cli/**'
-      - 'windows/app/BeepBar.App/Hosting/DataFolderLock.cs'
-      - 'scripts/windows/build-msi.ps1'
-      - 'scripts/windows/smoke-msi.ps1'
-      - 'scripts/windows_release.py'
-      - '.github/workflows/windows-installer.yml'
-      - '.github/workflows/windows-ffmpeg.yml'
-      - 'scripts/build-ffmpeg.*'
-      - 'windows/ffmpeg/**'
-      - '!**/*.md'
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -45,8 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # As elsewhere, arm64 is not part of the PR gate.
-        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["x64"]' || '["x64","arm64"]') }}
+        arch: [x64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2022' }}
     timeout-minutes: 45
     steps:

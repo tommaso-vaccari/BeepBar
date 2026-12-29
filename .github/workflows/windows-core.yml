@@ -1,71 +1,21 @@
 name: Windows Core
 
-# Job-level path filter (`changes`), not `on.paths`: a workflow skipped by `on.paths` never reports
-# its checks, so a ruleset that requires `Windows Core x64` would wait forever on a PR that touches
-# no Windows path; a job skipped by `if` counts as passed.
-# Push runs only on dev; a branch with a PR runs on the PR. A push to dev runs no tests: it compiles
-# everything and saves the build cache that PRs into dev start from.
+# Called by the full gate of dev (gate.yml), or by hand: a pull request into dev builds and tests nothing.
 # The steps live in scripts/ci-local.ps1 (run it on a Windows machine to replicate this job).
 on:
-  pull_request:
-    branches: [dev, main]
-  push:
-    branches: [dev]
   workflow_call:
-    inputs:
-      # From gate.yml: run everything, whatever changed.
-      gate:
-        type: boolean
-        default: false
   workflow_dispatch:
 
 concurrency:
-  group: windows-core-${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  # A cache build on dev is not cancelled by the next merge: with merges closer together than one
-  # build, no cache would ever be saved (GitHub still replaces the queued run with the newest).
-  cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
+  group: windows-core-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  changes:
-    name: Detect Windows changes
-    runs-on: ubuntu-latest
-    outputs:
-      windows: ${{ steps.filter.outputs.windows }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
-        id: filter
-        with:
-          predicate-quantifier: some-with-excludes # a pattern with `!` excludes
-          filters: |
-            windows:
-              - 'Sources/BeepbarCore/**'
-              - 'Sources/CSQLite/**'
-              - 'Sources/CWinHTTP/**'
-              - 'Sources/CWinFilesystem/**'
-              - 'Sources/BeepbarHeadless/**'
-              - 'Sources/BeepbarHeadlessSwift/**'
-              - 'Sources/BeepbarEngine/**'
-              - 'Tests/BeepbarEngineTests/**'
-              - 'scripts/checks/check-engine-imports.sh'
-              - 'Tests/BeepbarCoreTests/**'
-              - 'Tests/SyncOracle/**'
-              - 'windows/**'
-              - 'scripts/windows/**'
-              - 'scripts/ci-local.ps1'
-              - 'Package.swift'
-              - 'Package.resolved'
-              - '.github/workflows/windows-core.yml'
-              - '!**/*.md'
-
   windows-core:
-    # A push to dev takes another name, so a build without tests never reports the required check.
-    name: ${{ !inputs.gate && github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'Windows build cache' || 'Windows Core x64' }}
-    needs: [changes]
-    if: inputs.gate || ((github.event_name != 'pull_request' || github.base_ref == 'dev') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true'))
+    name: Windows Core x64
     timeout-minutes: 45
     # Swift 6.2.1's Clang predates the minimum required by the VS 2026 STL.
     runs-on: windows-2022
@@ -121,11 +71,9 @@ jobs:
           python scripts/checks/ci-swift-inputs.py save
       - name: Windows Core x64 (scripts/ci-local.ps1)
         shell: pwsh
-        run: ./scripts/ci-local.ps1 -Arch x64 -BuildOnly:$${{ !inputs.gate && github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
-      # Pull requests only read: their caches would be visible to that PR alone and would push the
-      # shared ones out of the repository's 10 GB.
+        run: ./scripts/ci-local.ps1 -Arch x64
       - name: Save the build products
-        if: github.event_name != 'pull_request' && steps.restore.outputs.cache-hit != 'true'
+        if: steps.restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |
@@ -134,12 +82,9 @@ jobs:
             ~/AppData/Local/clang/ModuleCache
           key: ${{ steps.cache-key.outputs.key }}
 
-  # arm64 is on the slower arm64 runner: not on PRs. It runs in the full gate of dev (gate.yml) and by hand
-  # (workflow_dispatch). x64 is the PR gate.
+  # arm64 is on the slower arm64 runner.
   windows-core-arm64:
     name: Windows Core arm64
-    needs: [changes]
-    if: inputs.gate || github.event_name == 'workflow_dispatch'
     timeout-minutes: 45
     # The only run of the arm64 Core tests that gates a release, through gate.yml (#945).
     runs-on: windows-11-arm

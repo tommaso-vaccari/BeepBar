@@ -1,24 +1,12 @@
 name: Windows screen parity
 
+# Called by the full gate of dev (gate.yml), or by hand.
 on:
-  pull_request:
-    paths:
-      - 'windows/app/BeepBar.App/**'
-      - 'windows/app/BeepBar.Core.Interop/**'
-      - 'windows/app/Directory.*.props'
-      - 'docs/windows/contract/home/**'
-      - 'scripts/windows/*parity*'
-      - '.github/workflows/windows-parity.yml'
-      - '!**/*.md'
-  # Only to save the pip cache that PRs read (a PR's own cache is visible to that PR alone).
-  push:
-    branches: [dev]
-    paths:
-      - 'scripts/windows/requirements-parity.txt'
+  workflow_call:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: windows-parity-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

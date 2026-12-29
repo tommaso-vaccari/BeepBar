@@ -166,13 +166,13 @@ def classify(files: list[str], root: Path = ROOT) -> Result:
               "AGENTS.md: data-safety changes need a regression check, fault injection when needed")
         r.add("pr", "./scripts/ci-local.ps1 -Arch x64", "full Core suite once, before the PR")
         r.add("pr", "independent review (second agent or maintainer)", "AGENTS.md: sync, recovery, persisted data")
-        r.add("ci", "Windows Core x64, arm64 by workflow_dispatch on the branch, macOS Test (dev)",
+        r.add("ci", "full gate on dev; before merging, Windows Core by hand on the branch (x64 and arm64)",
               "data-safety: dispatch arm64 by hand before merging")
     elif core:
         r.area("core")
         r.add("commit", filter_arg(core_suites, "<touched suites>"), "targeted Core suites")
         r.add("pr", "./scripts/ci-local.ps1 -Arch x64", "full Core suite once, before the PR")
-        r.add("ci", "Windows Core x64, macOS Test (dev)", "shared code goes to dev first (ADR-5)")
+        r.add("ci", "full gate on dev, after the merge", "shared code goes to dev first (ADR-5)")
     if core and not core_suites:
         r.notes.append("no test file matched the changed Core files by name: pick the suites by hand")
 
@@ -181,7 +181,7 @@ def classify(files: list[str], root: Path = ROOT) -> Result:
         r.add("commit", filter_arg(suites_for(engine, "Tests/BeepbarEngineTests", root), "BeepbarEngineTests"),
               "targeted engine suites")
         r.add("commit", "bash scripts/checks/check-engine-imports.sh", "the engine must not import platform frameworks")
-        r.add("ci", "Windows Core x64, macOS Test (dev)", "shared code goes to dev first (ADR-5)")
+        r.add("ci", "full gate on dev, after the merge", "shared code goes to dev first (ADR-5)")
 
     if abi:
         r.area("c-abi")
@@ -221,7 +221,7 @@ def classify(files: list[str], root: Path = ROOT) -> Result:
         r.add("commit", "dotnet test windows/app/BeepBar.sln --filter <Area>", "targeted app tests")
         r.add("pr", "dotnet test windows/app/BeepBar.sln", "full app tests once (fast)")
     if app_src or app_tests:
-        r.add("ci", "windows-app.yml", "app build and tests")
+        r.add("ci", "full gate on dev, after the merge", "app build and tests")
 
     if win_scripts:
         r.area("windows-scripts")
@@ -240,7 +240,7 @@ def classify(files: list[str], root: Path = ROOT) -> Result:
 
     if workflows:
         r.area("ci")
-        r.notes.append("CI definition changed: let the PR run it; replicate with ./scripts/ci-local.ps1 only if it fails")
+        r.notes.append("CI definition changed: PRs run nothing; run the workflow by hand on the branch, or ./scripts/ci-local.ps1")
 
     if docs and not r.areas:
         r.area("docs")

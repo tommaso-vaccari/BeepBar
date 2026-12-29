@@ -1,12 +1,11 @@
 name: CI
 
+# Releases only. A pull request into dev runs nothing: every test runs on dev (gate.yml), and before a push on
+# the author's machine (docs/ci.md). A pull request into main has its own workflow, release-pr.yml (#956).
 on:
-  pull_request:
-    branches: [main, dev]
   push:
-    # Pushes to main publish releases, without tests. A push to dev only builds here (`build`); the full
-    # gate of dev is gate.yml, and `Test` on dev → main PRs only asks for its result.
-    branches: [main, dev]
+    # A push to main publishes the release its pull request built.
+    branches: [main]
   workflow_dispatch:
     inputs:
       # The manual fallback of a release, from `main` only: the same gate and the same chain as a push.
@@ -14,267 +13,45 @@ on:
         description: 'On main: release the head of main'
         type: boolean
         default: false
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'push-dev' || format('run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' || github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
+      # To try the release chain on any branch before the release pull request: nothing is published.
+      dry_run:
+        description: 'Build and sign the release files with a throwaway key'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  # Job-level path filter (not `on.paths`): a workflow skipped by `on.paths` never reports its
-  # checks, so a required check would stay pending forever; a job skipped by `if` counts as passed.
+  release-dry-run:
+    name: Release dry run
+    if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+    uses: ./.github/workflows/release-build.yml
+    with:
+      release: false
+      ref: ${{ github.sha }}
+
+  # Job-level path filter (not `on.paths`), so that the manual run is not filtered.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
     outputs:
-      macos: ${{ steps.filter.outputs.macos }}
-      production: ${{ steps.filter.outputs.production }}
-      probes: ${{ steps.filter.outputs.probes }}
+      production: ${{ steps.release.outputs.production }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 2 || 1 }}
-      # Every pull request into dev, text-only ones included: links, the index, the privacy notice rules and
-      # the script tests. Into main nothing is tested again: the full gate on dev ran the same (gate.yml).
-      - name: Check documentation and scripts
-        if: github.base_ref != 'main' && github.ref != 'refs/heads/main'
-        run: bash scripts/checks/script-tests.sh
+      # A push to `main` that changes what either platform ships releases both.
       - uses: dorny/paths-filter@v4
-        id: filter
+        id: release
         with:
-          # On a push, compare with the branch's previous commit: the default is the default branch,
-          # against which `dev` always differs. Ignored on pull requests.
+          # On a push, compare with the branch's previous commit.
           base: ${{ github.event_name == 'push' && github.ref || '' }}
           predicate-quantifier: some-with-excludes # a pattern with `!` excludes; the default would match everything else
-          filters: |
-            macos:
-              - 'Sources/**'
-              - 'App/**'
-              - 'Tests/**'
-              - 'Beepbar.xcodeproj/**'
-              - 'scripts/**'
-              - 'Package.swift'
-              - 'Package.resolved'
-              - '.github/workflows/ci.yml'
-              # Text alone does not need a Mac: the documentation check above covers it.
-              - '!**/*.md'
-            # What the Recordings probes compile (scripts/probes/probe-sources.sh).
-            probes:
-              - 'scripts/probes/**'
-              - 'Sources/BeepbarCore/{Recordings,Filesystem,Localization,Performance}/**'
-              - 'Sources/BeepbarEngine/{Platform,Recordings}/**'
-              - 'Sources/BeepbarApp/{Engine/SystemEngineClock,Recordings/RecmanWebSession,Recordings/WebexURLSessionTransport}.swift'
-              - '.github/workflows/ci.yml'
-            # A push to `main` that changes what either platform ships releases both.
-            production:
-              - 'Sources/**'
-              - 'App/**'
-              - 'Tests/**'
-              - 'Beepbar.xcodeproj/**'
-              - 'windows/**'
-              - 'scripts/**'
-              # Neither app ships these.
-              - '!scripts/ci-local.ps1'
-              - '!scripts/test_windows_release.py'
-              - '!scripts/test_publish_release.py'
-              - '!windows/**/*.md'
-              - 'Package.swift'
-              - 'Package.resolved'
-              - 'CHANGELOG.md'
-              - 'CHANGELOG-windows.md'
-              - '.github/workflows/ci.yml'
-              - '.github/workflows/{release,release-build,windows-build,windows-ffmpeg}.yml'
-      # The release gate (issue #210) otherwise runs only on the push to `main`, after the merge: a
-      # broken changelog would merge and publish nothing (#823). No previous-release comparison here,
-      # which needs the tags; release-build.yml does that one.
-      - name: Check release notes
-        if: github.event_name == 'pull_request' && github.base_ref == 'main' && steps.filter.outputs.production == 'true'
-        run: |
-          bash scripts/release/release-notes.sh CHANGELOG.md > /dev/null
-          python3 scripts/publish_release.py windows-notes CHANGELOG-windows.md > /dev/null
-      - name: Check test waits
-        if: github.event_name == 'pull_request' && github.base_ref == 'dev' && steps.filter.outputs.macos == 'true'
-        # HEAD is the PR merge commit, so its first parent is the base it was built on. The event's
-        # base.sha can be older than that and missing from the depth-2 checkout.
-        run: |
-          bash scripts/checks/test-check-test-waits.sh
-          bash scripts/checks/check-test-waits.sh --base "$(git rev-parse HEAD^1)"
-
-  # The required check of dev -> main PRs. It tests nothing: in seconds it verifies that the merge tree of the
-  # PR passed the full gate on dev (gate.yml), and fails saying what to run when it did not.
-  test:
-    name: Test
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs: [changes]
-    if: >-
-      !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev'
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v7
-      - name: Require the full gate of dev
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/tested_tree.py require
-
-  # Compiles every target and test target once. On a PR into dev it hands `.build` to the two test
-  # shards below as a one-day artifact, which the PR's next run also starts from (else dev's cache); on the push that merges into dev it is the whole job (no
-  # tests: the PR already ran them on the same tree) and it saves the cache the next PR starts from
-  # (restore-keys), so a PR's build is incremental. A PR never saves a cache: it would be visible to
-  # that PR alone, and at ~400 MB a run it pushed the shared entries out of the repository's 10 GB.
-  build:
-    name: Build tests
-    runs-on: xcode-27
-    needs: [changes]
-    timeout-minutes: 25
-    if: >-
-      (github.event_name == 'pull_request' && github.base_ref == 'dev' && needs.changes.outputs.macos == 'true')
-      || (github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.changes.outputs.macos == 'true')
-      || (github.event_name == 'workflow_dispatch' && !inputs.release)
-    # `actions: read` finds and downloads the artifact of this PR's previous run.
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      artifact: ${{ steps.key.outputs.artifact }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: Verify toolchain
-        id: key
-        run: |
-          bash scripts/checks/check-toolchain.sh
-          fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)
-          echo "prefix=swiftbuild-v2-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-" >> "$GITHUB_OUTPUT"
-          echo "key=swiftbuild-v2-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}" >> "$GITHUB_OUTPUT"
-          echo "artifact=build-products-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}" >> "$GITHUB_OUTPUT"
-      # Same toolchain and lockfile (in the name), same branch of the same repository (a fork cannot
-      # feed another PR). Any failure here falls back to dev's cache.
-      - name: Find the build of this PR's previous run
-        id: previous
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT: ${{ steps.key.outputs.artifact }}
-          BRANCH: ${{ github.head_ref }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.id }}
-        run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$ARTIFACT&per_page=100" --jq '
-            [.artifacts[] | select((.expired | not)
-              and .workflow_run.head_branch == env.BRANCH
-              and .workflow_run.head_repository_id == (env.HEAD_REPO | tonumber))]
-            | sort_by(.created_at) | last | .workflow_run.id // empty')
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-      - name: Download the previous build
-        id: download
-        if: steps.previous.outputs.run
-        continue-on-error: true
-        uses: actions/download-artifact@v8
-        with:
-          name: ${{ steps.key.outputs.artifact }}
-          run-id: ${{ steps.previous.outputs.run }}
-          github-token: ${{ github.token }}
-      - name: Unpack the previous build
-        id: unpack
-        if: steps.download.outcome == 'success'
-        shell: bash
-        run: |
-          if zstd -dc build.tar.zst | gtar -xf -; then echo "ok=true" >> "$GITHUB_OUTPUT"; else rm -rf .build; fi
-          rm build.tar.zst
-      - name: Restore the latest build products
-        if: steps.unpack.outputs.ok != 'true'
-        uses: actions/cache/restore@v6
-        with:
-          path: .build
-          key: ${{ steps.key.outputs.key }}
-          restore-keys: ${{ steps.key.outputs.prefix }}
-      - name: Verify Swift input cache helper
-        run: python3 scripts/checks/test_ci_swift_inputs.py
-      # Added Swift files keep the unchanged inputs' mtimes: the incremental build compiles them and
-      # whatever their declarations change. A removed input or an added non-Swift one restores none.
-      - name: Restore and save Swift input timestamps
-        run: |
-          python3 scripts/checks/ci-swift-inputs.py restore --allow-added-swift
-          python3 scripts/checks/ci-swift-inputs.py save
-      - name: Build all targets and tests
-        run: bash scripts/ci-local.sh build
-      # Nothing else compiles them, so a moved source would break them unnoticed.
-      - name: Type-check the Recordings probes
-        if: needs.changes.outputs.probes == 'true'
-        run: bash scripts/probes/check-probes.sh
-      # One tar, so that mtimes and file modes reach the shards (a zip artifact keeps neither);
-      # overwrite, so that re-running all jobs can upload it again.
-      - name: Pack the build products for the test shards
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: gtar --posix -cf - .build | zstd -1 -T0 -q -o build.tar.zst
-      - name: Hand the build products to the test shards
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.key.outputs.artifact }}
-          path: build.tar.zst
-          retention-days: 1
-          compression-level: 0
-          overwrite: true
-          if-no-files-found: error
-      - name: Save the build products
-        if: github.event_name != 'pull_request'
-        uses: actions/cache/save@v6
-        with:
-          path: .build
-          key: ${{ steps.key.outputs.key }}
-
-  # The two passes of `scripts/verify.sh --development` on separate machines: the AppKit/web-view/
-  # player suites run alone (they starve under load), the Core and other suites in parallel.
-  test-shard:
-    name: Test shard (${{ matrix.pass }})
-    runs-on: xcode-27
-    needs: [build]
-    timeout-minutes: 20
-    if: github.event_name == 'pull_request' && github.base_ref == 'dev'
-    strategy:
-      fail-fast: false
-      matrix:
-        pass: [parallel, serial]
-    steps:
-      - uses: actions/checkout@v7
-      - name: Download the build products
-        uses: actions/download-artifact@v8
-        with:
-          name: ${{ needs.build.outputs.artifact }}
-      - name: Unpack the build products
-        shell: bash
-        run: |
-          zstd -dc build.tar.zst | gtar -xf -
-          rm build.tar.zst
-      - name: Swift tests
-        run: bash scripts/ci-local.sh test ${{ matrix.pass }} --skip-build
-
-  # Stable single check name for dev: shards and the filter can change, this cannot. A PR that
-  # touches no macOS-relevant path skips everything above and passes here.
-  test-dev:
-    name: Test (dev)
-    runs-on: ubuntu-latest
-    needs: [changes, build, test-shard]
-    if: always() && github.event_name == 'pull_request' && github.base_ref == 'dev'
-    steps:
-      - name: Require the shards to have passed or been skipped by the path filter
-        run: |
-          echo "changes=${{ needs.changes.result }} build=${{ needs.build.result }} shards=${{ needs.test-shard.result }}"
-          if [ "${{ needs.changes.result }}" != success ]; then exit 1; fi
-          if [ "${{ needs.changes.outputs.macos }}" = true ]; then
-            [ "${{ needs.build.result }}" = success ] && [ "${{ needs.test-shard.result }}" = success ]
-          fi
+          filters: .github/release-paths.yml
 
   # One release `v<version>` with the Mac DMG and both Windows installers, public only when all of them are
-  # built (#945): release.yml. The concurrency is here, on the caller, to cover the whole chain: a second push
-  # must compute its version after the first one is public. `queue: max` so that no waiting release is
-  # dropped by a later one.
+  # there (#945): release.yml, which signs and publishes what the release PR built (#956). The concurrency is
+  # here, on the caller, to cover the whole chain: a second push must compute its version after the first one is
+  # public. `queue: max` so that no waiting release is dropped by a later one.
   release:
     name: Release
     needs: [changes]

@@ -1,0 +1,20 @@
+# What the WinSparkle update test can catch (#956). A release whose changes since the last one touch any of
+# these also updates through WinSparkle on the release pull request (release-build.yml). Read by
+# `scripts/publish_release.py`; same pattern syntax as release-paths.yml.
+paths:
+  - 'windows/app/BeepBar.App/Updates/**'
+  - 'windows/app/BeepBar.App/Hosting/AppHost.cs'
+  - 'scripts/windows/msi-common.ps1'
+  - 'scripts/windows/smoke-update.ps1'
+  - 'windows/installer/**'
+  - 'windows/app/BeepBar.Cli/**'
+  - 'windows/app/BeepBar.App/Cli/**'
+  - 'windows/app/BeepBar.App/Hosting/DataFolderLock.cs'
+  - 'scripts/windows/build-msi.ps1'
+  - 'scripts/windows/smoke-msi.ps1'
+  - 'scripts/windows_release.py'
+  - '.github/workflows/windows-installer.yml'
+  - '.github/workflows/windows-ffmpeg.yml'
+  - 'scripts/build-ffmpeg.*'
+  - 'windows/ffmpeg/**'
+  - '!**/*.md'

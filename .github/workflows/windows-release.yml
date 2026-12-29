@@ -53,16 +53,6 @@ on:
         description: 'Also build arm64'
         type: boolean
         default: false
-  pull_request:
-    branches: [dev]
-    paths:
-      - '.github/workflows/windows-release.yml'
-      - '.github/workflows/windows-build.yml'
-      - 'scripts/windows_release.py'
-      - 'scripts/test_windows_release.py'
-      - 'windows/release/**'
-      - 'scripts/windows/check-release-app.ps1'
-      - '!**/*.md'
 
 permissions:
   contents: read
@@ -71,13 +61,12 @@ permissions:
 # publication is never cut in half. Manual runs queue apart, so one never takes the place of a push's.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   prepare:
     name: Version
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.base_ref == 'dev'
     outputs:
       run: ${{ steps.version.outputs.run }}
       version: ${{ steps.version.outputs.version }}
@@ -133,7 +122,6 @@ jobs:
       dev_feed: ${{ needs.prepare.outputs.dev_feed }}
       real_key: ${{ needs.prepare.outputs.real_key == 'true' }}
     secrets:
-      # A pull request never gets the real key.
       SPARKLE_PRIVATE_KEY: ${{ needs.prepare.outputs.real_key == 'true' && github.event_name != 'pull_request' && secrets.SPARKLE_PRIVATE_KEY || '' }}
 
   publish:

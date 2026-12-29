@@ -2,8 +2,8 @@ name: Full gate
 
 # Every test, once, on `dev` (#945). A green run records the tree it passed (artifact `gate-<tree>`); the
 # dev -> main PR and the release on `main` only look for it (scripts/tested_tree.py) and run no test. It holds
-# what only the PR into main used to run: the macOS release gate (tests, Release build, packaging checks) and
-# the Windows Core and app tests on both architectures.
+# what only pull requests used to run: the macOS release gate (tests, Release build, packaging checks) and
+# the Windows Core and app tests on both architectures, the screen capture and the checks that need no build.
 #
 # A newer push cancels the run of the older one: only the head of `dev` pays for it. A text-only push runs it
 # too, since its tree has no other proof.
@@ -11,7 +11,8 @@ name: Full gate
 on:
   push:
     branches: [dev]
-  # By hand on dev: when its run was cancelled, or its record expired.
+  # By hand on dev when its run was cancelled or its record expired, or on any branch for a risky change: only
+  # dev records.
   workflow_dispatch:
 
 concurrency:
@@ -77,27 +78,37 @@ jobs:
   windows-core:
     name: Windows Core
     uses: ./.github/workflows/windows-core.yml
-    with:
-      gate: true
 
   windows-app:
     name: Windows App
     uses: ./.github/workflows/windows-app.yml
-    with:
-      gate: true
 
+  windows-parity:
+    name: Windows screens
+    uses: ./.github/workflows/windows-parity.yml
+
+  # Documentation, script tests, test waits, Windows theme and strings: what needs no build. The same command
+  # runs on a dev machine before a push.
   scripts:
-    name: Script tests
+    name: Checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: bash scripts/checks/script-tests.sh
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      # Without `cryptography` the signing tests are skipped, and no pull request runs them.
+      - run: |
+          python -m pip install --disable-pip-version-check cryptography==46.0.1
+          bash scripts/checks/script-tests.sh
 
   # The only writer of the record, after everything passed: with plain `needs`, a failed or cancelled job
   # leaves no record.
   record:
     name: Record the tree that passed
-    needs: [mac-tests, mac-app, windows-core, windows-app, scripts]
+    needs: [mac-tests, mac-app, windows-core, windows-app, windows-parity, scripts]
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     steps:
@@ -113,3 +124,35 @@ jobs:
           # The longest GitHub keeps one: a release older than that needs the gate again.
           retention-days: 90
           overwrite: true
+
+  # A dev -> main PR opened before this run ended has a red check that nothing else starts again: re-run it
+  # (#956). The only job with `actions: write`. It checks out nothing and runs no code of the repository, and it
+  # never turns the gate red: the record above stays valid.
+  release-pr:
+    name: Re-run the release PR check
+    needs: [record]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Re-run the check of the open release PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RETRY_SECONDS: 30
+        run: |
+          query='[.workflow_runs[] | select(.head_branch == "dev" and .head_repository.full_name == env.GITHUB_REPOSITORY)]
+            | sort_by(.created_at) | last | if . then "\(.id) \(.status) \(.conclusion)" else "" end'
+          # A few tries: a run that is still going cannot be re-run.
+          for attempt in 1 2 3; do
+            if found=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-pr.yml/runs?head_sha=$GITHUB_SHA&event=pull_request&per_page=100" --jq "$query"); then
+              if [ -z "$found" ]; then echo "No release PR for $GITHUB_SHA"; exit 0; fi
+              read -r id status conclusion <<< "$found"
+              if [ "$status" = completed ]; then
+                if [ "$conclusion" = success ]; then echo "Run $id is already green"; exit 0; fi
+                if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/rerun"; then exit 0; fi
+              fi
+            fi
+            sleep "$RETRY_SECONDS"
+          done
+          echo "::warning::could not re-run the release PR check: if it is red, re-run it from the pull request"

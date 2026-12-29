@@ -1,85 +1,22 @@
 name: Windows App
 
-# Job-level path filter (`changes`), not `on.paths`, for the same reason as windows-core.yml: a job skipped by
-# `if` counts as passed, a workflow skipped by `on.paths` leaves a required check pending.
-# Runs on PRs into dev and main (a win/** branch runs on its PR, never on push), in the full gate of dev
-# (gate.yml) and by hand. Same rule as windows-core.yml: x64 is the PR gate (PRs into dev); arm64 runs in the full
-# gate and by hand, not on PRs.
+# Called by the full gate of dev (gate.yml), or by hand: a pull request into dev builds nothing. The generated
+# read models, theme and strings are checked by the gate's `Checks` job (scripts/checks/script-tests.sh).
 # The Core DLL steps mirror windows-core.yml (check.ps1 + env.ps1 + swift build); tests and Core tests stay there.
 on:
-  pull_request:
-    branches: [dev, main]
   workflow_call:
-    inputs:
-      # From gate.yml: run everything, whatever changed.
-      gate:
-        type: boolean
-        default: false
   workflow_dispatch:
 
 concurrency:
-  group: windows-app-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: windows-app-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  changes:
-    name: Detect Windows app changes
-    runs-on: ubuntu-latest
-    outputs:
-      app: ${{ steps.filter.outputs.app }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
-        id: filter
-        with:
-          predicate-quantifier: some-with-excludes # a pattern with `!` excludes
-          filters: |
-            app:
-              - 'windows/app/**'
-              - 'Sources/BeepbarHeadless/**'
-              - 'Sources/BeepbarHeadlessSwift/**'
-              - 'docs/windows/contract/**'
-              - 'Tests/BeepbarCoreTests/ActivityFilePolicyTests.swift'
-              - 'scripts/windows/gen-read-models.py'
-              - 'scripts/windows/measure-cli.ps1'
-              - '.github/workflows/windows-app.yml'
-              - '!**/*.md'
-      - name: Check that the generated read models are current
-        if: steps.filter.outputs.app == 'true' || github.event_name == 'workflow_dispatch' || inputs.gate
-        run: python3 scripts/windows/gen-read-models.py --check
-
-  # Its own job, so a stale string does not hide the result of the app build. On PRs into dev and in the full gate, so a
-  # new Mac text fails its own PR until the Windows strings are regenerated: the table went stale twice (#894, #940)
-  # while this ran only after the merge. No path filter: any Swift source can hold a text.
-  windows-theme-strings:
-    name: Windows theme and strings
-    # From gate.yml the event is the gate's push or manual run, so it runs there too.
-    if: github.event_name != 'pull_request' || github.base_ref == 'dev'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - name: Check that the generated theme and strings are current, and used
-        run: |
-          status=0
-          python3 scripts/windows/gen-tokens.py --check || {
-            echo '::error::Windows theme is stale. From the repository root run `python3 scripts/windows/gen-tokens.py` and commit windows/app/BeepBar.App/Theme.'
-            status=1
-          }
-          python3 scripts/windows/string-parity.py --check || {
-            echo '::error::Windows strings are out of date. From the repository root run `python3 scripts/windows/string-parity.py` and commit windows/app/BeepBar.App/Strings. The log lists what that command does not fix.'
-            status=1
-          }
-          python3 scripts/windows/lint-visual-values.py || status=1
-          exit $status
-
   windows-app:
     name: Windows App x64
-    needs: [changes]
-    if: inputs.gate || ((github.event_name != 'pull_request' || github.base_ref == 'dev') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.app == 'true'))
     timeout-minutes: 30
     # Same image as Windows Core x64: Swift 6.2.1's Clang predates the VS 2026 STL.
     runs-on: windows-2022
@@ -133,10 +70,7 @@ jobs:
 
   windows-app-arm64:
     name: Windows App arm64
-    needs: [changes]
-    if: inputs.gate || github.event_name == 'workflow_dispatch'
     timeout-minutes: 30
-    # As in windows-core.yml: not on PRs.
     runs-on: windows-11-arm
     steps:
       - uses: actions/checkout@v7

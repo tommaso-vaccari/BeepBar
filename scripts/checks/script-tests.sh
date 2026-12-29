@@ -1,6 +1,8 @@
 #!/bin/bash
-# The documentation check and the tests of the scripts that no other job runs. Standard library only,
-# seconds. ci.yml runs it on every PR into dev and gate.yml on dev, so the two cannot drift apart.
+# Every check that needs no build: documentation, script tests, test waits, the Windows read models, theme and
+# strings. Seconds, on macOS, Linux or Git Bash. Run it before a push: a pull request into dev runs no CI, and
+# the full gate runs this same script (gate.yml). The signing tests need `cryptography`
+# (`pip install cryptography==46.0.1`); without it they are reported as skipped.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -11,5 +13,12 @@ for suite in scripts/windows/test_{affected,gen_tokens,string_parity,lint_visual
     python3 "$suite"
 done
 python3 scripts/test_publish_release.py
-# Only these classes: the rest of the file needs `cryptography` and runs with the Windows builds.
-python3 scripts/test_windows_release.py DevChannel StableFiles
+python3 scripts/test_windows_release.py
+bash scripts/checks/test-check-warnings.sh
+bash scripts/checks/test-check-test-waits.sh
+# Waits must not grow against the base, even if the allowlist is raised: the commit this branch left dev at,
+# or the previous commit on dev itself.
+base=$(git merge-base HEAD origin/dev 2>/dev/null) || base=
+if [[ -z "$base" || "$base" == "$(git rev-parse HEAD)" ]]; then base=$(git rev-parse -q --verify HEAD^1) || base=; fi
+bash scripts/checks/check-test-waits.sh ${base:+--base "$base"}
+bash scripts/checks/windows-strings.sh

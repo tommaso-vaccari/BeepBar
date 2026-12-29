@@ -48,6 +48,7 @@ jobs:
               - 'scripts/windows/gen-read-models.py'
               - 'scripts/windows/measure-cli.ps1'
               - '.github/workflows/windows-app.yml'
+              - '.github/actions/windows-build-cache/**'
               - '!**/*.md'
       - name: Check that the generated read models are current
         if: steps.filter.outputs.app == 'true' || github.event_name == 'workflow_dispatch' || inputs.gate
@@ -77,16 +78,39 @@ jobs:
     timeout-minutes: 30
     # Same image as Windows Core x64: Swift 6.2.1's Clang predates the VS 2026 STL.
     runs-on: windows-2022
+    # `actions: read` looks for the PR run that already passed on these files.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
+      # In the gate, a PR run that passed on the same files makes this job pass without a step (#959).
+      - name: Look for a PR run that passed on these files
+        id: proof
+        if: inputs.gate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/tested_tree.py proven windows-app-x64 "$env:ImageOS-$env:ImageVersion-swift6.2.1"
       - uses: actions/setup-dotnet@v6
+        if: steps.proof.outputs.proven != 'true'
         with:
           dotnet-version: 10.0.x
       - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
+        if: steps.proof.outputs.proven != 'true'
         with:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE
+      # The Core job's cache, read only: the DLL below then compiles what changed, not everything (#961).
+      - name: Restore the Core build cache
+        if: steps.proof.outputs.proven != 'true'
+        uses: ./.github/actions/windows-build-cache
+        with:
+          arch: x64
+          swift-version: '6.2.1'
+          incremental: ${{ !inputs.gate }}
       - name: Build the Core DLL and prepare the Core folder
+        if: steps.proof.outputs.proven != 'true'
         shell: pwsh
         # The folder holds BeepbarCore.dll, the Swift runtime DLLs and sqlite3.dll: the shipped app cannot rely on PATH, so the
         # dependencies must sit with the DLL. RealCoreAbiVersionMatches finds the folder through BEEPBAR_CORE_DIR.
@@ -106,15 +130,18 @@ jobs:
           Copy-Item (Join-Path $env:VCPKG_INSTALLATION_ROOT "installed\x64-windows\bin\sqlite3.dll") $core
           "BEEPBAR_CORE_DIR=$core" | Out-File -Append $env:GITHUB_ENV
       - name: Build the app
+        if: steps.proof.outputs.proven != 'true'
         shell: pwsh
         run: dotnet build windows/app/BeepBar.sln -p:Platform=x64 -c Release
       - name: Test
+        if: steps.proof.outputs.proven != 'true'
         shell: pwsh
         run: |
           # Load dependencies from the Core folder only: a PATH that still holds the Swift or sqlite directories would hide a broken copy step.
           $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'swiftCore.dll')) -and -not (Test-Path (Join-Path $_ 'sqlite3.dll')) }) -join ';'
           dotnet test windows/app/BeepBar.sln -p:Platform=x64 -c Release --no-build
       - name: Publish and report the folder size (B7)
+        if: steps.proof.outputs.proven != 'true'
         shell: pwsh
         run: |
           dotnet publish windows/app/BeepBar.App -p:Platform=x64 -c Release -r win-x64 -o publish/x64
@@ -122,8 +149,24 @@ jobs:
           $core = [math]::Round((Get-ChildItem $env:BEEPBAR_CORE_DIR -File | Measure-Object Length -Sum).Sum / 1MB, 1)
           "Published BeepBar.App win-x64: $mb MB (app only); Core folder (DLL, Swift runtime, sqlite3): $core MB" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
       - name: Measure beepbar-cli (size and start time)
+        if: steps.proof.outputs.proven != 'true'
         shell: pwsh
         run: ./scripts/windows/measure-cli.ps1 -Arch x64 -AppDir publish/x64 -OutputDir "$env:RUNNER_TEMP\cli"
+      # The record the gate looks for (#959). Only after everything above passed.
+      - name: Name the record of these files
+        id: record
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+        shell: pwsh
+        run: |
+          python scripts/tested_tree.py proof-name windows-app-x64 "$env:ImageOS-$env:ImageVersion-swift6.2.1"
+          "$env:GITHUB_RUN_ID" > proof.txt
+      - uses: actions/upload-artifact@v7
+        if: steps.record.outcome == 'success'
+        with:
+          name: ${{ steps.record.outputs.name }}
+          path: proof.txt
+          retention-days: 30
+          overwrite: true
 
   windows-app-arm64:
     name: Windows App arm64
@@ -142,6 +185,13 @@ jobs:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE
           build_arch: arm64
+      # The Core job's cache, read only: the DLL below then compiles what changed, not everything (#961).
+      - name: Restore the Core build cache
+        uses: ./.github/actions/windows-build-cache
+        with:
+          arch: arm64
+          swift-version: '6.2.1'
+          incremental: ${{ !inputs.gate }}
       - name: Build the Core DLL and prepare the Core folder
         shell: pwsh
         # The folder holds BeepbarCore.dll, the Swift runtime DLLs and sqlite3.dll: the shipped app cannot rely on PATH, so the

@@ -63,6 +63,8 @@ internal sealed partial class AppHost
     private bool _sessionEnds;
     /// <summary>A window was asked for that cannot be shown before the engine is there.</summary>
     private bool _isWindowDue;
+    /// <summary>An update was already put off since BeepBar started: see <see cref="UpdateSchedule.Next"/>.</summary>
+    private bool _putOffUpdate;
     private bool _finished;
     private string? _installer;
 
@@ -624,7 +626,7 @@ internal sealed partial class AppHost
     /// <summary>It needs the automatic check, as on the Mac.</summary>
     private void SetInstallsUpdates(bool installs)
     {
-        _look = _look with { InstallsUpdates = installs };
+        _look = _look with { InstallsUpdates = installs, UpdateWaitingSince = null };
         _look.Save(LookFile);
         Updater.InstallAlone(installs ? DecideUpdate : null);
         if (installs && !_look.ChecksForUpdates) SetAutomaticUpdates(true);
@@ -637,13 +639,18 @@ internal sealed partial class AppHost
     private Task<UpdateStep> DecideUpdate(Version? offered)
     {
         var decided = new TaskCompletionSource<UpdateStep>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!_queue.TryEnqueue(() =>
+        if (!_queue.TryEnqueue(() => decided.SetResult(UpdateSchedule.OrLater(() =>
             {
+                if (_quitting) return UpdateStep.Later;
                 var current = System.Version.Parse(Version);
-                var step = _quitting ? UpdateStep.Later : UpdateSchedule.Next(offered, current, _look.TriedUpdate, IsIdle, IsSeen && UpdateSchedule.IsOverdue(Updater.LastCheck, DateTimeOffset.UtcNow));
-                if (step != UpdateStep.Later && offered > current && offered.ToString() != _look.TriedUpdate) Tried(offered.ToString());
-                decided.SetResult(step);
-            })) decided.SetResult(UpdateStep.Later);
+                var (now, last) = (DateTimeOffset.UtcNow, Updater.LastCheck);
+                var step = UpdateSchedule.Next(offered, current, _look.TriedUpdate, IsIdle, IsSeen, _putOffUpdate, UpdateSchedule.IsOverdue(_look.UpdateWaitingSince ?? last, now));
+                _putOffUpdate |= step == UpdateStep.Later;
+                var look = _look with { UpdateWaitingSince = UpdateSchedule.Since(step, offered, _look.UpdateWaitingSince, last, now) };
+                if (step != UpdateStep.Later && offered > current) look = look with { TriedUpdate = offered.ToString() };
+                if (look != _look) (_look = look).Save(LookFile);
+                return step;
+            })))) decided.SetResult(UpdateStep.Later);
         return decided.Task;
     }
 
@@ -673,7 +680,13 @@ internal sealed partial class AppHost
     /// <summary>The download took a while: somebody may have opened BeepBar meanwhile, or turned this off. Then a later check tries again.</summary>
     private void Downloaded(string installer, bool isAlone)
     {
-        if (isAlone && !(_look.InstallsUpdates && IsIdle)) { Tried(null); return; }
+        if (isAlone && !(_look.InstallsUpdates && IsIdle))
+        {
+            if (UpdateSchedule.TriesAgain(_look.UpdateWaitingSince, DateTimeOffset.UtcNow)) Tried(null);
+            return;
+        }
+        // It goes in: what comes after it waits from its own day.
+        if (_look.UpdateWaitingSince is not null) (_look = _look with { UpdateWaitingSince = null }).Save(LookFile);
         Install(installer);
     }
 

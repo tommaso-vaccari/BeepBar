@@ -22,7 +22,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 - A file that the university lists but no longer serves does not make a sync incomplete any more.
 - With a recording paused, a click on the timeline shows the picture of the new place. Before, the old one could stay until you pressed play.
 - Signing in again with the same account after a restart no longer removes BeepBar's notifications from the notification centre. Those of another account still go.
-- BeepBar can install updates by itself, as on the Mac: turn on “Install updates automatically” in Settings, Advanced. It does so only while you are not using it: no window open, no lecture, no sync. If an update does not install, BeepBar asks you as before.
+- BeepBar can install updates by itself, as on the Mac: turn on “Install updates automatically” in Settings, Advanced. It does so only while you are not using it: no window open, no lecture, no sync. If an update does not install, BeepBar asks you as before, and after three days it asks in any case.
 - The large cover of a course has the same drawing as its tile.
 - Folders in the materials list have the folder symbol of Windows.
 - While Windows hides the BeepBar icon behind the arrow, its right-click menu has “Keep BeepBar in sight”, which opens the taskbar settings.

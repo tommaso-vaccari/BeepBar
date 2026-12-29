@@ -29,6 +29,12 @@ jobs:
         with:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE
+      # The Core job's cache, read only, so the DLL below does not compile the dependencies too (#961).
+      - name: Restore the build cache
+        uses: ./.github/actions/windows-build-cache
+        with:
+          arch: x64
+          swift-version: '6.2.1'
       - name: Build the Core DLL and prepare the Core folder
         shell: pwsh
         # The folder holds BeepbarCore.dll, the Swift runtime DLLs and sqlite3.dll: the shipped app cannot rely on PATH, so the
@@ -82,6 +88,12 @@ jobs:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE
           build_arch: arm64
+      # The Core job's cache, read only, so the DLL below does not compile the dependencies too (#961).
+      - name: Restore the build cache
+        uses: ./.github/actions/windows-build-cache
+        with:
+          arch: arm64
+          swift-version: '6.2.1'
       - name: Build the Core DLL and prepare the Core folder
         shell: pwsh
         # The folder holds BeepbarCore.dll, the Swift runtime DLLs and sqlite3.dll: the shipped app cannot rely on PATH, so the

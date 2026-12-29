@@ -97,18 +97,21 @@ serial_tests="$webview_tests|$player_tests|$hosted_tests"
 metadata_socket_tests='^BeepbarCoreTests\.MetadataHTTPTests/'
 # bash 3.2 (macOS) rejects an empty array under `set -u`, hence the `+` expansion.
 sb=${skip_build[@]+"${skip_build[@]}"}
+# Nobody reads the index store on a CI runner, and writing it lengthens the gate's debug build. Kept for
+# local runs, where editors use it. Debug info stays: crash traces need it.
+index=${CI:+--disable-index-store}
 if [[ "$pass" == all || "$pass" == parallel ]]; then
-    swift test $sb --skip "$serial_tests|$metadata_socket_tests" 2>&1 | tee "$test_log"
+    swift test $sb $index --skip "$serial_tests|$metadata_socket_tests" 2>&1 | tee "$test_log"
     bash scripts/checks/check-test-run-complete.sh "$test_log" "$test_targets"
     bash scripts/checks/check-warnings.sh "$test_log"
     # On the debug app the tests just built: an AppKit callback that got an executor check (#30, #241).
     bash scripts/checks/check-executor-checks.sh "$(swift build --show-bin-path)/Beepbar"
 fi
 if [[ "$pass" == all || "$pass" == serial ]]; then
-    swift test $sb --no-parallel --filter "$metadata_socket_tests" 2>&1 | tee "$test_log"
+    swift test $sb $index --no-parallel --filter "$metadata_socket_tests" 2>&1 | tee "$test_log"
     bash scripts/checks/check-test-run-complete.sh "$test_log" 1 3
     bash scripts/checks/check-warnings.sh "$test_log"
-    swift test $sb --no-parallel --filter "$serial_tests" 2>&1 | tee "$test_log"
+    swift test $sb $index --no-parallel --filter "$serial_tests" 2>&1 | tee "$test_log"
     bash scripts/checks/check-test-run-complete.sh "$test_log" 1 308
 fi
 }

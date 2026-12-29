@@ -10,7 +10,8 @@
   ./scripts/ci-local.ps1 -Arch arm64     # = "Windows Core arm64"
   ./scripts/ci-local.ps1 -Fast           # build + Core tests only, no DLL / C ABI / tray smokes
 
-  ./scripts/ci-local.ps1 -BuildOnly      # compile tests and DLL, run nothing (CI cache on push to dev)
+  ./scripts/ci-local.ps1 -BuildOnly      # compile tests and DLL, run nothing
+  ./scripts/ci-local.ps1 -SkipBuild      # after -BuildOnly: tests and smokes, no rebuild (CI splits them so)
 
   See docs/ci.md.
 #>
@@ -18,7 +19,8 @@
 param(
     [ValidateSet('x64', 'arm64')] [string] $Arch = 'x64',
     [switch] $Fast,
-    [switch] $BuildOnly
+    [switch] $BuildOnly,
+    [switch] $SkipBuild
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
@@ -53,7 +55,8 @@ if ($BuildOnly) {
     Invoke-Step 'Build the DLL' { swift build --product BeepbarCore @testFlags }
     return
 }
+$env:BEEPBAR_SKIP_BUILD = if ($SkipBuild) { '1' } else { '' }
 Invoke-Step "Build and run the Core tests ($Arch)" { & (Join-Path $PSScriptRoot 'windows/test.ps1') @testFlags }
 if ($Fast -or $Arch -eq 'arm64') { return }
-Invoke-Step 'Build the DLL' { swift build --product BeepbarCore }
+if (-not $SkipBuild) { Invoke-Step 'Build the DLL' { swift build --product BeepbarCore } }
 Invoke-Step 'Verify C ABI cancellation' { python windows/headless-smoke/run.py }

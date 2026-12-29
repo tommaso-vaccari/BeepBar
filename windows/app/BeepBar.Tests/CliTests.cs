@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.IO.Pipes;
 using System.Runtime.Versioning;
 using System.Text;
@@ -250,6 +251,74 @@ public sealed class CliTests
             }
         }
         finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    private static CliAnswer? Local(string[] arguments, bool allowed = false, string language = "en") =>
+        CliHelp.Answer(arguments, "4.1.2", () => allowed, CultureInfo.GetCultureInfo(language));
+
+    private static JsonElement Resource(string name)
+    {
+        using var stream = typeof(CliTests).Assembly.GetManifestResourceStream(name)!;
+        using var json = JsonDocument.Parse(stream);
+        return json.RootElement.Clone();
+    }
+
+    /// <summary>The Swift grammar tests read the same requests (#985).</summary>
+    [Fact]
+    public void HelpIsAnsweredForTheRequestsTheMacAnswers()
+    {
+        var topics = Resource("BeepBar.Cli.Help.json").GetProperty("en").GetProperty("topics");
+        foreach (var request in Resource("BeepBar.Cli.HelpRequests.json").EnumerateArray())
+        {
+            var arguments = request.GetProperty("arguments").Deserialize<string[]>()!;
+            string shown = string.Join(' ', arguments);
+            if (arguments is ["capabilities"]) continue; // answered here too, below
+            var answer = Local(arguments);
+            if (request.GetProperty("topic").GetString() is not { } topic)
+            {
+                Assert.True(answer is null, shown);
+                continue;
+            }
+            Assert.True(answer is not null, shown);
+            var given = answer!.Value;
+            if (!topics.TryGetProperty(topic, out var expected))
+            {
+                Assert.Equal((2, "invalid_arguments"), (given.ExitCode, Code(given)));
+                continue;
+            }
+            Assert.Equal(0, given.ExitCode);
+            using var json = JsonDocument.Parse(given.Json);
+            Assert.True(JsonElement.DeepEquals(expected, json.RootElement), shown);
+        }
+    }
+
+    [Fact]
+    public void HelpFollowsTheLanguageAndIsOneLineOfPlainText()
+    {
+        string italian = Local(["help"], language: "it")!.Value.Json, english = Local(["help"], language: "fr")!.Value.Json;
+        Assert.Contains("Impostazioni › Agenti AI", italian);
+        Assert.Contains("Settings › AI agents", english);
+        Assert.DoesNotContain('\n', italian);
+        Assert.Null(Local(["a\ud800", "--help"])); // half a character: CliClient refuses it
+    }
+
+    [Fact]
+    public void CapabilitiesNeedNoEngine()
+    {
+        foreach (bool allowed in new[] { false, true })
+        {
+            var answer = Local(["capabilities", "--json"], allowed)!.Value;
+            Assert.Equal(0, answer.ExitCode);
+            using var json = JsonDocument.Parse(answer.Json);
+            var root = json.RootElement;
+            Assert.Equal(allowed, root.GetProperty("agentAccess").GetBoolean());
+            Assert.Equal("4.1.2", root.GetProperty("version").GetString());
+            Assert.Equal(1, root.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal((50, 200), (root.GetProperty("defaultLimit").GetInt32(), root.GetProperty("maximumLimit").GetInt32()));
+            Assert.Contains("courses info COURSE_ID", root.GetProperty("agentCommands").EnumerateArray().Select(command => command.GetString()));
+        }
+        var refused = Local(["capabilities", "extra"])!.Value;
+        Assert.Equal((2, "invalid_arguments"), (refused.ExitCode, Code(refused)));
     }
 
     private static async Task<(CliAnswer? Answer, Duplex Stream)> Serve(FakeEngine engine, byte[] incoming)

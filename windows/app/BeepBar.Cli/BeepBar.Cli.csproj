@@ -15,5 +15,7 @@
     <!-- The protocol is the app's: one source for both ends of the pipe. -->
     <Compile Include="..\BeepBar.App\Cli\CliWire.cs;..\BeepBar.App\Cli\CliClient.cs;..\BeepBar.App\Hosting\DataFolderLock.cs"
              Link="Shared\%(Filename)%(Extension)" />
+    <!-- Written by the engine's tests (AgentCLIGoldenTests), never by hand. -->
+    <EmbeddedResource Include="cli-help.json" LogicalName="BeepBar.Cli.Help.json" />
   </ItemGroup>
 </Project>

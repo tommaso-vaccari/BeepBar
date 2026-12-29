@@ -1,6 +1,6 @@
 # BeepBar terminal API
 
-On Windows the CLI is `%LOCALAPPDATA%\Programs\BeepBar\beepbar-cli.exe`. It accepts only the [agent commands](#agent-commands), all of which need "Allow agents". The rest of this first section is about the Mac.
+On Windows the CLI is `%LOCALAPPDATA%\Programs\BeepBar\beepbar-cli.exe`. It accepts the [agent commands](#agent-commands), all of which need "Allow agents", and **[unreleased, #985]** [`help`](#help) and `capabilities`, which do not. The rest of this first section is about the Mac.
 
 The CLI is included in the macOS app. Invoke it directly from the bundle:
 
@@ -15,12 +15,13 @@ mkdir -p ~/.local/bin
 ln -sf /Applications/Beepbar.app/Contents/MacOS/Beepbar ~/.local/bin/beepbar
 ```
 
-Settings > Terminal in BeepBar shows this command for the copy that is running, with a Copy button (`-f` replaces an old link after the app is moved or updated). While BeepBar runs from a disk image, the Downloads folder or an app that has not been moved yet, a link to it would break, so Settings asks you to move BeepBar to Applications first.
+Settings > AI agents in BeepBar shows this command for the copy that is running, with a Copy button (`-f` replaces an old link after the app is moved or updated). While BeepBar runs from a disk image, the Downloads folder or an app that has not been moved yet, a link to it would break, so Settings asks you to move BeepBar to Applications first.
 
 The CLI asks the matching BeepBar copy to handle the request. If it has quit, macOS launches it into the menu bar. Sync uses the same rules as the menu’s “Sync now” action. It can use a metered network and leaves any conflict choices to you.
 
 | Command | Result |
 | --- | --- |
+| `beepbar help [COMMAND [SUBCOMMAND]]` | **[Unreleased, #985]** Every command, or the options of one: see [Help](#help). |
 | `beepbar capabilities` | App version, build identity, command syntax, agent access, and pagination limits. |
 | `beepbar doctor` | Current state, readiness to start, and the first known prerequisite or next action. |
 | `beepbar status` | Current state, active run ID and progress when available, known pause or failure reason, and last result. |
@@ -34,7 +35,7 @@ The CLI asks the matching BeepBar copy to handle the request. If it has quit, ma
 
 Every response is a JSON object on standard output with `schemaVersion` (currently `1`). `--json` is accepted for explicit scripts. Machine-readable error codes appear under `error.code`. IDs are strings and dates are UTC ISO 8601. List input accepts `--offset` and `--limit` (50 by default, 200 maximum). List results return `items`, `total`, and `nextOffset`. A null `nextOffset` is the last page. If BeepBar’s state changes between requests, fetched pages can reflect different snapshots.
 
-`capabilities` returns the app's original syntax in `commands` and the additional agent forms in `agentCommands`. Both lists are available when `agentAccess` is false. Use `agentAccess` to check the “Allow agents” setting. `version` is the app version and `build` is its bundle build number. `commit` is the short source SHA when the build supplies it. When building a beta with Xcode, pass `BEEPBAR_COMMIT="$(git rev-parse --short=8 HEAD)"` to `xcodebuild`.
+`capabilities` returns the app's original syntax in `commands` and the additional agent forms in `agentCommands`. Both lists are available when `agentAccess` is false. **[Unreleased, #985]** `help` is the syntax of the help command. Use `agentAccess` to check the “Allow agents” setting. `version` is the app version and `build` is its bundle build number. `commit` is the short source SHA when the build supplies it. When building a beta with Xcode, pass `BEEPBAR_COMMIT="$(git rev-parse --short=8 HEAD)"` to `xcodebuild`.
 
 `status` and `doctor` report the last known `folderState`, which can be `no_root`, `unverified`, `authorized`, `needs_confirmation`, `different_owner`, `conflicting_evidence`, `unusable`, or `unavailable`. `doctor` reads that state without checking the folder or contacting Moodle. `unverified` and `unavailable` allow sync to try opening the folder if the other prerequisites are met. `folderConfigured` is true once a folder has been chosen, whatever its state. In `doctor`, `ready` means that a sync would be admitted now, not that the folder can be reached: with `folderState` `unavailable` the next sync tries to open the folder again. A folder requiring confirmation, belonging to another account, containing conflicting ownership evidence, or known to be unusable gives `doctor` and `sync` the code `folder_not_authorized`. Read `nextAction` in the doctor response or `error.message` in the sync response for the folder's guidance. `sync --wait` gives the same code, with the `runId`, when the folder is refused only once the run checks it.
 
@@ -52,9 +53,20 @@ Archive listings are held in memory. After a restart, recordings may be unavaila
 
 For a transport error or wait timeout after a request was sent, check `status` before trying to start another sync. Interrupting the CLI leaves the app’s sync running.
 
+## Help
+
+**[Unreleased, #985]** `help`, `--help`, `-h` and no arguments answer exit code 0 with `summary`, `start` (what to run first), `safety`, `exitCodes` and `commands`. Each command has `usage`, `summary`, `needsAgentAccess` (it answers only with "Allow agents" on) and `changes` (it changes files, settings, courses or a sync). `usage` and `examples` leave out the program's name.
+
+`help COMMAND [SUBCOMMAND]`, `COMMAND --help` and `COMMAND SUBCOMMAND --help` (or `-h`) answer exit code 0 with the same fields for that command in `commands`, plus `options` (`name`, `meaning`, and `allowed` for a closed set) and `examples`; `subcommands` lists the ones it has. On the Mac a [shared name](#agent-commands) gives both commands. An unknown topic is `invalid_arguments`, exit code 2, with the known topics in `error.allowed`.
+
+- The command is never run, whatever other arguments are there: `--help` counts anywhere, also after `--match`, where a value cannot start with `--`.
+- `-h` right after `--match` or `--ext` is the text to look for. The word `help` counts only first: `courses search help` searches.
+- The answer comes from the CLI program itself: no network, account, "Allow agents" or running BeepBar is needed, BeepBar is not started, and no agent limit counts it.
+- On the Mac the executable in the app bundle, run with no arguments and without `--cli`, still opens BeepBar.
+
 # Agent commands
 
-The shared engine carries a second, wider command set for AI agents, and the same Mac CLI accepts it. Every command in the table below needs "Allow agents" turned on in Settings > Advanced > Terminal (off by default; otherwise `agent_access_disabled`) and a connected account. The switch belongs to this installation of BeepBar, not to the account: once on, it stays on after signing out and for another account that signs in. Commands that change something also need the sync folder confirmed for that account. Output is JSON as above, with `schemaVersion` `1`; `--json` is accepted.
+The shared engine carries a second, wider command set for AI agents, and the same Mac CLI accepts it. Every command in the table below, except `capabilities`, needs "Allow agents" turned on in Settings > AI agents (off by default; otherwise `agent_access_disabled`) and a connected account. The switch belongs to this installation of BeepBar, not to the account: once on, it stays on after signing out and for another account that signs in. Commands that change something also need the sync folder confirmed for that account. Output is JSON as above, with `schemaVersion` `1`; `--json` is accepted.
 
 BeepBar may not have checked the folder yet, for example on a Mac where its window has not been opened since it started. A command that needs the folder (`sync`, `settings set`, `courses enable|disable`, `conflicts resolve`, `materials`, `download`, `conflicts list`) then has it checked first, by loading the course list as opening the window does, and waits up to 30 seconds. `materials`, `download` and `conflicts list` skip the check, and the request, when the folder can already be read for the account last signed in; `sync cancel` never needs it. If the check cannot be made, the command answers `offline`, `service_unavailable` or `sign_in_expired` (`materials` and `download` answer as they would without the folder); a folder that still needs you, or belongs to another account, answers `not_ready` as before.
 
@@ -64,6 +76,7 @@ Downloads go to `~/Downloads/BeepBar` unless another folder is chosen in Setting
 
 | Command | Result |
 | --- | --- |
+| `capabilities` | On Windows, **[unreleased, #985]**; the only command here that also answers with agents off, without starting BeepBar. `version`, `agentAccess`, `agentCommands`, `commands`, `help`, `defaultLimit` and `maximumLimit`, as on the Mac. `agentAccess` is the saved choice, which follows the switch by about half a second. |
 | `courses search TEXT [--offset N] [--limit N]` | Courses of the site, with `enrolled` and enrolment methods. |
 | `courses info COURSE_ID` | One course and its enrolment methods. |
 | `courses enrol COURSE_ID [--dry-run]` | Asks the user, in BeepBar, to confirm. Answers `awaiting_confirmation` and an `operationId`. `enrolment_unavailable` where the app cannot ask. See [Enrolling and leaving](#enrolling-and-leaving). |

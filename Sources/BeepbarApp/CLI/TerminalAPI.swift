@@ -4,16 +4,10 @@ import BeepbarCore
 
 /// Versioned arguments and JSON output shared by the terminal commands.
 struct TerminalCommand {
-    private static let pagination = " [--offset N] [--limit N]"
-    private static let forms: [(name: String, usage: String)] = [
-        ("capabilities", "capabilities"), ("doctor", "doctor"), ("status", "status"),
-        ("sync", "sync [--wait]"), ("runs", "runs [RUN_ID]" + pagination),
-        ("changes", "changes (--since RUN_ID | --run RUN_ID) [--course COURSE_ID]" + pagination),
-        ("courses", "courses [COURSE_ID]" + pagination), ("conflicts", "conflicts [CONFLICT_ID]" + pagination),
-        ("recordings", "recordings [--course COURSE_ID]" + pagination)
-    ]
-    static let syntax = forms.map { $0.usage }
-    static let names = Set(forms.map { $0.name })
+    private static let forms = CLIHelp.macCommands
+    static let syntax = forms.map(\.usage)
+    /// First words that make the app's executable a command instead of a launch.
+    static let names = Set(forms.map(\.name)).union(CLIHelp.words)
 
     let name: String
     var id: String?

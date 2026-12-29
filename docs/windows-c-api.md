@@ -188,6 +188,7 @@ int32_t beepbar_cli_execute(beepbar_engine_t engine, const char *argv_json,
 - `E_INVALID_ARGUMENT` (NULL engine, arguments or callback, malformed UTF-8) and `E_STATE` (after shutdown, inside a callback) call nothing.
 - `recordings play` starts the lecture in the engine and then sends `PLAYER_ASKED`, once per command. Without an observer it answers `player_unavailable`.
 - With "Allow agents" off, every command answers `agent_access_disabled`.
+- `help`, `--help`, `-h`, no arguments and `capabilities` are not part of this grammar: `beepbar-cli.exe` answers them itself, without BeepBar or the engine (#985). Their texts are in `windows/app/BeepBar.Cli/cli-help.json`, written from the engine's command table: after a change run `BEEPBAR_CONTRACT_RECORD=1 swift test --filter theWindowsProgramEmbedsTheseTexts`. Never edit the file by hand.
 - Confirming or denying an operation is not reachable through this function. `courses enrol` and `courses leave` answer `enrolment_unavailable` while no shell is registered to ask the user (next section).
 - Commands are recorded in `agent.log` in `logDir`, without tokens, keys or names from the site.
 

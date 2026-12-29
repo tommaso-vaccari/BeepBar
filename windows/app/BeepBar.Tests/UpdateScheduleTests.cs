@@ -34,6 +34,21 @@ public sealed class UpdateScheduleTests
     public void A_new_version_installs_itself_once_and_only_while_nobody_uses_BeepBar(string? offered, string? tried, bool isIdle, int step, int? hoursAgo = 8, bool isSeen = false, bool wasPutOff = false) =>
         Assert.Equal((UpdateStep)step, UpdateSchedule.Next(offered is null ? null : Version.Parse(offered), new Version(4, 1, 0), tried, isIdle, isSeen, wasPutOff, UpdateSchedule.IsOverdue(hoursAgo is { } ago ? Now.AddHours(-ago) : null, Now)));
 
+    [Fact]
+    public void An_installer_that_will_not_be_installed_is_deleted()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string installer = Path.Combine(folder, "BeepBar.msi");
+            File.WriteAllText(installer, "");
+            UpdateSchedule.Discard(installer);
+            Assert.False(File.Exists(installer));
+            UpdateSchedule.Discard(installer); // gone already: nothing to say
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
     /// <summary>The tries of one process that is never seen, an hour apart, as AppHost makes them.</summary>
     private static (int Hour, UpdateStep Step) FirstNotLater(int lastCheckHoursAgo)
     {

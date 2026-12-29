@@ -1,0 +1,59 @@
+name: Release
+
+# Publishes the one release `v<version>` of macOS and Windows (#945), after release-build.yml has built all of
+# it. Called only by ci.yml: on a push to `main`, or its manual fallback. The merge into `main` is the user's
+# decision to release.
+#
+# `publish_release.py` creates a draft, attaches every file, makes it public and latest in one edit, then
+# moves the Windows feeds. "Re-run failed jobs" is safe at any point.
+#
+# The `latest` tag and its "Legacy update feed" release are frozen at v2.2.35 and must stay
+# published, together with the `v2.2.35` release and its `00-Beepbar.dmg`: the frozen
+# appcast's enclosure points to that DMG. Builds 2.0.31–2.0.42 (before v2.0.44) still look
+# for `T-vaccari/Beepbar/releases/download/latest/appcast.xml`, which GitHub redirects
+# here. They update to v2.2.35, whose SUFeedURL points to
+# `releases/latest/download/appcast.xml`, and from there they follow the versioned
+# releases published here. Deleting either release would leave them without updates.
+
+on:
+  workflow_call:
+    secrets:
+      SPARKLE_PRIVATE_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    uses: ./.github/workflows/release-build.yml
+    with:
+      release: true
+    secrets:
+      SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+
+  publish:
+    name: Publish
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Shared with the test builds of dev (windows-release.yml): both write the dev feed.
+    concurrency:
+      group: windows-release-publish
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          python3 scripts/publish_release.py publish --repository "$GITHUB_REPOSITORY" --version "$VERSION" \
+            --sha "$GITHUB_SHA" --assets release/assets --notes release/body.md

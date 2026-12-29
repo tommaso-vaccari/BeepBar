@@ -1,0 +1,198 @@
+name: Windows Build
+
+# Builds the per-user MSIs (BeepBar, its Core and runtimes), signs them with the Sparkle EdDSA key and writes
+# the WinSparkle appcast, into the artifact `windows-release`. It publishes nothing. Callers: the test builds
+# from dev (windows-release.yml) and the release of both platforms (release-build.yml, #945), so that the two
+# channels share these steps. See windows/release/README.md.
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        required: true
+        description: 'stable or dev'
+      version:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
+        description: 'The release the installers will be assets of: the appcast points there'
+      matrix:
+        type: string
+        required: true
+        description: '`windows_release.py matrix`'
+      dev_feed:
+        type: string
+        default: ''
+        description: 'The feed of dev builds; a stable build keeps the one of the project'
+      real_key:
+        type: boolean
+        default: false
+    secrets:
+      SPARKLE_PRIVATE_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  ffmpeg:
+    name: FFmpeg
+    uses: ./.github/workflows/windows-ffmpeg.yml
+
+  build:
+    name: Build ${{ matrix.arch }}
+    needs: [ffmpeg]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
+        with:
+          swift-version: swift-6.2.1-release
+          swift-build: 6.2.1-RELEASE
+          build_arch: ${{ matrix.swift_arch }}
+      # windows-core.yml runs the Core suite on x64 only. On arm64 the STL gate is lifted (no VS 2022
+      # image), so the suite runs here with the same flags: code that compiles against the newer STL
+      # but misbehaves must fail before it is packaged.
+      - name: Run the Core tests (arm64)
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          ./scripts/windows/env.ps1 -Arch arm64
+          ./scripts/windows/test.ps1 -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-windows-${{ matrix.arch }}
+          path: out/ffmpeg
+      # The release Core build is most of the job (about 6.5 of 13 minutes on x64), and BoringSSL alone is
+      # 2 of them. windows-core.yml's cache holds a debug build, which a release build cannot reuse, so x64
+      # dev builds keep their own, with its scheme. Stable releases are always built clean.
+      - name: Build cache key
+        id: cache-key
+        if: matrix.arch == 'x64' && matrix.channel == 'dev'
+        shell: pwsh
+        run: |
+          $prefix = "winbuild-v1-release-x64-swift6.2.1-$env:ImageOS-$env:ImageVersion-${{ hashFiles('Package.swift', 'Package.resolved', 'scripts/windows/build-msi.ps1', 'scripts/windows/env.ps1', '.github/workflows/windows-build.yml') }}-"
+          "prefix=$prefix", "key=$prefix$env:GITHUB_SHA" >> $env:GITHUB_OUTPUT
+      - name: Restore the latest release build products
+        id: restore
+        if: steps.cache-key.outcome == 'success'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            .build
+            ~/AppData/Local/vcpkg/archives
+          key: ${{ steps.cache-key.outputs.key }}
+          restore-keys: ${{ steps.cache-key.outputs.prefix }}
+      # As in windows-core.yml: only unchanged inputs get their old mtime back, the rest is recompiled.
+      - name: Restore and save Swift input timestamps
+        if: steps.cache-key.outcome == 'success'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (-not '${{ steps.restore.outputs.cache-matched-key }}' -and (Test-Path .build)) { Remove-Item .build -Recurse -Force }
+          python scripts/checks/ci-swift-inputs.py restore --allow-added-swift
+          python scripts/checks/ci-swift-inputs.py save
+      - name: Build the MSI
+        shell: pwsh
+        # 0.0.1 is the same payload under a lower version, only for the upgrade check below.
+        run: |
+          $property = @()
+          if ('${{ matrix.channel }}' -eq 'dev') { $property = @('BeepBarUpdateFeed=${{ inputs.dev_feed }}') }
+          ./scripts/windows/build-msi.ps1 -Arch ${{ matrix.arch }} -Version "${{ inputs.version }}",0.0.1 -FFmpeg out/ffmpeg -OutputDir "$env:RUNNER_TEMP\msi" -Property $property
+      # Only dev saves: the repository's 10 GB of cache are shared with the PR builds.
+      - name: Save the release build products
+        if: steps.cache-key.outcome == 'success' && github.ref == 'refs/heads/dev' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .build
+            ~/AppData/Local/vcpkg/archives
+          key: ${{ steps.cache-key.outputs.key }}
+      - name: Check the update feed and key of the built app
+        shell: pwsh
+        run: ./scripts/windows/check-release-app.ps1 -AppDir "$env:RUNNER_TEMP\msi\app" -Channel ${{ matrix.channel }}
+      - name: Install, launch, upgrade, downgrade, uninstall
+        shell: pwsh
+        run: |
+          $m = "$env:RUNNER_TEMP\msi"
+          ./scripts/windows/smoke-msi.ps1 -Msi "$m\BeepBar-${{ inputs.version }}-windows-${{ matrix.arch }}.msi" -LowerMsi "$m\BeepBar-0.0.1-windows-${{ matrix.arch }}.msi" -Payload "$m\app"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-${{ matrix.arch }}
+          # So that a re-run can upload it again (#823).
+          overwrite: true
+          path: ${{ runner.temp }}/msi/BeepBar-${{ inputs.version }}-windows-${{ matrix.arch }}.msi
+          if-no-files-found: error
+          retention-days: 14
+
+  appcast:
+    name: Sign and appcast
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Test release tooling
+        run: |
+          python -m pip install --disable-pip-version-check cryptography==46.0.1
+          python scripts/test_windows_release.py
+      - uses: actions/download-artifact@v8
+        with:
+          # The two MSI artifacts only: `windows-*` also takes this job's own `windows-release`, left by an earlier
+          # attempt of the run, whose files of the same names would overwrite the new MSIs (#823).
+          pattern: windows-{x64,arm64}
+          path: dist
+          merge-multiple: true
+      # The LGPL asks for the source next to the program. The same archive for both architectures.
+      - uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-windows-x64
+          path: ffmpeg
+      - run: cp ffmpeg/ffmpeg-source.tar.gz dist/
+      # A stable release holds both platforms, under names without the version (#945).
+      - name: Name the files of a release
+        if: inputs.channel == 'stable'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python scripts/windows_release.py stable-names --dir dist --version "$VERSION"
+      - name: Sign and write the appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ inputs.real_key && github.event_name != 'pull_request' && secrets.SPARKLE_PRIVATE_KEY || '' }}
+          REAL_KEY: ${{ inputs.real_key }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          EXTRA=()
+          if [ "$REAL_KEY" = true ]; then EXTRA=(--key-env SPARKLE_PRIVATE_KEY); fi
+          # CHANGELOG-windows.md on main may not have a test build's changes: link its release instead.
+          if [ "$CHANNEL" = dev ]; then EXTRA+=(--notes-url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"); fi
+          for msi in dist/BeepBar-*.msi; do
+            arch=${msi##*-windows-}
+            EXTRA+=(--archive "${arch%.msi}=$msi")
+          done
+          python scripts/windows_release.py appcast --version "$VERSION" --tag "$TAG" \
+            --repository "$GITHUB_REPOSITORY" --output dist/appcast-windows.xml \
+            --installer-arguments /passive "${EXTRA[@]}"
+          cat dist/appcast-windows.xml
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-release
+          # So that a re-run can upload it again (#823).
+          overwrite: true
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

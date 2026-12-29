@@ -9,6 +9,12 @@ on:
     # dev → main PRs and production pushes to main.
     branches: [main, dev]
   workflow_dispatch:
+    inputs:
+      # The manual fallback of a release, from `main` only: the same gate and the same chain as a push.
+      release:
+        description: 'On main: release the head of main'
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'push-dev' || format('run-{0}', github.run_id) }}
@@ -44,8 +50,9 @@ jobs:
                        scripts/perf/test_profile_{app,trace}.py; do
             python3 "$suite"
           done
-          # Only this class: the rest of the file runs with the Windows release tooling and in `Test`.
-          python3 scripts/test_windows_release.py ReleaseChain
+          python3 scripts/test_publish_release.py
+          # Only these classes: the rest of the file runs with the Windows release tooling and in `Test`.
+          python3 scripts/test_windows_release.py DevChannel StableFiles
       - uses: dorny/paths-filter@v4
         id: filter
         with:
@@ -72,32 +79,33 @@ jobs:
               - 'Sources/BeepbarEngine/{Platform,Recordings}/**'
               - 'Sources/BeepbarApp/{Engine/SystemEngineClock,Recordings/RecmanWebSession,Recordings/WebexURLSessionTransport}.swift'
               - '.github/workflows/ci.yml'
+            # A push to `main` that changes what either platform ships releases both.
             production:
               - 'Sources/**'
               - 'App/**'
               - 'Tests/**'
               - 'Beepbar.xcodeproj/**'
+              - 'windows/**'
               - 'scripts/**'
-              # Not in the Mac app: a change to these alone must not publish a macOS release.
-              - '!scripts/windows/**'
+              # Neither app ships these.
               - '!scripts/ci-local.ps1'
-              - '!scripts/windows_release.py'
               - '!scripts/test_windows_release.py'
-              - '!Sources/BeepbarHeadless/**'
-              - '!Sources/BeepbarHeadlessSwift/**'
-              - '!Sources/CLinuxCompat/**'
-              - '!Sources/CWinFilesystem/**'
-              - '!Sources/CWinHTTP/**'
+              - '!scripts/test_publish_release.py'
+              - '!windows/**/*.md'
               - 'Package.swift'
               - 'Package.resolved'
               - 'CHANGELOG.md'
+              - 'CHANGELOG-windows.md'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/{release,release-build,windows-build,windows-ffmpeg}.yml'
       # The release gate (issue #210) otherwise runs only on the push to `main`, after the merge: a
       # broken changelog would merge and publish nothing (#823). No previous-release comparison here,
       # which needs the tags; `release-artifact` does that one.
       - name: Check release notes
         if: github.event_name == 'pull_request' && github.base_ref == 'main' && steps.filter.outputs.production == 'true'
-        run: bash scripts/release/release-notes.sh CHANGELOG.md > /dev/null
+        run: |
+          bash scripts/release/release-notes.sh CHANGELOG.md > /dev/null
+          python3 scripts/publish_release.py windows-notes CHANGELOG-windows.md > /dev/null
       - name: Check test waits
         if: github.event_name == 'pull_request' && github.base_ref == 'dev' && steps.filter.outputs.macos == 'true'
         # HEAD is the PR merge commit, so its first parent is the base it was built on. The event's
@@ -115,7 +123,8 @@ jobs:
     if: >-
       !cancelled() && (
         (github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev') ||
-        (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.production == 'true')
+        (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.production == 'true') ||
+        (github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main')
       )
     concurrency:
       group: ${{ github.workflow }}-test-${{ github.head_ref || github.ref }}
@@ -152,7 +161,7 @@ jobs:
     if: >-
       (github.event_name == 'pull_request' && github.base_ref == 'dev' && needs.changes.outputs.macos == 'true')
       || (github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.changes.outputs.macos == 'true')
-      || github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'workflow_dispatch' && !inputs.release)
     # `actions: read` finds and downloads the artifact of this PR's previous run.
     permissions:
       contents: read
@@ -289,171 +298,24 @@ jobs:
             [ "${{ needs.build.result }}" = success ] && [ "${{ needs.test-shard.result }}" = success ]
           fi
 
-  release-artifact:
-    name: Release DMG
-    runs-on: xcode-27
+  # One release `v<version>` with the Mac DMG and both Windows installers, public only when all of them are
+  # built (#945): release.yml. The concurrency is here, on the caller, to cover the whole chain: a second push
+  # must compute its version after the first one is public. `queue: max` so that no waiting release is
+  # dropped by a later one.
+  release:
+    name: Release
     needs: [changes, test]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.production == 'true'
+    if: >-
+      github.ref == 'refs/heads/main' && (
+        (github.event_name == 'push' && needs.changes.outputs.production == 'true') ||
+        (github.event_name == 'workflow_dispatch' && inputs.release)
+      )
+    concurrency:
+      group: release
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
-    outputs:
-      # Read by `windows-release` below, which releases Windows under the same number (#945).
-      version: ${{ steps.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      # Changelog release gate (issue #210), first so a bad changelog fails before the build.
-      # `release-notes.sh` refuses a non-empty `## Unreleased`, a newest dated section without
-      # highlights, and notes identical to those of the last published release, whose CHANGELOG.md
-      # is read from its `v*` tag (all tags are fetched above). Without such a tag, or with an
-      # older changelog format there, the comparison is skipped. Consequence: a push to `main`
-      # that publishes a release needs its own dated CHANGELOG section. The later appcast step
-      # uses the `release-notes.md` written here.
-      - name: Verify release notes
-        run: |
-          PREVIOUS_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
-          : > previous-changelog.md
-          if [ -n "$PREVIOUS_TAG" ] && git cat-file -e "$PREVIOUS_TAG:CHANGELOG.md" 2>/dev/null; then
-            git show "$PREVIOUS_TAG:CHANGELOG.md" > previous-changelog.md
-          fi
-          bash scripts/release/release-notes.sh CHANGELOG.md previous-changelog.md > release-notes.md
-      - name: Verify toolchain
-        run: bash scripts/checks/check-toolchain.sh
-      # The version follows the last published release's `v*` tag (the same lookup as the release
-      # notes step): a higher MARKETING_VERSION starts at patch 0 (3.0 after v2.2.35 is 3.0.0), the
-      # same one moves the patch up by one. It fails closed rather than publish a version twice:
-      # no previous tag (tags not fetched), this commit already released, or the tag already taken.
-      - name: Compute build version
-        id: version
-        run: |
-          BASE_VERSION=$(xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -showBuildSettings | awk '/ MARKETING_VERSION =/ { print $3 }')
-          PREVIOUS_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
-          if [ -z "$PREVIOUS_TAG" ]; then echo "No previous v* release tag found" >&2; exit 1; fi
-          if [ -n "$(git tag --points-at HEAD --list 'v[0-9]*')" ]; then echo "This commit is already released as $(git tag --points-at HEAD --list 'v[0-9]*')" >&2; exit 1; fi
-          FULL_VERSION=$(scripts/release/build-version.sh "$BASE_VERSION" "$PREVIOUS_TAG")
-          if git rev-parse -q --verify "refs/tags/v$FULL_VERSION" >/dev/null; then echo "Tag v$FULL_VERSION already exists" >&2; exit 1; fi
-          echo "Releasing $FULL_VERSION (previous: $PREVIOUS_TAG)"
-          echo "FULL_VERSION=$FULL_VERSION" >> "$GITHUB_ENV"
-          echo "version=$FULL_VERSION" >> "$GITHUB_OUTPUT"
-      - name: Build arm64 Release app
-        run: |
-          xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build \
-            CODE_SIGNING_ALLOWED=NO "MARKETING_VERSION=$FULL_VERSION" "CURRENT_PROJECT_VERSION=$FULL_VERSION" \
-            "BEEPBAR_COMMIT=$(git rev-parse --short=8 HEAD)"
-      - name: Verify app
-        run: |
-          file build/Release/Beepbar.app/Contents/MacOS/Beepbar | grep -q 'arm64'
-          bash scripts/build-ffmpeg.sh --output build/FFmpeg
-          bash scripts/release/package-release-app.sh build/Release/Beepbar.app build/FFmpeg
-      - name: Create DMG
-        run: scripts/release/create-dmg.sh build/Release/Beepbar.app build/00-Beepbar.dmg
-      - uses: actions/upload-artifact@v7
-        with:
-          name: Beepbar-dmg
-          path: build/00-Beepbar.dmg
-          if-no-files-found: error
-          # A re-run of a job that failed after this step finds the first attempt's artifact still on the
-          # run, and without this the upload is refused (#823).
-          overwrite: true
-      - name: Generate Sparkle appcast
-        env:
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-        run: |
-          curl -sL "https://github.com/sparkle-project/Sparkle/releases/download/2.10.0/Sparkle-2.10.0.tar.xz" -o /tmp/sparkle.tar.xz
-          echo "c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c  /tmp/sparkle.tar.xz" | shasum -a 256 -c -
-          mkdir -p /tmp/sparkle-tools
-          tar -xf /tmp/sparkle.tar.xz -C /tmp/sparkle-tools
-          SHORT_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" build/Release/Beepbar.app/Contents/Info.plist)
-          SIGNATURE=$(echo "$SPARKLE_PRIVATE_KEY" | /tmp/sparkle-tools/bin/sign_update --ed-key-file - build/00-Beepbar.dmg -p)
-          LENGTH=$(stat -f%z build/00-Beepbar.dmg)
-          PUBDATE=$(date -u +"%a, %d %b %Y %H:%M:%S +0000")
-          test -s release-notes.md
-          cat > release-body.md <<BODYEOF
-          [**Download BeepBar for macOS**](https://github.com/${{ github.repository }}/releases/latest/download/00-Beepbar.dmg)
-
-          Built automatically from \`main\` on every push. The link above always resolves to the newest release.
-
-          Built from commit [\`${GITHUB_SHA}\`](https://github.com/${{ github.repository }}/commit/${GITHUB_SHA}). Ad-hoc signed, not notarized — see the [README](https://github.com/${{ github.repository }}#tldr--install) for the first-launch Gatekeeper step.
-
-          Includes [FFmpeg](https://ffmpeg.org/) under the LGPL 2.1 or later. [Corresponding FFmpeg source and build script](https://github.com/${{ github.repository }}/releases/download/v$FULL_VERSION/ffmpeg-source.tar.gz).
-
-          ## What’s new in BeepBar $SHORT_VERSION
-
-          $(cat release-notes.md)
-          BODYEOF
-          cat > appcast.xml <<XMLEOF
-          <?xml version="1.0" encoding="utf-8"?>
-          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-            <channel>
-              <title>BeepBar</title>
-              <item>
-                <title>BeepBar $SHORT_VERSION</title>
-                <pubDate>$PUBDATE</pubDate>
-                <sparkle:version>$SHORT_VERSION</sparkle:version>
-                <sparkle:shortVersionString>$SHORT_VERSION</sparkle:shortVersionString>
-                <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-                <description sparkle:format="markdown"><![CDATA[[View the changelog](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)]]></description>
-                <enclosure url="https://github.com/${{ github.repository }}/releases/download/v$FULL_VERSION/00-Beepbar.dmg" sparkle:version="$SHORT_VERSION" sparkle:edSignature="$SIGNATURE" length="$LENGTH" type="application/octet-stream"/>
-              </item>
-            </channel>
-          </rss>
-          XMLEOF
-          ! grep -q 'sparkle:releaseNotesLink' appcast.xml
-          grep -Fq '[View the changelog](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)' appcast.xml
-      - name: Publish release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: v${{ env.FULL_VERSION }}
-          target_commitish: ${{ github.sha }}
-          name: v${{ env.FULL_VERSION }}
-          body_path: release-body.md
-          prerelease: false
-          make_latest: true
-          fail_on_unmatched_files: true
-          files: |
-            build/00-Beepbar.dmg
-            build/FFmpeg/ffmpeg-source.tar.gz
-            appcast.xml
-      # The `latest` tag and its "Legacy update feed" release are frozen at v2.2.35 and must stay
-      # published, together with the `v2.2.35` release and its `00-Beepbar.dmg`: the frozen
-      # appcast's enclosure points to that DMG. Builds 2.0.31–2.0.42 (before v2.0.44) still look
-      # for `T-vaccari/Beepbar/releases/download/latest/appcast.xml`, which GitHub redirects
-      # here. They update to v2.2.35, whose SUFeedURL points to
-      # `releases/latest/download/appcast.xml`, and from there they follow the versioned
-      # releases above. Deleting either release would leave them without updates.
-
-  # Stable Windows follows the Mac release, with the same version (#945). It starts only after the Mac
-  # release is public: the Windows publish job fails if "latest" changes while it runs.
-  # A dispatch, not a pushed `windows-v*` tag: events made by GITHUB_TOKEN start no workflow, except
-  # `workflow_dispatch`. The ref is the Mac tag, not `main`: both platforms build the same commit even
-  # if `main` has moved. A Windows run that fails is retried from its own page (windows/release/README.md).
-  windows-release:
-    name: Start Windows release
-    runs-on: ubuntu-latest
-    needs: [release-artifact]
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - name: Dispatch the stable Windows release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.release-artifact.outputs.version }}
-        run: |
-          TAG=windows-v$VERSION
-          # So that a re-run of this job is harmless. `matching-refs` answers an empty list for a missing
-          # tag, so an API error fails the step instead of looking like "no tag".
-          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
-          if grep -qxF "refs/tags/$TAG" <<< "$refs"; then
-            echo "::notice::$TAG already exists: no Windows release to start"; exit 0
-          fi
-          # A run started earlier, by this job or by hand, has no tag until it publishes.
-          running=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/windows-release.yml/runs?event=workflow_dispatch&head_sha=$GITHUB_SHA&per_page=100" \
-            --jq '[.workflow_runs[] | select(.status != "completed")][0].html_url // empty')
-          if [ -n "$running" ]; then
-            echo "::warning::a Windows release run of this commit is not finished, nothing started: check that it publishes $TAG ($running)"; exit 0
-          fi
-          gh workflow run windows-release.yml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION" \
-            -f channel=stable -f "version=$VERSION" -f publish=true
+    uses: ./.github/workflows/release.yml
+    secrets:
+      SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}

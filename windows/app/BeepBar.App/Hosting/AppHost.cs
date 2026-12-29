@@ -63,8 +63,6 @@ internal sealed partial class AppHost
     private bool _sessionEnds;
     /// <summary>A window was asked for that cannot be shown before the engine is there.</summary>
     private bool _isWindowDue;
-    /// <summary>The update on its way was not asked for by the user.</summary>
-    private bool _installsAlone;
     private bool _finished;
     private string? _installer;
 
@@ -134,7 +132,7 @@ internal sealed partial class AppHost
 #if !DEBUG
         // As on the Mac, a development build never updates itself.
         if (_look.InstallsUpdates) Updater.InstallAlone(DecideUpdate);
-        Updater.Start(Version, _strings.Language, _look.ChecksForUpdates, installer => _queue.TryEnqueue(() => Downloaded(installer)));
+        Updater.Start(Version, _strings.Language, _look.ChecksForUpdates, (installer, isAlone) => _queue.TryEnqueue(() => Downloaded(installer, isAlone)));
 #endif
         if (Environment.CommandLine.Contains(UpdateHelper.FailedArgument, StringComparison.Ordinal))
             _queue.TryEnqueue(DispatcherQueuePriority.Low, () => NativeDialog.Error(_strings.GetString("UpdateFailed")));
@@ -270,7 +268,7 @@ internal sealed partial class AppHost
             ShowExcluded = course => { _course.ShowExcluded(course); _shell.Go(ShellPage.Course(course)); }, Organize = course => { _shell.Go(ShellPage.Course(course)); _organize!.Open(course, restore: false); },
             SignIn = SignIn, LeaveSignIn = () => _signIn?.Close(), PickFolder = PickFolder, PickAgentDownloads = () => PickFolder("choose_where_files_downloaded_by_agents_are_save_c4ea28"), NotificationsBlocked = _notifications.BlockedAsync,
             OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
-            Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck, _look.InstallsUpdates), CheckForUpdates = CheckForUpdates, SetAutomaticUpdates = SetAutomaticUpdates, SetInstallsUpdates = SetInstallsUpdates,
+            Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck, _look.InstallsUpdates), CheckForUpdates = Updater.Check, SetAutomaticUpdates = SetAutomaticUpdates, SetInstallsUpdates = SetInstallsUpdates,
         }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
         _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
@@ -631,21 +629,14 @@ internal sealed partial class AppHost
         if (installs && !_look.ChecksForUpdates) SetAutomaticUpdates(true);
     }
 
-    private void CheckForUpdates()
-    {
-        _installsAlone = false; // what comes of it is the user's choice
-        Updater.Check();
-    }
-
     /// <summary>From the thread of the updater. Remembers the version before it is tried: the attempt ends this process.</summary>
     private Task<UpdateStep> DecideUpdate(Version? offered)
     {
         var decided = new TaskCompletionSource<UpdateStep>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!_queue.TryEnqueue(() =>
             {
-                var step = _quitting ? UpdateStep.Later : UpdateSchedule.Next(offered, System.Version.Parse(Version), _look.TriedUpdate, IsIdle);
+                var step = _quitting ? UpdateStep.Later : UpdateSchedule.Next(offered, System.Version.Parse(Version), _look.TriedUpdate, IsIdle, UpdateSchedule.IsOverdue(Updater.LastCheck, DateTimeOffset.UtcNow));
                 if (step == UpdateStep.Install) Tried(offered!.ToString());
-                _installsAlone = step == UpdateStep.Install;
                 decided.SetResult(step);
             })) decided.SetResult(UpdateStep.Later);
         return decided.Task;
@@ -662,7 +653,7 @@ internal sealed partial class AppHost
     {
         get
         {
-            if (_isWindowDue || Current?.AppWindow.IsVisible == true || _signIn is not null || LiveEngine is not { } engine) return false;
+            if (_isWindowDue || Current?.AppWindow.IsVisible == true || _signIn is not null || _recordings?.Window?.IsVisible == true || _tray.IsPanelOpen || LiveEngine is not { } engine) return false;
             try
             {
                 return engine.Read<SyncStatusModel>(0, out var sync) == Status.Ok && sync!.Phase is not (SyncStatusPhase.Starting or SyncStatusPhase.Checking or SyncStatusPhase.Syncing or SyncStatusPhase.Cancelling)
@@ -672,10 +663,10 @@ internal sealed partial class AppHost
         }
     }
 
-    /// <summary>The download took a while: somebody may have opened BeepBar meanwhile. Then the next check tries again.</summary>
-    private void Downloaded(string installer)
+    /// <summary>The download took a while: somebody may have opened BeepBar meanwhile, or turned this off. Then a later check tries again.</summary>
+    private void Downloaded(string installer, bool isAlone)
     {
-        if (_installsAlone && !IsIdle) { Tried(null); _installsAlone = false; return; }
+        if (isAlone && !(_look.InstallsUpdates && IsIdle)) { Tried(null); return; }
         Install(installer);
     }
 

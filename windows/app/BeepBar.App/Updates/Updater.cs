@@ -12,7 +12,9 @@ namespace BeepBar.App;
 /// </summary>
 internal static class Updater
 {
-    private static Action<string>? s_downloaded;
+    private static Action<string, bool>? s_downloaded;
+    /// <summary>The last check installs what it finds without asking. Nothing says when one ends without a download, so each check sets it.</summary>
+    private static volatile bool s_installsAlone;
     private static Task? s_started;
     /// <summary>WinSparkle is set up: it can be asked from here on, also while something else waits for its turn.</summary>
     private static volatile bool s_isReady;
@@ -23,8 +25,8 @@ internal static class Updater
     private static readonly CancellationTokenSource s_stop = new();
     private static readonly Lock s_lock = new();
 
-    /// <param name="downloaded">Gets the verified MSI, on a WinSparkle thread.</param>
-    public static void Start(string version, string language, bool isAutomatic, Action<string> downloaded)
+    /// <param name="downloaded">Gets the verified MSI, and whether the user was not asked, on a WinSparkle thread.</param>
+    public static void Start(string version, string language, bool isAutomatic, Action<string, bool> downloaded)
     {
         s_downloaded = downloaded;
         // Off the UI thread: loading the DLL is not part of the start (B1).
@@ -38,7 +40,11 @@ internal static class Updater
     public static DateTimeOffset? LastCheck => s_isReady && WinSparkle.GetLastCheckTime() is > 0 and var time ? DateTimeOffset.FromUnixTimeSeconds(time) : null;
 
     /// <summary>What the user asked for in the settings: with a window, also when there is nothing new.</summary>
-    public static void Check() => Then(WinSparkle.Check);
+    public static void Check() => Then(() =>
+    {
+        s_installsAlone = false;
+        WinSparkle.Check();
+    });
 
     public static void SetAutomatic(bool isAutomatic) => Then(() => Plan(isAutomatic));
 
@@ -76,6 +82,7 @@ internal static class Updater
         lock (s_lock)
         {
             if (s_next is null) return;
+            s_installsAlone = step == UpdateStep.Install;
             if (step == UpdateStep.Install) WinSparkle.CheckAndInstall();
             else if (step == UpdateStep.Ask) WinSparkle.CheckQuietly(); // it keeps the time of the check
             s_next.Change(UpdateSchedule.Again, Timeout.InfiniteTimeSpan);
@@ -173,7 +180,7 @@ internal static class Updater
 #if BEEPBAR_UPDATE_TEST
             if (s_testLog is not null) Report("downloaded");
 #endif
-            downloaded(new string(path));
+            downloaded(new string(path), s_installsAlone);
             return 1; // WinSparkle must not run it: the app is still running
         }
         catch { return -1; /* WINSPARKLE_RETURN_ERROR; an exception must not cross into native code */ }

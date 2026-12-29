@@ -1,0 +1,11 @@
+{"board":"WinAppIcon","width":1100,"height":640,"elements":[
+{"name":"sheet.appIcon.large","selector":".ai .r:first-of-type .logo","x":36,"y":92,"w":192,"h":192},
+{"name":"sheet.appIcon.size[0]","selector":".ai .r:first-of-type .c","x":260,"y":163,"w":96,"h":121},
+{"name":"sheet.appIcon.size[1]","selector":".ai .r:first-of-type .c","x":388,"y":211,"w":48,"h":73},
+{"name":"sheet.appIcon.size[2]","selector":".ai .r:first-of-type .c","x":468,"y":227,"w":32,"h":57},
+{"name":"sheet.appIcon.size[3]","selector":".ai .r:first-of-type .c","x":532,"y":235,"w":24,"h":49},
+{"name":"sheet.appIcon.size[4]","selector":".ai .r:first-of-type .c","x":588,"y":243,"w":16,"h":41},
+{"name":"sheet.appIcon.context[0]","selector":".ai .r:nth-of-type(2) .c","x":36,"y":430,"w":258,"h":113},
+{"name":"sheet.appIcon.context[1]","selector":".ai .r:nth-of-type(2) .c","x":326,"y":430,"w":258,"h":113},
+{"name":"sheet.appIcon.context[2]","selector":".ai .r:nth-of-type(2) .c","x":616,"y":368,"w":150,"h":175}
+]}

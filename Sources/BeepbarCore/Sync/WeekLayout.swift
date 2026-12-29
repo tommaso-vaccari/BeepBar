@@ -1,6 +1,6 @@
 import Foundation
 
-/// How a course's files are arranged in its folder (sync rules §3).
+/// How a course's files are arranged in its folder (sync-behavior §5.1).
 public enum CourseLayout: String, Sendable, Equatable, CaseIterable {
     /// «Come su WeBeep»: Moodle's sections and modules, with the module folders of «Organizza
     /// cartelle».
@@ -12,7 +12,7 @@ public enum CourseLayout: String, Sendable, Equatable, CaseIterable {
     case week
 }
 
-/// The rules of the «Per settimana» layout (§3.1).
+/// The rules of the «Per settimana» layout (sync-behavior §5.1).
 public enum WeekLayout {
     /// The date that puts a file in a week: when the teacher published it, otherwise the
     /// last-modified date Moodle reports at assignment, otherwise the persisted `firstSeen` (#370).
@@ -50,7 +50,7 @@ public enum WeekLayout {
     }
 
     /// Whether the dates fail to separate weeks: a course uploaded all at once puts every file
-    /// in one or two weeks, which the preview says before going on (§3.1).
+    /// in one or two weeks, which the preview says before going on (sync-behavior §5.1).
     public static func datesDoNotSeparateWeeks(_ weekStarts: [String]) -> Bool {
         weekStarts.count >= 5 && Set(weekStarts).count <= 2
     }

@@ -370,7 +370,7 @@ private struct QuickLookPageMotion: ViewModifier {
     let dx: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
-        content.keyframeAnimator(initialValue: 1.0, trigger: token) { view, progress in
+        content.keyframeAnimator(initialValue: 1.0, trigger: token) { [reduceMotion, dx] view, progress in
             let p = reduceMotion ? 1 : BeepbarStyle.Motion.Curve.ease.value(progress)
             view.opacity(p).offset(x: dx * (1 - p))
         } keyframes: { _ in

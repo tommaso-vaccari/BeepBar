@@ -1,3 +1,4 @@
+import BeepbarCore
 @testable import BeepbarEngine
 import Foundation
 import Testing
@@ -16,4 +17,19 @@ struct IdentityRootAccessTests {
         #expect(try await IdentityRootAccess().resolve(pickedPath: "/tmp/x").path == "/tmp/x")
 #endif
     }
+
+#if os(Windows)
+    @Test func aFolderOnNTFSIsAcceptedAndAMissingOneIsLeftToTheEngine() {
+        let temporary = FileManager.default.temporaryDirectory.path, missing = "Z:\\missing\\folder"
+        #expect(FileStore.rootSupport(atPath: temporary) == .supported && RootRefusal.of(path: temporary) == nil)
+        #expect(FileStore.rootSupport(atPath: missing) == .unknown && RootRefusal.of(path: missing) == nil)
+    }
+
+    @Test(arguments: RootRefusal.allCases)
+    func aRefusedFolderIsNotResolved(_ refusal: RootRefusal) async {
+        await #expect(throws: refusal) {
+            try await IdentityRootAccess(refusal: { $0 == "E:\\Corsi" ? refusal : nil }).resolve(pickedPath: "E:/Corsi/")
+        }
+    }
+#endif
 }

@@ -28,7 +28,7 @@
     {
       "index": 1,
       "id": "barra",
-      "title": "Start from the menu bar",
+      "title": "Start from the notification area",
       "body": "One click on the icon: next lesson, «Done» and courses. It fills in while it syncs.",
       "scene": "home",
       "kicker": "Step 1 of 7",
@@ -317,13 +317,13 @@
       "tags": [
         {
           "target": "materials.preview",
-          "title": "Space: Quick Look",
+          "title": "Space: quick preview",
           "side": "right",
           "order": 1
         },
         {
           "target": "materials.contextMenu",
-          "title": "Right-click: rename, move, Trash",
+          "title": "Right-click: rename, move, Recycle Bin",
           "side": "right",
           "order": 2
         },
@@ -441,7 +441,7 @@
       "tags": [
         {
           "target": "news.syncButton",
-          "title": "Sync now · ⌘R",
+          "title": "Sync now · Ctrl+R",
           "side": "right",
           "order": 1
         }
@@ -488,7 +488,7 @@
       "tags": [
         {
           "target": "settings.themeAuto",
-          "title": "Automatic follows the Mac",
+          "title": "Automatic follows Windows",
           "side": "neutral",
           "order": 1
         },

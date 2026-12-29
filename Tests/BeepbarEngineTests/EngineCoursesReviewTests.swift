@@ -17,7 +17,7 @@ extension EngineCoursesTests {
     /// Was `changingSiteClearsPreparedStatementsAfterPendingScopeWrites` (the statement cache is the
     /// database layer's): a scope write pending at the change lands first, then every scope ends
     /// disabled, so the new site's course with the same id is not enabled.
-    @Test func changingTheSiteDisablesEveryScopeAfterPendingWrites() async throws {
+    @Test func changingTheSiteTurnsTheFoldersCoursesOff() async throws {
         let install = try await Install.make()
         defer { install.remove() }
         install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
@@ -37,17 +37,42 @@ extension EngineCoursesTests {
         #expect(install.fakes.settings.value(EngineSettings.Key.enabledCourses) == .strings([]))
         install.scopes.releaseUpsert()
         await engine.awaitScopeWrites()
-        #expect(install.scopes.log.filter { $0.hasPrefix("upsert") || $0 == "disableAll" } == ["upsert:2:true", "upsert-done:2", "disableAll"])
+        #expect(install.scopes.log.filter { $0.hasPrefix("upsert") } == ["upsert:2:true", "upsert-done:2"])
         let scopes = try await install.database.scopes(rootID: install.rootID)
-        #expect(scopes.count == 2 && scopes.allSatisfy { !$0.enabled }, "a scope stayed enabled: \(scopes.map(\.enabled))")
+        // The selection written before the change is turned off with the rest, not after it.
+        #expect(scopes.count == 2 && !scopes.contains(where: \.enabled), "a selection outlived the change: \(scopes.map(\.enabled))")
+        #expect(scopes.allSatisfy { !$0.localFolder.isEmpty })
 
-        // Back to the default site by nil is a change too: the reset runs again.
+        // Back to the default site by nil is a change too: the reset runs again, still on settings only.
         let back = engine.snapshot().generation
         #expect(engine.submit(.updateSettings([.moodleSite(nil)])) == .ok)
         await until(engine, recorder) { $0.generation > back }
         await engine.awaitScopeWrites()
         #expect(engine.snapshot().settings.moodleSite == nil)
-        #expect(install.scopes.log.filter { $0 == "disableAll" }.count == 2, "nil was not treated as a site change")
+    }
+
+    /// `courses enable|disable` of the agent CLI (#603): asking for what is already so changes nothing and
+    /// writes nothing, and a dry run only says what would change.
+    @Test func anAgentEnablingOrDisablingTwiceChangesNothingTheSecondTime() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+        let (engine, recorder) = await launch(install)
+        await refreshed(engine, recorder)
+        let epoch = engine.snapshot().account.accountEpoch
+        func select(_ enabled: Bool, apply: Bool = true) async -> String {
+            let (status, changed) = await engine.agentSelectCourse(2, enabled: enabled, accountEpoch: epoch, apply: apply)
+            return "\(status) \(changed)"
+        }
+        #expect(await select(true, apply: false) == "ok true")
+        #expect(!engine.snapshot().settings.enabledCourses.contains(2))
+        for enabled in [true, false] {
+            #expect(await select(enabled) == "ok true")
+            #expect(await select(enabled) == "ok false")
+            #expect(engine.snapshot().settings.enabledCourses.contains(2) == enabled)
+        }
+        await engine.awaitScopeWrites()
+        #expect(install.scopes.log.filter { $0.hasPrefix("upsert:2") } == ["upsert:2:true", "upsert:2:false"])
     }
 
     // MARK: command surface
@@ -65,7 +90,6 @@ extension EngineCoursesTests {
         #expect(engine.snapshot().settings.moodleSite == "polimi")
         #expect(engine.snapshot().settings.enabledCourses == [1], "the selection was wiped")
         await engine.awaitScopeWrites()
-        #expect(install.scopes.log.filter { $0 == "disableAll" }.isEmpty)
         let scopes = try await install.database.scopes(rootID: install.rootID)
         #expect(scopes.filter(\.enabled).map(\.courseID) == [1])
         // An unknown id is the default site too.
@@ -73,13 +97,11 @@ extension EngineCoursesTests {
         _ = engine.submit(.updateSettings([.moodleSite("nowhere")]))
         await until(engine, recorder) { $0.generation > unknown }
         #expect(engine.snapshot().settings.enabledCourses == [1])
-        #expect(install.scopes.log.filter { $0 == "disableAll" }.isEmpty)
         // A batch that ends on the same site is no change: only its last site counts.
         let batch = engine.snapshot().generation
         _ = engine.submit(.updateSettings([.moodleSite("unipd-stem"), .moodleSite("polimi")]))
         await until(engine, recorder) { $0.generation > batch }
         #expect(engine.snapshot().settings.enabledCourses == [1])
-        #expect(install.scopes.log.filter { $0 == "disableAll" }.isEmpty)
     }
 
     @Test func updateSettingsRefusesTheSettingsOfTheCourseAndRootCommands() async throws {
@@ -147,7 +169,9 @@ extension EngineCoursesTests {
         await until(engine, recorder) { $0.courses.rootEpoch == 1 && !$0.courses.isLoading && $0.courses.loadError != nil }
         let courses = engine.snapshot().courses
         #expect(engine.snapshot().settings.rootPath == root.path, "the root was adopted")
-        #expect(courses.rootError == nil)
+        // The folder takes no write until its names can be read, and says so.
+        #expect(courses.rootError == RootOwnershipMessages.unavailable(.databaseUnavailable))
+        #expect(engine.snapshot().root.state == .unavailable(.databaseUnavailable))
         #expect(courses.freshness == .unknown && courses.courses.isEmpty && !courses.recoveryBlocked)
         #expect(install.api.fetchCount == fetches + 1, "no new refresh was started")
     }
@@ -178,12 +202,29 @@ extension EngineCoursesTests {
         defer { install.remove() }
         let (engine, recorder) = await launch(install, withAccess: true)
         let missing = FileManager.default.temporaryDirectory.appendingPathComponent("EngineCoursesTests-missing-\(UUID().uuidString)")
+        install.api.answer("A", .success([remoteCourse(1, "Analisi")]))
+        await refreshed(engine, recorder)
         _ = engine.submit(.setRoot(missing.path))
         await until(engine, recorder) { $0.courses.rootError != nil }
         #expect(engine.snapshot().settings.rootPath == install.root.path)
         _ = engine.submit(.signOut)
         await until(engine, recorder) { $0.account.state == .notConnected }
         #expect(engine.snapshot().courses.rootError == nil)
+    }
+
+    /// A folder the platform refuses says why, and the one in use stays.
+    @Test(arguments: RootRefusal.allCases)
+    func aRefusedFolderSaysWhy(_ refusal: RootRefusal) async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let picked = install.root.path + "-refused"
+        install.access.refuse(picked, as: refusal)
+        let (engine, recorder) = await launch(install, withAccess: true)
+        install.api.answer("A", .success([remoteCourse(1, "Analisi")]))
+        await refreshed(engine, recorder)
+        _ = engine.submit(.setRoot(picked))
+        await until(engine, recorder) { $0.courses.rootError == refusal.message }
+        #expect(engine.snapshot().settings.rootPath == install.root.path)
     }
 
     /// A newer `.setRoot` wins over an older one still resolving: the older never reaches the settings.
@@ -219,6 +260,8 @@ extension EngineCoursesTests {
         defer { try? FileManager.default.removeItem(at: resolved) }
         install.access.map(install.root.path, to: AccessibleRoot(path: resolved.path, legacyPath: install.root.path))
         let (engine, recorder) = await launch(install, withAccess: true)
+        install.api.answer("A", .success([remoteCourse(1, "Analisi")]))
+        await refreshed(engine, recorder)
         _ = engine.submit(.setRoot(install.root.path))
         await until(engine, recorder) { $0.settings.rootPath == resolved.path }
         #expect(engine.snapshot().settings.rootID == install.rootID, "a second root was created for the same folder")
@@ -288,6 +331,8 @@ extension EngineCoursesTests {
         #expect(!engine.snapshot().isShutDown)
         install.scopes.releaseUpsert()
         await until(engine, recorder) { $0.isShutDown }
+        // The snapshot says shut down before the event is delivered.
+        await recorder.wait(for: .shutdownReady, generation: 1)
         #expect(recorder.recorded.last?.event == .shutdownReady)
         #expect(install.scopes.log.contains("upsert-done:2"), "shutdown was announced before the write finished")
         #expect(try await install.database.scope(rootID: install.rootID, courseID: 2)?.enabled == true)

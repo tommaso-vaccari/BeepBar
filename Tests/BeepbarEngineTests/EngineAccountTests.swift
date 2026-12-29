@@ -1,5 +1,5 @@
 import BeepbarCore
-@testable import BeepbarEngine  // `storedCookies`
+@testable import BeepbarEngine
 import Foundation
 import Testing
 
@@ -43,10 +43,9 @@ struct EngineAccountTests {
         #expect(engine.submit(.completeLogin(callbackURL: callback("TOK"), cookies: cookies)) == .ok)
         await recorder.waitForGeneration(2)
         let account = engine.snapshot().account
-        #expect(account == AccountSnapshot(state: .connected, feedback: nil, isAuthenticating: false, userID: 7, accountEpoch: 1))
+        #expect(account == AccountSnapshot(state: .connected, feedback: nil, isAuthenticating: false, userID: 7, validatedUserID: 7, accountEpoch: 1))
         #expect(fakes.credentials.stored == "TOK")
         #expect(recorder.recorded.map(\.event) == [.account, .account])
-        #expect(await engine.storedCookies == cookies)
     }
 
     @Test func loginClearsTheExpiredFlag() async {
@@ -57,7 +56,7 @@ struct EngineAccountTests {
         let engine = makeEngine(fakes, recorder)
         #expect(engine.snapshot().account.state == .expired)
         _ = engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: []))
-        await recorder.waitForGeneration(2)
+        await recorder.wait(for: .account, generation: 2)
         #expect(engine.snapshot().account.state == .connected)
         #expect(!engine.snapshot().settings.credentialExpired)
         #expect(fakes.settings.value(EngineSettings.Key.credentialExpired) == nil, "the key is removed, as 4.0.x does")
@@ -77,7 +76,6 @@ struct EngineAccountTests {
             "Il token ricevuto non è valido. Accedi di nuovo alla piattaforma.",
             "The received token isn't valid. Sign in to the platform again."))
         #expect(fakes.credentials.stored == "OLD" && fakes.credentials.saves == 0)
-        #expect(await engine.storedCookies.isEmpty)
     }
 
     @Test func networkErrorAndSaveFailureAreNotSaved() async {
@@ -132,7 +130,7 @@ struct EngineAccountTests {
             #expect(engine.snapshot().account == expected)
             #expect(engine.snapshot().lastRejection == nil)
         }
-        #expect(recorder.recorded.map(\.event) == [.account, .status, .status, .status], "only a changed account is announced")
+        #expect(recorder.recorded.map(\.event) == [.account, .account, .account, .account], "every attempt is announced (#464)")
         #expect(fakes.credentials.saves == 0 && fakes.validator.calls == 0, "the validator is never called")
     }
 
@@ -154,7 +152,7 @@ struct EngineAccountTests {
         await firstStart(fakes, token: "A")  // A is in flight, held
         _ = engine.submit(.completeLogin(callbackURL: callback("B"), cookies: [EngineCookie(name: "b", value: "2", domain: "d")]))
         await recorder.waitForGeneration(3)  // login A accepted, login B accepted, B finished
-        #expect(engine.snapshot().account == AccountSnapshot(state: .connected, feedback: nil, isAuthenticating: false, userID: 2, accountEpoch: 1))
+        #expect(engine.snapshot().account == AccountSnapshot(state: .connected, feedback: nil, isAuthenticating: false, userID: 2, validatedUserID: 2, accountEpoch: 1))
         let settled = engine.snapshot()
 
         fakes.validator.release("A")
@@ -162,7 +160,6 @@ struct EngineAccountTests {
 
         #expect(engine.snapshot() == settled, "the late answer changed nothing and published nothing")
         #expect(fakes.credentials.stored == "B" && fakes.credentials.saves == 1)
-        #expect(await engine.storedCookies.map(\.name) == ["b"])
     }
 
     @Test func signOutDeletesTheTokenAndForgetsTheAccount() async {
@@ -171,11 +168,32 @@ struct EngineAccountTests {
         let recorder = EventRecorder()
         let engine = makeEngine(fakes, recorder)
         #expect(engine.submit(.signOut) == .ok)
-        await recorder.waitForGeneration(1)
+        await recorder.wait(for: .account, generation: 1)
         #expect(engine.snapshot().account == AccountSnapshot(state: .notConnected, feedback: nil, isAuthenticating: false, userID: nil, accountEpoch: 1))
         #expect(fakes.credentials.stored == nil)
         #expect(fakes.settings.value(EngineSettings.Key.credentialExpired) == nil)
         #expect(recorder.recorded.map(\.event) == [.settings, .account])
+    }
+
+    /// "Allow agents" is a setting of the installation: another account finds it as it was left (#594).
+    @Test func agentAccessStaysOnForTheNextAccount() async {
+        let fakes = FakePlatform()
+        fakes.validator.answer("A", .success(FakeAccountValidator.info(userID: 1)))
+        fakes.validator.answer("B", .success(FakeAccountValidator.info(userID: 2)))
+        let recorder = EventRecorder()
+        let engine = makeEngine(fakes, recorder)
+        _ = engine.submit(.completeLogin(callbackURL: callback("A"), cookies: []))
+        await recorder.waitForGeneration(2)
+        _ = engine.submit(.updateSettings([.agentAccess(true)]))
+        await recorder.waitForGeneration(3)
+        _ = engine.submit(.signOut)
+        await recorder.waitForGeneration(4)
+        #expect(engine.snapshot().account.state == .notConnected && engine.snapshot().settings.agentAccess)
+        _ = engine.submit(.completeLogin(callbackURL: callback("B"), cookies: []))
+        await recorder.waitForGeneration(6)
+        #expect(engine.snapshot().account.userID == 2)
+        #expect(engine.snapshot().settings.agentAccess)
+        #expect(fakes.settings.value(EngineSettings.Key.agentAccess) == .bool(true))
     }
 
     @Test func signOutFailureKeepsTheAccountConnected() async {
@@ -227,7 +245,7 @@ struct EngineAccountTests {
         let recorder = EventRecorder()
         let engine = makeEngine(fakes, recorder)
         _ = engine.submit(.expireCredential(epoch: 0))
-        await recorder.waitForGeneration(1)
+        await recorder.wait(for: .account, generation: 1)
         #expect(engine.snapshot().account.state == .expired)
         #expect(fakes.settings.value(EngineSettings.Key.credentialExpired) == .bool(true))
         #expect(recorder.recorded.map(\.event) == [.settings, .account])

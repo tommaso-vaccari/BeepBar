@@ -38,15 +38,17 @@ public enum AppFailure: Equatable, Sendable {
         }
     }
 
-    public var detail: String {
+    public var detail: String { bilingualDetail.text }
+
+    public var bilingualDetail: BilingualText {
         switch self {
-        case .authenticationExpired: tr("Accedi di nuovo per riprendere la sincronizzazione.", "Sign in again to resume syncing.")
-        case .connectivity: tr("Controlla la connessione. BeepBar riproverà automaticamente.", "Check your connection. BeepBar will retry automatically.")
-        case .serviceUnavailable: tr("La piattaforma non risponde. I materiali locali restano disponibili.", "The platform isn't responding. Your local materials remain available.")
-        case .incompatibleResponse: tr("La piattaforma ha restituito una risposta inattesa. Riprova più tardi.", "The platform returned an unexpected response. Try again later.")
-        case .credentialUnavailable: tr("BeepBar non riesce a salvare o leggere la credenziale locale. Riprova più tardi.", "BeepBar can't save or read the local credential. Try again later.")
-        case .partialSync: tr("Alcuni materiali non sono stati aggiornati. I file esistenti sono al sicuro.", "Some materials weren't updated. Your existing files are safe.")
-        case .local(let message): message.text
+        case .authenticationExpired: BilingualText("Accedi di nuovo per riprendere la sincronizzazione.", "Sign in again to resume syncing.")
+        case .connectivity: BilingualText("Controlla la connessione. BeepBar riproverà automaticamente.", "Check your connection. BeepBar will retry automatically.")
+        case .serviceUnavailable: BilingualText("La piattaforma non risponde. I materiali locali restano disponibili.", "The platform isn't responding. Your local materials remain available.")
+        case .incompatibleResponse: BilingualText("La piattaforma ha restituito una risposta inattesa. Riprova più tardi.", "The platform returned an unexpected response. Try again later.")
+        case .credentialUnavailable: BilingualText("BeepBar non riesce a salvare o leggere la credenziale locale. Riprova più tardi.", "BeepBar can't save or read the local credential. Try again later.")
+        case .partialSync: BilingualText("Alcuni materiali non sono stati aggiornati. I file esistenti sono al sicuro.", "Some materials weren't updated. Your existing files are safe.")
+        case .local(let message): message
         }
     }
 }
@@ -159,6 +161,10 @@ public struct RunEnd: Sendable, Equatable {
     public let summary: SyncCompletionSummary?
     /// Conflicts plus remote changes waiting for a choice when it completed; nil unless it completed.
     public let pendingChoiceCount: Int?
+    /// When it ended, and for which account and folder: what the agent CLI answers and filters by.
+    var finishedAt: Date?
+    var accountEpoch: UInt64 = 0
+    var rootID: UUID?
 }
 
 /// The `SYNC_STATUS` read model.

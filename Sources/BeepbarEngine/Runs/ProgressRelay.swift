@@ -7,9 +7,11 @@ import Foundation
 /// it by hand; `SyncProgressThrottle` wants `ContinuousClock` instants, so the clock's seconds since
 /// the run began are added to one anchor instant (only differences matter to the throttle).
 final class ProgressRelay: @unchecked Sendable {
-    /// 4.0.x manual cadence (an automatic run uses one second, #458): at most 5 updates a second,
-    /// plus the final one, against the budget of 10 (B5).
+    /// 4.0.x manual cadence: at most 5 updates a second, plus the final one, against the budget of
+    /// 10 (B5).
     static let manualInterval = Duration.milliseconds(200)
+    /// Nobody watches an automatic run: 4.0.x showed it once a second (#96).
+    static let automaticInterval = Duration.seconds(1)
 
     private let lock = NSLock()
     private var throttle: SyncProgressThrottle

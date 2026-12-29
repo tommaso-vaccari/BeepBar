@@ -1,0 +1,58 @@
+
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BeepBar.Core.Interop", "BeepBar.Core.Interop\BeepBar.Core.Interop.csproj", "{9C42F595-714D-400F-995A-4D48AB673241}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BeepBar.Tests", "BeepBar.Tests\BeepBar.Tests.csproj", "{FE7599B0-2389-4160-9C8A-D213B7B0F6DE}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BeepBar.App", "BeepBar.App\BeepBar.App.csproj", "{0B44058B-EDC4-4FE5-B5D5-24D9ECD78BD3}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BeepBar.Cli", "BeepBar.Cli\BeepBar.Cli.csproj", "{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Debug|ARM64 = Debug|ARM64
+		Release|x64 = Release|x64
+		Release|ARM64 = Release|ARM64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{9C42F595-714D-400F-995A-4D48AB673241}.Debug|x64.ActiveCfg = Debug|x64
+		{9C42F595-714D-400F-995A-4D48AB673241}.Debug|x64.Build.0 = Debug|x64
+		{9C42F595-714D-400F-995A-4D48AB673241}.Debug|ARM64.ActiveCfg = Debug|ARM64
+		{9C42F595-714D-400F-995A-4D48AB673241}.Debug|ARM64.Build.0 = Debug|ARM64
+		{9C42F595-714D-400F-995A-4D48AB673241}.Release|x64.ActiveCfg = Release|x64
+		{9C42F595-714D-400F-995A-4D48AB673241}.Release|x64.Build.0 = Release|x64
+		{9C42F595-714D-400F-995A-4D48AB673241}.Release|ARM64.ActiveCfg = Release|ARM64
+		{9C42F595-714D-400F-995A-4D48AB673241}.Release|ARM64.Build.0 = Release|ARM64
+		{FE7599B0-2389-4160-9C8A-D213B7B0F6DE}.Debug|x64.ActiveCfg = Debug|x64
+		{FE7599B0-2389-4160-9C8A-D213B7B0F6DE}.Debug|x64.Build.0 = Debug|x64
+		{FE7599B0-2389-4160-9C8A-D213B7B0F6DE}.Debug|ARM64.ActiveCfg = Debug|ARM64
+		{FE7599B0-2389-4160-9C8A-D213B7B0F6DE}.Debug|ARM64.Build.0 = Debug|ARM64
+		{FE7599B0-2389-4160-9C8A-D213B7B0F6DE}.Release|x64.ActiveCfg = Release|x64
+		{FE7599B0-2389-4160-9C8A-D213B7B0F6DE}.Release|x64.Build.0 = Release|x64
+		{FE7599B0-2389-4160-9C8A-D213B7B0F6DE}.Release|ARM64.ActiveCfg = Release|ARM64
+		{FE7599B0-2389-4160-9C8A-D213B7B0F6DE}.Release|ARM64.Build.0 = Release|ARM64
+		{0B44058B-EDC4-4FE5-B5D5-24D9ECD78BD3}.Debug|x64.ActiveCfg = Debug|x64
+		{0B44058B-EDC4-4FE5-B5D5-24D9ECD78BD3}.Debug|x64.Build.0 = Debug|x64
+		{0B44058B-EDC4-4FE5-B5D5-24D9ECD78BD3}.Debug|ARM64.ActiveCfg = Debug|ARM64
+		{0B44058B-EDC4-4FE5-B5D5-24D9ECD78BD3}.Debug|ARM64.Build.0 = Debug|ARM64
+		{0B44058B-EDC4-4FE5-B5D5-24D9ECD78BD3}.Release|x64.ActiveCfg = Release|x64
+		{0B44058B-EDC4-4FE5-B5D5-24D9ECD78BD3}.Release|x64.Build.0 = Release|x64
+		{0B44058B-EDC4-4FE5-B5D5-24D9ECD78BD3}.Release|ARM64.ActiveCfg = Release|ARM64
+		{0B44058B-EDC4-4FE5-B5D5-24D9ECD78BD3}.Release|ARM64.Build.0 = Release|ARM64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Debug|x64.ActiveCfg = Debug|x64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Debug|x64.Build.0 = Debug|x64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Debug|ARM64.ActiveCfg = Debug|ARM64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Debug|ARM64.Build.0 = Debug|ARM64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Release|x64.ActiveCfg = Release|x64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Release|x64.Build.0 = Release|x64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Release|ARM64.ActiveCfg = Release|ARM64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Release|ARM64.Build.0 = Release|ARM64
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal

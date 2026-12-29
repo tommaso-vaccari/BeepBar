@@ -123,6 +123,8 @@ public final class JSONSettingsStore: SettingsStore, @unchecked Sendable {
 
     public func value(_ key: String) -> SettingValue? { lock.withLock { values[key]?.settingValue } }
 
+    public func keys(withPrefix prefix: String) -> [String]? { lock.withLock { values.keys.filter { $0.hasPrefix(prefix) } } }
+
     public func set(_ value: SettingValue?, for key: String) {
         let new = value.map(JSONValue.init)
         lock.lock()

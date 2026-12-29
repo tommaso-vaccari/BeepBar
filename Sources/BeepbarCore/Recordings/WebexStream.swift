@@ -19,7 +19,7 @@ import FoundationNetworking
 // answers "not recognized" for anything it was not written for, and the app then falls back to
 // opening the player in the browser, as before #148.
 //
-// Deliberately Foundation-only: `scripts/recman-probe.sh` compiles this folder on its own.
+// Deliberately Foundation-only: `scripts/probes/recman-probe.sh` compiles this folder on its own.
 // The uuid, the stream address, cookie values and the email are never logged: the types that hold
 // them print redacted.
 

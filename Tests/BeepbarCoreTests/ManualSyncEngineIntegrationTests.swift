@@ -101,24 +101,19 @@ import Testing
     /// error. No crash is needed. That row used to stay unresolved at the next launch and block
     /// every sync behind "Intervento richiesto"; recovery now drops it and the next sync installs
     /// the file as usual.
-    #if os(Windows)
-    @Test(.disabled("NTFS directories ignore POSIX 0o555; needs a Windows FileStore install hook (#509)"))
-    #else
-    @Test
-    #endif
-    func installFailingAfterItWasJournaledDoesNotBlockLaterSyncs() async throws {
+    @Test func installFailingAfterItWasJournaledDoesNotBlockLaterSyncs() async throws {
         let fixture = try await Fixture(remoteData: Data("base".utf8))
         defer { fixture.remove() }
         let course = fixture.destination.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: course, withIntermediateDirectories: true)
-        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: course.path)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: course.path) }
+        try setWritable(course, false)
+        defer { try? setWritable(course, true) }
         let engine = fixture.engine()
         await #expect(throws: (any Error).self) {
             _ = try await engine.sync(file: fixture.file(revision: "1"), destination: fixture.path, token: "token")
         }
         #expect(try await fixture.database.pendingOperations().count == 1, "precondition: the install failed after journaling")
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: course.path)
+        try setWritable(course, true)
 
         let report = try await RecoveryCoordinator(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.store).recover()
 
@@ -127,6 +122,34 @@ import Testing
         #expect(try await engine.sync(file: fixture.file(revision: "1"), destination: fixture.path, token: "token") == .installedNew)
         #expect(try Data(contentsOf: fixture.destination) == Data("base".utf8))
     }
+
+    #if os(Windows)
+    /// The teacher updates a PDF that the student is reading. Nothing changes and the reason is
+    /// "in use"; once the file is closed the next sync, in the same session, installs the update.
+    /// The journal row of the first attempt used to stay until the next launch, and every sync
+    /// before it failed on it with "Could not save the file".
+    @Test func anUpdateToAFileOpenElsewhereInstallsOnceItIsClosed() async throws {
+        let fixture = try await Fixture(remoteData: Data("base".utf8))
+        defer { fixture.remove() }
+        let engine = fixture.engine()
+        #expect(try await engine.sync(file: fixture.file(revision: "1"), destination: fixture.path, token: "token") == .installedNew)
+        IntegrationDownloadProtocol.data = Data("update".utf8)
+
+        try await whileOpenElsewhere(fixture.destination, forWriting: false) {
+            for _ in 0..<2 {
+                await #expect(throws: FileStoreError.fileInUse) {
+                    _ = try await engine.sync(file: fixture.file(revision: "2"), destination: fixture.path, token: "token")
+                }
+            }
+        }
+        #expect(try Data(contentsOf: fixture.destination) == Data("base".utf8))
+        #expect(try await fixture.database.pendingOperations().isEmpty)
+        #expect(fixture.stagedPartials().isEmpty)
+
+        #expect(try await engine.sync(file: fixture.file(revision: "2"), destination: fixture.path, token: "token") == .installedReplacing)
+        #expect(try Data(contentsOf: fixture.destination) == Data("update".utf8))
+    }
+    #endif
 
     @Test func loadsBaselinesForOneRootInOneSnapshot() async throws {
         let fixture = try await Fixture(remoteData: Data("base".utf8))

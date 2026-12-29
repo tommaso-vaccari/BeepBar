@@ -151,6 +151,13 @@ struct JSONSettingsStoreTests {
         #expect(EngineSettings.lastSuccessfulReconciliation(in: reopened, root: root)?.timeIntervalSince1970 == 5.0)
     }
 
+    @Test func listsTheKeysWithAPrefix() {
+        let store = makeStore(CountingSettingsFile())
+        for key in ["a.one", "a.two", "b.a."] { store.set(.bool(true), for: key) }
+        store.set(nil, for: "a.two")
+        #expect(store.keys(withPrefix: "a.") == ["a.one"])
+    }
+
     @Test func shutdownFlushesWithoutWaitingForTheTimer() async throws {
         let fakes = FakePlatform()
         let file = CountingSettingsFile()

@@ -6,6 +6,21 @@ import WinSDK
 @testable import BeepbarCore
 
 struct WindowsFileStoreTests {
+    /// A listed file carries its dates: the course page shows them, and a sync that rejected a
+    /// look-alike skips it while they stay the same (#482, #509).
+    @Test func listedFilesHaveTheirDates() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("Course/notes.txt")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: file)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+        let entry = try #require(try await FileStore(root: root).regularFiles(under: RelativePath("Course")).first)
+        #expect(entry.modified == 1_700_000_000_000_000_000)
+        #expect(try #require(entry.changed) > 1_700_000_000_000_000_000)
+    }
+
     /// Folder migration checks identity and keeps both directories when a target already exists.
     @Test func renamesOnlyTheRecordedWindowsCourseDirectory() async throws {
         let fm = FileManager.default
@@ -607,7 +622,7 @@ struct WindowsFileStoreTests {
 
         do {
             let directory = try WindowsNTFSRoot(root)
-            withExtendedLifetime(directory) {
+            _ = withExtendedLifetime(directory) {
                 #expect(throws: (any Error).self) { try fm.moveItem(at: root, to: moved) }
             }
         }

@@ -21,6 +21,6 @@
       "windows"
     ],
     "reference": "41-trash-edited-then-undo.windows.json",
-    "reason": "Intended for now: Undo of «Sposta nel Cestino» is not available on Windows (sync rules §2.3, to verify); the file stays in the Recycle Bin, still excluded, and «Ripristina» or «Scarica di nuovo» remain."
+    "reason": "Intended for now: Undo of «Sposta nel Cestino» is not available on Windows (sync-behavior §2.2, to verify); the file stays in the Recycle Bin, still excluded, and «Ripristina» or «Scarica di nuovo» remain."
   }
 ]

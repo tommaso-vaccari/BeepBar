@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MODULE_FOLDERS (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "generation",
+    "sheet"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sheet": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "courseId",
+        "isLoading",
+        "isWorking",
+        "canChange",
+        "problem",
+        "modules",
+        "plan"
+      ],
+      "properties": {
+        "courseId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "isLoading": {
+          "type": "boolean"
+        },
+        "isWorking": {
+          "type": "boolean"
+        },
+        "canChange": {
+          "type": "boolean"
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "moduleId",
+              "name",
+              "type",
+              "detail",
+              "folder",
+              "isAvailable"
+            ],
+            "properties": {
+              "moduleId": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "folder": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "isAvailable": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "plan": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "moduleId",
+            "name",
+            "folder",
+            "movingFiles",
+            "summary",
+            "notes"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "moduleId": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            },
+            "folder": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "movingFiles": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "summary": {
+              "type": "string"
+            },
+            "notes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -10,8 +10,8 @@ while [ $# -gt 0 ]; do case "$1" in
 OUT="$ROOT/FidelityReports/$RUN"; mkdir -p "$OUT"
 BARG=(); [ -n "$BOARDS" ] && BARG=(--boards "$BOARDS")
 if [ "$REFSKIP" = 0 ] && [ -x "$D/render-reference.sh" ]; then
-  "$D/render-reference.sh" --out "$OUT" ${BARG[@]+"${BARG[@]}"} || echo "reference render failed; comparing against docs/new-ui/design/boards/*.webp where needed" >&2
-elif [ "$REFSKIP" = 0 ]; then echo "no render-reference.sh: using the static webp boards as reference" >&2; fi
+  "$D/render-reference.sh" --out "$OUT" ${BARG[@]+"${BARG[@]}"} || echo "reference render failed; boards without a render are skipped (standalone boards need origin/design at .design)" >&2
+elif [ "$REFSKIP" = 0 ]; then echo "no render-reference.sh: nothing to compare against" >&2; fi
 "$D/capture-app.sh" ${BARG[@]+"${BARG[@]}"} --out "$OUT" $BUILD || echo "some captures failed (see above)" >&2
 if [ -n "$MOTIONS" ]; then "$D/capture-app-motion.sh" "$MOTIONS" --out "$OUT" --no-build; fi
 MARG=(); [ -n "$MOTIONS" ] && MARG=(--motions "$MOTIONS")

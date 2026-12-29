@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "isEnabled": true,
+  "access": "needsSignIn",
+  "signInProblem": "Polimi isn't responding. Check your connection and try again.",
+  "problem": null,
+  "canEdit": true,
+  "canAddLessons": true,
+  "remainingText": null,
+  "lessons": [
+    {
+      "lesson": {
+        "id": "2026:058167:c",
+        "courseId": 101,
+        "number": null,
+        "title": "Graph neural networks",
+        "kind": "Lezione",
+        "date": "2026-12-14T09:20:00Z",
+        "minutes": 90,
+        "progress": null,
+        "isDone": false,
+        "isNew": false,
+        "checkboxVisible": false,
+        "checkboxEnabled": false,
+        "inWatchlist": true,
+        "isAdded": false,
+        "fraction": 0.0
+      },
+      "courseId": 101,
+      "courseName": "NUMERICAL ANALYSIS",
+      "group": "queued",
+      "addedAt": null,
+      "isUnavailable": false,
+      "canLeave": true
+    },
+    {
+      "lesson": {
+        "id": "2026:058167:b",
+        "courseId": 101,
+        "number": null,
+        "title": "Gradient descent",
+        "kind": "Lezione",
+        "date": "2026-12-06T01:20:00Z",
+        "minutes": 90,
+        "progress": null,
+        "isDone": false,
+        "isNew": false,
+        "checkboxVisible": false,
+        "checkboxEnabled": false,
+        "inWatchlist": true,
+        "isAdded": false,
+        "fraction": 0.0
+      },
+      "courseId": 101,
+      "courseName": "NUMERICAL ANALYSIS",
+      "group": "queued",
+      "addedAt": null,
+      "isUnavailable": false,
+      "canLeave": true
+    },
+    {
+      "lesson": {
+        "id": "2026:058167:gone",
+        "courseId": 101,
+        "number": null,
+        "title": "Seminar",
+        "kind": "Lezione",
+        "date": "2026-11-27T17:20:00Z",
+        "minutes": 90,
+        "progress": null,
+        "isDone": false,
+        "isNew": false,
+        "checkboxVisible": false,
+        "checkboxEnabled": false,
+        "inWatchlist": true,
+        "isAdded": false,
+        "fraction": 0.0
+      },
+      "courseId": 101,
+      "courseName": "NUMERICAL ANALYSIS",
+      "group": "queued",
+      "addedAt": null,
+      "isUnavailable": true,
+      "canLeave": true
+    },
+    {
+      "lesson": {
+        "id": "0:manual:manual-1",
+        "courseId": 102,
+        "number": null,
+        "title": "Recovery lecture",
+        "kind": "Webex",
+        "date": "2026-12-17T17:20:00Z",
+        "minutes": null,
+        "progress": null,
+        "isDone": false,
+        "isNew": false,
+        "checkboxVisible": true,
+        "checkboxEnabled": true,
+        "inWatchlist": true,
+        "isAdded": true,
+        "fraction": 0.0
+      },
+      "courseId": 102,
+      "courseName": "ADVANCED METHODS",
+      "group": "added",
+      "addedAt": "2026-12-17T17:20:00Z",
+      "isUnavailable": false,
+      "canLeave": true
+    }
+  ]
+}

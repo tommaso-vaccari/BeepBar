@@ -1,0 +1,110 @@
+[
+ {
+  "from": "Nebbia",
+  "accent": "#0B6B63",
+  "tone": -0.25,
+  "wall": "Aurora",
+  "intensity": 0.55,
+  "glass": 0.65,
+  "saturation": 0.6,
+  
+  "light": { "Label": "E6141619", "Secondary": "A3141619", "Tertiary": "80141619", "Hairline": "1C404855", "Fill": "0D404855", "Fill2": "16404855", "Selection": "14404855", "SelectionStrong": "1F404855", "Accent": "FF0B6B63", "AccentHover": "E60B6B63", "AccentPressed": "CC0B6B63", "OnAccent": "FFFFFFFF", "New": "FF2570E6", "NewInk": "FF0F55B8", "NewBackground": "1C2570E6", "Ok": "FF2BA37B", "OkInk": "FF0D6A4C", "OkBackground": "242BA37B", "Warn": "FFE5A10F", "WarnInk": "FF7E4E06", "WarnBackground": "2EE5A10F", "Bad": "FFE0485B", "BadInk": "FFAA1F33", "BadBackground": "1CE0485B", "Mica": "FFEEEDF4", "Layer": "89FDFDFF", "LayerSolid": "FFF6F6FA", "Surface": "C8FDFDFF", "Surface2": "FFFBFCFD", "Field": "C7FDFDFF", "Control": "B8FBFCFD", "ControlHover": "E6FBFCFD", "ControlPressed": "8CFBFCFD", "ControlBorder": "0F141619", "ControlBorderBottom": "33141619", "RowHover": "FFF0F1F5", "RowSelected": "FFEAEBEF", "Acrylic": "E1F3F6FA", "AcrylicBorder": "17141619", "Scrim": "3310182C", "MicaTintA": "37D6C5FF", "MicaTintB": "2BFFCFDB", "Tint1": "FFD6C5FF", "Tint2": "FFFFCFDB", "Tint3": "FFEBCAED", "Course01": "FF3D6BB0", "Course02": "FF745AA7", "Course03": "FF964F86", "Course04": "FFA44B5E", "Course05": "FFA25325", "Course06": "FF896600", "Course07": "FF67750A", "Course08": "FF1A7F4D", "Course09": "FF007C79", "Course10": "FF00779B", "SystemAccentColor": "FF3D8F86", "SystemAccentColorDark1": "FF0B6B63", "SystemAccentColorDark2": "FF004D46", "SystemAccentColorDark3": "FF002A26", "SystemAccentColorLight1": "FF53A49B", "SystemAccentColorLight2": "FF82C9C0", "SystemAccentColorLight3": "FFB3EAE2" },
+  "dark": { "Label": "EDF3F5F8", "Secondary": "ADF3F5F8", "Tertiary": "75F3F5F8", "Hairline": "1CC6CEDA", "Fill": "0EC6CEDA", "Fill2": "18C6CEDA", "Selection": "18C6CEDA", "SelectionStrong": "24C6CEDA", "Accent": "FFC7E5E1", "AccentHover": "E6C7E5E1", "AccentPressed": "CCC7E5E1", "OnAccent": "FF051A18", "New": "FF4D9BFF", "NewInk": "FF9AC5FF", "NewBackground": "334D9BFF", "Ok": "FF46C79B", "OkInk": "FF77D9B6", "OkBackground": "2946C79B", "Warn": "FFF0B73A", "WarnInk": "FFF6CB68", "WarnBackground": "29F0B73A", "Bad": "FFF2677A", "BadInk": "FFFF93A1", "BadBackground": "29F2677A", "Mica": "FF181A2C", "Layer": "07C6CEDA", "LayerSolid": "FF1D1F31", "Surface": "0BC6CEDA", "Surface2": "FF26293A", "Field": "12C6CEDA", "Control": "12C6CEDA", "ControlHover": "1AC6CEDA", "ControlPressed": "0AC6CEDA", "ControlBorder": "12FFFFFF", "ControlBorderBottom": "00FFFFFF", "RowHover": "FF26293A", "RowSelected": "FF2B2E3F", "Acrylic": "E822272D", "AcrylicBorder": "1AFFFFFF", "Scrim": "52000000", "MicaTintA": "2B5233B0", "MicaTintB": "1D962F80", "Tint1": "FF5233B0", "Tint2": "FF962F80", "Tint3": "FF743198", "Course01": "FF90BBFB", "Course02": "FFC1ABF3", "Course03": "FFE3A0D2", "Course04": "FFF29DAC", "Course05": "FFEFA57E", "Course06": "FFD8B36A", "Course07": "FFB2C274", "Course08": "FF81CD9D", "Course09": "FF5DCECA", "Course10": "FF6CC6EC", "SystemAccentColor": "FF3D8F86", "SystemAccentColorDark1": "FF0B6B63", "SystemAccentColorDark2": "FF004D46", "SystemAccentColorDark3": "FF002A26", "SystemAccentColorLight1": "FF53A49B", "SystemAccentColorLight2": "FF82C9C0", "SystemAccentColorLight3": "FFB3EAE2" },
+  "worst": 5.1486,
+  "level": "ok",
+  "ratio": 5.1312,
+  "low": false,
+  "near": false,
+  "fixed": "#0B6B63"
+ },
+ {
+  "from": "Politecnico",
+  "accent": "#2F8AF0",
+  "tone": -0.8,
+  "wall": "Politecnico",
+  "intensity": 0.5,
+  "glass": 0.5,
+  "saturation": 0.5,
+  
+  "light": { "Label": "E6101620", "Secondary": "A3101620", "Tertiary": "80101620", "Hairline": "1C31486B", "Fill": "0D31486B", "Fill2": "1631486B", "Selection": "1431486B", "SelectionStrong": "1F31486B", "Accent": "FF2F8AF0", "AccentHover": "E62F8AF0", "AccentPressed": "CC2F8AF0", "OnAccent": "FFFFFFFF", "New": "FF0D6FE0", "NewInk": "FF0A4FB3", "NewBackground": "1C0D6FE0", "Ok": "FF1F9D6B", "OkInk": "FF0B6A45", "OkBackground": "241F9D6B", "Warn": "FFE8A115", "WarnInk": "FF7D4A00", "WarnBackground": "2EE8A115", "Bad": "FFDC3F56", "BadInk": "FFA71F38", "BadBackground": "1CDC3F56", "Mica": "FFE5EEFA", "Layer": "94FCFDFF", "LayerSolid": "FFF3F7FD", "Surface": "D1FCFDFF", "Surface2": "FFFAFCFF", "Field": "C7FCFDFF", "Control": "B8FAFCFF", "ControlHover": "E6FAFCFF", "ControlPressed": "8CFAFCFF", "ControlBorder": "0F101620", "ControlBorderBottom": "33101620", "RowHover": "FFEDF2F9", "RowSelected": "FFE6ECF3", "Acrylic": "E6F0F6FF", "AcrylicBorder": "17101620", "Scrim": "330A1432", "MicaTintA": "2EA9C4F2", "MicaTintB": "24F2DCC6", "Tint1": "FFA9C4F2", "Tint2": "FFF2DCC6", "Tint3": "FFCED0DC", "Course01": "FF3267BF", "Course02": "FF7951B3", "Course03": "FF9F4188", "Course04": "FFAF3C56", "Course05": "FFA74C00", "Course06": "FF866500", "Course07": "FF627400", "Course08": "FF007F4E", "Course09": "FF007A79", "Course10": "FF00759B", "SystemAccentColor": "FF73B2FF", "SystemAccentColorDark1": "FF2F8AF0", "SystemAccentColorDark2": "FF156CC6", "SystemAccentColorDark3": "FF004A91", "SystemAccentColorLight1": "FF9DC8FF", "SystemAccentColorLight2": "FFE0EEFF", "SystemAccentColorLight3": "FFEFF6FF" },
+  "dark": { "Label": "EDF0F6FD", "Secondary": "ADF0F6FD", "Tertiary": "75F0F6FD", "Hairline": "1CB9CFF0", "Fill": "0EB9CFF0", "Fill2": "18B9CFF0", "Selection": "18B9CFF0", "SelectionStrong": "24B9CFF0", "Accent": "FFC8E0FF", "AccentHover": "E6C8E0FF", "AccentPressed": "CCC8E0FF", "OnAccent": "FF05162C", "New": "FF4AA0FF", "NewInk": "FF9FCAFF", "NewBackground": "334AA0FF", "Ok": "FF3FCF94", "OkInk": "FF6FDCB0", "OkBackground": "293FCF94", "Warn": "FFF2B43C", "WarnInk": "FFF7C86A", "WarnBackground": "29F2B43C", "Bad": "FFF46A7E", "BadInk": "FFFF96A5", "BadBackground": "29F46A7E", "Mica": "FF131C2C", "Layer": "09B9CFF0", "LayerSolid": "FF192233", "Surface": "0DB9CFF0", "Surface2": "FF222C3D", "Field": "12B9CFF0", "Control": "12B9CFF0", "ControlHover": "1AB9CFF0", "ControlPressed": "0AB9CFF0", "ControlBorder": "12FFFFFF", "ControlBorderBottom": "00FFFFFF", "RowHover": "FF222C3D", "RowSelected": "FF263143", "Acrylic": "EB19273B", "AcrylicBorder": "1AFFFFFF", "Scrim": "52000000", "MicaTintA": "241A4AA0", "MicaTintB": "183C2D7A", "Tint1": "FF1A4AA0", "Tint2": "FF3C2D7A", "Tint3": "FF2B3C8D", "Course01": "FF8DB8FF", "Course02": "FFC3A5F9", "Course03": "FFE999D2", "Course04": "FFF996A6", "Course05": "FFF5A06F", "Course06": "FFD9B255", "Course07": "FFADC367", "Course08": "FF6ECF9A", "Course09": "FF3CCFCE", "Course10": "FF59C5F5", "SystemAccentColor": "FF73B2FF", "SystemAccentColorDark1": "FF2F8AF0", "SystemAccentColorDark2": "FF156CC6", "SystemAccentColorDark3": "FF004A91", "SystemAccentColorLight1": "FF9DC8FF", "SystemAccentColorLight2": "FFE0EEFF", "SystemAccentColorLight3": "FFEFF6FF" },
+  "worst": 3.0699,
+  "level": "bad",
+  "ratio": 3.0595,
+  "low": true,
+  "near": true,
+  "fixed": "#003165"
+ },
+ {
+  "from": "Carta",
+  "accent": "#B4451F",
+  "tone": 1,
+  "wall": "Classica",
+  "intensity": 1,
+  "glass": 1,
+  "saturation": 1,
+  
+  "light": { "Label": "E61E1408", "Secondary": "A31E1408", "Tertiary": "801E1408", "Hairline": "1C643E0A", "Fill": "0D643E0A", "Fill2": "16643E0A", "Selection": "14643E0A", "SelectionStrong": "1F643E0A", "Accent": "FFB4451F", "AccentHover": "E6B4451F", "AccentPressed": "CCB4451F", "OnAccent": "FFFFFFFF", "New": "FF2E6BD1", "NewInk": "FF1C4FA6", "NewBackground": "1C2E6BD1", "Ok": "FF3D9A63", "OkInk": "FF17683B", "OkBackground": "243D9A63", "Warn": "FFE19B1B", "WarnInk": "FF7D4600", "WarnBackground": "2EE19B1B", "Bad": "FFD8473C", "BadInk": "FFA6271D", "BadBackground": "1CD8473C", "Mica": "FFDDE1EB", "Layer": "70FFFDFB", "LayerSolid": "FFECEDF2", "Surface": "B3FFFDFB", "Surface2": "FFFFFBF7", "Field": "C7FFFDFB", "Control": "B8FFFBF7", "ControlHover": "E6FFFBF7", "ControlPressed": "8CFFFBF7", "ControlBorder": "0F1E1408", "ControlBorderBottom": "331E1408", "RowHover": "FFE8E8EB", "RowSelected": "FFE3E2E3", "Acrylic": "D6FFF4E8", "AcrylicBorder": "171E1408", "Scrim": "33281A0C", "MicaTintA": "4D82AAFF", "MicaTintB": "3CFFC8E6", "Tint1": "FF82AAFF", "Tint2": "FFFFC8E6", "Tint3": "FFC1B9F3", "Course01": "FF1B5FE3", "Course02": "FF853ECE", "Course03": "FFB41B91", "Course04": "FFC7004A", "Course05": "FFA65000", "Course06": "FF866700", "Course07": "FF607600", "Course08": "FF008053", "Course09": "FF007C7D", "Course10": "FF00769F", "SystemAccentColor": "FFDD6A46", "SystemAccentColorDark1": "FFB4451F", "SystemAccentColorDark2": "FF8E2B02", "SystemAccentColorDark3": "FF5B1600", "SystemAccentColorLight1": "FFF6805B", "SystemAccentColorLight2": "FFFFB9A4", "SystemAccentColorLight3": "FFFFECE6" },
+  "dark": { "Label": "EDFCF3EB", "Secondary": "ADFCF3EB", "Tertiary": "75FCF3EB", "Hairline": "1CEAC7A1", "Fill": "0EEAC7A1", "Fill2": "18EAC7A1", "Selection": "18EAC7A1", "SelectionStrong": "24EAC7A1", "Accent": "FFFFD3C5", "AccentHover": "E6FFD3C5", "AccentPressed": "CCFFD3C5", "OnAccent": "FF280C05", "New": "FF5B9CF0", "NewInk": "FF9CC4FF", "NewBackground": "335B9CF0", "Ok": "FF52C98A", "OkInk": "FF7AD7A3", "OkBackground": "2952C98A", "Warn": "FFF3B43A", "WarnInk": "FFF7C765", "WarnBackground": "29F3B43A", "Bad": "FFF2655B", "BadInk": "FFFF948C", "BadBackground": "29F2655B", "Mica": "FF1F2537", "Layer": "03EAC7A1", "LayerSolid": "FF212738", "Surface": "08EAC7A1", "Surface2": "FF2C2F3E", "Field": "12EAC7A1", "Control": "12EAC7A1", "ControlHover": "1AEAC7A1", "ControlPressed": "0AEAC7A1", "ControlBorder": "12FFFFFF", "ControlBorderBottom": "00FFFFFF", "RowHover": "FF2C2F3E", "RowSelected": "FF323441", "Acrylic": "E0372104", "AcrylicBorder": "1AFFFFFF", "Scrim": "52000000", "MicaTintA": "3B5078DC", "MicaTintB": "283A4A8A", "Tint1": "FF5078DC", "Tint2": "FF3A4A8A", "Tint3": "FF4561B3", "Course01": "FF95BBFF", "Course02": "FFCAA6FF", "Course03": "FFFF8CDC", "Course04": "FFFF98A5", "Course05": "FFFF9F63", "Course06": "FFE5B300", "Course07": "FFA9CB3B", "Course08": "FF2BDB93", "Course09": "FF00D5D6", "Course10": "FF55C8FF", "SystemAccentColor": "FFDD6A46", "SystemAccentColorDark1": "FFB4451F", "SystemAccentColorDark2": "FF8E2B02", "SystemAccentColorDark3": "FF5B1600", "SystemAccentColorLight1": "FFF6805B", "SystemAccentColorLight2": "FFFFB9A4", "SystemAccentColorLight3": "FFFFECE6" },
+  "worst": 4.6431,
+  "level": "mid",
+  "ratio": 4.6047,
+  "low": false,
+  "near": false,
+  "fixed": "#B4451F"
+ },
+ {
+  "from": "Nitido",
+  "accent": "#777777",
+  "tone": 0,
+  "wall": "Nitido",
+  "intensity": 0,
+  "glass": 0,
+  "saturation": 0,
+  
+  "light": { "Label": "E6161616", "Secondary": "A3161616", "Tertiary": "80161616", "Hairline": "1C494745", "Fill": "0D494745", "Fill2": "16494745", "Selection": "14494745", "SelectionStrong": "1F494745", "Accent": "FF777777", "AccentHover": "E6777777", "AccentPressed": "CC777777", "OnAccent": "FFFFFFFF", "New": "FF0A64E0", "NewInk": "FF0047B3", "NewBackground": "1A0A64E0", "Ok": "FF14934F", "OkInk": "FF0A5C2F", "OkBackground": "2114934F", "Warn": "FFEC9A00", "WarnInk": "FF6F3B00", "WarnBackground": "2BEC9A00", "Bad": "FFD6291F", "BadInk": "FF9E1209", "BadBackground": "1AD6291F", "Mica": "FFEFF0F0", "Layer": "B8FDFDFD", "LayerSolid": "FFF9FAFA", "Surface": "F0FDFDFD", "Surface2": "FFFCFCFC", "Field": "C7FDFDFD", "Control": "B8FCFCFC", "ControlHover": "E6FCFCFC", "ControlPressed": "8CFCFCFC", "ControlBorder": "0F161616", "ControlBorderBottom": "33161616", "RowHover": "FFF4F4F4", "RowSelected": "FFEEEEEE", "Acrylic": "F5F6F6F6", "AcrylicBorder": "17161616", "Scrim": "380A0A0E", "MicaTintA": "0FD0D6E2", "MicaTintB": "0BE0D9D3", "Tint1": "FFD0D6E2", "Tint2": "FFE0D9D3", "Tint3": "FFD8D8DB", "Course01": "FF51617E", "Course02": "FF665A79", "Course03": "FF745569", "Course04": "FF7A5559", "Course05": "FF725B4D", "Course06": "FF67604D", "Course07": "FF5D644D", "Course08": "FF50675A", "Course09": "FF506565", "Course10": "FF4F646F", "SystemAccentColor": "FF9B9B9B", "SystemAccentColorDark1": "FF777777", "SystemAccentColorDark2": "FF5A5A5A", "SystemAccentColorDark3": "FF3A3A3A", "SystemAccentColorLight1": "FFB1B1B1", "SystemAccentColorLight2": "FFD7D7D7", "SystemAccentColorLight3": "FFF5F5F5" },
+  "dark": { "Label": "EDF5F5F5", "Secondary": "ADF5F5F5", "Tertiary": "75F5F5F5", "Hairline": "1CCFCDCB", "Fill": "0ECFCDCB", "Fill2": "18CFCDCB", "Selection": "18CFCDCB", "SelectionStrong": "24CFCDCB", "Accent": "FFDEDEDE", "AccentHover": "E6DEDEDE", "AccentPressed": "CCDEDEDE", "OnAccent": "FF161616", "New": "FF4C9AFF", "NewInk": "FFA5CDFF", "NewBackground": "334C9AFF", "Ok": "FF34D27F", "OkInk": "FF6EE0A4", "OkBackground": "2934D27F", "Warn": "FFFFB61F", "WarnInk": "FFFFCB55", "WarnBackground": "29FFB61F", "Bad": "FFFF6A60", "BadInk": "FFFF9A92", "BadBackground": "29FF6A60", "Mica": "FF1B1C1C", "Layer": "0FCFCDCB", "LayerSolid": "FF262726", "Surface": "12CFCDCB", "Surface2": "FF2F3030", "Field": "12CFCDCB", "Control": "12CFCDCB", "ControlHover": "1ACFCDCB", "ControlPressed": "0ACFCDCB", "ControlBorder": "12FFFFFF", "ControlBorderBottom": "00FFFFFF", "RowHover": "FF2F3030", "RowSelected": "FF343534", "Acrylic": "F5262626", "AcrylicBorder": "1AFFFFFF", "Scrim": "57000000", "MicaTintA": "0D2C3345", "MicaTintB": "093A3331", "Tint1": "FF2C3345", "Tint2": "FF3A3331", "Tint3": "FF33333B", "Course01": "FFB3BED2", "Course02": "FFC2B9D2", "Course03": "FFCEB5C5", "Course04": "FFD3B5B8", "Course05": "FFD2B8A9", "Course06": "FFC7BDA4", "Course07": "FFBAC2A9", "Course08": "FFABC6B6", "Course09": "FFA4C5C5", "Course10": "FFA8C2D1", "SystemAccentColor": "FF9B9B9B", "SystemAccentColorDark1": "FF777777", "SystemAccentColorDark2": "FF5A5A5A", "SystemAccentColorDark3": "FF3A3A3A", "SystemAccentColorLight1": "FFB1B1B1", "SystemAccentColorLight2": "FFD7D7D7", "SystemAccentColorLight3": "FFF5F5F5" },
+  "worst": 3.7209,
+  "level": "bad",
+  "ratio": 3.71,
+  "low": true,
+  "near": false,
+  "fixed": "#666666"
+ },
+ {
+  "from": "Aurora",
+  "accent": "#2B2458",
+  "tone": -0.35,
+  "wall": "Aurora",
+  "intensity": 0.5,
+  "glass": 0.5,
+  "saturation": 0.5,
+  
+  "light": { "Label": "E613161A", "Secondary": "A313161A", "Tertiary": "8013161A", "Hairline": "1C3D4859", "Fill": "0D3D4859", "Fill2": "163D4859", "Selection": "143D4859", "SelectionStrong": "1F3D4859", "Accent": "FF2B2458", "AccentHover": "E62B2458", "AccentPressed": "CC2B2458", "OnAccent": "FFFFFFFF", "New": "FF3270EC", "NewInk": "FF2152C2", "NewBackground": "1C3270EC", "Ok": "FF2EAC89", "OkInk": "FF0E6B52", "OkBackground": "242EAC89", "Warn": "FFF0A23A", "WarnInk": "FF85480A", "WarnBackground": "2EF0A23A", "Bad": "FFE24D78", "BadInk": "FFAD1F4C", "BadBackground": "1CE24D78", "Mica": "FFEDEEF6", "Layer": "94FCFDFF", "LayerSolid": "FFF6F7FB", "Surface": "D1FCFDFF", "Surface2": "FFFAFCFE", "Field": "C7FCFDFF", "Control": "B8FAFCFE", "ControlHover": "E6FAFCFE", "ControlPressed": "8CFAFCFE", "ControlBorder": "0F13161A", "ControlBorderBottom": "3313161A", "RowHover": "FFF0F2F6", "RowSelected": "FFEAECF1", "Acrylic": "E6F2F6FC", "AcrylicBorder": "1713161A", "Scrim": "331E1446", "MicaTintA": "2ED6C5FF", "MicaTintB": "24FFCFDB", "Tint1": "FFD6C5FF", "Tint2": "FFFFCFDB", "Tint3": "FFEBCAED", "Course01": "FF4767B9", "Course02": "FF7F54A9", "Course03": "FF9F477F", "Course04": "FFAC4551", "Course05": "FFA35400", "Course06": "FF826900", "Course07": "FF587900", "Course08": "FF00805A", "Course09": "FF007B80", "Course10": "FF0074A5", "SystemAccentColor": "FF49447C", "SystemAccentColorDark1": "FF2B2458", "SystemAccentColorDark2": "FF150B39", "SystemAccentColorDark3": "FF020014", "SystemAccentColorLight1": "FF5C5891", "SystemAccentColorLight2": "FF7E7CB2", "SystemAccentColorLight3": "FFA09FCB" },
+  "dark": { "Label": "EDF3F5F9", "Secondary": "ADF3F5F9", "Tertiary": "75F3F5F9", "Hairline": "1CC4CFDE", "Fill": "0EC4CFDE", "Fill2": "18C4CFDE", "Selection": "18C4CFDE", "SelectionStrong": "24C4CFDE", "Accent": "FFDBDBF6", "AccentHover": "E6DBDBF6", "AccentPressed": "CCDBDBF6", "OnAccent": "FF151424", "New": "FF5F9BFF", "NewInk": "FFA6C6FF", "NewBackground": "335F9BFF", "Ok": "FF4FD1A8", "OkInk": "FF7DE0C0", "OkBackground": "294FD1A8", "Warn": "FFF5B546", "WarnInk": "FFF8C971", "WarnBackground": "29F5B546", "Bad": "FFF56C93", "BadInk": "FFFF9BB6", "BadBackground": "29F56C93", "Mica": "FF171A2C", "Layer": "09C4CFDE", "LayerSolid": "FF1D2032", "Surface": "0DC4CFDE", "Surface2": "FF262A3C", "Field": "12C4CFDE", "Control": "12C4CFDE", "ControlHover": "1AC4CFDE", "ControlPressed": "0AC4CFDE", "ControlBorder": "12FFFFFF", "ControlBorderBottom": "00FFFFFF", "RowHover": "FF262A3C", "RowSelected": "FF2B2F41", "Acrylic": "EB212730", "AcrylicBorder": "1AFFFFFF", "Scrim": "52000000", "MicaTintA": "245233B0", "MicaTintB": "18962F80", "Tint1": "FF5233B0", "Tint2": "FF962F80", "Tint3": "FF743198", "Course01": "FF9FBDFF", "Course02": "FFD0AAF9", "Course03": "FFF29FD0", "Course04": "FFFF9FA4", "Course05": "FFF6AA73", "Course06": "FFD8BB61", "Course07": "FFABCB78", "Course08": "FF70D5AA", "Course09": "FF4DD4DB", "Course10": "FF6EC9FE", "SystemAccentColor": "FF49447C", "SystemAccentColorDark1": "FF2B2458", "SystemAccentColorDark2": "FF150B39", "SystemAccentColorDark3": "FF020014", "SystemAccentColorLight1": "FF5C5891", "SystemAccentColorLight2": "FF7E7CB2", "SystemAccentColorLight3": "FFA09FCB" },
+  "worst": 5.1786,
+  "level": "ok",
+  "ratio": 10.3688,
+  "low": false,
+  "near": false,
+  "fixed": "#2B2458"
+ },
+ {
+  "from": "Classica",
+  "accent": "#40454F",
+  "tone": -0.15,
+  "wall": "Classica",
+  "intensity": 0.5,
+  "glass": 0.5,
+  "saturation": 0.5,
+  
+  "light": { "Label": "E6151618", "Secondary": "A3151618", "Tertiary": "80151618", "Hairline": "1C434850", "Fill": "0D434850", "Fill2": "16434850", "Selection": "14434850", "SelectionStrong": "1F434850", "Accent": "FF40454F", "AccentHover": "E640454F", "AccentPressed": "CC40454F", "OnAccent": "FFFFFFFF", "New": "FF0F6CBD", "NewInk": "FF0A58A3", "NewBackground": "1A0F6CBD", "Ok": "FF30A46C", "OkInk": "FF12703C", "OkBackground": "2430A46C", "Warn": "FFF2A10D", "WarnInk": "FF8A4B00", "WarnBackground": "2BF2A10D", "Bad": "FFE5484D", "BadInk": "FFB3261E", "BadBackground": "1CE5484D", "Mica": "FFDFE8F7", "Layer": "94FDFDFE", "LayerSolid": "FFF0F4FB", "Surface": "D1FDFDFE", "Surface2": "FFFBFCFD", "Field": "C7FDFDFE", "Control": "B8FBFCFD", "ControlHover": "E6FBFCFD", "ControlPressed": "8CFBFCFD", "ControlBorder": "0F151618", "ControlBorderBottom": "33151618", "RowHover": "FFEBEFF6", "RowSelected": "FFE5E9F0", "Acrylic": "E6F4F6F8", "AcrylicBorder": "17151618", "Scrim": "47000000", "MicaTintA": "2E82AAFF", "MicaTintB": "24FFC8E6", "Tint1": "FF82AAFF", "Tint2": "FFFFC8E6", "Tint3": "FFC1B9F3", "Course01": "FF426DD7", "Course02": "FF8756C7", "Course03": "FFAF4498", "Course04": "FFC33D57", "Course05": "FFB75301", "Course06": "FF936E03", "Course07": "FF697F01", "Course08": "FF008851", "Course09": "FF018281", "Course10": "FF0280A8", "SystemAccentColor": "FF616671", "SystemAccentColorDark1": "FF40454F", "SystemAccentColorDark2": "FF272B34", "SystemAccentColorDark3": "FF0C0F16", "SystemAccentColorLight1": "FF757A85", "SystemAccentColorLight2": "FF999EA9", "SystemAccentColorLight3": "FFBDC1C9" },
+  "dark": { "Label": "EDF4F5F7", "Secondary": "ADF4F5F7", "Tertiary": "75F4F5F7", "Hairline": "1CC9CED6", "Fill": "0EC9CED6", "Fill2": "18C9CED6", "Selection": "18C9CED6", "SelectionStrong": "24C9CED6", "Accent": "FFDBDEE3", "AccentHover": "E6DBDEE3", "AccentPressed": "CCDBDEE3", "OnAccent": "FF151619", "New": "FF4CB0F5", "NewInk": "FF7CC8FA", "NewBackground": "2B4CB0F5", "Ok": "FF3DD68C", "OkInk": "FF5AD49A", "OkBackground": "293DD68C", "Warn": "FFFFB224", "WarnInk": "FFFFC252", "WarnBackground": "29FFB224", "Bad": "FFFF6369", "BadInk": "FFFF9A9D", "BadBackground": "29FF6369", "Mica": "FF162030", "Layer": "09C9CED6", "LayerSolid": "FF1C2636", "Surface": "0DC9CED6", "Surface2": "FF262F3F", "Field": "12C9CED6", "Control": "12C9CED6", "ControlHover": "1AC9CED6", "ControlPressed": "0AC9CED6", "ControlBorder": "12FFFFFF", "ControlBorderBottom": "00FFFFFF", "RowHover": "FF262F3F", "RowSelected": "FF2B3443", "Acrylic": "EB24272A", "AcrylicBorder": "1AFFFFFF", "Scrim": "73000000", "MicaTintA": "245078DC", "MicaTintB": "183A4A8A", "Tint1": "FF5078DC", "Tint2": "FF3A4A8A", "Tint3": "FF4561B3", "Course01": "FF95B6FE", "Course02": "FFC6A3FD", "Course03": "FFEC96D6", "Course04": "FFFF93A0", "Course05": "FFFA9D69", "Course06": "FFDDB049", "Course07": "FFABC460", "Course08": "FF67D096", "Course09": "FF1DD1CE", "Course10": "FF49C7F9", "SystemAccentColor": "FF616671", "SystemAccentColorDark1": "FF40454F", "SystemAccentColorDark2": "FF272B34", "SystemAccentColorDark3": "FF0C0F16", "SystemAccentColorLight1": "FF757A85", "SystemAccentColorLight2": "FF999EA9", "SystemAccentColorLight3": "FFBDC1C9" },
+  "worst": 5.1276,
+  "level": "ok",
+  "ratio": 7.1853,
+  "low": false,
+  "near": false,
+  "fixed": "#40454F"
+ }
+]

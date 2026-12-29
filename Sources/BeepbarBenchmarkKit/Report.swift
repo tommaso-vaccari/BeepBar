@@ -48,7 +48,7 @@ package struct BenchmarkEnvironment: Sendable, Codable, Equatable {
         self.date = date
     }
 
-    /// The current machine. `commit` and `dirty` come from the caller (`scripts/benchmark.sh`
+    /// The current machine. `commit` and `dirty` come from the caller (`scripts/perf/benchmark.sh`
     /// passes them), because the binary doesn't know which checkout built it.
     package static func current(commit: String, dirty: Bool) -> BenchmarkEnvironment {
         BenchmarkEnvironment(

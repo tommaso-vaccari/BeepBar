@@ -15,17 +15,21 @@ private final class MemoryBox: Sendable {
         var deleteFails = false
         var loadFails = false
         var tooLarge = false
+        /// Runs once the file has been read and before the read returns.
+        var whileReading: (@Sendable () -> Void)?
     }
     let state = OSAllocatedUnfairLock(initialState: State())
 
     var storage: RecordingsListingCache.Storage {
         .init(
             load: { [self] in
-                try state.withLock { s in
+                let (data, whileReading) = try state.withLock { s in
                     if s.loadFails { throw CocoaError(.fileReadUnknown) }
                     if s.tooLarge { throw RecordingsListingCache.FileTooLarge() }
-                    return s.data
+                    return (s.data, s.whileReading)
                 }
+                whileReading?()
+                return data
             },
             save: { [self] data in state.withLock { $0.data = data; $0.writes += 1 } },
             delete: { [self] in
@@ -121,9 +125,14 @@ private final class MemoryBox: Sendable {
         let store = cache(box)
         store.store([recording("a", key: key)], for: key, updatedAt: t0, owner: 7, site: "polimi", epoch: store.epoch)
         await store.settle()
-        async let loaded = store.load(owner: 7, site: "polimi")
-        store.discard()
-        #expect(await loaded.isEmpty)
+        // A relaunched cache reads the file, and is discarded with the listing already in hand.
+        let relaunched = cache(box)
+        #expect(await cache(box).load(owner: 7, site: "polimi").count == 1)
+        box.set { $0.whileReading = { relaunched.discard() } }
+        #expect(await relaunched.load(owner: 7, site: "polimi").isEmpty)
+        box.set { $0.whileReading = nil }
+        await relaunched.settle()
+        #expect(box.data == nil)
     }
 
     @Test func aFailedDeletionIsRetriedBeforeTheNextRead() async {

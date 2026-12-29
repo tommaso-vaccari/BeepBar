@@ -28,4 +28,4 @@ tile in code, which the 15 Dec design did not change. The Dock/Finder/About icon
 AppIcon.appiconset. The dark and tinted appearances are not shipped: a classic .appiconset leaves mac dark entries
 unassigned (actool warning), so they need an Icon Composer .icon file, a follow-up. The tinted one also: the board's warm tint is only an
 example of what macOS does to the icon, and a tinted asset is a monochrome source, not a
-pre-tinted one. Regenerate the PNGs with scripts/render-app-icon.sh after editing an SVG.
+pre-tinted one. Regenerate the PNGs with scripts/release/render-app-icon.sh after editing an SVG.

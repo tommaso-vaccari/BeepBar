@@ -22,5 +22,6 @@
     "intervalSeconds": 28800,
     "retryPending": false,
     "pause": null
-  }
+  },
+  "recentRuns": []
 }

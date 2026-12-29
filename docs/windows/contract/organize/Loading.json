@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "sheet": {
+    "courseId": 101,
+    "step": "choose",
+    "current": "webeep",
+    "target": "module",
+    "choices": [
+      {
+        "layout": "module",
+        "isCurrent": false,
+        "isRecommended": true,
+        "isEnabled": false
+      },
+      {
+        "layout": "week",
+        "isCurrent": false,
+        "isRecommended": false,
+        "isEnabled": false
+      },
+      {
+        "layout": "webeep",
+        "isCurrent": true,
+        "isRecommended": false,
+        "isEnabled": false
+      }
+    ],
+    "moduleNames": [],
+    "moveEditedFiles": true,
+    "isLoading": true,
+    "problem": null,
+    "plan": null,
+    "canApply": false,
+    "movedFiles": 0,
+    "previous": null,
+    "isCommitted": false
+  }
+}

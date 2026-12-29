@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "sheet": {
+    "courseId": 101,
+    "isLoading": false,
+    "isWorking": false,
+    "canChange": true,
+    "problem": null,
+    "modules": [
+      {
+        "moduleId": 110,
+        "name": "Slides",
+        "type": "folder",
+        "detail": "12 file esposti · 10 tracciati",
+        "folder": null,
+        "isAvailable": true
+      },
+      {
+        "moduleId": 111,
+        "name": "Esercizi",
+        "type": "resource",
+        "detail": "1 file esposti · 1 tracciati",
+        "folder": "materiali/esercizi",
+        "isAvailable": true
+      },
+      {
+        "moduleId": 90,
+        "name": "Laboratorio 2025",
+        "type": "",
+        "detail": "1 file tracciati · lab",
+        "folder": "lab",
+        "isAvailable": false
+      },
+      {
+        "moduleId": 112,
+        "name": "Modulo senza nome · ID 112",
+        "type": "url",
+        "detail": "0 file esposti · 0 tracciati",
+        "folder": null,
+        "isAvailable": true
+      }
+    ],
+    "plan": {
+      "id": "00000000-0000-0000-0000-0000000000A1",
+      "moduleId": 110,
+      "name": "Slides",
+      "folder": "materiali/slide",
+      "movingFiles": 2,
+      "summary": "2 file da spostare; 1 con modifiche locali preservate.",
+      "notes": [
+        "1 file tracciati ma non esposti da Moodle restano nella posizione attuale.",
+        "2 file storici senza modulo attribuibile non vengono spostati."
+      ]
+    }
+  }
+}

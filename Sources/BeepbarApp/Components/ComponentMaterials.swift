@@ -73,21 +73,33 @@ nonisolated enum ComponentMaterialsTapPolicy {
 /// It is derived from `didLiveScroll`, which fires on every scrolled frame (trackpad and momentum), instead
 /// of a will-start/did-end pair: a missed end notification can then never leave hover switched off.
 /// Nothing observes it (no view state), so reading it in a hover callback costs one subtraction.
-@MainActor final class MaterialsScrollMonitor {
+///
+/// Not `@MainActor`: AppKit posts the notification, so the observer can be the first code to run after
+/// a wake and must not make an executor check (#767). The timestamp is main-thread only: written by the
+/// observer (main queue), read by the rows' hover callbacks.
+final class MaterialsScrollMonitor: @unchecked Sendable {
     static let shared = MaterialsScrollMonitor()
-    private var lastScroll: TimeInterval = -.infinity
-    private var observer: NSObjectProtocol?
+    nonisolated(unsafe) private var lastScroll: TimeInterval = -.infinity
+    nonisolated(unsafe) private var observer: NSObjectProtocol?
+    private let center: NotificationCenter
+    private let now: @Sendable () -> TimeInterval
     /// How long after the last scrolled frame the pane counts as still moving (a parameter, not a wait).
     private let quietInterval: TimeInterval
 
-    private init(quietInterval: TimeInterval = 0.12) {
+    init(quietInterval: TimeInterval = 0.12, center: NotificationCenter = .default,
+         now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.quietInterval = quietInterval
-        observer = NotificationCenter.default.addObserver(forName: NSScrollView.didLiveScrollNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { MaterialsScrollMonitor.shared.lastScroll = ProcessInfo.processInfo.systemUptime }
+        self.center = center
+        self.now = now
+        observer = center.addObserver(forName: NSScrollView.didLiveScrollNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.lastScroll = self.now()
         }
     }
 
-    var isScrolling: Bool { ProcessInfo.processInfo.systemUptime - lastScroll < quietInterval }
+    deinit { if let observer { center.removeObserver(observer) } }
+
+    var isScrolling: Bool { now() - lastScroll < quietInterval }
 }
 
 /// Live handlers for the row's hover actions (rename and trash enablement come from the model).

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Why a rename or move from BeepBar changed nothing (sync rules §1.1). Every case leaves the
+/// Why a rename or move from BeepBar changed nothing (sync-behavior §2.1). Every case leaves the
 /// file exactly where and as it was.
 public enum LocalFileActionError: Error, Sendable, Equatable, LocalizedError {
     /// A file or folder already has that name in that folder, tracked or not, including a tracked
@@ -82,7 +82,7 @@ public struct LocalTrashRecord: Sendable, Equatable {
     public let wasLocallyModified: Bool
 }
 
-/// Rinomina, Sposta in and their Undo, for the course page (sync rules §1.1, §1.3, §1.5).
+/// Rinomina, Sposta in and their Undo, for the course page (sync-behavior §2.1).
 ///
 /// A tracked file stays the same tracked file (guarantee 5): the rename and the baseline change
 /// together with any open conflict, through `pending_local_moves` (journal row, rename, one
@@ -171,7 +171,7 @@ public actor LocalFileActions {
     ///
     /// "The same file" is the same tracked file for a file BeepBar tracks: an update from Moodle
     /// installs a new copy (a new identity) at the same place, and Undo must still work after it
-    /// (§1.3). Being tracked at that place is not enough, though: the user may have put another
+    /// (sync-behavior §2.1). Being tracked at that place is not enough, though: the user may have put another
     /// file there in Finder, which Undo must not rename back and adopt. So the file must still be
     /// the one moved (`record.identity`) or the one whose identity an install recorded
     /// (`isStillTrackedFile`). Equal contents alone cannot prove identity: the user may have
@@ -188,7 +188,7 @@ public actor LocalFileActions {
         guard source != destination else { throw LocalFileActionError.nameTaken }
         guard PathKey.of(source.components[0]) == PathKey.of(destination.components[0]), destination.components.count >= 2 else { throw LocalFileActionError.outsideCourse }
         #if os(Windows)
-        // Explorer and the Recycle Bin cannot handle a longer path (sync rules §4).
+        // Explorer and the Recycle Bin cannot handle a longer path.
         guard rootURL.path.utf16.count + 1 + destination.value.utf16.count <= 259 else { throw LocalFileActionError.invalidName(.tooLong) }
         #endif
         return try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
@@ -301,14 +301,14 @@ public actor LocalFileActions {
         return try await fileStore.downloadDestinationIsOccupied(path)
     }
 
-    // MARK: Sposta nel Cestino (sync rules §2)
+    // MARK: Sposta nel Cestino (sync-behavior §2.2)
 
     /// Moves the file at `path` to the Trash. A tracked file becomes excluded: it is not
-    /// downloaded again until «Scarica di nuovo» (§2.1). Its edits go to the Trash with it,
+    /// downloaded again until «Scarica di nuovo» (sync-behavior §2.2). Its edits go to the Trash with it,
     /// recoverable; nothing is ever deleted for good: a file the Trash cannot take stays where it
     /// is (`trashUnavailable`) and nothing is excluded.
     ///
-    /// Order (§2.5): exclusion journaled (`trashing`), Trash, then one transaction removes the
+    /// Order: exclusion journaled (`trashing`), Trash, then one transaction removes the
     /// baseline and makes the exclusion effective. A crash in between is settled by
     /// `ExclusionJournal` from the disk.
     ///
@@ -371,7 +371,7 @@ public actor LocalFileActions {
         return LocalTrashRecord(remoteID: tracked.remoteID, path: path, identity: identity, location: location, wasLocallyModified: edited)
     }
 
-    /// Undo of «Sposta nel Cestino» (§2.3): brings the file back from the Trash to its place,
+    /// Undo of «Sposta nel Cestino» (sync-behavior §2.2): brings the file back from the Trash to its place,
     /// creating missing folders, and tracks it again with the baseline it had, edits included.
     /// Only if it is still where the Trash put it, with the same identity, and its place is free;
     /// otherwise changes nothing. Works after a sync too: the next sync then applies a Moodle
@@ -390,7 +390,7 @@ public actor LocalFileActions {
         var excluded: ExcludedItem?
         if record.remoteID != nil {
             // The exclusion is found by the file's identity when its remote id is not the
-            // record's: a sync handed it to Moodle's re-upload of the file (§2.2), which rewrites
+            // record's: a sync handed it to Moodle's re-upload of the file (sync-behavior §2.2), which rewrites
             // the id. When there is none, Moodle removed the file (or «Scarica di nuovo» dropped
             // it): the file comes back untracked, as the spec promises Undo after a sync. A
             // put-back by hand is caught below: the item is no longer in the Trash.
@@ -410,13 +410,13 @@ public actor LocalFileActions {
         } catch FileStoreError.unsupported {
             throw LocalFileActionError.undoUnavailable
         } catch FileStoreError.mutationNotDurable {
-            // The file may be back: the next sync recognizes it by identity (§2.2).
+            // The file may be back: the next sync recognizes it by identity (sync-behavior §2.2).
             throw FileStoreError.mutationNotDurable
         }
         if let excluded { try await database.restoreExcluded(rootID: rootID, excluded, at: path, identity: record.identity) }
     }
 
-    /// «Scarica di nuovo» (§2.4): removes the exclusion, so the file arrives at the next sync
+    /// «Scarica di nuovo» (sync-behavior §2.2): removes the exclusion, so the file arrives at the next sync
     /// where it belongs now. If the user's copy is back at its place (same identity, or exactly
     /// the contents downloaded last time), it is tracked again and nothing is downloaded.
     public func downloadAgain(remoteID: String) async throws {

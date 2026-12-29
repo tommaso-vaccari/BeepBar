@@ -6,10 +6,31 @@ import ucrt
 /// NTFS lookups, private stages, exclusive renames, replacements and trashing use anchored
 /// handles. A file another program holds open surfaces as `FileStoreError.fileInUse` before
 /// anything changes. Exchanging two files has no NTFS primitive (`swapRegularFiles`).
+extension FileStore {
+    /// Which directory `path` names, however it is spelled. `nil` when it cannot be examined.
+    public static func directoryIdentity(atPath path: String) -> DirectoryIdentity? {
+        (try? WindowsNTFSRoot(URL(fileURLWithPath: path)))?.rootIdentity()
+    }
+
+    public enum RootSupport: Sendable { case supported, notNTFS, cloud, unknown }
+
+    /// Whether the folder at `path` can hold the materials. `unknown` when it cannot be opened.
+    public static func rootSupport(atPath path: String) -> RootSupport {
+        guard let wide = try? WindowsNTFSRoot.rootPath(path) else { return .unknown }
+        return switch Int(beepbar_root_support(Array(wide.utf16) + [0])) {
+        case Int(BEEPBAR_ROOT_SUPPORTED): .supported
+        case Int(BEEPBAR_ROOT_NOT_NTFS): .notNTFS
+        case Int(BEEPBAR_ROOT_CLOUD): .cloud
+        default: .unknown
+        }
+    }
+}
+
 public actor FileStore {
     private let rootDirectory: WindowsNTFSRoot
     private let layoutRootURL: URL
     private let trash: @Sendable (URL) throws -> Void
+    private let beforeMove: (@Sendable (RelativePath, RelativePath) throws -> Void)?
     private var activeDownloads: [RelativePath: WindowsNTFSRoot.DownloadPins] = [:]
 
     /// The Windows Recycle Bin, through the shell. An item the shell could only delete for good
@@ -28,10 +49,24 @@ public actor FileStore {
     }
 
     public init(root: URL, trash: @escaping @Sendable (URL) throws -> Void = FileStore.defaultTrash) throws {
-        layoutRootURL = root.standardizedFileURL
-        rootDirectory = try WindowsNTFSRoot(root)
-        self.trash = trash
+        try self.init(root: root, beforeMove: nil, trash: trash)
     }
+
+    /// The hooks of the POSIX `FileStore` that have a counterpart here. `locatingTrash` wins over
+    /// `trash`; its answer is not needed, because the handle knows where its file went.
+    /// `syncDirectory` gets no descriptor: it runs once a move is flushed, and can fail it.
+    init(root: URL, beforeMove: (@Sendable (RelativePath, RelativePath) throws -> Void)?, trash: (@Sendable (URL) throws -> Void)? = nil,
+         locatingTrash: (@Sendable (URL) throws -> URL?)? = nil, beforeReadChunk: (@Sendable (Bool, Int64) -> Void)? = nil,
+         syncDirectory: (@Sendable (Int32) throws -> Void)? = nil) throws {
+        layoutRootURL = root.standardizedFileURL
+        rootDirectory = try WindowsNTFSRoot(root, beforeReadChunk: beforeReadChunk, syncDirectory: syncDirectory)
+        if let locatingTrash { self.trash = { _ = try locatingTrash($0) } } else { self.trash = trash ?? FileStore.defaultTrash }
+        self.beforeMove = beforeMove
+    }
+
+    /// See the POSIX `FileStore.counters()`.
+    package func counters() -> FileStoreCounters { rootDirectory.counters }
+    var hashCount: Int { rootDirectory.counters.filesHashed }
 
     public func inspect(_ path: RelativePath, checksCancellation: Bool = true) throws -> LocalState {
         guard let snapshot = try rootDirectory.snapshot(at: path, checksCancellation: checksCancellation) else {
@@ -77,7 +112,8 @@ public actor FileStore {
     }
 
     func downloadDestinationIsOccupied(_ path: RelativePath) throws -> Bool {
-        try destinationIsOccupied(path)
+        try requireMovablePath(path)
+        return try rootDirectory.downloadDestinationIsOccupied(path)
     }
 
     public func migrationDestinationIsOccupied(_ path: RelativePath) throws -> Bool {
@@ -85,7 +121,7 @@ public actor FileStore {
         return try rootDirectory.migrationDestinationIsOccupied(path)
     }
 
-    /// Keep organized files usable by Explorer and the Recycle Bin (sync rules §4).
+    /// Keep organized files usable by Explorer and the Recycle Bin.
     func validateLayoutDestination(_ destination: RelativePath) throws {
         guard layoutRootURL.path.utf16.count + 1 + destination.value.utf16.count <= 259 else {
             throw LocalFileActionError.invalidName(.tooLong)
@@ -95,12 +131,14 @@ public actor FileStore {
     public func moveRegularFile(from source: RelativePath, to destination: RelativePath, expected: FileSnapshot) throws {
         try requireMovablePath(source)
         try requireMovablePath(destination)
+        if source != destination { try beforeMove?(source, destination) }
         try rootDirectory.moveFile(from: source, to: destination, expected: expected, preservingCurrentContents: false)
     }
 
     public func moveRegularFilePreservingCurrentContents(from source: RelativePath, to destination: RelativePath, expected: FileSnapshot) throws {
         try requireMovablePath(source)
         try requireMovablePath(destination)
+        if source != destination { try beforeMove?(source, destination) }
         try rootDirectory.moveFile(from: source, to: destination, expected: expected, preservingCurrentContents: true)
     }
 
@@ -119,7 +157,7 @@ public actor FileStore {
         return try rootDirectory.trash(path, expected: expected, using: trash)
     }
 
-    /// Undo from the Recycle Bin is not offered on Windows yet (sync rules §2.3): restoring by
+    /// Undo from the Recycle Bin is not offered on Windows yet (sync-behavior §2.2): restoring by
     /// rename would leave the bin's own record of the item behind. «Scarica di nuovo» and the
     /// bin's own «Ripristina» remain.
     public func restoreFromTrash(_ location: URL, identity: DirectoryIdentity, to destination: RelativePath) throws {
@@ -151,9 +189,9 @@ public actor FileStore {
     }
 
     /// See the POSIX `FileStore.regularFiles(under:limit:)`.
-    public func regularFiles(under folder: RelativePath, limit: Int = 50_000) throws -> [LocalFileEntry] {
+    public func regularFiles(under folder: RelativePath, recursive: Bool = true, limit: Int = 50_000) throws -> [LocalFileEntry] {
         try requireMovablePath(folder)
-        return try rootDirectory.regularFiles(under: folder, limit: limit)
+        return try rootDirectory.regularFiles(under: folder, recursive: recursive, limit: limit)
     }
 
     public func renameTopLevelDirectory(from old: String, to new: String, expectedIdentity: DirectoryIdentity? = nil) throws {
@@ -263,6 +301,8 @@ public actor FileStore {
     public func discardConflictArtifact(at path: RelativePath, expectedSHA256: String) throws {
         _ = try conflictArtifactName(path)
         try rootDirectory.discardArtifact(at: path, expectedSHA256: expectedSHA256)
+        // As on POSIX: the emptied folders of this conflict go, `.beepbar/conflicts` stays (#511).
+        rootDirectory.removeEmptyParentDirectories(of: path, keeping: 2)
     }
 
     private func conflictArtifactName(_ path: RelativePath) throws -> String {

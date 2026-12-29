@@ -266,10 +266,10 @@ public struct ManualWebexLessons: Codable, Equatable, Sendable {
     /// copy with other parameters of one recording are the same lesson, including against a
     /// lesson stored by an earlier build with its query as pasted.
     @discardableResult
-    public mutating func add(link text: String, title: String, courseName: String, courseID: Int64? = nil, now: Date = Date()) throws -> ManualWebexLesson {
+    public mutating func add(link text: String, title: String, courseName: String, courseID: Int64? = nil, now: Date = Date(), id: String? = nil) throws -> ManualWebexLesson {
         guard let link = ManualWebexLesson.normalizedLink(text) else { throw AddError.invalidLink }
         guard !lessons.contains(where: { ManualWebexLesson.canonical($0.link) == link }) else { throw AddError.duplicate }
-        let lesson = ManualWebexLesson(title: title, courseName: courseName, link: link, addedAt: now, courseID: courseID)
+        let lesson = ManualWebexLesson(id: id ?? ManualWebexLesson.idPrefix + UUID().uuidString.lowercased(), title: title, courseName: courseName, link: link, addedAt: now, courseID: courseID)
         lessons.append(lesson)
         return lesson
     }

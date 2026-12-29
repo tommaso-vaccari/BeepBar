@@ -21,13 +21,17 @@ struct EngineCoursesTests {
         let scopes: GatedCourseScopes
         let access = FakeRootAccess()
 
-        static func make(token: String? = "A", seed: Bool = true) async throws -> Install {
+        /// `owned: false` is a 4.0.x installation: the records carry no owner.
+        static func make(token: String? = "A", seed: Bool = true, owned: Bool = true) async throws -> Install {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("EngineCoursesTests-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            let database = try SyncDatabase(url: root.appendingPathComponent("state.sqlite"))
+            let database = try SyncDatabase(url: root.appendingPathComponent("state.sqlite"), durability: .unflushed)
             let gate = RootOperationGate()
             let rootID = UUID()
             try await database.registerRoot(id: rootID, canonicalPath: root.path)
+            // The folder is the account's (#581): the user `FakeCourseAPI` answers with by default.
+            let owner = try #require(SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 1))
+            if owned { _ = try await database.bindRoot(id: rootID, owner: owner) }
             if seed {
                 try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Analisi", localFolder: "Analisi I", enabled: true))
                 try await database.upsertScope(SyncScope(rootID: rootID, courseID: 2, displayName: "Fisica", localFolder: "Fisica", enabled: false))
@@ -35,6 +39,11 @@ struct EngineCoursesTests {
             let fakes = FakePlatform(token: token)
             fakes.settings.set(.string(root.path), for: EngineSettings.Key.rootPath)
             fakes.settings.set(.string(rootID.uuidString), for: EngineSettings.Key.rootID)
+            // User 1 signed in here before with token "A" (#581): its saved list shows folder names.
+            let verified = VerifiedIdentityRecord(
+                siteID: owner.siteID, userID: owner.userID,
+                fingerprint: CourseListSnapshot.credentialFingerprint(token: "A", siteID: owner.siteID))
+            if owned { fakes.settings.set(.data(try JSONEncoder().encode(verified)), for: EngineSettings.Key.verifiedIdentity) }
             if seed { fakes.settings.set(.strings(["1"]), for: EngineSettings.Key.enabledCourses) }
             return Install(
                 root: root, database: database, rootID: rootID, storeFolder: root.appendingPathComponent("support", isDirectory: true),
@@ -44,7 +53,7 @@ struct EngineCoursesTests {
         var file: URL { storeFolder.appendingPathComponent(CourseListSnapshotStore.fileName) }
         func cache() -> CourseListSnapshotStore {
             let folder = storeFolder
-            return CourseListSnapshotStore { folder }
+            return CourseListSnapshotStore(durability: .unflushed) { folder }
         }
         func identity(_ token: String) -> CourseListSnapshot.Identity {
             CourseListSnapshot.Identity(siteID: MoodleSite.site(id: nil).id, rootID: rootID, token: token)
@@ -59,15 +68,25 @@ struct EngineCoursesTests {
         func remove() { try? FileManager.default.removeItem(at: root) }
     }
 
-    /// Starts an engine (one launch) and waits for its start-up restore.
+    /// Starts an engine (one launch) whose host shows the courses, and waits for the saved list.
     func launch(
         _ install: Install, withAccess: Bool = false, tap: (@Sendable (EngineEvent, UInt64, EngineSnapshot) -> Void)? = nil
     ) async -> (BeepbarEngine, EventRecorder) {
         let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform(withAccess: withAccess), eventTap: tap)
         let recorder = EventRecorder()
         engine.setObserver { recorder.record($0, $1) }
-        await engine.settleLaunch()
+        await askForSavedCourses(engine, recorder)
         return (engine, recorder)
+    }
+
+    /// What the host does when its window opens; returns when the read is over.
+    func askForSavedCourses(_ engine: BeepbarEngine, _ recorder: EventRecorder) async {
+        let waits = engine.snapshot().waitsCompleted
+        #expect(engine.submit(.loadSavedCourses) == .ok)
+        // Commands run in order: once this one has run, the read has been started.
+        #expect(engine.submit(.wait(until: .distantPast)) == .ok)
+        await until(engine, recorder) { $0.waitsCompleted > waits }
+        await engine.settleLaunch()
     }
 
     /// Returns once `condition` holds for a published snapshot, waiting on delivered events only.
@@ -145,6 +164,14 @@ struct EngineCoursesTests {
         }
         #expect(courses.loadError != nil && !courses.isLoading)
         #expect(FileManager.default.fileExists(atPath: install.file.path))
+        let error = await engine.lastCourseRefreshError
+        guard case .network(.offline)? = error as? WeBeepAPIError else {
+            Issue.record("a host cannot tell the connection failed: \(String(describing: error))")
+            return
+        }
+        install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+        await refreshed(engine, recorder)
+        #expect(await engine.lastCourseRefreshError == nil, "an old failure outlived the refresh that worked")
     }
 
     /// Was `anotherSignInNeverSeesTheSavedList`.
@@ -292,6 +319,55 @@ struct EngineCoursesTests {
 
     // MARK: enablement
 
+    /// A course joined from outside the app, by the agent CLI or on the site, is listed and not synced
+    /// until the user selects it (#602).
+    @Test func aCourseThatAppearsLaterIsNotSelected() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        install.api.answer("A", .success([remoteCourse(1, "Analisi")]))
+        let (engine, recorder) = await launch(install)
+        await refreshed(engine, recorder)
+        install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(3, "Chimica")]))
+        _ = engine.submit(.refreshCourses)
+        await until(engine, recorder) { $0.courses.courses.count == 2 && !$0.courses.isLoading }
+        await engine.settleCourseListIO()
+        #expect(engine.snapshot().settings.enabledCourses == [1])
+        #expect(install.fakes.settings.value(EngineSettings.Key.enabledCourses) == .strings(["1"]))
+    }
+
+    /// Windows: the first confirmed list selects this year's courses, once. macOS leaves it to the user.
+    @Test(arguments: [true, false]) func aNewInstallationStartsWithTheCurrentCourses(isWindows: Bool) async throws {
+        let install = try await Install.make(seed: false)
+        defer { install.remove() }
+        let now = install.fakes.clock.now()
+        func course(_ id: Int64, startedDaysAgo days: Double) -> RemoteCourseSummary {
+            RemoteCourseSummary(id: id, shortName: String(id), displayName: "Course \(id)", isVisible: true, startDate: now - days * 86_400, endDate: nil)
+        }
+        install.api.answer("A", .success([]))
+        var platform = install.platform()
+        platform.selectsCurrentCoursesAtFirst = isWindows
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        // Not in any course yet: the empty list does not use up the first selection.
+        await refreshed(engine, recorder)
+        #expect((install.fakes.settings.value(EngineSettings.Key.enabledCourses) == nil) == isWindows)
+        install.api.answer("A", .success([course(1, startedDaysAgo: 100), course(2, startedDaysAgo: 900)]))
+        await refreshAgain(engine, recorder)
+        let first: Set<Int64> = isWindows ? [1] : []
+        #expect(engine.snapshot().settings.enabledCourses == first)
+        #expect(Set(engine.snapshot().courses.courses.filter(\.isEnabled).map(\.id)) == first)
+        #expect(Set(try await install.database.scopes(rootID: install.rootID).filter(\.enabled).map(\.courseID)) == first)
+        guard isWindows else { return }
+
+        // The user turns it off: a refresh does not turn it on again.
+        #expect(engine.submit(.setCourseEnabled(id: 1, enabled: false)) == .ok)
+        await until(engine, recorder) { $0.settings.enabledCourses.isEmpty }
+        await refreshAgain(engine, recorder)
+        #expect(engine.snapshot().settings.enabledCourses.isEmpty)
+        #expect(install.fakes.settings.value(EngineSettings.Key.enabledCourses) == .strings([]))
+    }
+
     /// Enabling writes `enabled-courses.v1` and the scope; disabling keeps the local files (#386).
     @Test func enablingAndDisablingKeepsLocalFiles() async throws {
         let install = try await Install.make()
@@ -354,7 +430,8 @@ struct EngineCoursesTests {
         install.api.answer("A", .success([remoteCourse(1, "Analisi")]), hold: true)
         _ = engine.submit(.refreshCourses)
         for await _ in install.api.started { if install.api.fetchCount == 2 { break } }
-        #expect(engine.snapshot().courses.isLoading)
+        // The request can start before the snapshot that says so is published.
+        await until(engine, recorder) { $0.courses.isLoading }
         let generation = engine.snapshot().generation
         _ = engine.submit(.setCourseEnabled(id: 1, enabled: false))
         await recorder.waitForGeneration(generation + 1)
@@ -381,6 +458,7 @@ struct EngineCoursesTests {
         #expect(engine.submit(.renameCourseFolder(id: 1, name: "Renamed")) == .ok)
         await until(engine, recorder) { $0.courses.courses.first?.folder == "Renamed" && $0.courses.renamingCourseID == nil }
         let courses = engine.snapshot().courses
+        #expect(courses.courses.first?.sidebarName == "Renamed" && courses.courses.first?.title == "Course", "a sidebar follows the student's name")
         #expect(courses.renameErrors.isEmpty)
         #expect(try String(contentsOf: install.root.appendingPathComponent("Renamed/notes.txt"), encoding: .utf8) == "local notes")
         #expect(try await install.database.scope(rootID: install.rootID, courseID: 1)?.managedDirectory == identity)
@@ -426,13 +504,24 @@ struct EngineCoursesTests {
         let (engine, recorder) = await launch(install, withAccess: true)
         await refreshed(engine, recorder)
         let tooLong = String(repeating: "x", count: 256)
-        for bad in ["", "  ", ".", "..", "a/b", "a\\b", "CON", "con.txt", "COM1", "lpt9.log", "NUL", "a:b", "a?", "name.", ".beepbar", ".BeepBar-x", "tab\tname", tooLong] {
+        for bad in ["", "  ", ".beepbar", ".BeepBar-x"] {
             #expect(engine.submit(.renameCourseFolder(id: 1, name: bad)) == .invalidArgument, "accepted \(bad.debugDescription)")
         }
-        for good in ["Analisi 2", "  trimmed  ", "COM10", "CONSOLE", "a.b", "è"] {
-            #expect(CourseFolders.validatedName(good) != nil, "refused \(good.debugDescription)")
+        let onlyWindowsRefuses = ["a\\b", "CON", "con.txt", "COM1", "lpt9.log", "NUL", "a:b", "a?", "name.", "tab\tname", tooLong]
+        for bad in ["", "  ", ".", "..", "a/b", ".beepbar", ".BeepBar-x"] + onlyWindowsRefuses {
+            #expect(CourseFolders.validatedName(bad, rules: .windows) == nil, "accepted \(bad.debugDescription)")
         }
-        #expect(CourseFolders.validatedName("  trimmed  ") == "trimmed")
+        for name in onlyWindowsRefuses {
+            #expect(CourseFolders.validatedName(name, rules: .posix) == name, "refused \(name.debugDescription)")
+        }
+        for bad in ["", "  ", ".beepbar", " .BeepBar-backup "] {
+            #expect(CourseFolders.validatedName(bad, rules: .posix) == nil, "accepted \(bad.debugDescription)")
+        }
+        for good in ["Analisi 2", "  trimmed  ", "COM10", "CONSOLE", "a.b", "è"] {
+            #expect(CourseFolders.validatedName(good, rules: .windows) != nil, "refused \(good.debugDescription)")
+        }
+        #expect(CourseFolders.validatedName("  trimmed  ", rules: .windows) == "trimmed")
+        #expect(CourseFolders.validatedName("  CON. ", rules: .posix) == "CON.")
         #expect(engine.submit(.renameCourseFolder(id: 0, name: "x")) == .invalidArgument)
         #expect(engine.submit(.renameCourseFolder(id: 99, name: "x")) == .notFound)
         #expect(engine.submit(.setCourseEnabled(id: 99, enabled: true)) == .notFound)
@@ -468,10 +557,15 @@ struct EngineCoursesTests {
 
     /// One publish per command; `.courses` only when the read model changed.
     @Test func coursesEventsFollowActualChanges() async throws {
-        let install = try await Install.make()
+        // Not owned yet: no confirmed sign-in, so the launch opens no folder for reading and publishes nothing.
+        let install = try await Install.make(owned: false)
         defer { install.remove() }
         install.api.answer("A", .success([remoteCourse(1, "Analisi")]), hold: true)
-        let (engine, recorder) = await launch(install)
+        // No host asks for the saved list here: only the commands below publish.
+        let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform())
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        await engine.settleLaunch()
         _ = engine.submit(.refreshCourses)
         await recorder.waitForGeneration(1)
         for await _ in install.api.started { break }
@@ -480,9 +574,11 @@ struct EngineCoursesTests {
         await recorder.waitForGeneration(2)
         install.api.release("A")
         await until(engine, recorder) { $0.courses.freshness == .current }
-        await recorder.waitForGeneration(engine.snapshot().generation)
-        #expect(recorder.recorded.map(\.event) == [.courses, .status, .courses])
-        #expect(recorder.recorded.map(\.generation) == [1, 2, 3])
+        // The answer also says which account the token is: announced with the list, in one publish.
+        // `.account` is the last event of that publish and shares its generation with `.courses`: wait for it by name.
+        await recorder.wait(for: .account, generation: engine.snapshot().generation)
+        #expect(recorder.recorded.map(\.event) == [.courses, .status, .courses, .account])
+        #expect(recorder.recorded.map(\.generation) == [1, 2, 3, 3])
     }
 
     // MARK: epochs and stale results
@@ -564,15 +660,21 @@ struct EngineCoursesTests {
         let (engine, recorder) = await launch(install, withAccess: true)
         _ = engine.submit(.refreshCourses)
         for await _ in install.api.started { break }
+        let first = try #require(install.api.gate("A"))
+        // The new folder gets the list asked for again (#464): it is held apart from the old answer.
+        install.api.answer("A", .success([remoteCourse(2, "Fisica")]), hold: true)
         let newRoot = FileManager.default.temporaryDirectory.appendingPathComponent("EngineCoursesTests-new-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: newRoot, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: newRoot) }
         #expect(engine.submit(.setRoot(newRoot.path)) == .ok)
         await until(engine, recorder) { $0.courses.rootEpoch == 1 }
-        install.api.release("A")
+        first.open()
         await staleMessage(install, "stale course refresh discarded")
         #expect(engine.snapshot().courses.courses.isEmpty)
         #expect(engine.snapshot().courses.freshness == .unknown)
+        install.api.release("A")
+        await until(engine, recorder) { !$0.courses.isLoading }
+        #expect(engine.snapshot().courses.courses.map(\.id) == [2] && install.api.fetchCount == 2)
     }
 
     /// New: a refresh that answers after the site changed is dropped (site epoch). The site can only
@@ -599,6 +701,7 @@ struct EngineCoursesTests {
         let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform())
         let recorder = EventRecorder()
         engine.setObserver { recorder.record($0, $1) }
+        #expect(engine.submit(.loadSavedCourses) == .ok)
         for await message in install.scopes.started where message == "scopes" { break }
         _ = engine.submit(.signOut)
         await until(engine, recorder) { $0.account.state == .notConnected }
@@ -657,6 +760,33 @@ struct EngineCoursesTests {
         #expect(courses.courses.first { $0.id == 2 }?.isVisible == nil)
     }
 
+    /// WeBeep's short name is the code and a cut name: both apps show «NAML», and the read models give it
+    /// as `shortName` (the Windows app draws that field in the sidebar, Home, the tray and every badge).
+    @Test func theReadModelsGiveTheAbbreviationAndNotMoodlesShortName() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let credential = CourseListSnapshot.credentialFingerprint(token: "A", siteID: "polimi")
+        let savedAt = install.fakes.clock.now().timeIntervalSince1970 - 3_600
+        let first = "{\"displayName\":\"055697 - NUMERICAL ANALYSIS FOR MACHINE LEARNING (ROSSI ADA) [2025-26]\",\"id\":1,\"shortName\":\"055697 - NUMERICAL ANALYSIS F... 865354\"}"
+        let second = "{\"displayName\":\"[2025-26]\",\"id\":2,\"shortName\":\"X-2\"}"  // no word to shorten
+        let identity = "{\"credential\":\"\(credential)\",\"rootID\":\"\(install.rootID.uuidString)\",\"siteID\":\"polimi\"}"
+        let json = "{\"courses\":[\(first),\(second)],\"identity\":\(identity),\"savedAt\":\(savedAt),\"version\":1}"
+        try FileManager.default.createDirectory(at: install.storeFolder, withIntermediateDirectories: true)
+        try Data(json.utf8).write(to: install.file)
+        let (engine, _) = await launch(install)
+        var snapshot = engine.snapshot()
+        #expect(snapshot.courses.courses.first { $0.id == 1 }?.shortName == "055697 - NUMERICAL ANALYSIS F... 865354")
+        for index in snapshot.courses.courses.indices { snapshot.courses.courses[index].isEnabled = true }
+        for model in [ReadModelID.courses, .home, .tray] {
+            let text = try #require(ReadModels.build(model, snapshot: snapshot)).compact()
+            #expect(text.contains("\"shortName\":\"NAML\"") && text.contains("\"shortName\":\"X-2\""), "\(model)")
+            #expect(!text.contains("865354"), "\(model)")
+        }
+        // The name without its code and its year, as the Mac's headings; whole where nothing would be left.
+        let list = try #require(ReadModels.build(.courses, snapshot: snapshot)).compact()
+        #expect(list.contains("\"title\":\"NUMERICAL ANALYSIS FOR MACHINE LEARNING (ROSSI ADA)\"") && list.contains("\"title\":\"[2025-26]\""))
+    }
+
     // MARK: budget
 
     /// Restore from disk for 30 courses: file read, decode, the database's folders, the published list.
@@ -678,6 +808,12 @@ struct EngineCoursesTests {
             let clock = ContinuousClock()
             let start = clock.now
             let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform())
+            await engine.settleLaunch()
+            _ = engine.submit(.loadSavedCourses)
+            _ = engine.submit(.wait(until: .distantPast))
+            let recorder = EventRecorder()
+            engine.setObserver { recorder.record($0, $1) }
+            await until(engine, recorder) { $0.waitsCompleted > 0 }
             await engine.settleLaunch()
             let elapsed = clock.now - start
             #expect(engine.snapshot().courses.courses.count == 30)

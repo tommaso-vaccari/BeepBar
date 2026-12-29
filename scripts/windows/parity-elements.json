@@ -1,0 +1,679 @@
+[
+ {
+  "name": "window",
+  "selector": ".win"
+ },
+ {
+  "name": "window",
+  "selector": ".obw"
+ },
+ {
+  "name": "desktop.taskbar",
+  "selector": ".taskbar"
+ },
+ {
+  "name": "titlebar",
+  "selector": ".win > .wtitle"
+ },
+ {
+  "name": "titlebar.icon",
+  "selector": ".wtitle .logo"
+ },
+ {
+  "name": "titlebar.title",
+  "selector": ".wtitle .wname"
+ },
+ {
+  "name": "titlebar.search",
+  "selector": ".wtitle .srch"
+ },
+ {
+  "name": "titlebar.caption",
+  "selector": ".wtitle .cap",
+  "each": 3
+ },
+ {
+  "name": "nav",
+  "selector": ".win > .side"
+ },
+ {
+  "name": "nav.item",
+  "selector": ".side .it",
+  "each": 14
+ },
+ {
+  "name": "nav.section",
+  "selector": ".side .sh",
+  "each": 3
+ },
+ {
+  "name": "nav.selected",
+  "selector": ".side .it.on"
+ },
+ {
+  "name": "nav.account",
+  "selector": ".side .acct"
+ },
+ {
+  "name": "nav.account.settings",
+  "selector": ".side .it.set"
+ },
+ {
+  "name": "page.header",
+  "selector": ".win > .main > .tbar",
+  "modalHides": true,
+  "boards": [
+   "!WinSettings*",
+   "!WinPalette*"
+  ]
+ },
+ {
+  "name": "page.commandBar",
+  "selector": ".win > .main > .tbar .cmdbar",
+  "modalHides": true,
+  "boards": [
+   "!WinSettings*",
+   "!WinPalette*"
+  ]
+ },
+ {
+  "name": "page.commandBar.button",
+  "selector": ".win > .main > .tbar .cmdbar .tbb",
+  "modalHides": true,
+  "each": 8,
+  "boards": [
+   "!WinSettings*",
+   "!WinPalette*"
+  ]
+ },
+ {
+  "name": "page.commandBar.status",
+  "selector": ".win > .main > .tbar .stt",
+  "modalHides": true,
+  "boards": [
+   "!WinSettings*",
+   "!WinPalette*"
+  ]
+ },
+ {
+  "name": "page.content",
+  "selector": ".win > .main > .content",
+  "modalHides": true,
+  "boards": [
+   "!WinSettings*",
+   "!WinPalette*"
+  ]
+ },
+ {
+  "name": "home",
+  "selector": ".content > .home",
+  "modalHides": true,
+  "boards": [
+   "!WinSettings*",
+   "!WinPalette*"
+  ]
+ },
+ {
+  "name": "home.pane",
+  "selector": ".home section.pane",
+  "modalHides": true,
+  "each": 4,
+  "boards": [
+   "!WinSettings*",
+   "!WinPalette*"
+  ]
+ },
+ {
+  "name": "home.pane.header",
+  "selector": ".home section.pane > .ph",
+  "modalHides": true,
+  "each": 4,
+  "boards": [
+   "!WinSettings*",
+   "!WinPalette*"
+  ]
+ },
+ {
+  "name": "home.pane.title",
+  "selector": ".home section.pane > .ph h2",
+  "modalHides": true,
+  "each": 4,
+  "boards": [
+   "!WinSettings*",
+   "!WinPalette*"
+  ]
+ },
+ {
+  "name": "home.course",
+  "selector": ".home :is(.pcard,.hc,.hrow)",
+  "modalHides": true,
+  "each": 6,
+  "boards": [
+   "!WinSettings*",
+   "!WinPalette*"
+  ]
+ },
+ {
+  "name": "home.toWatch.row",
+  "selector": ".home .hright > section.pane:first-child .scroll > .row",
+  "modalHides": true,
+  "each": 8,
+  "boards": [
+   "!WinSettings*",
+   "!WinPalette*"
+  ]
+ },
+ {
+  "name": "home.newFiles.row",
+  "selector": ".home .hright > section.pane:nth-child(2) .scroll > .row.frow",
+  "modalHides": true,
+  "each": 6,
+  "boards": [
+   "!WinSettings*",
+   "!WinPalette*"
+  ]
+ },
+ {
+  "name": "home.newFiles.banner",
+  "selector": ".home .hright .calm",
+  "modalHides": true,
+  "boards": [
+   "!WinSettings*",
+   "!WinPalette*"
+  ]
+ },
+ {
+  "name": "course.cover",
+  "selector": ".content > .cover",
+  "modalHides": true
+ },
+ {
+  "name": "course.cover.title",
+  "selector": ".cover h1",
+  "modalHides": true
+ },
+ {
+  "name": "course.cover.meta",
+  "selector": ".cover .cm",
+  "modalHides": true
+ },
+ {
+  "name": "course.cover.button",
+  "selector": ".cover .cbtn",
+  "modalHides": true,
+  "each": 2
+ },
+ {
+  "name": "course.split",
+  "selector": ".content > .split",
+  "modalHides": true
+ },
+ {
+  "name": "course.lessons",
+  "selector": ".split > section.pane:nth-child(1)",
+  "modalHides": true
+ },
+ {
+  "name": "course.lessons.header",
+  "selector": ".split > section.pane:nth-child(1) > .ph",
+  "modalHides": true
+ },
+ {
+  "name": "course.lessons.filter",
+  "selector": ".split > section.pane:nth-child(1) .seg",
+  "modalHides": true
+ },
+ {
+  "name": "course.lessons.group",
+  "selector": ".split > section.pane:nth-child(1) .grp",
+  "modalHides": true,
+  "each": 4
+ },
+ {
+  "name": "course.lessons.row",
+  "selector": ".split > section.pane:nth-child(1) .row",
+  "modalHides": true,
+  "each": 8
+ },
+ {
+  "name": "course.lessons.selectionBar",
+  "selector": ".split .selbar",
+  "modalHides": true
+ },
+ {
+  "name": "course.materials",
+  "selector": ".split > section.pane:nth-child(2)",
+  "modalHides": true
+ },
+ {
+  "name": "course.materials.header",
+  "selector": ".split > section.pane:nth-child(2) > .ph",
+  "modalHides": true
+ },
+ {
+  "name": "course.materials.row",
+  "selector": ".split > section.pane:nth-child(2) .row",
+  "modalHides": true,
+  "each": 8
+ },
+ {
+  "name": "course.materials.footer",
+  "selector": ".split .tfoot",
+  "modalHides": true
+ },
+ {
+  "name": "lecture",
+  "selector": ".content > .lect",
+  "modalHides": true
+ },
+ {
+  "name": "lecture.video",
+  "selector": ".lect .video",
+  "modalHides": true
+ },
+ {
+  "name": "lecture.video.controls",
+  "selector": ".lect .vctl",
+  "modalHides": true
+ },
+ {
+  "name": "lecture.meta",
+  "selector": ".lect .lmeta",
+  "modalHides": true
+ },
+ {
+  "name": "lecture.meta.title",
+  "selector": ".lect .lmeta h1",
+  "modalHides": true
+ },
+ {
+  "name": "lecture.meta.button",
+  "selector": ".lect .lacts .btn",
+  "modalHides": true,
+  "each": 3
+ },
+ {
+  "name": "lecture.materials",
+  "selector": ".lect .lcol:first-child > section.pane",
+  "modalHides": true
+ },
+ {
+  "name": "lecture.materials.row",
+  "selector": ".lect .lcol:first-child .row",
+  "modalHides": true,
+  "each": 5
+ },
+ {
+  "name": "lecture.upNext",
+  "selector": ".lect .lcol:nth-child(2) > section.pane",
+  "modalHides": true
+ },
+ {
+  "name": "lecture.upNext.row",
+  "selector": ".lect .lcol:nth-child(2) .row",
+  "modalHides": true,
+  "each": 9
+ },
+ {
+  "name": "list.pane",
+  "selector": ".content > section.pane",
+  "modalHides": true
+ },
+ {
+  "name": "list.pane.header",
+  "selector": ".content > section.pane > .ph",
+  "modalHides": true
+ },
+ {
+  "name": "list.pane.row",
+  "selector": ".content > section.pane .row",
+  "modalHides": true,
+  "each": 10
+ },
+ {
+  "name": "news.filter",
+  "selector": ".content > .cbb > .seg",
+  "modalHides": true
+ },
+ {
+  "name": "news.card",
+  "selector": ".content > .rcards .rc",
+  "modalHides": true,
+  "each": 3
+ },
+ {
+  "name": "news.list",
+  "selector": ".content > .rcards ~ section.pane",
+  "modalHides": true
+ },
+ {
+  "name": "news.list.row",
+  "selector": ".content > .rcards ~ section.pane .row",
+  "modalHides": true,
+  "each": 6
+ },
+ {
+  "name": "settings",
+  "selector": ".win > .setw",
+  "modalHides": true
+ },
+ {
+  "name": "settings.title",
+  "selector": ".setw .seth h1",
+  "modalHides": true
+ },
+ {
+  "name": "settings.tab",
+  "selector": ".setw .tabs .tab",
+  "modalHides": true,
+  "each": 6
+ },
+ {
+  "name": "settings.tab.selected",
+  "selector": ".setw .tabs .tab.on",
+  "modalHides": true
+ },
+ {
+  "name": "settings.body",
+  "selector": ".setw .setb",
+  "modalHides": true
+ },
+ {
+  "name": "settings.group.title",
+  "selector": ".setw .gt",
+  "modalHides": true,
+  "each": 4
+ },
+ {
+  "name": "settings.group",
+  "selector": ".setw .grpbox",
+  "modalHides": true,
+  "each": 4
+ },
+ {
+  "name": "settings.row",
+  "selector": ".setw .grpbox .fr",
+  "modalHides": true,
+  "each": 8
+ },
+ {
+  "name": "settings.toggle",
+  "selector": ".setw .tg",
+  "modalHides": true,
+  "each": 4
+ },
+ {
+  "name": "settings.dropdown",
+  "selector": ".setw .pop",
+  "modalHides": true,
+  "each": 3
+ },
+ {
+  "name": "settings.segment",
+  "selector": ".setw .seg",
+  "modalHides": true,
+  "each": 2
+ },
+ {
+  "name": "palette.header",
+  "selector": ".setw .ae-hd",
+  "modalHides": true
+ },
+ {
+  "name": "palette.preview",
+  "selector": ".setw .ae-m",
+  "modalHides": true
+ },
+ {
+  "name": "palette.bar",
+  "selector": ".setw .ae-bar",
+  "modalHides": true
+ },
+ {
+  "name": "palette.picker",
+  "selector": ".sheet.ae-pk"
+ },
+ {
+  "name": "onboarding",
+  "selector": ".obw"
+ },
+ {
+  "name": "onboarding.titlebar",
+  "selector": ".obw .obt"
+ },
+ {
+  "name": "onboarding.body",
+  "selector": ".obw .obb"
+ },
+ {
+  "name": "onboarding.title",
+  "selector": ".obw .obb h1"
+ },
+ {
+  "name": "onboarding.choice",
+  "selector": ".obw .choice",
+  "each": 4
+ },
+ {
+  "name": "onboarding.footer",
+  "selector": ".obw .obf"
+ },
+ {
+  "name": "onboarding.button",
+  "selector": ".obw .obf .btn",
+  "each": 3
+ },
+ {
+  "name": "overlay.scrim",
+  "selector": ".scrim"
+ },
+ {
+  "name": "dialog.sheet",
+  "selector": ".sheet"
+ },
+ {
+  "name": "dialog.sheet.title",
+  "selector": ".sheet h2"
+ },
+ {
+  "name": "dialog.sheet.actions",
+  "selector": ".sheet .sa"
+ },
+ {
+  "name": "dialog.sheet.button",
+  "selector": ".sheet .sa .btn",
+  "each": 3
+ },
+ {
+  "name": "dialog.sheet.field",
+  "selector": ".sheet .fld",
+  "each": 3
+ },
+ {
+  "name": "dialog.alert",
+  "selector": ".alert"
+ },
+ {
+  "name": "dialog.alert.title",
+  "selector": ".alert h2"
+ },
+ {
+  "name": "dialog.alert.button",
+  "selector": ".alert .ab .btn",
+  "each": 2
+ },
+ {
+  "name": "organize.step",
+  "selector": ".sheet .osteps > span",
+  "each": 4
+ },
+ {
+  "name": "organize.tree",
+  "selector": ".sheet .otree",
+  "each": 4
+ },
+ {
+  "name": "menu",
+  "selector": ".dd"
+ },
+ {
+  "name": "menu.item",
+  "selector": ".dd .mi",
+  "each": 8
+ },
+ {
+  "name": "toast",
+  "selector": ".toast"
+ },
+ {
+  "name": "toast.button",
+  "selector": ".toast .btn"
+ },
+ {
+  "name": "quickLook",
+  "selector": ".ql"
+ },
+ {
+  "name": "quickLook.header",
+  "selector": ".ql .qlh"
+ },
+ {
+  "name": "quickLook.body",
+  "selector": ".ql .qlb"
+ },
+ {
+  "name": "shortcuts",
+  "selector": ".kbs"
+ },
+ {
+  "name": "shortcuts.group",
+  "selector": ".kbs .kg",
+  "each": 3
+ },
+ {
+  "name": "shortcuts.row",
+  "selector": ".kbs .kr",
+  "each": 6
+ },
+ {
+  "name": "player",
+  "selector": ".pfull"
+ },
+ {
+  "name": "player.top",
+  "selector": ".pfull .ptop"
+ },
+ {
+  "name": "player.slide",
+  "selector": ".pfull .slide"
+ },
+ {
+  "name": "player.controls",
+  "selector": ".pfull .vctl"
+ },
+ {
+  "name": "dragGhost",
+  "selector": ".dgn"
+ },
+ {
+  "name": "tray.panel",
+  "selector": ".pnl"
+ },
+ {
+  "name": "tray.header",
+  "selector": ".pnl > .hd"
+ },
+ {
+  "name": "tray.banner",
+  "selector": ".pnl > .calm"
+ },
+ {
+  "name": "tray.next",
+  "selector": ".pnl .pnext"
+ },
+ {
+  "name": "tray.next.play",
+  "selector": ".pnl .pn-play"
+ },
+ {
+  "name": "tray.next.progress",
+  "selector": ".pnl .pn-bar"
+ },
+ {
+  "name": "tray.next.done",
+  "selector": ".pnl .pn-foot .mk"
+ },
+ {
+  "name": "tray.coursesHeader",
+  "selector": ".pnl .lb"
+ },
+ {
+  "name": "tray.viewToggle",
+  "selector": ".pnl .vtg"
+ },
+ {
+  "name": "tray.courses",
+  "selector": ".pnl .prows"
+ },
+ {
+  "name": "tray.course",
+  "selector": ".pnl :is(.prow,.ptw)",
+  "each": 8
+ },
+ {
+  "name": "tray.footer",
+  "selector": ".pnl .pft"
+ },
+ {
+  "name": "tray.open",
+  "selector": ".pnl .pft .open"
+ },
+ {
+  "name": "tray.tile",
+  "selector": ".pnl .pft .tile",
+  "each": 3
+ },
+ {
+  "name": "sheet.icons.section",
+  "selector": ".ti .ti-s",
+  "each": 2
+ },
+ {
+  "name": "sheet.notification.stack",
+  "selector": ".ntw"
+ },
+ {
+  "name": "sheet.notification",
+  "selector": ".ntw .nt",
+  "each": 3
+ },
+ {
+  "name": "sheet.notification.title",
+  "selector": ".ntw .nt-h",
+  "each": 3
+ },
+ {
+  "name": "sheet.notification.body",
+  "selector": ".ntw .nt-b",
+  "each": 3
+ },
+ {
+  "name": "sheet.notification.actions",
+  "selector": ".ntw .nt-a",
+  "each": 3
+ },
+ {
+  "name": "sheet.appIcon.large",
+  "selector": ".ai .r:first-of-type .logo"
+ },
+ {
+  "name": "sheet.appIcon.size",
+  "selector": ".ai .r:first-of-type .c",
+  "each": 5
+ },
+ {
+  "name": "sheet.appIcon.context",
+  "selector": ".ai .r:nth-of-type(2) .c",
+  "each": 3
+ }
+]

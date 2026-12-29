@@ -1,0 +1,262 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ORGANIZE (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "generation",
+    "sheet"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sheet": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "courseId",
+        "step",
+        "current",
+        "target",
+        "choices",
+        "moduleNames",
+        "moveEditedFiles",
+        "isLoading",
+        "problem",
+        "plan",
+        "canApply",
+        "movedFiles",
+        "previous",
+        "isCommitted"
+      ],
+      "properties": {
+        "courseId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "step": {
+          "type": "string",
+          "enum": [
+            "choose",
+            "preview",
+            "moving",
+            "done"
+          ]
+        },
+        "current": {
+          "type": "string",
+          "enum": [
+            "webeep",
+            "module",
+            "week"
+          ]
+        },
+        "target": {
+          "type": "string",
+          "enum": [
+            "webeep",
+            "module",
+            "week"
+          ]
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "layout",
+              "isCurrent",
+              "isRecommended",
+              "isEnabled"
+            ],
+            "properties": {
+              "layout": {
+                "type": "string",
+                "enum": [
+                  "webeep",
+                  "module",
+                  "week"
+                ]
+              },
+              "isCurrent": {
+                "type": "boolean"
+              },
+              "isRecommended": {
+                "type": "boolean"
+              },
+              "isEnabled": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "moduleNames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "moveEditedFiles": {
+          "type": "boolean"
+        },
+        "isLoading": {
+          "type": "boolean"
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "plan": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "layout",
+            "movingFiles",
+            "trackedFiles",
+            "summary",
+            "notes",
+            "before",
+            "after"
+          ],
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "layout": {
+              "type": "string",
+              "enum": [
+                "webeep",
+                "module",
+                "week"
+              ]
+            },
+            "movingFiles": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "trackedFiles": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "summary": {
+              "type": "string"
+            },
+            "notes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "before": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "count"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            },
+            "after": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "count",
+                  "files",
+                  "more"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name",
+                        "isMoved"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "isMoved": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  },
+                  "more": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "canApply": {
+          "type": "boolean"
+        },
+        "movedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "previous": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "webeep",
+            "module",
+            "week",
+            null
+          ]
+        },
+        "isCommitted": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

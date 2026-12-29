@@ -1,7 +1,7 @@
 import Foundation
 
 // Kept apart from RecmanRecording.swift because it is the only Recordings code that needs another
-// Core type (`RemoteCourseSummary`): the rest compiles on its own into `scripts/recman-probe`.
+// Core type (`RemoteCourseSummary`): the rest compiles on its own into `scripts/probes/recman-probe`.
 
 extension RecmanCourseKey {
     /// The Recman search for a WeBeep course, read from its names: Polimi courses are named

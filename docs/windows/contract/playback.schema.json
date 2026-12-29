@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PLAYBACK (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "generation",
+    "playback",
+    "link"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "playback": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "streamId",
+        "lessonId",
+        "courseId",
+        "title",
+        "phase",
+        "streamUrl",
+        "startAt",
+        "duration",
+        "browserUrl",
+        "problem",
+        "keepsPlace",
+        "audio",
+        "fileIds"
+      ],
+      "properties": {
+        "streamId": {
+          "type": "integer"
+        },
+        "lessonId": {
+          "type": "string"
+        },
+        "courseId": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "keepsPlace": {
+          "type": "boolean"
+        },
+        "audio": {
+          "type": "string",
+          "enum": [
+            "original",
+            "preparing",
+            "enhanced",
+            "failed"
+          ]
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "opening",
+            "ready",
+            "recovering",
+            "stopped",
+            "browser"
+          ]
+        },
+        "streamUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "startAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "duration": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "browserUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fileIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "link": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "lessonId",
+        "url",
+        "problem"
+      ],
+      "properties": {
+        "lessonId": {
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

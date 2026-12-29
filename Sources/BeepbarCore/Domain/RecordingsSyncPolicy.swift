@@ -12,7 +12,7 @@ import Foundation
 // - `RecordingsSyncPolicy.newlyPublishedCount` — how many lectures a refresh found for the first
 //   time, which drives the "N nuove registrazioni" notification.
 // It lives in Domain, not in the Recordings folder, because it uses other Core types (network,
-// university, sync failures) and `scripts/recman-probe.sh` compiles the Recordings folder alone.
+// university, sync failures) and `scripts/probes/recman-probe.sh` compiles the Recordings folder alone.
 
 /// How the materials run that precedes the recordings follow-up ended, as far as the follow-up
 /// cares. The app maps its own result onto it.

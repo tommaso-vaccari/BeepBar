@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "state": "differentOwner",
+  "prompt": {
+    "title": "Questa cartella è collegata a un altro account",
+    "message": "Accedi con l'account originale oppure scegli un'altra cartella. I file già presenti restano.",
+    "menuLine": "La cartella richiede attenzione",
+    "actions": [
+      {
+        "kind": "chooseAnotherFolder",
+        "title": "Scegli un'altra cartella…"
+      },
+      {
+        "kind": "signInWithOriginalAccount",
+        "title": "Accedi con l'account originale"
+      }
+    ],
+    "confirmationId": null,
+    "question": null
+  }
+}

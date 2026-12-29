@@ -1,0 +1,16 @@
+{"board":"WinNotifica","width":520,"height":520,"elements":[
+{"name":"desktop.taskbar","selector":".taskbar","x":0,"y":472,"w":520,"h":48},
+{"name":"sheet.notification.stack","selector":".ntw","x":132,"y":11,"w":376,"h":453},
+{"name":"sheet.notification[0]","selector":".ntw .nt","x":132,"y":11,"w":376,"h":152},
+{"name":"sheet.notification[1]","selector":".ntw .nt","x":132,"y":171,"w":376,"h":133},
+{"name":"sheet.notification[2]","selector":".ntw .nt","x":132,"y":312,"w":376,"h":152},
+{"name":"sheet.notification.title[0]","selector":".ntw .nt-h","x":146,"y":21,"w":348,"h":22},
+{"name":"sheet.notification.title[1]","selector":".ntw .nt-h","x":146,"y":181,"w":348,"h":22},
+{"name":"sheet.notification.title[2]","selector":".ntw .nt-h","x":146,"y":322,"w":348,"h":22},
+{"name":"sheet.notification.body[0]","selector":".ntw .nt-b","x":146,"y":43,"w":348,"h":76},
+{"name":"sheet.notification.body[1]","selector":".ntw .nt-b","x":146,"y":203,"w":348,"h":57},
+{"name":"sheet.notification.body[2]","selector":".ntw .nt-b","x":146,"y":344,"w":348,"h":76},
+{"name":"sheet.notification.actions[0]","selector":".ntw .nt-a","x":146,"y":119,"w":348,"h":32},
+{"name":"sheet.notification.actions[1]","selector":".ntw .nt-a","x":146,"y":260,"w":348,"h":32},
+{"name":"sheet.notification.actions[2]","selector":".ntw .nt-a","x":146,"y":420,"w":348,"h":32}
+]}

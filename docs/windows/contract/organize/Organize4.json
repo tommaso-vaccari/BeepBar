@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "sheet": {
+    "courseId": 101,
+    "step": "done",
+    "current": "week",
+    "target": "week",
+    "choices": [
+      {
+        "layout": "module",
+        "isCurrent": false,
+        "isRecommended": true,
+        "isEnabled": true
+      },
+      {
+        "layout": "week",
+        "isCurrent": true,
+        "isRecommended": false,
+        "isEnabled": true
+      },
+      {
+        "layout": "webeep",
+        "isCurrent": false,
+        "isRecommended": false,
+        "isEnabled": true
+      }
+    ],
+    "moduleNames": [
+      "Slides",
+      "Esercizi"
+    ],
+    "moveEditedFiles": true,
+    "isLoading": false,
+    "problem": null,
+    "plan": null,
+    "canApply": false,
+    "movedFiles": 5,
+    "previous": "webeep",
+    "isCommitted": false
+  }
+}

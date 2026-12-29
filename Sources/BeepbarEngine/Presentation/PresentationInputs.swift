@@ -2,10 +2,9 @@ import BeepbarCore
 import Foundation
 
 // Everything a presentation read model needs that is not in `EngineSnapshot` (notifications and the schedule
-// pause are, since #458). The builders are pure
-// functions of (snapshot, inputs): the engine has no source yet for lessons, materials, news,
-// pending choices (#459/#460) or notifications (#458), so the host or a later slice fills these.
-// Each field is marked with the issue that will provide it. All defaults are empty.
+// pause are, since #458; pending choices, since #459). The builders are pure functions of (snapshot, inputs):
+// `init(_:for:)` works them out from the snapshot (lessons in `RecordingsModel`, the last sync in `SyncNewsModel`), and
+// a test or a host can give its own. All defaults are empty.
 
 public struct LessonInput: Sendable, Equatable {
     public var id: String
@@ -16,7 +15,7 @@ public struct LessonInput: Sendable, Equatable {
     public var kind: String
     public var date: Date
     public var minutes: Int?
-    /// 0...1, the furthest point reached.
+    /// 0...1, the last position.
     public var fraction: Double
     public var isDone: Bool
     public var isNew: Bool
@@ -25,6 +24,8 @@ public struct LessonInput: Sendable, Equatable {
     public var canEdit: Bool
     /// #438 Watchlist membership.
     public var inWatchlist: Bool
+    /// Added with a Webex link: it can be deleted.
+    public var isAdded = false
 
     public init(id: String, courseID: Int64, number: Int?, title: String, kind: String = "", date: Date, minutes: Int? = nil,
                 fraction: Double = 0, isDone: Bool = false, isNew: Bool = false, known: Bool = true, canEdit: Bool = true, inWatchlist: Bool = false) {
@@ -46,9 +47,22 @@ public struct MaterialInput: Sendable, Equatable {
     public var bytes: Int64
     public var state: MaterialState
     public var updatedOnMoodle: Bool
+    /// An excluded file that held the student's own edits when it went to the Trash ("Modifiche tue").
+    public var isLocallyModified: Bool
+    /// Where the listing found the file and which file it was: an action on any other one is refused.
+    public var rootPath: RelativePath?
+    public var identity: DirectoryIdentity?
+    /// When Moodle last changed an excluded file, if known.
+    public var remoteUpdatedAt: Date?
+    /// A file of the student's own that the system hides (a dot name or the hidden flag).
+    public var isHiddenLocal: Bool
 
-    public init(id: String, path: String, modified: Date, bytes: Int64, state: MaterialState = .synced, updatedOnMoodle: Bool = false) {
+    public init(id: String, path: String, modified: Date, bytes: Int64, state: MaterialState = .synced, updatedOnMoodle: Bool = false,
+                isLocallyModified: Bool = false, rootPath: RelativePath? = nil, identity: DirectoryIdentity? = nil,
+                remoteUpdatedAt: Date? = nil, isHiddenLocal: Bool = false) {
         self.id = id; self.path = path; self.modified = modified; self.bytes = bytes; self.state = state; self.updatedOnMoodle = updatedOnMoodle
+        self.isLocallyModified = isLocallyModified; self.rootPath = rootPath; self.identity = identity
+        self.remoteUpdatedAt = remoteUpdatedAt; self.isHiddenLocal = isHiddenLocal
     }
 }
 
@@ -70,23 +84,17 @@ public struct NewsInput: Sendable, Equatable {
     }
 }
 
-public enum PendingChoiceKind: String, Sendable, Equatable {
-    case conflict, remoteRemoved, remoteMoved, remoteReuploaded
-}
+public struct TrayLessons: Sendable, Equatable {
+    public var toWatch: Int
+    public var minutes: Int
+    public var new: Int
+    public var nextID: String?
+    public var nextNumber: Int?
+    public var nextTitle: String?
 
-/// Option ids are the Mac's `ConflictResolution` and `RemoteChangeAction` raw values.
-public struct PendingChoiceInput: Sendable, Equatable {
-    public var id: String
-    public var kind: PendingChoiceKind
-    public var courseID: Int64?
-    public var path: String
-    public var detectedAt: Date
-    public var isLocallyModified: Bool
-    public var options: [String]
-
-    public init(id: String, kind: PendingChoiceKind, courseID: Int64? = nil, path: String, detectedAt: Date, isLocallyModified: Bool = true, options: [String]) {
-        self.id = id; self.kind = kind; self.courseID = courseID; self.path = path; self.detectedAt = detectedAt
-        self.isLocallyModified = isLocallyModified; self.options = options
+    public init(toWatch: Int, minutes: Int, new: Int = 0, nextID: String? = nil, nextNumber: Int? = nil, nextTitle: String? = nil) {
+        self.toWatch = toWatch; self.minutes = minutes; self.new = new
+        self.nextID = nextID; self.nextNumber = nextNumber; self.nextTitle = nextTitle
     }
 }
 
@@ -101,20 +109,23 @@ public struct PresentationInputs: Sendable, Equatable {
     /// the cache through this number. The document's own `generation` stays the snapshot's.
     public var revision: UInt64 = 0
     public var lessons: [LessonInput] = []
-    /// Per course (#460 provides the listing).
-    public var materials: [Int64: [MaterialInput]] = [:]
-    /// The files the last syncs added, per course, for Home's fallback when nothing is new (the Mac's `recentFiles`).
+    /// What the last sync added, per course, for Home.
+    public var newFiles: [Int64: NewFiles] = [:]
+    /// The latest files, per course, for Home's fallback when nothing is new (the Mac's `recentFiles`).
     public var recentFiles: [Int64: [MaterialInput]] = [:]
     /// Missing means `.loaded`.
     public var lessonsStates: [Int64: LessonsState] = [:]
     /// The last saved counts of a course, used by Home only while its list is not `.loaded`.
     public var watchSummaries: [Int64: CourseWatchSummary] = [:]
+    /// What the tray says of each course's lessons: the saved counts, so that they stand also while the lists load.
+    public var trayLessons: [Int64: TrayLessons] = [:]
+    /// The synced courses whose archive was never counted. With one of them «tutto visto» would come too early.
+    public var trayUnknown: Set<Int64> = []
     /// Courses whose cards offer sign-in in place of Play.
     public var needsPlaySignIn: Set<Int64> = []
+    /// The last sync course by course, then the lessons course by course. NEWS sorts by exact date, newest first,
+    /// and keeps this order between equal dates.
     public var news: [NewsInput] = []
-    public var pendingChoices: [PendingChoiceInput] = []
-    /// A course's colour index chosen by the student (#460). Missing: the automatic one.
-    public var chosenHues: [Int64: Int] = [:]
     public var recordingsEnabled = false
     public var polimiSignInNeeded = false
     public var lastSyncAt: Date?

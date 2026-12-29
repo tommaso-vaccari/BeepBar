@@ -1,11 +1,11 @@
 import Foundation
 
-/// A Moodle file the user moved to the Trash from BeepBar (sync rules §2): it is excluded and
+/// A Moodle file the user moved to the Trash from BeepBar (sync-behavior §2.2): it is excluded and
 /// not downloaded again until «Scarica di nuovo». The row keeps the baseline it had, so Undo or
 /// putting it back from the Trash tracks it again exactly as before, edits included.
 public struct ExcludedItem: Sendable, Equatable {
     public enum Phase: String, Sendable, Equatable {
-        /// The journal of a move to the Trash in progress (§2.5).
+        /// The journal of a move to the Trash in progress.
         case trashing
         case excluded
     }
@@ -57,7 +57,7 @@ public struct ExcludedItem: Sendable, Equatable {
     /// Moodle has a revision newer than the one the file had when it went to the Trash.
     public var isUpdatedOnMoodle: Bool { latestRemoteRevision != remoteRevision }
 
-    /// The same exclusion, handed to Moodle's re-upload of the file (§2.2).
+    /// The same exclusion, handed to Moodle's re-upload of the file (sync-behavior §2.2).
     func transferred(to newRemoteID: String) -> ExcludedItem {
         ExcludedItem(remoteID: newRemoteID, courseID: courseID, moduleID: moduleID, relativePath: relativePath, baseSHA256: baseSHA256, remoteRevision: remoteRevision, placement: placement, userPlacement: userPlacement, localSHA256: localSHA256, isLocallyModified: isLocallyModified, identity: identity, trashLocation: trashLocation, latestRemoteRevision: latestRemoteRevision, remoteUpdatedAt: remoteUpdatedAt, notifiedRevision: notifiedRevision, excludedAt: excludedAt, phase: phase)
     }
@@ -84,7 +84,7 @@ public struct ExcludedUpdate: Sendable, Equatable {
     }
 }
 
-/// Settles moves to the Trash that a crash interrupted (§2.6), writing no file:
+/// Settles moves to the Trash that a crash interrupted (sync-behavior §2.2), writing no file:
 /// - a regular file is still at its place: the Trash did not happen, the row goes and the
 ///   baseline stays. Any file there counts, not only the journaled identity: a crash before the
 ///   Trash call followed by an app's safe save (which writes a new inode) leaves the user's file

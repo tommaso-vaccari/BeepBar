@@ -2,7 +2,7 @@
 //
 //   compare --root <repo> --run <FidelityReports/run> [--boards A,B] [--motions M] [--threshold 0.10]
 //
-// Reads  <run>/app/<Board>.png and <run>/reference/<Board>.png (falls back to docs/new-ui/design/boards/<Board>.webp),
+// Reads  <run>/app/<Board>.png and <run>/reference/<Board>.png (render-reference.sh writes it; standalone boards need origin/design at .design),
 //        <run>/app-motion/<M>/<ms>.png and <run>/reference-motion/<M>/<ms>.png,
 //        scripts/fidelity/boards-app.json (refCrop/appInset), docs/new-ui/design/canvas.json (titles, sizes).
 // Writes <run>/compare/<Board>.{side,overlay,diff}.png, compare/motion-<M>.png, compare/results.json,
@@ -134,13 +134,14 @@ func compareBoard(_ board: String, spec: [String: Any]) -> Result? {
     guard let app = load(appURL) else { return nil }
     // `refBoard`: a board scored against another board's reference (the static Lessons board is dark).
     let refName = (spec["refBoard"] as? String) ?? board
-    var refURL = runURL.appendingPathComponent("reference/\(refName).png"), source = "reference"
-    if !fm.fileExists(atPath: refURL.path) { refURL = designDir.appendingPathComponent("boards/\(refName).webp"); source = "webp" }
-    guard let ref = load(refURL) else { return nil }
+    let refURL = runURL.appendingPathComponent("reference/\(refName).png"), source = "reference"
+    guard let ref = load(refURL) else {
+        FileHandle.standardError.write(Data("\(board): no \(refURL.path). Run render-reference.sh, with origin/design checked out at .design for standalone boards.\n".utf8))
+        return nil
+    }
     // Board size in points → pixel scale of the reference image.
-    let (bw, bh) = manifest[refName].map { (($0["width"] as? Double) ?? 0, ($0["height"] as? Double) ?? 0) }.flatMap { $0.0 > 0 ? $0 : nil } ?? canvasSize(refName)
-    var scale = Double(ref.width) / bw
-    if source == "webp", abs(Double(ref.height) / scale - bh) > 40 { scale = Double(ref.width) / bw }  // webp panels include the menu bar
+    let (bw, _) = manifest[refName].map { (($0["width"] as? Double) ?? 0, ($0["height"] as? Double) ?? 0) }.flatMap { $0.0 > 0 ? $0 : nil } ?? canvasSize(refName)
+    let scale = Double(ref.width) / bw
     var rect = CGRect(x: 0, y: 0, width: ref.width, height: ref.height)
     if let c = spec["refCrop"] as? [Double], c.count == 4 {
         let hPts = c[3] > 0 ? c[3] : Double(ref.height) / scale - c[1] - 16
@@ -287,7 +288,7 @@ if let data = try? JSONSerialization.data(withJSONObject: jsonOut, options: [.pr
 // report.html
 func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;") }
 var html = "<!doctype html><meta charset=utf-8><title>Fidelity report</title><style>body{font:14px -apple-system;margin:24px;background:#1b1b1d;color:#eee}img{max-width:100%;border:1px solid #444}.b{margin:0 0 40px}h2{margin:0}.s{color:#ffb84d}table{border-collapse:collapse}td{padding:2px 10px;border-bottom:1px solid #333}.row{display:flex;gap:12px}.row div{flex:1}a{color:#7ab8ff}</style>"
-html += "<h1>Fidelity report</h1><p>\(results.count) boards compared (diff threshold \(threshold)), worst first. Source <code>reference</code> = prototype render, <code>webp</code> = static board fallback.</p><ol>"
+html += "<h1>Fidelity report</h1><p>\(results.count) boards compared (diff threshold \(threshold)), worst first. Source <code>reference</code> = prototype render.</p><ol>"
 for r in results { html += "<li><a href=#\(r.board)>\(r.board)</a> \(String(format: "%.2f%%", r.score * 100)) · \(esc(r.title))</li>" }
 html += "</ol>"
 for r in results {

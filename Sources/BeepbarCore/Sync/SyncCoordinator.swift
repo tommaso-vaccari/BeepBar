@@ -42,6 +42,14 @@ public actor SyncCoordinator {
     /// once they are delivered (#410): a run cancelled or discarded before that leaves the revision
     /// pending, so the next run reports it again.
     private let acknowledgesExcludedUpdates: Bool
+    /// Tests only (#866): see `ServerRefusal`, and the parent's two points around queueing a request.
+    private var refusalProbe: (@Sendable (_ stopped: Bool) -> Void)?
+    private var aroundNextRequest: (@Sendable (_ queued: Bool) async -> Void)?
+
+    func probeServerRefusal(_ probe: @escaping @Sendable (_ stopped: Bool) -> Void, aroundNextRequest: @escaping @Sendable (_ queued: Bool) async -> Void) {
+        refusalProbe = probe
+        self.aroundNextRequest = aroundNextRequest
+    }
 
     /// `platformName` is how the user knows the site ("WeBeep", "Moodle"); it only appears in the
     /// reason shown for a course whose contents could not be read.
@@ -91,11 +99,19 @@ public actor SyncCoordinator {
         // A change of layout interrupted by a crash is completed (or given up) before planning.
         try await LayoutMoveRecovery.recoverAll(rootID: rootID, database: database, fileStore: fileStore)
         try await ensureManagedDirectories(targets)
+        // One per run: no request starts after a throttle, in either phase (#866).
+        let refusal = ServerRefusal(probe: refusalProbe)
         let prepared: PreparedRun
         do {
             let trace = PerformanceTrace.shared.begin("sync.metadata", category: .sync)
             defer { PerformanceTrace.shared.end("sync.metadata", category: .sync, state: trace) }
-            prepared = try await prepareItems(targets: targets, token: token, concurrency: mode.metadataConcurrency)
+            do {
+                prepared = try await prepareItems(targets: targets, token: token, concurrency: mode.metadataConcurrency, refusal: refusal)
+            } catch {
+                // As in `ManualSyncRun`: another request's failure does not replace the refusal (#866).
+                if !Task.isCancelled, let refused = refusal.error { throw refused }
+                throw error
+            }
         }
         // Legacy/older-version baselines may lack a week. Repair only the missing set,
         // even on the no-work branch; steady-state runs perform no writes or per-file queries.
@@ -117,7 +133,7 @@ public actor SyncCoordinator {
                 .addingMovedItems(moved, folders: courseFolders)
                 .addingExcludedUpdates(reportExcludedUpdates(prepared))
         }
-        let runner = ManualSyncRun(rootID: rootID, database: database, fileStore: fileStore, gate: gate, downloader: downloader, networkAccess: networkAccess, maximumConcurrentDownloads: mode.downloadConcurrency)
+        let runner = ManualSyncRun(rootID: rootID, database: database, fileStore: fileStore, gate: gate, downloader: downloader, networkAccess: networkAccess, maximumConcurrentDownloads: mode.downloadConcurrency, refusal: refusal, aroundNextRequest: aroundNextRequest)
         do {
             let result = try await runner.startWithinLease(items: work, token: token, progress: progress)
             // Files first downloaded by this run get the placement they were downloaded with, so a
@@ -155,15 +171,15 @@ public actor SyncCoordinator {
         /// Tracked paths already looked at this run (true: a regular file is there), so
         /// reconciliation does not look at them a second time.
         let checkedPaths: [RelativePath: Bool]
-        /// Excluded files Moodle updated, not yet notified (sync rules §2.2).
+        /// Excluded files Moodle updated, not yet notified (sync-behavior §2.2).
         let excludedUpdates: [ExcludedUpdate]
-        /// Weeks given this run to files of courses organized «Per settimana» (§3.1).
+        /// Weeks given this run to files of courses organized «Per settimana» (sync-behavior §5.1).
         let newWeekStarts: [String: String]
     }
 
     /// The week folder of every listed file of the courses organized «Per settimana»: the week
     /// stored for the file, or the one its date gives now; each week's folder name decided once
-    /// (§3.1). Returns the folders by remote id, and the weeks not stored yet.
+    /// (sync-behavior §5.1). Returns the folders by remote id, and the weeks not stored yet.
     private func weekFolders(fetched: [(Int, [RemoteFileCandidate])], targets: [SyncTarget]) async throws -> (byID: [String: String], newWeeks: [String: String]) {
         let weekCourses = Set(try await database.scopes(rootID: rootID).filter { $0.layout == .week }.map(\.courseID))
         guard !weekCourses.isEmpty else { return ([:], [:]) }
@@ -199,7 +215,7 @@ public actor SyncCoordinator {
         return prepared.excludedUpdates
     }
 
-    /// What the files moved to the Trash from BeepBar mean for this run (sync rules §2.2), before
+    /// What the files moved to the Trash from BeepBar mean for this run (sync-behavior §2.2), before
     /// anything else is planned:
     /// - a baseline for the same file wins (an older version downloaded it again): the exclusion goes;
     /// - the file put back at its place by hand (same identity): tracked again with its baseline,
@@ -331,7 +347,7 @@ public actor SyncCoordinator {
         return changes
     }
 
-    private func prepareItems(targets: [SyncTarget], token: String, concurrency: Int) async throws -> PreparedRun {
+    private func prepareItems(targets: [SyncTarget], token: String, concurrency: Int, refusal: ServerRefusal) async throws -> PreparedRun {
         try await withThrowingTaskGroup(of: (Int, Result<RemoteCourseContents, WeBeepAPIError>).self) { group in
             var next = 0
             var fetched: [(Int, [RemoteFileCandidate])] = []
@@ -342,11 +358,15 @@ public actor SyncCoordinator {
                 let target = targets[index]
                 group.addTask { [apiClient] in
                     try Task.checkCancellation()
+                    try refusal.check()
                     let contents: RemoteCourseContents
                     do {
                         contents = try await apiClient.fetchContents(courseID: target.courseID, token: token)
                     } catch let error as WeBeepAPIError where Self.isCourseScoped(error) {
                         return (index, .failure(error))
+                    } catch WeBeepAPIError.throttled(let throttle) {
+                        refusal.record(.throttled(throttle))
+                        throw WeBeepAPIError.throttled(throttle)
                     }
                     try Task.checkCancellation()
                     return (index, .success(contents))
@@ -365,7 +385,11 @@ public actor SyncCoordinator {
                     listings[targets[index].courseID] = CourseListing(remoteIDs: Set(files.map(\.id)), modulesWithDroppedEntries: contents.modulesWithDroppedEntries, isComplete: contents.isComplete)
                 case .failure(let error): failedIndices.append((index, error))
                 }
-                if next < targets.count { enqueue(next); next += 1 }
+                if next < targets.count {
+                    await aroundNextRequest?(false)
+                    enqueue(next); next += 1
+                    await aroundNextRequest?(true)
+                }
             }
             if !linkedByCourse.isEmpty, let linkedContent { await linkedContent(linkedByCourse) }
             failedIndices.sort { $0.0 < $1.0 }
@@ -452,6 +476,7 @@ public actor SyncCoordinator {
             var changes = followed.changes
             let vanished = try await vanishedFiles(listings: listings, fetched: fetched, baselines: currentBaselines, excluding: unsettled.union(deferredLegacyIDs), deferredIDs: deferredIDs, openChanges: openChanges)
             changes += vanished.changes
+            deferredIDs.formUnion(vanished.held)
             let detachedPaths = try await database.detachedPaths(rootID: rootID)
             var items: [PreparedSyncItem] = []
             // A baseline still claimed by a remote item owns its path whether or not the local file
@@ -482,13 +507,13 @@ public actor SyncCoordinator {
                         let preferred = try LocalPathPolicy.destination(courseFolder: targets[index].localFolder, file: file, moduleFolderOverride: override, weekFolder: weekFolder)
                         let reupload = vanished.reuploads[file.id]
                         // In «Per settimana» a re-upload stays where the user's copy is, even if
-                        // the new copy's date falls in another week (§3.3).
+                        // the new copy's date falls in another week (sync-behavior §5.1).
                         if let reupload, preferred.comparisonKey == reupload.ghost.relativePath.comparisonKey || reupload.ghost.userPlacement != nil || weekFolder != nil {
                             // Uploaded again in the very same place: the file already there is it,
                             // edited or not, so it just changes identity. Downloading the new copy
                             // onto an edited one would open a conflict about contents that did not
                             // change on Moodle. A file the user renamed or moved stays where the
-                            // user's copy is, wherever the new copy belongs (sync rules §1.3, §3.3).
+                            // user's copy is, wherever the new copy belongs (sync-behavior §2.1, §5.1).
                             destination = reupload.ghost.relativePath
                             if let adopted = try await adoptReupload(file, ghost: reupload.ghost, snapshot: nil, at: destination, weekStart: weeks.newWeeks[file.id]) {
                                 currentBaselines.removeValue(forKey: reupload.ghost.remoteID)
@@ -794,11 +819,13 @@ public actor SyncCoordinator {
     ///   second one, or asks the user about an edited one;
     /// - otherwise an entry "removed from Moodle". A file is never deleted by a sync.
     ///
+    /// `held` are the new files that wait because the old copy cannot be read now.
+    ///
     /// A file only counts as gone when Moodle listed its course in full and its module had no
     /// unreadable entry, and never while it has an open conflict or an unfinished download.
     /// Baselines from older versions with no course recorded are skipped: they cannot be told
     /// apart from files the current path rules no longer recognize.
-    private func vanishedFiles(listings: [Int64: CourseListing], fetched: [(Int, [RemoteFileCandidate])], baselines: [String: Baseline], excluding: Set<String>, deferredIDs: Set<String>, openChanges: [String: RemoteChange]) async throws -> (changes: [RemoteChange], reuploads: [String: Reupload]) {
+    private func vanishedFiles(listings: [Int64: CourseListing], fetched: [(Int, [RemoteFileCandidate])], baselines: [String: Baseline], excluding: Set<String>, deferredIDs: Set<String>, openChanges: [String: RemoteChange]) async throws -> (changes: [RemoteChange], reuploads: [String: Reupload], held: Set<String>) {
         var changes: [RemoteChange] = []
         var candidates: [Baseline] = []
         for baseline in baselines.values.sorted(by: { $0.remoteID < $1.remoteID }) {
@@ -814,7 +841,7 @@ public actor SyncCoordinator {
             }
             candidates.append(baseline)
         }
-        guard !candidates.isEmpty else { return (changes, [:]) }
+        guard !candidates.isEmpty else { return (changes, [:], []) }
         // A file the user deleted or moved away needs nothing.
         let present = try await fileStore.existingRegularFiles(candidates.map(\.relativePath))
         let ghosts = candidates.filter { present.contains($0.relativePath) }
@@ -831,6 +858,7 @@ public actor SyncCoordinator {
             ghostsByHash[ghost.courseID ?? 0, default: [:]][ghost.remoteRevision, default: 0] += 1
         }
         var reuploads: [String: Reupload] = [:]
+        var held: Set<String> = []
         for ghost in ghosts {
             try Task.checkCancellation()
             let courseID = ghost.courseID ?? 0
@@ -844,7 +872,15 @@ public actor SyncCoordinator {
             // Matched only when exactly one vanished file and one new file share the contents, in
             // the same course. Anything else is ambiguous: Beepbar does not guess.
             if let twins = newFiles[courseID]?[ghost.remoteRevision], twins.count == 1, ghostsByHash[courseID]?[ghost.remoteRevision] == 1, let twin = twins.first {
-                if case .present(let snapshot) = try await fileStore.snapshotRegularFile(ghost.relativePath) {
+                let state: FileSnapshotState
+                // Unreadable right now, as in `followRemoteMoves` (on Windows, open in Word): the
+                // next run decides. Until then the new copy is not downloaded beside this one.
+                do { state = try await fileStore.snapshotRegularFile(ghost.relativePath) } catch is CancellationError { throw CancellationError() } catch {
+                    held.insert(twin.id)
+                    if let open { changes.append(open) }
+                    continue
+                }
+                if case .present(let snapshot) = state {
                     let isModified = snapshot.sha256 != ghost.sha256
                     reuploads[twin.id] = Reupload(ghost: ghost, snapshot: isModified ? nil : snapshot, localSHA256: snapshot.sha256, isModified: isModified)
                 }
@@ -854,10 +890,15 @@ public actor SyncCoordinator {
                 changes.append(open)
                 continue
             }
-            guard case .present(let snapshot) = try await fileStore.snapshotRegularFile(ghost.relativePath) else { continue }
+            let state: FileSnapshotState
+            do { state = try await fileStore.snapshotRegularFile(ghost.relativePath) } catch is CancellationError { throw CancellationError() } catch {
+                if let open { changes.append(open) }
+                continue
+            }
+            guard case .present(let snapshot) = state else { continue }
             changes.append(RemoteChange(rootID: rootID, courseID: courseID, remoteID: ghost.remoteID, kind: .removed, relativePath: ghost.relativePath, localSHA256: snapshot.sha256, isLocallyModified: snapshot.sha256 != ghost.sha256))
         }
-        return (changes, reuploads)
+        return (changes, reuploads, held)
     }
 
     /// Moves the unedited copy of a vanished file to where Moodle's re-upload of it belongs and
@@ -924,10 +965,11 @@ public actor SyncCoordinator {
     }
 
     /// Errors that describe one course's contents rather than the account or the connection. A
-    /// rejected token, a lost network or a refused authorization still stop the whole run.
+    /// rejected token, a lost network, a refused authorization or a server that asks for fewer requests
+    /// still stop the whole run.
     private static func isCourseScoped(_ error: WeBeepAPIError) -> Bool {
         switch error {
-        case .invalidToken, .network: false
+        case .invalidToken, .network, .throttled: false
         case .transport(let status): status != 401 && status != 403
         case .invalidResponse, .unexpectedRedirect, .responseTooLarge, .malformedPayload, .unexpectedSite, .missingRequiredFunction: true
         }

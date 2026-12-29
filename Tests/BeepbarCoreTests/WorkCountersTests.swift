@@ -180,9 +180,11 @@ struct WorkCountersTests {
         let store = try FileStore(root: root) { _ in }
 
         #expect(try await store.existingRegularFiles(paths).count == 6)
-        #expect(await store.counters().pathLookups == 3)
+        // ponytail: Windows walks from the root for each file; group by folder there if a large course shows it.
+        let lookups = onWindows ? names.count : 3
+        #expect(await store.counters().pathLookups == lookups)
         #expect(try await store.existingRegularFiles(paths).count == 6)
-        #expect(await store.counters() == FileStoreCounters(filesHashed: 0, bytesHashed: 0, pathLookups: 6))
+        #expect(await store.counters() == FileStoreCounters(filesHashed: 0, bytesHashed: 0, pathLookups: 2 * lookups))
     }
 
     /// `since` subtracts field by field, so a measured window excludes everything before it.

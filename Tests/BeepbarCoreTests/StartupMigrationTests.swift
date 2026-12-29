@@ -13,7 +13,7 @@ import Testing
 /// corpus large enough (15,000 tracked files, half of them without an owning module as older
 /// releases left them) for a cost proportional to the database to show. They also print the
 /// measured durations, labelled with the platform and build, as the indicative evidence R02 asks
-/// for where no Mac is available; the Release arm64 numbers come from `scripts/benchmark.sh startup`.
+/// for where no Mac is available; the Release arm64 numbers come from `scripts/perf/benchmark.sh startup`.
 ///
 /// The fixture below is a sibling of `LegacyDatabaseFixture` in `BeepbarBenchmarkKit`, kept here on
 /// purpose: this target depends only on `BeepbarCore` and also runs on Linux, where the benchmark

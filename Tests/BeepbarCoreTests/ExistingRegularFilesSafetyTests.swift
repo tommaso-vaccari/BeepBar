@@ -1,6 +1,6 @@
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 import Foundation
@@ -91,7 +91,8 @@ struct ExistingRegularFilesSafetyTests {
     /// path: after the sync folder is renamed away and another folder appears at its old path,
     /// answers still describe the original folder. Guards against resolving through `rootURL`
     /// (a path lookup), which would read whatever now sits at that path.
-    @Test func resolvesFromThePinnedRootAfterTheRootIsReplaced() async throws {
+    @Test(.disabled(if: onWindows, "the store holds its root there: nobody can replace it"))
+    func resolvesFromThePinnedRootAfterTheRootIsReplaced() async throws {
         let layout = try Layout()
         defer { layout.remove() }
         try layout.file("Corso/Modulo/originale.pdf")

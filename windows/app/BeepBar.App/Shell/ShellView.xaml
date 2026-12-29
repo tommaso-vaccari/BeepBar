@@ -1,0 +1,210 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="BeepBar.App.ShellView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:BeepBar.App"
+    AutomationProperties.AutomationId="window"
+    KeyboardAcceleratorPlacementMode="Hidden">
+    <Grid x:Name="Layers">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <local:WindowBackdrop x:Name="Backdrop" Grid.RowSpan="2" />
+
+        <TitleBar x:Name="Bar" Height="48" Title="BeepBar" AutomationProperties.AutomationId="titlebar" IsPaneToggleButtonVisible="True" BackRequested="OnBack" PaneToggleRequested="OnPaneToggle">
+            <TitleBar.Resources>
+                <x:Double x:Key="TitleBarCompactHeight">48</x:Double>
+                <x:Double x:Key="TitleBarExpandedHeight">48</x:Double>
+                <!-- The whole middle of the bar moves the window: the 48 beside the system buttons are not needed for that. -->
+                <x:Double x:Key="TitleBarMinDragRegionWidth">0</x:Double>
+                <VerticalAlignment x:Key="TitleBarRightHeaderVerticalAlignment">Top</VerticalAlignment>
+                <!-- The cap has the size of the icons below it and starts where their words do. -->
+                <x:Double x:Key="TitleBarIconMaxWidth">20</x:Double>
+                <x:Double x:Key="TitleBarIconMaxHeight">20</x:Double>
+                <Thickness x:Key="TitleBarIconMargin">2,0,8,0</Thickness>
+            </TitleBar.Resources>
+            <TitleBar.IconSource>
+                <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon/BeepBar.ico" />
+            </TitleBar.IconSource>
+            <TitleBar.RightHeader>
+                <!-- The commands of the page, then what every page has. The margin is the one FitSystemButtons gives at 100%: without it the first frame has them above the window. -->
+                <StackPanel x:Name="BarCommands" Orientation="Horizontal" Spacing="2" Height="32" Margin="0,8,6,0" SizeChanged="OnBarCommandsSized">
+                <CommandBar x:Name="Commands" Height="48" VerticalAlignment="Center" Margin="0,-8" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="False" OverflowButtonVisibility="Collapsed" Background="Transparent"
+                            AutomationProperties.AutomationId="page.commandBar">
+                    <AppBarButton x:Name="OrganizeButton" Visibility="Collapsed" Click="OnOrganize">
+                        <AppBarButton.Icon>
+                            <FontIcon Glyph="&#xF246;" />
+                        </AppBarButton.Icon>
+                    </AppBarButton>
+                    <AppBarButton x:Name="FolderButton" Visibility="Collapsed" Click="OnCourseFolder">
+                        <AppBarButton.Icon>
+                            <FontIcon Glyph="&#xE838;" />
+                        </AppBarButton.Icon>
+                    </AppBarButton>
+                    <AppBarButton x:Name="BrowserButton" Width="36" Visibility="Collapsed" LabelPosition="Collapsed" Click="OnLectureInBrowser">
+                        <AppBarButton.Icon>
+                            <FontIcon Glyph="&#xE774;" />
+                        </AppBarButton.Icon>
+                    </AppBarButton>
+                    <AppBarButton x:Name="LinkButton" Width="36" Visibility="Collapsed" LabelPosition="Collapsed" Click="OnCopyLectureLink">
+                        <AppBarButton.Icon>
+                            <FontIcon x:Name="LinkIcon" Glyph="&#xE71B;" />
+                        </AppBarButton.Icon>
+                    </AppBarButton>
+                    <AppBarButton x:Name="PlaybackButton" Visibility="Collapsed">
+                        <AppBarButton.Icon>
+                            <FontIcon Glyph="&#xE768;" />
+                        </AppBarButton.Icon>
+                        <AppBarButton.Flyout>
+                            <MenuFlyout x:Name="PlaybackMenu" Placement="BottomEdgeAlignedRight" />
+                        </AppBarButton.Flyout>
+                    </AppBarButton>
+                    <AppBarButton x:Name="CourseButton" Width="36" Visibility="Collapsed" LabelPosition="Collapsed">
+                        <AppBarButton.Icon>
+                            <FontIcon Glyph="&#xE712;" />
+                        </AppBarButton.Icon>
+                        <AppBarButton.Flyout>
+                            <MenuFlyout x:Name="CourseMenu" Placement="BottomEdgeAlignedRight" />
+                        </AppBarButton.Flyout>
+                    </AppBarButton>
+                </CommandBar>
+                <StackPanel x:Name="Status" Orientation="Horizontal" Spacing="8" Margin="8,0" AutomationProperties.AutomationId="titlebar.status">
+                    <Ellipse x:Name="StatusDot" Width="8" Height="8" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StatusLine" MaxWidth="280" Style="{StaticResource BbCaptionTextStyle}" Foreground="{ThemeResource BbSecondaryBrush}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
+                <Button x:Name="SyncButton" Height="32" MinHeight="0" Padding="10,0" BorderThickness="0" CornerRadius="{StaticResource BbRadiusControl}" Background="Transparent"
+                        Click="OnSync" AutomationProperties.AutomationId="titlebar.sync">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon x:Name="SyncIcon" FontSize="{StaticResource BbTypeHeadingSize}" />
+                        <TextBlock x:Name="SyncLabel" Style="{StaticResource BbBodyTextStyle}" Foreground="{Binding Foreground, ElementName=SyncButton}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="ShortcutsButton" Width="36" Height="32" MinHeight="0" Padding="0" BorderThickness="0" CornerRadius="{StaticResource BbRadiusControl}" Background="Transparent"
+                        Click="OnShortcuts" AutomationProperties.AutomationId="titlebar.shortcuts">
+                    <FontIcon Glyph="&#xE765;" FontSize="{StaticResource BbTypeHeadingSize}" />
+                </Button>
+                <!-- The button opens into the field, in its place (.wtitle .asb in win.css). -->
+                <Grid>
+                    <Button x:Name="SearchButton" Width="36" Height="32" MinHeight="0" Padding="0" BorderThickness="0" CornerRadius="{StaticResource BbRadiusControl}" Background="Transparent" HorizontalAlignment="Right"
+                            Click="OnSearch" AutomationProperties.AutomationId="titlebar.search">
+                        <FontIcon Glyph="&#xE721;" FontSize="{StaticResource BbTypeHeadingSize}" />
+                    </Button>
+                    <AutoSuggestBox x:Name="SearchBox" Width="320" Height="32" Visibility="Collapsed" QueryIcon="Find" UpdateTextOnSelect="False"
+                                    AutomationProperties.AutomationId="titlebar.search.input" TextChanged="OnSearchChanged" QuerySubmitted="OnSearchSubmitted"
+                                    PreviewKeyDown="OnSearchKey" LostFocus="OnSearchLeft" />
+                </Grid>
+                </StackPanel>
+            </TitleBar.RightHeader>
+        </TitleBar>
+
+        <NavigationView x:Name="Navigation" Grid.Row="1" IsSettingsVisible="False" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"
+                        PaneDisplayMode="Auto" CompactModeThresholdWidth="0" OpenPaneLength="272" CompactPaneLength="60" ItemInvoked="OnItemInvoked" PaneOpening="OnPaneMoves" PaneClosing="OnPaneMoves" AutomationProperties.AutomationId="navigation">
+            <NavigationView.Resources>
+                <ResourceDictionary>
+                <!-- The code gives these the colours of the palette. An alias would keep the brush it first found, also when another palette
+                     or theme has come. The first one is the ground of the pane over the page, in a narrow window. -->
+                <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" />
+                <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" />
+                <SolidColorBrush x:Key="NavigationViewItemForeground" />
+                <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" />
+                <SolidColorBrush x:Key="NavigationViewItemHeaderForeground" />
+                <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" />
+                <LinearGradientBrush x:Key="NavigationViewContentBackground" StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Offset="0" />
+                    <GradientStop Offset="1" />
+                </LinearGradientBrush>
+                <!-- Beside the page the pane shows the ground of the window. -->
+                <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent" />
+                <Thickness x:Key="NavigationViewItemButtonMargin">6,1</Thickness>
+                <!-- The accent, paler to the right (.sbpill in win.css). The code gives it the colours of the palette. -->
+                <LinearGradientBrush x:Key="NavigationViewItemBackgroundSelected" StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Offset="0" Color="Transparent" />
+                    <GradientStop Offset="1" Color="Transparent" />
+                </LinearGradientBrush>
+                <SolidColorBrush x:Key="NavigationViewItemBorderBrushSelected" Color="Transparent" />
+                <StaticResource x:Key="NavigationViewItemBorderBrushSelectedPointerOver" ResourceKey="NavigationViewItemBorderBrushSelected" />
+                <StaticResource x:Key="NavigationViewItemBorderBrushSelectedPressed" ResourceKey="NavigationViewItemBorderBrushSelected" />
+                <StaticResource x:Key="NavigationViewItemBackgroundSelectedPointerOver" ResourceKey="NavigationViewItemBackgroundSelected" />
+                <StaticResource x:Key="NavigationViewItemBackgroundSelectedPressed" ResourceKey="NavigationViewItemBackgroundSelected" />
+                <!-- .sh in win.css: 36 high with the words low in it. The control's own is 40, with larger words in the middle. -->
+                <Style x:Key="SectionHeaderStyle" TargetType="NavigationViewItemHeader">
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="NavigationViewItemHeader">
+                                <Grid x:Name="NavigationViewItemHeaderRootGrid" MinHeight="36">
+                                    <VisualStateManager.VisualStateGroups>
+                                        <VisualStateGroup x:Name="PaneStates">
+                                            <VisualState x:Name="HeaderTextVisible" />
+                                            <VisualState x:Name="HeaderTextCollapsed">
+                                                <VisualState.Setters>
+                                                    <Setter Target="HeaderText.Visibility" Value="Collapsed" />
+                                                </VisualState.Setters>
+                                            </VisualState>
+                                        </VisualStateGroup>
+                                    </VisualStateManager.VisualStateGroups>
+                                    <TextBlock x:Name="HeaderText" Margin="18,17,12,0" FontSize="{StaticResource BbTypeCaptionStrongSize}" FontWeight="SemiBold" CharacterSpacing="17"
+                                               Foreground="{ThemeResource NavigationViewItemHeaderForeground}" Text="{TemplateBinding Content}" TextWrapping="NoWrap" />
+                                </Grid>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+                </ResourceDictionary>
+            </NavigationView.Resources>
+
+            <NavigationView.PaneFooter>
+                <!-- On the ground of the sidebar, in line with the rows above it. -->
+                <Border x:Name="AccountCard" Height="64" Margin="0,6,0,-2" Padding="14,0,12,0"
+                        AutomationProperties.AutomationId="nav.account">
+                    <Grid x:Name="AccountGrid" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid x:Name="Portrait" x:FieldModifier="internal" Width="32" Height="32">
+                            <Ellipse x:Name="PortraitRing" />
+                            <PersonPicture x:Name="PortraitFace" Width="28" Height="28" AutomationProperties.AccessibilityView="Raw" />
+                        </Grid>
+                        <StackPanel x:Name="AccountTexts" Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="AccountName" Style="{StaticResource BbBodyStrongTextStyle}" Foreground="{ThemeResource BbLabelBrush}" TextTrimming="CharacterEllipsis" />
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Ellipse x:Name="AccountDot" Width="8" Height="8" />
+                                <TextBlock x:Name="AccountLine" Grid.Column="1" Style="{StaticResource BbCaptionTextStyle}" Foreground="{ThemeResource BbSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                        </StackPanel>
+                        <Button x:Name="SettingsButton" Grid.Column="2" Width="36" Height="36" Padding="0" BorderThickness="0" Background="Transparent" Click="OnSettings"
+                                AutomationProperties.AutomationId="nav.account.settings">
+                            <FontIcon Glyph="&#xE713;" FontSize="{StaticResource BbTypeHeadingSize}" />
+                        </Button>
+                    </Grid>
+                </Border>
+            </NavigationView.PaneFooter>
+
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="8" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <!-- The settings have a ground of their own (.setw in win.css). The code gives it the colours of the palette. -->
+                <Border x:Name="SettingsGround" Grid.RowSpan="3" Visibility="Collapsed" />
+                <InfoBar x:Name="FolderBar" Grid.Row="1" Margin="20,0,20,8" Severity="Warning" IsClosable="False" Visibility="Collapsed" AutomationProperties.AutomationId="page.folder">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="FolderBarButton" Click="OnFolderBar" AutomationProperties.AutomationId="page.folder.action" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+                <ContentControl x:Name="PageHost" Grid.Row="2" IsTabStop="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                AutomationProperties.AutomationId="page.content" />
+            </Grid>
+        </NavigationView>
+    </Grid>
+</UserControl>

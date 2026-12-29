@@ -14,7 +14,7 @@ import Foundation
 ///   A link remembered for one account is invisible to another even if the owner of the memory
 ///   forgot to clear it (the controller also clears it with every other per-account cache).
 /// - A link is a hint, never a verdict: it expires after `timeToLive`, and the caller falls back to
-///   the full lookup when Webex refuses it (`RecmanBrowsing.recoverStream` does exactly that) and
+///   the full lookup when Webex refuses it (`RecordingsBrowser.recoverStream` does exactly that) and
 ///   discards it on any failure, so a dead link costs one extra request once.
 /// - Memory only: nothing is persisted, so quitting forgets every link.
 /// - Bounded like the other per-account memories (`BoundedCache`).

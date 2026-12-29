@@ -56,6 +56,27 @@ struct EngineScheduleTests {
         #expect(!h.schedule.isWanted && h.next == nil, "not connected, no schedule")
     }
 
+    @Test func anAutomaticRunAsksForTheEnrolmentsEvenOverAConfirmedList() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        let asked = h.install.api.fetchCount
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.install.api.fetchCount == asked + 1)
+    }
+
+    @Test func aPlatformThatWatchesNothingRetriesOnlyFromItsOwnTimer() async throws {
+        let h = try await RunHarness.make(watchesNetwork: false)
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in throw WeBeepAPIError.network(.offline) }
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.schedule.retryPending)
+        #expect(await !h.engine.watchesSchedule && h.fakes.network.subscriptionCount == 0)
+    }
+
     @Test func aLaunchWithoutAFolderHasNoSchedule() async throws {
         let h = try await RunHarness.make(confirm: false, prepare: {
             $0.fakes.settings.set(.bool(true), for: EngineSettings.Key.autoSync)
@@ -164,6 +185,28 @@ struct EngineScheduleTests {
         #expect(h.schedule.retryPending, "the manual run's end does not clear the deferral")
     }
 
+    @Test func anAutomaticRunShowsItsProgressOnceASecondAsIn4_0() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        let clock = h.fakes.clock
+        let engine = h.engine
+        let accepted = LockedValue(0)
+        h.runner.script { _, progress in
+            let before = engine.snapshot().generation
+            for done in 1...3_000 {
+                clock.advance(by: 0.001)
+                await progress(SyncProgress(completed: done, total: 3_000, installed: done, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
+            }
+            accepted.set(Int(engine.snapshot().generation - before))
+            return FakeSyncRunner.progress(added: 3_000)
+        }
+        await h.tick()
+        await h.untilRuns(1)
+        // Three simulated seconds: the first update, one a second and the final one.
+        #expect((2...5).contains(accepted.get), "\(accepted.get) progress publishes in three simulated seconds")
+    }
+
     @Test func aSecondTickWhileAnAutomaticRunGoesIsRefusedAsBusy() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
@@ -174,7 +217,7 @@ struct EngineScheduleTests {
         await h.waitForRunnerToStart()
         // Waits for the refusal itself, not for any publish: the run started by the first tick publishes too.
         #expect(h.engine.submit(.hostTick) == .ok)
-        await h.until { $0.lastRejection == .busy }
+        await h.untilRefused(.busy)
         #expect(h.snapshot.sync.isActive && !h.schedule.retryPending)
         gate.open()
         await h.untilRuns(1)
@@ -272,13 +315,8 @@ struct EngineScheduleTests {
         }
     }
 
-    @Test func theSeamDefaultsToMeteredOrNone() {
-        struct Fixed: NetworkStatus {
-            var isReachable = true
-            var isMetered: Bool
-            func changes() -> AsyncStream<Void> { AsyncStream { _ in } }
-        }
-        #expect(Fixed(isMetered: true).constraint == .metered && Fixed(isMetered: false).constraint == .none)
+    @Test func anUnknownPathIsReachableAndUnconstrained() {
+        #expect(NetworkSnapshot() == NetworkSnapshot(isReachable: true, constraint: .none))
     }
 
     @Test func aMeteredNetworkDoesNotPauseWhileDataSaverIsOff() async throws {
@@ -379,20 +417,126 @@ struct EngineScheduleTests {
         let network = h.fakes.network
         network.update(reachable: true, metered: true)
         await h.tick()
-        await network.waitForWatchers(1)
+        await network.waitForPulls(1)
         #expect(h.runner.requests.isEmpty)
 
-        // Still paused on the new network: the same decision, no run, and a watch for the next change.
+        // Same cause on the new event: no decision, no publish, and the same watch keeps listening.
         let generation = h.snapshot.generation
         network.update(reachable: true, metered: true)
-        await h.until { $0.generation > generation }
+        await network.waitForPulls(2)
+        #expect(h.snapshot.generation == generation && network.subscriptionCount == 1 && network.watcherCount == 1)
         #expect(h.runner.requests.isEmpty && h.schedule.pause == .metered)
+    }
+
+    @Test func aNetworkNoLongerMeteredRetriesADeferredRun() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.update(reachable: true, metered: true)
+        await h.tick()
         await network.waitForWatchers(1)
 
         network.update(reachable: true, metered: false)
         await h.untilRuns(1)
         #expect(h.runner.requests.count == 1 && h.runner.requests.first?.mode == .automatic)
         #expect(h.schedule.pause == nil && !h.schedule.retryPending && h.next != nil)
+        await network.waitForWatchers(0)
+    }
+
+    /// A monitor that reports the current path to every new subscriber must not re-decide on it (#464).
+    @Test(arguments: [NetworkConstraint.hotspot, .lowDataMode, .metered])
+    func theInitialPathOfAnUnchangedPauseKeepsOneWatch(constraint: NetworkConstraint) async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.yieldCurrentPathOnSubscribe(times: 3)
+        network.update(reachable: true, constraint: constraint)
+        await h.tick()
+        let generation = h.snapshot.generation
+        // The second pull is the watch going back to listen after reading the initial path.
+        await network.waitForPulls(2)
+        #expect(network.subscriptionCount == 1 && network.watcherCount == 1)
+        #expect(h.snapshot.generation == generation && h.runner.requests.isEmpty && h.schedule.retryPending)
+        // A tick the initial path queued would run before this one, and read the network again.
+        await h.run(.acknowledgeNotifications(upToID: 0))
+        #expect(network.currentCount == 1)
+
+        h.engine.requestShutdown()
+        await h.until { $0.isShutDown }
+        await network.waitForWatchers(0)
+    }
+
+    @Test func aPauseWithAnotherCauseRefreshesItAndKeepsTheSameWatch() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.yieldCurrentPathOnSubscribe(times: 3)
+        network.update(reachable: true, constraint: .hotspot)
+        await h.tick()
+        await network.waitForPulls(2)
+
+        network.update(reachable: true, constraint: .lowDataMode)
+        await h.until { $0.sync.schedule.pause == .dataSaver(.lowDataMode) }
+        await network.waitForPulls(3)
+        #expect(network.subscriptionCount == 1 && network.watcherCount == 1)
+        #expect(h.runner.requests.isEmpty && h.schedule.retryPending)
+    }
+
+    @Test(arguments: [NetworkConstraint.none, .lowDataMode])
+    func aChangeBetweenTheReadAndTheSubscriptionIsSeen(after: NetworkConstraint) async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.update(reachable: true, constraint: .hotspot)
+        network.yieldCurrentPathOnSubscribe(times: 2)
+        network.changeBeforeNextSubscribe(reachable: true, constraint: after)
+        await h.tick()
+        if after == .none {
+            await h.untilRuns(1)
+            #expect(h.runner.requests.count == 1 && h.schedule.pause == nil)
+            await network.waitForWatchers(0)
+        } else {
+            await h.until { $0.sync.schedule.pause == .dataSaver(.lowDataMode) }
+            await network.waitForPulls(2)
+            #expect(h.runner.requests.isEmpty && network.watcherCount == 1 && network.subscriptionCount == 1)
+        }
+    }
+
+    @Test func aPauseThatStartsMidRunKeepsOneWatchToo() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.yieldCurrentPathOnSubscribe(times: 3)
+        h.runner.script { _, _ in
+            network.update(reachable: true, constraint: .hotspot)
+            throw WeBeepAPIError.network(.offline)
+        }
+        await h.tick()
+        await h.untilRuns(1)
+        await network.waitForPulls(2)
+        #expect(network.subscriptionCount == 1 && network.watcherCount == 1)
+        #expect(h.runner.requests.count == 1 && h.schedule.pause == .dataSaver(.hotspot))
+    }
+
+    @Test(arguments: [false, true])
+    func turningDataSaverOffEndsThePausesWatch(afterAManualRun: Bool) async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.update(reachable: true, constraint: .hotspot)
+        await h.tick()
+        await network.waitForWatchers(1)
+        // A manual sync clears the pause on screen and leaves the watch.
+        if afterAManualRun { await h.runToEnd(ends: 1) }
+
+        await h.run(.updateSettings([.dataSaver(false)]))
+        #expect(h.schedule.pause == nil)
         await network.waitForWatchers(0)
     }
 
@@ -406,6 +550,7 @@ struct EngineScheduleTests {
         await h.fakes.network.waitForWatchers(1)
 
         h.runner.script { _, _ in FakeSyncRunner.progress(unchanged: 1) }
+        // The same flags as before: after a connection failure any event can mean the network is back.
         h.fakes.network.update(reachable: true, metered: false)
         await h.untilRuns(2)
         #expect(h.snapshot.sync.recentRuns.map(\.trigger) == [.automatic, .automatic])
@@ -444,6 +589,127 @@ struct EngineScheduleTests {
     }
 
     // MARK: B2: nothing at rest
+
+    // MARK: A server that asks for fewer requests (#866)
+
+    @Test func theWaitDoublesUpToTheLongestIntervalAndNeverUndercutsRetryAfter() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        func backoff(_ refusals: Int, retryAfter: TimeInterval? = nil, jitter: Double = 0) -> ServerBackoff {
+            (1...refusals).reduce(nil) { previous, _ in
+                ServerBackoff(after: previous, retryAfter: retryAfter, interval: 3_600, jitter: jitter, now: now)
+            }!
+        }
+        #expect((1...6).map { backoff($0).due.timeIntervalSince(now) } == [3_600, 7_200, 14_400, 28_800, 28_800, 28_800])
+        #expect(backoff(2_000).due.timeIntervalSince(now) == 28_800, "a power too large for a Double is still the limit")
+        #expect(backoff(1, jitter: 1).due.timeIntervalSince(now) == 4_320)
+        #expect(backoff(1, retryAfter: 60).due.timeIntervalSince(now) == 3_600)
+        #expect(backoff(1, retryAfter: 60).asked.timeIntervalSince(now) == 60)
+        #expect(backoff(1, retryAfter: 86_400, jitter: 1).due.timeIntervalSince(now) == 103_680)
+        #expect(backoff(1, retryAfter: 0.5, jitter: 0.3331).due.timeIntervalSince1970.truncatingRemainder(dividingBy: 1) == 0)
+        let later = ServerBackoff(after: backoff(1, retryAfter: 36_000), retryAfter: nil, interval: 1_800, jitter: 0, now: now.addingTimeInterval(60))
+        #expect(later.asked == now.addingTimeInterval(36_000) && later.due >= later.asked, "a second refusal does not cut the first one's Retry-After short")
+        // Refusals in a row with a long Retry-After do not add the random extra on top of itself.
+        let again = ServerBackoff(after: backoff(1, retryAfter: 86_400, jitter: 1), retryAfter: nil, interval: 3_600, jitter: 1, now: now)
+        #expect(again.due.timeIntervalSince(now) == 103_680)
+        let held = backoff(1)
+        #expect(held.holds(at: now.addingTimeInterval(3_599)) && !held.holds(at: now.addingTimeInterval(3_600)), "one refusal holds until the run is due")
+        #expect(!held.holds(at: now.addingTimeInterval(-1)), "a clock set back ends the wait")
+    }
+
+    @Test func aThrottledAutomaticRunWaitsQuietlyAndNeverHoldsAManualOne() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        await h.run(.updateSettings([.autoSyncInterval(3_600)]))
+        let clock = h.fakes.clock
+        h.runner.script { _, _ in throw WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: 36_000)) }
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.snapshot.sync.phase == .failed(.serviceUnavailable))
+        #expect(h.snapshot.notifications.items.isEmpty, "nothing for the user to do: BeepBar comes back by itself")
+        let due = try #require(h.next)
+        #expect((36_000...43_201).contains(due.timeIntervalSince(clock.now())) && !h.schedule.retryPending)
+
+        // A tick before then starts nothing and keeps the date.
+        clock.advance(by: 35_999)
+        #expect(await h.tick() == .ok)
+        #expect(h.next == due && !h.snapshot.sync.isActive && h.runner.requests.count == 1)
+        // Nor does a schedule rebuilt meanwhile bring it forward.
+        await h.run(.updateSettings([.autoSyncInterval(1_800)]))
+        #expect(h.next == max(due, clock.now().addingTimeInterval(1_800)))
+
+        // The user's own sync always runs, and one the server serves ends the wait.
+        h.runner.script { _, _ in FakeSyncRunner.progress(unchanged: 3) }
+        await h.runToEnd(ends: 2)
+        #expect(h.runner.requests.count == 2)
+        #expect(h.next == clock.now().addingTimeInterval(1_800), "a host that waits for the date must not wait for the old one")
+        clock.advance(by: 1_800)
+        #expect(await h.tick() == .ok)
+        await h.untilRuns(3)
+        #expect(h.next == clock.now().addingTimeInterval(1_800))
+    }
+
+    @Test func refusalsInARowMakeAutomaticRunsRarer() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        await h.run(.updateSettings([.autoSyncInterval(3_600)]))
+        let clock = h.fakes.clock
+        h.runner.script { _, _ in throw WeBeepAPIError.transport(503) }
+        for (run, wait) in [3_600.0, 7_200, 14_400, 28_800, 28_800].enumerated() {
+            await h.tick()
+            await h.untilRuns(run + 1)
+            let next = try #require(h.next).timeIntervalSince(clock.now())
+            #expect((wait...(wait * 1.2 + 1)).contains(next), "\(run): \(next)")
+            clock.advance(by: next)
+        }
+    }
+
+    @Test func aRefusedManualRunAlsoMovesTheNextAutomaticOne() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in throw WeBeepAPIError.throttled(ServerThrottle(status: 503, retryAfter: 80_000)) }
+        await h.runToEnd(ends: 1)
+        #expect(try #require(h.next) >= h.fakes.clock.now().addingTimeInterval(80_000))
+        // Another account's server owes nothing to this one's.
+        await h.run(.signOut)
+        #expect(await h.engine.scheduleRuntime.backoff == nil)
+    }
+
+    /// The Mac timer repeats and is a little early: the refusal by «Sincronizza ora» one second before it
+    /// must not let it start a run. The date to come back at is published instead.
+    @Test func aTickRightAfterARefusalStartsNothingAndSaysWhenToComeBack() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        await h.run(.updateSettings([.autoSyncInterval(3_600)]))
+        let clock = h.fakes.clock
+        clock.advance(by: 3_599)
+        h.runner.script { _, _ in throw WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: nil)) }
+        await h.runToEnd(ends: 1)
+        let due = try #require(h.schedule.heldUntil)
+        #expect(due >= clock.now().addingTimeInterval(3_600) && h.next == due)
+
+        clock.advance(by: 1)
+        #expect(await h.tick() == .ok)
+        #expect(!h.snapshot.sync.isActive && h.runner.requests.count == 1 && h.next == due && h.schedule.heldUntil == due)
+        // A rebuilt schedule keeps the wait.
+        await h.run(.updateSettings([.autoSyncInterval(1_800)]))
+        #expect(h.schedule.heldUntil == due)
+        // Turned off and on again, the server is still left alone.
+        await h.run(.updateSettings([.autoSync(false)]))
+        #expect(h.schedule.heldUntil == nil)
+        await h.enableAutomaticSync()
+        #expect(h.schedule.heldUntil == due && h.next == due)
+
+        // At the date, the run starts and, once served, nothing is held.
+        h.runner.script { _, _ in FakeSyncRunner.progress(unchanged: 3) }
+        clock.advance(by: due.timeIntervalSince(clock.now()))
+        await h.tick()
+        await h.untilRuns(2)
+        #expect(h.runner.requests.count == 2 && h.schedule.heldUntil == nil)
+    }
 
     @Test func nothingIsScheduledAtRest() async throws {
         let h = try await RunHarness.make(prepare: { $0.fakes.settings.set(.bool(true), for: EngineSettings.Key.autoSync) })

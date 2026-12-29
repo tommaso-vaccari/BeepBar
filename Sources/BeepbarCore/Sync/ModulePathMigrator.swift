@@ -22,22 +22,24 @@ public enum ModulePathMigrationError: Error, Sendable, Equatable, LocalizedError
     case noRule
     case ruleNowPresent
 
-    public var errorDescription: String? {
+    public var errorDescription: String? { bilingualMessage.text }
+
+    public var bilingualMessage: BilingualText {
         switch self {
-        case .invalidFolder: tr("Il percorso della cartella non è valido o supera i limiti consentiti.", "The folder path is invalid or exceeds the allowed limits.")
-        case .unavailableModule: tr("Il modulo non è più disponibile su Moodle.", "The module is no longer available on Moodle.")
-        case .duplicateModule, .duplicateFileID: tr("Moodle ha restituito identificativi ambigui; aggiorna i contenuti e riprova.", "Moodle returned ambiguous identifiers; refresh the contents and try again.")
-        case .ownershipMismatch: tr("Non è possibile attribuire con sicurezza tutti i file a questo modulo.", "Not every file can be safely attributed to this module.")
-        case .destinationOccupied(let path): tr("La destinazione è già occupata: \(path).", "The destination is already taken: \(path).")
-        case .trackedPathCollision(let path): tr("La destinazione è già assegnata a un altro file tracciato: \(path).", "The destination is already assigned to another tracked file: \(path).")
-        case .normalizedPathCollision(let path): tr("Due file finirebbero nella stessa destinazione: \(path).", "Two files would end up at the same destination: \(path).")
-        case .pendingOperation: tr("Completa prima le altre operazioni di sincronizzazione.", "Finish the other sync operations first.")
-        case .openConflict: tr("Risolvi prima i conflitti aperti per questo modulo.", "Resolve the open conflicts for this module first.")
-        case .pendingRecovery: tr("Completa il recupero locale prima di modificare le cartelle.", "Finish the local recovery before changing folders.")
-        case .planChanged: tr("I contenuti o i file locali sono cambiati dopo l’anteprima. Generane una nuova.", "The contents or local files changed after the preview. Generate a new one.")
-        case .unresolvedMove: tr("Lo spostamento non è stato completato. I file non sono stati sovrascritti; riprova il recupero.", "The move wasn’t completed. No files were overwritten; retry the recovery.")
-        case .noRule: tr("Non è presente una regola da eliminare.", "There is no rule to remove.")
-        case .ruleNowPresent: tr("Il modulo è di nuovo presente su Moodle; aggiorna l’elenco e riprova.", "The module is back on Moodle; refresh the list and try again.")
+        case .invalidFolder: BilingualText("Il percorso della cartella non è valido o supera i limiti consentiti.", "The folder path is invalid or exceeds the allowed limits.")
+        case .unavailableModule: BilingualText("Il modulo non è più disponibile su Moodle.", "The module is no longer available on Moodle.")
+        case .duplicateModule, .duplicateFileID: BilingualText("Moodle ha restituito identificativi ambigui; aggiorna i contenuti e riprova.", "Moodle returned ambiguous identifiers; refresh the contents and try again.")
+        case .ownershipMismatch: BilingualText("Non è possibile attribuire con sicurezza tutti i file a questo modulo.", "Not every file can be safely attributed to this module.")
+        case .destinationOccupied(let path): BilingualText("La destinazione è già occupata: \(path).", "The destination is already taken: \(path).")
+        case .trackedPathCollision(let path): BilingualText("La destinazione è già assegnata a un altro file tracciato: \(path).", "The destination is already assigned to another tracked file: \(path).")
+        case .normalizedPathCollision(let path): BilingualText("Due file finirebbero nella stessa destinazione: \(path).", "Two files would end up at the same destination: \(path).")
+        case .pendingOperation: BilingualText("Completa prima le altre operazioni di sincronizzazione.", "Finish the other sync operations first.")
+        case .openConflict: BilingualText("Risolvi prima i conflitti aperti per questo modulo.", "Resolve the open conflicts for this module first.")
+        case .pendingRecovery: BilingualText("Completa il recupero locale prima di modificare le cartelle.", "Finish the local recovery before changing folders.")
+        case .planChanged: BilingualText("I contenuti o i file locali sono cambiati dopo l’anteprima. Generane una nuova.", "The contents or local files changed after the preview. Generate a new one.")
+        case .unresolvedMove: BilingualText("Lo spostamento non è stato completato. I file non sono stati sovrascritti; riprova il recupero.", "The move wasn’t completed. No files were overwritten; retry the recovery.")
+        case .noRule: BilingualText("Non è presente una regola da eliminare.", "There is no rule to remove.")
+        case .ruleNowPresent: BilingualText("Il modulo è di nuovo presente su Moodle; aggiorna l’elenco e riprova.", "The module is back on Moodle; refresh the list and try again.")
         }
     }
 }
@@ -75,7 +77,8 @@ public actor ModulePathMigrator {
             })
             return ModulePathRuleRow(
                 moduleID: module.id,
-                name: module.name.isEmpty ? tr("Modulo senza nome · ID \(module.id)", "Untitled module · ID \(module.id)") : module.name,
+                name: module.name,
+                placeholder: BilingualText("Modulo senza nome · ID \(module.id)", "Untitled module · ID \(module.id)"),
                 moduleType: candidates.first?.moduleType ?? "",
                 exposedFileCount: candidates.count,
                 trackedFileCount: ownedIDs.union(exactUnattributed).count,
@@ -85,7 +88,7 @@ public actor ModulePathMigrator {
         }
         for rule in overrides.values where !availableIDs.contains(rule.moduleID) {
             let count = baselines.values.filter { $0.courseID == courseID && $0.moduleID == rule.moduleID }.count
-            rows.append(ModulePathRuleRow(moduleID: rule.moduleID, name: rule.lastKnownName.isEmpty ? tr("Modulo non più disponibile · ID \(rule.moduleID)", "Module no longer available · ID \(rule.moduleID)") : rule.lastKnownName, moduleType: "", exposedFileCount: 0, trackedFileCount: count, localFolder: rule.localFolder, isAvailable: false))
+            rows.append(ModulePathRuleRow(moduleID: rule.moduleID, name: rule.lastKnownName, placeholder: BilingualText("Modulo non più disponibile · ID \(rule.moduleID)", "Module no longer available · ID \(rule.moduleID)"), moduleType: "", exposedFileCount: 0, trackedFileCount: count, localFolder: rule.localFolder, isAvailable: false))
         }
         return rows.sorted {
             let order = $0.name.localizedStandardCompare($1.name)
@@ -94,7 +97,7 @@ public actor ModulePathMigrator {
     }
 
     public func preview(courseID: Int64, moduleID: Int64, courseFolder: String, action: ModuleMoveAction, folder: String?, contents: RemoteCourseContents) async throws -> ModuleMovePreview {
-        try await gate.withLease(.movingModule(courseID, moduleID)) {
+        try await gate.withLease(.movingModule(courseID, moduleID), waitingForMaterialsListing: true) {
             // A move made to follow Moodle and interrupted by a crash is settled first, or the
             // preview would plan from a baseline that no longer matches the disk.
             try await RemoteMoveJournal.recover(rootID: self.rootID, database: self.database, fileStore: self.fileStore)
@@ -104,7 +107,7 @@ public actor ModulePathMigrator {
 
     public func apply(_ preview: ModuleMovePreview, courseFolder: String, token: String) async throws {
         guard preview.rootID == rootID else { throw ModulePathMigrationError.planChanged }
-        try await gate.withLease(.movingModule(preview.courseID, preview.moduleID)) {
+        try await gate.withLease(.movingModule(preview.courseID, preview.moduleID), waitingForMaterialsListing: true) {
             guard try await self.database.hasPendingModuleMoves(rootID: self.rootID) == false else { throw ModulePathMigrationError.pendingRecovery }
             try await RemoteMoveJournal.recover(rootID: self.rootID, database: self.database, fileStore: self.fileStore)
             let contents = try await self.apiClient.fetchContents(courseID: preview.courseID, token: token)
@@ -120,7 +123,7 @@ public actor ModulePathMigrator {
     }
 
     public func deleteUnavailableRule(courseID: Int64, moduleID: Int64, token: String) async throws {
-        try await gate.withLease(.movingModule(courseID, moduleID)) {
+        try await gate.withLease(.movingModule(courseID, moduleID), waitingForMaterialsListing: true) {
             guard try await self.database.hasPendingModuleMoves(rootID: self.rootID) == false else { throw ModulePathMigrationError.pendingRecovery }
             guard try await self.database.pendingScopeMoves(rootID: self.rootID).isEmpty else { throw PendingCourseFolderRenameError() }
             guard try await self.database.pendingOperations(rootID: self.rootID).isEmpty else { throw ModulePathMigrationError.pendingOperation }
@@ -176,7 +179,7 @@ public actor ModulePathMigrator {
             } catch {
                 throw ModulePathMigrationError.invalidFolder
             }
-            // Sync rules §1.3: a file in *your place* stays where the user put it; a file with
+            // sync-behavior §2.1: a file in *your place* stays where the user put it; a file with
             // *your name* moves with the module's folder and keeps its name.
             if let baseline = baselines[candidate.id] {
                 switch baseline.userPlacement {

@@ -236,6 +236,18 @@ public final class RecmanSessionVault: Sendable {
         }
     }
 
+    /// Deletes a file whose session is past its end, checked and deleted in one turn. Like `retryDiscard()` it bumps
+    /// no epoch and keeps a file a save wrote since launch: a sign-in under way is not disturbed.
+    @discardableResult public func discardExpired(now: Date) -> Task<DeleteOutcome, Never> {
+        enqueue { [storage, state] in
+            if state.withLock({ $0.currentEpochWritten }) { return .kept }
+            guard let end = try? storage.expirationDate(), end <= now else { return .kept }
+            defer { state.withLock { $0.saved = nil } }
+            do { try storage.delete() } catch { return .failed(String(reflecting: type(of: error))) }
+            return .deleted
+        }
+    }
+
     /// Waits for every operation enqueued so far. For tests, and for callers that must know the
     /// file reflects their last call before reading it from outside the vault.
     public func settle() async {

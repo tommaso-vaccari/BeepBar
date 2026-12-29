@@ -17,5 +17,17 @@
     "intervalSeconds": 28800,
     "retryPending": false,
     "pause": null
-  }
+  },
+  "recentRuns": [
+    {
+      "operationId": "00000000-0000-0000-0000-000000000002",
+      "trigger": "automatic",
+      "outcome": "serviceFailure"
+    },
+    {
+      "operationId": "00000000-0000-0000-0000-000000000003",
+      "trigger": "manual",
+      "outcome": "completed"
+    }
+  ]
 }

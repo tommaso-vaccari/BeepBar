@@ -18,6 +18,7 @@ final class RunUpstream: @unchecked Sendable {
     private var contents: [Int: String] = [:]
     private var stalled: Set<Int> = []
     private var downloads = 0
+    private var hidesModule = false
     private let stallStarted = AsyncStream<Int>.makeStream()
 
     let host: String
@@ -31,6 +32,9 @@ final class RunUpstream: @unchecked Sendable {
         "f\(index)v\(version)" + String(repeating: "x", count: size)
     }
 
+    /// Files Moodle no longer lists; `hidesModule` leaves the whole module out.
+    func remove(_ index: Int) { lock.withLock { contents[1_000_000 + index] = nil } }
+    func hideModule(_ hidden: Bool) { lock.withLock { hidesModule = hidden } }
     func set(_ index: Int, _ text: String) { lock.withLock { contents[1_000_000 + index] = text } }
     func stall(_ indexes: Set<Int>) { lock.withLock { stalled = indexes } }
     var downloadCount: Int { lock.withLock { downloads } }
@@ -84,6 +88,9 @@ final class RunUpstream: @unchecked Sendable {
 
     private func listing(course: Int) -> Data {
         let files = lock.withLock { contents.filter { $0.key / 1_000_000 == course }.sorted { $0.key < $1.key } }
+        if lock.withLock({ hidesModule }) {
+            return try! JSONSerialization.data(withJSONObject: [["id": course * 1_000 + 1, "name": "Lezioni", "modules": [[String: Any]]()]])
+        }
         let entries: [[String: Any]] = files.map { key, text in
             let index = key % 1_000_000
             return [
@@ -127,8 +134,14 @@ struct RealRun {
     let fileStore: FileStore
     let runner: any SyncRunner
     let trash: URL
+    let services: EngineRootServices
 
-    static func make(files: Int, courses: Int = 1, size: Int = 8) async throws -> RealRun {
+    static func make(
+        files: Int, courses: Int = 1, size: Int = 8, withAccess: Bool = false,
+        folders: @escaping (CoreCourseFolderStore) -> any CourseFolderStore = { $0 },
+        materials: @escaping (CoreMaterialsStore) -> CoreMaterialsStore = { $0 },
+        followsFolder: Bool = false
+    ) async throws -> RealRun {
         let host = "runs-\(UUID().uuidString.lowercased().prefix(8)).beepbar.test"
         let upstream = RunUpstream(files: files, courses: courses, size: size, host: host)
         RunProtocol.lock.withLock { RunProtocol.upstreams[host] = upstream }
@@ -139,7 +152,7 @@ struct RealRun {
         let trash = FileManager.default.temporaryDirectory.appendingPathComponent("runs-trash-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
         let box = StoreBox()
-        let harness = try await RunHarness.make(prepare: { install in
+        let harness = try await RunHarness.make(withAccess: withAccess, prepare: { install in
             guard courses > 1 else { return }
             for id in 2...courses {
                 try await install.database.upsertScope(SyncScope(rootID: install.rootID, courseID: Int64(id), displayName: "Course \(id)", localFolder: "Course \(id)", enabled: true))
@@ -149,15 +162,19 @@ struct RealRun {
         }, realRunner: { install in
             let store = try! FileStore(root: install.root, trash: { url in try FileManager.default.moveItem(at: url, to: trash.appendingPathComponent(UUID().uuidString)) })
             box.store = store
-            let runner = EngineRootServices(database: install.database).runner(apiClient: client, downloader: downloader, fileStore: store)
+            box.services = EngineRootServices(database: install.database)
+            let runner = box.services.runner(apiClient: client, downloader: downloader, fileStore: followsFolder ? nil : store)
             box.runner = runner
             return runner
+        }, materials: { _ in materials(box.services.materials(fileStore: box.store)) }, folders: { _ in
+            folders(box.services.folders(apiClient: client, fileStore: box.store))
         })
-        return RealRun(harness: harness, upstream: upstream, fileStore: box.store, runner: box.runner, trash: trash)
+        return RealRun(harness: harness, upstream: upstream, fileStore: box.store, runner: box.runner, trash: trash, services: box.services)
     }
 
     final class StoreBox: @unchecked Sendable { nonisolated(unsafe) var store: FileStore!
-        nonisolated(unsafe) var runner: (any SyncRunner)! }
+        nonisolated(unsafe) var runner: (any SyncRunner)!
+        nonisolated(unsafe) var services: EngineRootServices! }
 
     func contents(_ index: Int) -> String? {
         try? String(contentsOf: harness.install.root.appendingPathComponent("Analisi I/Lezioni/Dispense/file\(index).txt"), encoding: .utf8)
@@ -269,6 +286,33 @@ struct EngineRunsEndToEndTests {
         #expect(h.snapshot.sync.excludedUpdates.isEmpty)
         await h.runToEnd(ends: 5)
         #expect(h.snapshot.sync.excludedUpdates.isEmpty, "an acknowledged update was announced again")
+    }
+
+    /// #621: confirming a folder that already holds a file named as one of the course's does not make it
+    /// BeepBar's to overwrite. The first sync keeps the user's bytes and saves the server's under another name.
+    @Test func aConfirmedFolderNeverHasItsSameNamedFileOverwritten() async throws {
+        let real = try await RealRun.make(files: 1, withAccess: true, followsFolder: true)
+        defer { real.remove() }
+        let h = real.harness
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("runs-own-" + UUID().uuidString, isDirectory: true)
+        // Where the run puts file 0 in a folder with no records: the course by its own name (lower case here;
+        // Linux tells the two apart).
+        let file = folder.appendingPathComponent("analisi/Lezioni/Dispense/file0.txt")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("mine".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        await h.run(.setRoot(folder.path))
+        await h.engine.courseRuntime.rootTask?.value
+        await h.run(.confirmRootOwnership(try #require(h.snapshot.root.confirmation)))
+        await h.engine.courseRuntime.rootTask?.value
+        #expect(h.snapshot.settings.rootPath == folder.path && h.snapshot.root.state == .authorized)
+        await h.runToEnd(ends: 1)
+
+        #expect(try Data(contentsOf: file) == Data("mine".utf8))
+        // The run did meet that file: the server's version is beside it, under a free name.
+        let copy = file.deletingLastPathComponent().appendingPathComponent("file0 (1).txt")
+        #expect(try String(contentsOf: copy, encoding: .utf8) == RunUpstream.text(0, size: 8))
     }
 
     // MARK: B5 (opt-in: BEEPBAR_RUN_BENCHMARK=1), budget of #440

@@ -111,11 +111,13 @@ func writeJSON(_ value: Any, _ url: URL) throws {
     var args = Array(CommandLine.arguments.dropFirst())
     var root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     var out: URL?, selection: Set<String>?, motionSelection: Set<String>?, scale = 2, motionMode = false
+    var boxes = false, elementsFile: URL?
     while !args.isEmpty {
         let arg = args.removeFirst()
         if arg == "--motion" { motionMode = true; continue }
+        if arg == "--boxes" { boxes = true; continue }
         if arg == "--help" {
-            print("Usage: render-reference.sh [--boards A,B] [--out RUN_DIR] [--scale 1|2]\n       render-motion.sh [--motions A,B] [--out RUN_DIR] [--scale 1|2]")
+            print("Usage: render-reference.sh [--boards A,B] [--out RUN_DIR] [--scale 1|2] [--boxes [--elements FILE]]\n       render-motion.sh [--motions A,B] [--out RUN_DIR] [--scale 1|2]")
             return 0
         }
         guard !args.isEmpty else { throw HarnessError("Missing value for \(arg)") }
@@ -123,6 +125,7 @@ func writeJSON(_ value: Any, _ url: URL) throws {
         switch arg {
         case "--root": root = URL(fileURLWithPath: value)
         case "--out": out = URL(fileURLWithPath: value)
+        case "--elements": elementsFile = URL(fileURLWithPath: value)
         case "--boards": selection = Set(value.split(separator: ",").map { String($0).replacingOccurrences(of: ".dc.html", with: "") })
         case "--motions": motionSelection = Set(value.split(separator: ",").map(String.init))
         case "--scale": guard let n = Int(value), [1,2].contains(n) else { throw HarnessError("Scale must be 1 or 2") }; scale = n
@@ -147,6 +150,13 @@ func writeJSON(_ value: Any, _ url: URL) throws {
     mappings.merge(additional) { _, new in new }
     let runtime = try String(contentsOf: harness.appendingPathComponent("reference/runtime.js"), encoding: .utf8)
     let css = try String(contentsOf: design.appendingPathComponent("app.css"), encoding: .utf8)
+    // --boxes: also write <Board>.boxes.json (element geometry for the Windows parity check). Off by default, so the
+    // normal output is unchanged. The measured elements come from scripts/windows/parity-elements.json.
+    var elementSpecs = [[String: Any]]()
+    if boxes {
+        let file = elementsFile ?? root.appendingPathComponent("scripts/windows/parity-elements.json")
+        elementSpecs = try readJSON(file) as? [[String: Any]] ?? { throw HarnessError("\(file.path) must be a JSON array") }()
+    }
     var warnings = [String]()
     if css.contains("/_blob/") { warnings.append("app.css references /_blob/ course artwork absent from the export; artwork cannot be reconstructed offline.") }
     let destination = output.appendingPathComponent(motionMode ? "reference-motion" : "reference")
@@ -166,6 +176,7 @@ func writeJSON(_ value: Any, _ url: URL) throws {
             // A failed retry must never leave a previous successful image behind.
             let itemOutput = destination.appendingPathComponent(motionMode ? name : name + ".png")
             if fm.fileExists(atPath: itemOutput.path) { try fm.removeItem(at: itemOutput) }
+            if !motionMode { try? fm.removeItem(at: destination.appendingPathComponent(name + ".boxes.json")) }
             let motion = motionMode ? motions[name]! : [:]
             let boardName = motionMode ? motion["board"] as! String : name
             guard let board = boards[boardName + ".dc.html"] else { throw HarnessError("Unknown board \(boardName)") }
@@ -207,6 +218,9 @@ func writeJSON(_ value: Any, _ url: URL) throws {
             if !motionMode {
                 _ = try await renderer.js("fidelity.freeze();")
                 try await renderer.snapshot(to: destination.appendingPathComponent(name + ".png"), scale: scale)
+                if boxes, let text = try await renderer.js("return fidelity.boxes(specs, board);", arguments: ["specs": elementSpecs, "board": name]) as? String {
+                    try Data(text.utf8).write(to: destination.appendingPathComponent(name + ".boxes.json"), options: .atomic)
+                }
                 manifest.append(["board": name, "title": board["title"] ?? name, "width": width, "height": height, "scale": scale, "dark": dark])
             } else {
                 let folder = destination.appendingPathComponent(name)
@@ -245,18 +259,6 @@ func writeJSON(_ value: Any, _ url: URL) throws {
         } catch {
             let message = String(describing: error)
             if message == "WebKit content process terminated" { engineUnavailable = true }
-            // No exported source for this board: fall back to the static capture, converted to PNG so the
-            // compare side has a single path. Flagged with "source": "static-webp" in the manifest.
-            if !motionMode, message.hasPrefix("Source/state absent"),
-               let image = NSImage(contentsOf: design.appendingPathComponent("boards/\(name).webp")),
-               let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-               let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]),
-               let b = boards[name + ".dc.html"] {
-                try? png.write(to: destination.appendingPathComponent(name + ".png"), options: .atomic)
-                manifest.append(["board": name, "title": b["title"] ?? name, "width": b["w"] as? Int ?? 0, "height": b["h"] as? Int ?? 0,
-                                 "scale": cg.width / max(1, b["w"] as? Int ?? 1), "dark": name.hasSuffix("Dark"), "source": "static-webp"])
-                completed.append(name); print("FALLBACK \(name): static webp converted to PNG"); continue
-            }
             failures.append(["name": name, "error": message]); print("FAIL \(name): \(error)")
         }
     }

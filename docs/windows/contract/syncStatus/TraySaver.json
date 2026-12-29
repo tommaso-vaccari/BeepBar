@@ -18,5 +18,6 @@
       "compactDetail": "In attesa del Wi-Fi",
       "detail": "Il Mac usa l'hotspot del telefono: BeepBar riprende da sola quando torni sul Wi-Fi, così non consuma i tuoi dati. «Sincronizza ora» scarica subito."
     }
-  }
+  },
+  "recentRuns": []
 }

@@ -378,7 +378,7 @@ Push-Location $repoRoot
 try {
     swift test --filter $SmokeFilter 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $log
     $testExit = $LASTEXITCODE
-    & $bash scripts/check-test-run-complete.sh ($log -replace '\\', '/') 1 $SmokeMinTests
+    & $bash scripts/checks/check-test-run-complete.sh ($log -replace '\\', '/') 1 $SmokeMinTests
     $completeExit = $LASTEXITCODE
 } finally {
     Pop-Location

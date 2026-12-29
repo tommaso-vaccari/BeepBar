@@ -130,7 +130,7 @@ struct RecordingsWatchProgressStoreTests {
         #expect(try progress(store, ids: ["a", "b"]).values.allSatisfy(\.isCompleted))
     }
 
-    /// Proves: an event that changes nothing (pause at the same place, a lower position, a tick on
+    /// Proves: an event that changes nothing (pause or close at the same place, a tick on
     /// a done lecture, an un-tick on one not done) writes no row and opens no write transaction,
     /// while a real change writes exactly one row.
     /// Guards against: a disk write (journal + fsync) on every pause (mutations: drop the early
@@ -148,7 +148,7 @@ struct RecordingsWatchProgressStoreTests {
 
         let unchanged: [RecordingProgressEvent] = [
             .checkpoint(session: session(0, 0.4), closes: false),
-            .checkpoint(session: session(0.1), closes: false),
+            .checkpoint(session: session(0.1, 0.4), closes: false),
             .checkpoint(session: session(0.4), closes: true),
             .manual(done: false),
         ]
@@ -254,7 +254,7 @@ struct RecordingsWatchProgressStoreTests {
             #expect(try progress(store, ids: ["a"])["a"] == expected, "after \(event)")
         }
         // The un-tick block held against the resumed close; only the crossing completed it.
-        #expect(expected == RecordingWatchEntry(furthest: 0.95, completed: .manual))
+        #expect(expected == RecordingWatchEntry(furthest: 0.91, completed: .manual))
     }
 
     /// Proves: taking back a tick (Home's «Annulla») restores the entry from before it, block

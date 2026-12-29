@@ -1,0 +1,54 @@
+# BeepBar for Windows changelog
+
+Kept apart from CHANGELOG.md, which the macOS release reads and which starts a macOS release when it changes on `main`.
+
+## Unreleased
+
+## 2026-12-29
+
+- Ticking two different lessons in quick succession marks both, with the mouse, Space or the menu. Only the second click of a double click, on the lesson that slid under the pointer, is ignored.
+- The commands of a course and of a lecture are in the title bar, and the pages have no title over them: every page starts higher and has more room. In a narrow window the commands keep only their icons.
+- The sidebar shows the whole name of a course, also once it is synced. It changes only when you rename the course's folder.
+- “View” is gone: the filters are over the lists of a course, the course layout is in Home, theme and palettes are in Settings.
+- The account at the bottom of the sidebar is on the same ground as the rows, without a box.
+- The time of the last sync, “Sync” and the keyboard shortcuts are there too, beside the search, on every page.
+- A button at the top left makes the sidebar small and opens it again, whatever the width of the window. The small sidebar has icons only, without cut titles; when it opens it moves the page, and in a very narrow window it covers it with a solid ground instead of mixing with it.
+- The notification area icon is the one of the Mac's menu bar: the outlined graduation cap, without a background, as wide as the icons next to it, dark on a light taskbar and white on a dark one. It moves as on the Mac: it fills with the progress of a sync, empties when you stop it and springs when it succeeds. A dot means that BeepBar needs you, a ring that it tries again on its own, a faint cap that it is paused or offline.
+- The corner of the window has the menu button, the cap and «BeepBar», in line with the icons and the words of the sidebar.
+- In Home, the lessons to watch and the new files end after a whole row at every window height.
+- Every page has the same space on its four sides, between its panes and inside them; checkboxes, icons, titles, times and buttons start and end on the same lines.
+- BeepBar no longer closes by itself when you change the palette, the theme or the courses to sync and then make the window or the sidebar narrower.
+- After a restart, Home loads the lessons by itself instead of staying on “Loading lessons…” until the next sync.
+- One arrow instead of two beside the order of the materials.
+- The window looks like the design: soft lights of the palette behind the pages, the same icons, sizes and spacing in the sidebar, and the open page marked in the palette's colour. Settings, menus, dialogs, lists, the player and the tray panel follow the same measures and colours.
+- The end of the first tour has “Keep BeepBar in sight”: a button opens Windows' taskbar settings, where the icon can be kept next to the clock.
+- “Not synced” in the sidebar can be closed and opened with a click on its title.
+- Search opens inside the title bar. The help button and the back arrow are no longer there: the tour is in Settings › General and Alt+Left goes back.
+- Courses have short names (“NAML”) in badges and tiles, and names without code and year elsewhere, as on the Mac.
+- Home has “From Webex link” next to the lectures to watch, and Settings no longer shows the page commands.
+- The app icon now shows the same solid graduation cap as the Mac app, much easier to read at small sizes.
+- Courses show their Moodle picture, in the lists, in the tray panel and at the top of the course page. A course without one keeps its colour and its cover.
+- With a university other than Politecnico, every screen says “Moodle” instead of “WeBeep”.
+- Courses now appear as soon as you open BeepBar or its tray panel, also right after the first sign-in: before, the list stayed empty until a sync or “Refresh courses”.
+- On a new installation, the courses of the current academic year are selected for sync from the start. You can change them at any time; existing installations keep their selection.
+- On a new installation, automatic sync is now on (every 8 hours) once the first-run setup is completed.
+- Enhanced audio for recorded lectures: “Levelled voice”, in the player and in Settings, evens out the teacher's voice. The lecture starts at once and the better audio takes over by itself.
+- BeepBar updates itself: it checks for a new version every 8 hours, installs it when you say so and starts again. A sync that is running is stopped first.
+- With Politecnico, signing in to WeBeep now signs you in for the recordings too: before, BeepBar asked for a second Polimi sign-in.
+- News, a course and Home open faster the first time.
+- Signing out also takes BeepBar’s notifications away from the Windows notification centre.
+- With a Windows contrast theme on, all of BeepBar uses its colours: texts, cards, course covers, the player and the tray panel stay readable.
+- When the university's server asks BeepBar to slow down, the sync stops at once, keeps what it has downloaded and waits as long as the server asked before trying again by itself.
+- When the file of the saved sign-in cannot be read, Settings says so and offers “Sign out”.
+- A file that was open in another program during a sync is updated by the next sync after you close it, without starting BeepBar again. A file open in Word that is no longer on Moodle does not stop the sync of the other files, and neither does a course organized while one of its files is open.
+- Quitting from the tray panel no longer ends in an error that Windows records as a crash.
+- Minimising the window no longer closes BeepBar.
+- “Sign in” and “Choose…” in the notices at the top of Home start the sign-in or the choice of the folder at once, as in the tray panel. Before, they only opened Settings.
+- With the icon behind the arrow next to the clock, the tray panel opens on the taskbar, unless the taskbar hides itself. Before, it stayed in mid-air when the icons closed.
+- The sidebar takes the colours of a palette as soon as you choose it. The titles of the sidebar are not cut with a larger Windows text size, and the tabs of Settings stay readable after a change of theme.
+- A PC clock that was wrong and is then corrected no longer stops automatic sync or BeepBar, and BeepBar no longer starts again while Windows signs out or an installer replaces it.
+- A double click on “In class” or on the box of a lecture marks one lecture, not the next one too. “Copy link” and “Open in browser” answer again after a lecture was started while the link was being looked for.
+- On Windows N without the Media Feature Pack, opening a lecture offers the browser instead of closing BeepBar.
+- A click on the path over a course's files no longer closes BeepBar when a sync empties that folder at the same moment.
+- When an agent opens another lecture while the Playback menu is open, the menu closes instead of acting on the new lecture.
+- In the first-run setup, the row of the recorded lectures follows the Polimi sign-in: before, it did not change when you signed in or when the sign-in failed.

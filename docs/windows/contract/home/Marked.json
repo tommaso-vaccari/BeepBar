@@ -34,6 +34,59 @@
           "watched": 1.0,
           "isNew": false
         }
+      ],
+      "lessons": [
+        {
+          "id": "l101-1",
+          "courseId": 101,
+          "number": 1,
+          "title": "Introduction",
+          "kind": "Lezione",
+          "date": "2026-12-01T21:20:00Z",
+          "minutes": 90,
+          "progress": null,
+          "isDone": true,
+          "isNew": false,
+          "checkboxVisible": true,
+          "checkboxEnabled": true,
+          "inWatchlist": false,
+          "isAdded": false,
+          "fraction": 0.0
+        },
+        {
+          "id": "l101-2",
+          "courseId": 101,
+          "number": 2,
+          "title": "Gradient descent",
+          "kind": "Lezione",
+          "date": "2026-12-06T01:20:00Z",
+          "minutes": 90,
+          "progress": 0.4,
+          "isDone": false,
+          "isNew": false,
+          "checkboxVisible": true,
+          "checkboxEnabled": true,
+          "inWatchlist": true,
+          "isAdded": false,
+          "fraction": 0.4
+        },
+        {
+          "id": "l101-3",
+          "courseId": 101,
+          "number": 3,
+          "title": "Graph neural networks",
+          "kind": "Lezione",
+          "date": "2026-12-14T09:20:00Z",
+          "minutes": 90,
+          "progress": null,
+          "isDone": true,
+          "isNew": false,
+          "checkboxVisible": true,
+          "checkboxEnabled": true,
+          "inWatchlist": true,
+          "isAdded": false,
+          "fraction": 1.0
+        }
       ]
     },
     {
@@ -64,6 +117,42 @@
           "watched": 0.0,
           "isNew": false
         }
+      ],
+      "lessons": [
+        {
+          "id": "l102-1",
+          "courseId": 102,
+          "number": 1,
+          "title": "Finite elements",
+          "kind": "Lezione",
+          "date": "2026-12-10T05:20:00Z",
+          "minutes": 90,
+          "progress": null,
+          "isDone": true,
+          "isNew": false,
+          "checkboxVisible": true,
+          "checkboxEnabled": true,
+          "inWatchlist": false,
+          "isAdded": false,
+          "fraction": 0.0
+        },
+        {
+          "id": "l102-2",
+          "courseId": 102,
+          "number": 2,
+          "title": "Mesh generation",
+          "kind": "Lezione",
+          "date": "2026-12-16T11:20:00Z",
+          "minutes": 90,
+          "progress": null,
+          "isDone": false,
+          "isNew": false,
+          "checkboxVisible": false,
+          "checkboxEnabled": false,
+          "inWatchlist": false,
+          "isAdded": false,
+          "fraction": 0.0
+        }
       ]
     },
     {
@@ -85,7 +174,8 @@
       "isPending": false,
       "needsPlaySignIn": false,
       "playAction": null,
-      "histogram": []
+      "histogram": [],
+      "lessons": []
     }
   ],
   "toWatchTotal": 2,
@@ -105,6 +195,7 @@
       "checkboxVisible": false,
       "checkboxEnabled": false,
       "inWatchlist": false,
+      "isAdded": false,
       "fraction": 0.0
     },
     {
@@ -121,6 +212,7 @@
       "checkboxVisible": true,
       "checkboxEnabled": true,
       "inWatchlist": true,
+      "isAdded": false,
       "fraction": 0.4
     }
   ],
@@ -138,7 +230,8 @@
         "modified": "2026-12-18T10:20:00Z",
         "bytes": 120000,
         "state": "new",
-        "updatedOnMoodle": true
+        "updatedOnMoodle": true,
+        "isLocallyModified": false
       }
     },
     {
@@ -153,7 +246,8 @@
         "modified": "2026-12-18T08:20:00Z",
         "bytes": 120000,
         "state": "new",
-        "updatedOnMoodle": true
+        "updatedOnMoodle": true,
+        "isLocallyModified": false
       }
     }
   ],

@@ -116,8 +116,8 @@ uint32_t beepbar_http_perform(const char *url, const char *method, const char *h
                               beepbar_http_headers_callback on_headers, beepbar_http_chunk_callback on_chunk) {
     DWORD error = ERROR_INVALID_PARAMETER;
     wchar_t *url_w = NULL, *method_w = NULL, *headers_w = NULL, *host = NULL, *path = NULL;
-    wchar_t *type_w = NULL, *length_w = NULL, *encoding_w = NULL;
-    char *type = NULL;
+    wchar_t *type_w = NULL, *length_w = NULL, *encoding_w = NULL, *location_w = NULL, *range_w = NULL, *retry_w = NULL, *date_w = NULL;
+    char *type = NULL, *location = NULL, *range = NULL, *retry = NULL, *date = NULL;
     HINTERNET session = NULL, connection = NULL, request = NULL;
     int armed = 0;
     request_state state = {0};
@@ -183,6 +183,10 @@ uint32_t beepbar_http_perform(const char *url, const char *method, const char *h
     if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status_code, &size, WINHTTP_NO_HEADER_INDEX)) { error = GetLastError(); goto cleanup; }
     if ((error = header(request, WINHTTP_QUERY_CONTENT_TYPE, &type_w)) ||
         (error = header(request, WINHTTP_QUERY_CONTENT_LENGTH, &length_w)) ||
+        (error = header(request, WINHTTP_QUERY_LOCATION, &location_w)) ||
+        (error = header(request, WINHTTP_QUERY_CONTENT_RANGE, &range_w)) ||
+        (error = header(request, WINHTTP_QUERY_RETRY_AFTER, &retry_w)) ||
+        (error = header(request, WINHTTP_QUERY_DATE, &date_w)) ||
         (error = header(request, WINHTTP_QUERY_CONTENT_ENCODING, &encoding_w))) goto cleanup;
     if (encoding_w && _wcsicmp(encoding_w, L"identity") != 0) { error = ERROR_NOT_SUPPORTED; goto cleanup; }
     int64_t length = -1;
@@ -195,8 +199,12 @@ uint32_t beepbar_http_perform(const char *url, const char *method, const char *h
         length = (int64_t)parsed;
     }
     if (type_w && !(type = utf8(type_w))) { error = ERROR_INVALID_DATA; goto cleanup; }
+    if (location_w && !(location = utf8(location_w))) { error = ERROR_INVALID_DATA; goto cleanup; }
+    if (range_w && !(range = utf8(range_w))) { error = ERROR_INVALID_DATA; goto cleanup; }
+    if (retry_w && !(retry = utf8(retry_w))) { error = ERROR_INVALID_DATA; goto cleanup; }
+    if (date_w && !(date = utf8(date_w))) { error = ERROR_INVALID_DATA; goto cleanup; }
     if (WaitForSingleObject(cancel->event, 0) == WAIT_OBJECT_0) { error = ERROR_CANCELLED; goto cleanup; }
-    if (on_headers(context, status_code, type, length)) { error = ERROR_OPERATION_ABORTED; goto cleanup; }
+    if (on_headers(context, status_code, type, location, range, retry, date, length)) { error = ERROR_OPERATION_ABORTED; goto cleanup; }
     for (;;) {
         if (WaitForSingleObject(cancel->event, 0) == WAIT_OBJECT_0) { error = ERROR_CANCELLED; goto cleanup; }
         if (!WinHttpReadData(request, buffer, sizeof(buffer), NULL)) { error = GetLastError(); goto cleanup; }
@@ -216,6 +224,7 @@ cleanup:
     if (state.completed) CloseHandle(state.completed);
     if (state.closed) CloseHandle(state.closed);
     free(url_w); free(method_w); free(headers_w); free(host); free(path);
-    free(type_w); free(length_w); free(encoding_w); free(type);
+    free(type_w); free(length_w); free(encoding_w); free(location_w); free(range_w); free(retry_w); free(date_w);
+    free(type); free(location); free(range); free(retry); free(date);
     return error;
 }

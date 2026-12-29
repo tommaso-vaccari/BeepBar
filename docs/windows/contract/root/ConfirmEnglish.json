@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "state": "needsConfirmation",
+  "prompt": {
+    "title": "Use this folder with your account?",
+    "message": "“Università” already contains files. BeepBar will use it for Ada Prova's courses. The files already there stay.",
+    "menuLine": "Confirm the folder to sync",
+    "actions": [
+      {
+        "kind": "confirm",
+        "title": "Use this folder"
+      },
+      {
+        "kind": "chooseAnotherFolder",
+        "title": "Choose another folder…"
+      }
+    ],
+    "confirmationId": 3,
+    "question": "folderNotEmpty|polimi|4242|/Users/test/Università"
+  }
+}

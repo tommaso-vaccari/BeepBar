@@ -6,7 +6,7 @@ import SwiftUI
 // reads a controller, so a page adopts them by mapping its own model onto these structs, and the
 // gallery (`StyleGallery`) can show them with the prototype's sample data.
 //
-// Colour rules (spec section 2): the course hue is identity (tile, bars, play); status is a dot
+// Colour rules: the course hue is identity (tile, bars, play); status is a dot
 // plus a word; blue means new; graphite means action and selection.
 
 extension View {
@@ -98,7 +98,7 @@ struct ProgressHistogram: View {
     /// (its boards show 20), but a real course has 45-80 lessons: at 2 pt of gap the bars of a
     /// grid card would shrink to hairlines, so past this many lessons neighbouring ones share a
     /// bar (`barLessons`). One rule for every histogram: Home, the panel and the gallery.
-    static let maxBars = 30
+    nonisolated static let maxBars = 30
 
     /// What the histogram draws for `lessons`: all of them up to `maxBars`; beyond that,
     /// consecutive lessons are merged into `maxBars` buckets keeping their order. A bucket's

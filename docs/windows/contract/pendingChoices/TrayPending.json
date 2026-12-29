@@ -31,5 +31,9 @@
         "leaveHere"
       ]
     }
-  ]
+  ],
+  "resolvingId": null,
+  "isRecovering": false,
+  "hasPendingModuleMoves": false,
+  "feedback": null
 }

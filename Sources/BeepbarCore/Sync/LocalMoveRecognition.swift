@@ -4,7 +4,7 @@ import Foundation
 /// the baselines before either operation computes a destination (#364). Caller holds the root gate.
 enum LocalMoveRecognition {
     /// Keeps the recorded identity of every tracked file of this run's courses current and
-    /// recognizes the ones the user renamed or moved in Finder or Explorer (sync rules §1.2, see
+    /// recognizes the ones the user renamed or moved in Finder or Explorer (sync-behavior §2.1, see
     /// `LocalMoveDetector`). Returns the baselines and module folders to plan with, and which
     /// tracked paths hold a regular file.
     ///
@@ -34,7 +34,7 @@ enum LocalMoveRecognition {
         var missing: [Baseline] = []
         for baseline in inScope where present[baseline.relativePath] == nil && remoteByID[baseline.remoteID] != nil && !unsettled.contains(baseline.remoteID) {
             // A folder (or anything but a regular file) now at a tracked file's place: the file
-            // is skipped there (sync rules §2), and is not looked for elsewhere. Otherwise it
+            // is skipped there (sync-behavior §2.2), and is not looked for elsewhere. Otherwise it
             // stays missing at every sync and every sync would list its course folder
             // (principle 3, review of #362). One `fstatat`, only for a file already missing.
             if (try? await fileStore.destinationIsOccupied(baseline.relativePath)) == true { continue }
@@ -92,7 +92,7 @@ enum LocalMoveRecognition {
             }
         }
         guard !found.isEmpty else { return (baselines, overrides, checked) }
-        // In «Per settimana» module folders do not apply (D13); a renamed week folder does (§3.1).
+        // In «Per settimana» module folders do not apply; a renamed week folder does (sync-behavior §5.1).
         let weekCourses = Set(try await database.scopes(rootID: rootID).filter { $0.layout == .week }.map(\.courseID))
         var moduleBaselines: [Int64: [Int64: Set<String>]] = [:]
         for baseline in baselines.values {

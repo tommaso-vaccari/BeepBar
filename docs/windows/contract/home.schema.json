@@ -52,7 +52,8 @@
           "lessonsState",
           "isPending",
           "needsPlaySignIn",
-          "playAction"
+          "playAction",
+          "lessons"
         ],
         "properties": {
           "courseId": {
@@ -157,6 +158,12 @@
               "play",
               null
             ]
+          },
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/lesson"
+            }
           }
         }
       }
@@ -245,6 +252,7 @@
         "checkboxVisible",
         "checkboxEnabled",
         "inWatchlist",
+        "isAdded",
         "progress"
       ],
       "properties": {
@@ -296,6 +304,9 @@
         "inWatchlist": {
           "type": "boolean"
         },
+        "isAdded": {
+          "type": "boolean"
+        },
         "progress": {
           "type": [
             "number",
@@ -319,7 +330,8 @@
         "modified",
         "bytes",
         "state",
-        "updatedOnMoodle"
+        "updatedOnMoodle",
+        "isLocallyModified"
       ],
       "properties": {
         "id": {
@@ -367,6 +379,9 @@
           ]
         },
         "updatedOnMoodle": {
+          "type": "boolean"
+        },
+        "isLocallyModified": {
           "type": "boolean"
         }
       }

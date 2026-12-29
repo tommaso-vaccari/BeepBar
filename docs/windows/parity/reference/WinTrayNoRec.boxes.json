@@ -1,0 +1,18 @@
+{"board":"WinTrayNoRec","width":440,"height":558,"elements":[
+{"name":"desktop.taskbar","selector":".taskbar","x":0,"y":510,"w":440,"h":48},
+{"name":"tray.panel","selector":".pnl","x":24,"y":12,"w":404,"h":486},
+{"name":"tray.header","selector":".pnl > .hd","x":40,"y":28,"w":372,"h":40},
+{"name":"tray.next","selector":".pnl .pnext","x":40,"y":80,"w":372,"h":60},
+{"name":"tray.coursesHeader","selector":".pnl .lb","x":40,"y":152,"w":372,"h":32},
+{"name":"tray.viewToggle","selector":".pnl .vtg","x":336,"y":153,"w":72,"h":30},
+{"name":"tray.courses","selector":".pnl .prows","x":40,"y":196,"w":372,"h":230},
+{"name":"tray.course[0]","selector":".pnl :is(.prow,.ptw)","x":40,"y":196,"w":372,"h":56},
+{"name":"tray.course[1]","selector":".pnl :is(.prow,.ptw)","x":40,"y":254,"w":372,"h":56},
+{"name":"tray.course[2]","selector":".pnl :is(.prow,.ptw)","x":40,"y":312,"w":372,"h":56},
+{"name":"tray.course[3]","selector":".pnl :is(.prow,.ptw)","x":40,"y":370,"w":372,"h":56},
+{"name":"tray.footer","selector":".pnl .pft","x":24,"y":442,"w":404,"h":56},
+{"name":"tray.open","selector":".pnl .pft .open","x":40,"y":450.5,"w":141,"h":40},
+{"name":"tray.tile[0]","selector":".pnl .pft .tile","x":284,"y":450.5,"w":40,"h":40},
+{"name":"tray.tile[1]","selector":".pnl .pft .tile","x":328,"y":450.5,"w":40,"h":40},
+{"name":"tray.tile[2]","selector":".pnl .pft .tile","x":372,"y":450.5,"w":40,"h":40}
+]}

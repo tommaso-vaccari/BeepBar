@@ -10,14 +10,18 @@ struct ConflictResolverTests {
         #expect(try String(contentsOf: fixture.destination, encoding: .utf8) == "local")
         #expect(try await fixture.database.conflicts(rootID: fixture.rootID).isEmpty)
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: "file")?.sha256 == fixture.conflict.remoteSHA256)
-        #if os(Windows)
-        // Windows bug (#511): discardConflictArtifact leaves the emptied conflict folder behind.
-        withKnownIssue("emptied conflict folder not removed", isIntermittent: false) {
-            #expect(!FileManager.default.fileExists(atPath: fixture.root.appending(path: ".beepbar/conflicts/\(fixture.conflict.id.uuidString)").path))
-        }
-        #else
         #expect(!FileManager.default.fileExists(atPath: fixture.root.appending(path: ".beepbar/conflicts/\(fixture.conflict.id.uuidString)").path))
-        #endif
+        #expect(FileManager.default.fileExists(atPath: fixture.root.appending(path: ".beepbar/conflicts").path))
+    }
+
+    /// Only emptied folders go (#511): anything else in the conflict's folder stays, and so do its parents.
+    @Test func discardingAConflictKeepsAFolderThatHoldsAnotherFile() async throws {
+        let fixture = try await conflictFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let folder = fixture.root.appending(path: ".beepbar/conflicts/\(fixture.conflict.id.uuidString)")
+        try Data("mine".utf8).write(to: folder.appending(path: "other.txt"))
+        try await fixture.resolver.keepLocal(id: fixture.conflict.id)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["other.txt"])
     }
 
     @Test func usesRemoteOnlyWhenLocalIsUnchanged() async throws {
@@ -29,6 +33,64 @@ struct ConflictResolverTests {
         #expect(try await fixture.database.conflicts(rootID: fixture.rootID).isEmpty)
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.conflict.remoteID)?.courseID == 12)
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.conflict.remoteID)?.moduleID == 34)
+    }
+
+    #if os(Windows)
+    /// "Use the teacher's version" with the file open in a reader: refused with nothing changed, and it works once closed.
+    @Test func usesRemoteOnceTheFileOpenElsewhereIsClosed() async throws {
+        let fixture = try await conflictFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try await whileOpenElsewhere(fixture.destination, forWriting: false) {
+            await #expect(throws: FileStoreError.fileInUse) { _ = try await fixture.resolver.useRemote(id: fixture.conflict.id) }
+        }
+        #expect(try String(contentsOf: fixture.destination, encoding: .utf8) == "local")
+        #expect(try await fixture.database.pendingOperations().isEmpty)
+        #expect(try stagedFiles(fixture.root).isEmpty)
+        #expect(try await fixture.resolver.useRemote(id: fixture.conflict.id) == .installedReplacing)
+        #expect(try String(contentsOf: fixture.destination, encoding: .utf8) == "remote")
+    }
+    #else
+    /// The refusal Windows gives for a file open elsewhere, raised before the swap: every attempt left its staged copy behind.
+    @Test func aRefusedUseRemoteLeavesNoStagedCopyBehind() async throws {
+        let fixture = try await conflictFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let failure = InstallFailure(.fileInUse)
+        let resolver = try resolver(fixture.root, fixture.database, failingInstallWith: failure)
+
+        for _ in 1...2 {
+            await #expect(throws: FileStoreError.fileInUse) { _ = try await resolver.useRemote(id: fixture.conflict.id) }
+        }
+        #expect(try stagedFiles(fixture.root).isEmpty)
+        #expect(try await fixture.database.pendingOperations().isEmpty)
+        #expect(try await fixture.database.conflicts(rootID: fixture.rootID).map(\.id) == [fixture.conflict.id])
+        #expect(try await fixture.store.conflictArtifact(at: fixture.conflict.incomingPath)?.sha256 == fixture.conflict.remoteSHA256)
+        #expect(try String(contentsOf: fixture.destination, encoding: .utf8) == "local")
+
+        failure.clear()
+        #expect(try await resolver.useRemote(id: fixture.conflict.id) == .installedReplacing)
+        #expect(try String(contentsOf: fixture.destination, encoding: .utf8) == "remote")
+        #expect(try stagedFiles(fixture.root).isEmpty)
+    }
+
+    /// Any other failure leaves the journal row, and recovery finishes the install from the staged copy.
+    @Test func anInterruptedUseRemoteKeepsWhatRecoveryNeeds() async throws {
+        let fixture = try await conflictFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let resolver = try resolver(fixture.root, fixture.database, failingInstallWith: InstallFailure(.ioFailure))
+
+        await #expect(throws: FileStoreError.ioFailure) { _ = try await resolver.useRemote(id: fixture.conflict.id) }
+        let pending = try await fixture.database.pendingOperations()
+        #expect(pending.count == 1)
+        #expect(try stagedFiles(fixture.root).map { ".beepbar/staging/" + $0 } == pending.map(\.stagePath.value))
+
+        let report = try await RecoveryCoordinator(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.store).recover()
+        #expect(report.unresolved.isEmpty)
+        #expect(try String(contentsOf: fixture.destination, encoding: .utf8) == "remote")
+    }
+    #endif
+
+    private func stagedFiles(_ root: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: root.appending(path: ".beepbar/staging").path)
     }
 
     @Test func usesRemoteAfterAnotherLocalEditLeavesExactlyOneOpenConflict() async throws {
@@ -76,5 +138,23 @@ struct ConflictResolverTests {
         return (root, rootID, database, store, destination, conflict, ConflictResolver(database: database, fileStore: store, gate: RootOperationGate()))
     }
 
+    #if !os(Windows)
+    private func resolver(_ root: URL, _ database: SyncDatabase, failingInstallWith failure: InstallFailure) throws -> ConflictResolver {
+        let store = try FileStore(root: root, beforeMove: nil, beforeSwap: { _ in try failure.fire() })
+        return ConflictResolver(database: database, fileStore: store, gate: RootOperationGate())
+    }
+    #endif
+
     private enum FixtureError: Error { case missingConflict }
 }
+
+#if !os(Windows)
+/// What the next install throws just before it swaps the two files, until cleared.
+private final class InstallFailure: @unchecked Sendable {
+    private let lock = NSLock()
+    private var error: FileStoreError?
+    init(_ error: FileStoreError) { self.error = error }
+    func clear() { lock.withLock { error = nil } }
+    func fire() throws { if let error = lock.withLock({ self.error }) { throw error } }
+}
+#endif

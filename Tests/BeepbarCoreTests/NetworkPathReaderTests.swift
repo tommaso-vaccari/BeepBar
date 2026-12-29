@@ -37,6 +37,44 @@ struct NetworkPathReaderTests {
         #expect(stops.withLock { $0 } == 1)
     }
 
+    @Test func eachMonitorUpdateYieldsWhetherThePathIsUsable() async {
+        let stream = NetworkPathReader.reachability(monitor: { receive in
+            receive(.offline)
+            return {}
+        })
+        var values = stream.makeAsyncIterator()
+        #expect(await values.next() == false)
+    }
+
+#if canImport(Network)
+    /// The shipped monitor: it reports on start and its stop cancels it, which releases the callback.
+    /// Waits only for those two events, whatever the network is.
+    @Test(.timeLimit(.minutes(1))) func theMonitorReportsOnStartAndStoppingReleasesItsCallback() async {
+        final class Sentinel: Sendable {
+            private let released: AsyncStream<Void>.Continuation
+            init(_ released: AsyncStream<Void>.Continuation) { self.released = released }
+            func touch() {}
+            deinit { released.yield() }
+        }
+        let (reports, report) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let (releases, release) = AsyncStream<Void>.makeStream()
+        var sentinel: Sentinel? = Sentinel(release)
+        let stop = NetworkPathReader.monitor { [sentinel] _ in
+            sentinel?.touch()
+            report.yield()
+        }
+        sentinel = nil
+        var first = reports.makeAsyncIterator()
+        _ = await first.next()
+
+        stop()
+        var released = releases.makeAsyncIterator()
+        _ = await released.next()
+        // Kept until here: releasing `stop` alone would drop the monitor and hide a missing cancel.
+        withExtendedLifetime(stop) {}
+    }
+#endif
+
     @Test func cancellationBeforeInstallationStartsNothing() async {
         let provider = PathProvider()
         let gate = AsyncStream<Void>.makeStream()

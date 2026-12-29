@@ -1,0 +1,41 @@
+# `@objc` thunks with an executor check, accepted for now (#793). Only remove lines.
+# Checked by scripts/checks/check-executor-checks.sh on the SwiftPM debug build.
+@objc (RightClickCatcherView).hitTest(__C.CGPoint) -> __C.NSView?
+@objc (RightClickCatcherView).isFlipped.getter : Swift.Bool
+@objc (RightClickCatcherView).mouseDown(with: __C.NSEvent) -> ()
+@objc AppDelegate.applicationDidFinishLaunching(Foundation.Notification) -> ()
+@objc AppDelegate.applicationShouldTerminate(__C.NSApplication) -> __C.NSApplicationTerminateReply
+@objc AppDelegate.applicationWillFinishLaunching(Foundation.Notification) -> ()
+@objc ConfigurationWindow.becomeKey() -> ()
+@objc ConfigurationWindow.becomeMain() -> ()
+@objc ConfigurationWindow.layoutIfNeeded() -> ()
+@objc ConfigurationWindow.sendEvent(__C.NSEvent) -> ()
+@objc LoginWindowController.showWindow(Any?) -> ()
+@objc LoginWindowController.webView(_: __C.WKWebView, createWebViewWith: __C.WKWebViewConfiguration, for: __C.WKNavigationAction, windowFeatures: __C.WKWindowFeatures) -> __C.WKWebView?
+@objc LoginWindowController.webView(_: __C.WKWebView, decidePolicyFor: __C.WKNavigationAction, decisionHandler: (__C.WKNavigationActionPolicy) -> ()) -> ()
+@objc LoginWindowController.webView(_: __C.WKWebView, didFail: __C.WKNavigation?, withError: Swift.Error) -> ()
+@objc LoginWindowController.webView(_: __C.WKWebView, didFailProvisionalNavigation: __C.WKNavigation?, withError: Swift.Error) -> ()
+@objc LoginWindowController.webView(_: __C.WKWebView, didFinish: __C.WKNavigation?) -> ()
+@objc LoginWindowController.webView(_: __C.WKWebView, didStartProvisionalNavigation: __C.WKNavigation?) -> ()
+@objc RecmanSignInWebView.performKeyEquivalent(with: __C.NSEvent) -> Swift.Bool
+@objc RecmanWebPage.webView(_: __C.WKWebView, createWebViewWith: __C.WKWebViewConfiguration, for: __C.WKNavigationAction, windowFeatures: __C.WKWindowFeatures) -> __C.WKWebView?
+@objc RecmanWebPage.webView(_: __C.WKWebView, decidePolicyFor: __C.WKNavigationAction, decisionHandler: (__C.WKNavigationActionPolicy) -> ()) -> ()
+@objc RecmanWebPage.webView(_: __C.WKWebView, decidePolicyFor: __C.WKNavigationResponse, decisionHandler: (__C.WKNavigationResponsePolicy) -> ()) -> ()
+@objc RecmanWebPage.webView(_: __C.WKWebView, didFail: __C.WKNavigation?, withError: Swift.Error) -> ()
+@objc RecmanWebPage.webView(_: __C.WKWebView, didFailProvisionalNavigation: __C.WKNavigation?, withError: Swift.Error) -> ()
+@objc RecmanWebPage.webView(_: __C.WKWebView, didFinish: __C.WKNavigation?) -> ()
+@objc RecmanWebPage.webView(_: __C.WKWebView, didReceiveServerRedirectForProvisionalNavigation: __C.WKNavigation?) -> ()
+@objc RecmanWebPage.webView(_: __C.WKWebView, didStartProvisionalNavigation: __C.WKNavigation?) -> ()
+@objc RecordingPlayerController.windowShouldClose(__C.NSWindow) -> Swift.Bool
+@objc SettingsWindow.layoutIfNeeded() -> ()
+@objc SettingsWindow.setFrame(_: __C.CGRect, display: Swift.Bool) -> ()
+@objc ShellSearchField.Cell.fieldEditor(for: __C.NSView) -> __C.NSTextView?
+@objc ShellSearchField.Editor.doCommand(by: ObjectiveC.Selector) -> ()
+@objc ShellSearchField.Field.acceptsFirstResponder.getter : Swift.Bool
+@objc ShellSearchField.Field.becomeFirstResponder() -> Swift.Bool
+@objc ShellSearchField.Field.mouseDown(with: __C.NSEvent) -> ()
+@objc ShellSearchField.Field.textDidEndEditing(Foundation.Notification) -> ()
+@objc TitleBarDragArea.DragView.mouseDown(with: __C.NSEvent) -> ()
+@objc TitleBarDragArea.DragView.mouseDownCanMoveWindow.getter : Swift.Bool
+@objc WindowPageTitle.Anchor.viewDidMoveToWindow() -> ()
+@objc WindowSubtitleReader.Reader.viewDidMoveToWindow() -> ()

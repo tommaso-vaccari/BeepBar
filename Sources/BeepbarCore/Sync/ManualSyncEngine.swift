@@ -31,7 +31,7 @@ public actor ManualSyncEngine {
         try await sync(file: file, destination: destination, token: token, transferProgress: nil)
     }
 
-    func sync(file: RemoteFileCandidate, destination: RelativePath, token: String, transferProgress: TransferProgressCounters?, weekStart: String? = nil) async throws -> ManualSyncOutcome {
+    func sync(file: RemoteFileCandidate, destination: RelativePath, token: String, transferProgress: TransferProgressCounters?, weekStart: String? = nil, refusal: ServerRefusal? = nil) async throws -> ManualSyncOutcome {
         try Task.checkCancellation()
         guard file.isSupported else { return .skipped(file.ineligibilityReason ?? tr("materiale non supportato", "unsupported material")) }
         guard !(try await database.hasOpenConflict(rootID: rootID, remoteID: file.id, revision: file.observedRevision)) else { return .skipped(tr("conflitto già aperto", "conflict already open")) }
@@ -49,6 +49,9 @@ public actor ManualSyncEngine {
         // state in the in-process `RootOperationGate`; recovery needs `.recovering`, so it cannot
         // sweep a live stage. The gate is per process: another process is not excluded here.
         let artifact: StagedArtifact
+        // Looked at here, right before the request: another worker may have been refused while this one
+        // read the database (#866).
+        try refusal?.check()
         do {
             if file.size > 0, file.size <= downloader.maximumSize { transferProgress?.begin(file.id, total: file.size) }
             defer { transferProgress?.end(file.id) }
@@ -65,7 +68,7 @@ public actor ManualSyncEngine {
     }
 
     /// Records the identity of a file just installed, so renaming it in Finder before the next
-    /// sync is still recognized (sync rules §1.2): a replacement gets a new identity, and the next
+    /// sync is still recognized (sync-behavior §2.1): a replacement gets a new identity, and the next
     /// sync would otherwise look for the old one. Best effort: if this fails, the next sync that
     /// finds the file in its place records it.
     private func recordIdentity(remoteID: String, at path: RelativePath) async {

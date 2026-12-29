@@ -38,21 +38,48 @@ struct RecordingWatchProgressTests {
         #expect(Progress.fraction(position: 0, playerDuration: 3_600, archiveMinutes: nil) == 0)
     }
 
-    // MARK: Furthest point
+    // MARK: Position
 
-    /// Progress is the furthest point reached: going back, or a later session that stops earlier,
-    /// never lowers it; seeking ahead raises it. Mutation: store the session's maximum instead of
-    /// `max(old, session)` and the "earlier session" expectation fails; record the last
-    /// observation instead of the maximum and the seek-back one fails.
-    @Test func furthestIsMonotonic() throws {
+    /// Progress is where the student last was (#635): seeking back lowers it, at a pause and in a
+    /// later session. Mutation: keep the maximum in `observe` or in `applyCheckpoint` and these fail.
+    @Test func progressFollowsTheLastPosition() throws {
         let first = try #require(Progress.applyCheckpoint(nil, session: session(start: 0, 0.2, 0.6, 0.3), closes: false))
-        #expect(first.furthest == 0.6, "seeking back to 30 % keeps 60 %")
-        #expect(first.completed == nil)
+        #expect(first == Entry(furthest: 0.3))
+        let back = try #require(Progress.applyCheckpoint(first, session: session(start: 0.3, 0), closes: true))
+        #expect(back == .untouched, "back at the start: not started")
+    }
 
-        #expect(Progress.applyCheckpoint(first, session: session(start: 0, 0.4), closes: false) == nil,
-                "a later session that stops earlier changes nothing, so nothing is written")
-        let ahead = try #require(Progress.applyCheckpoint(first, session: session(start: 0.6, 0.85), closes: false))
-        #expect(ahead.furthest == 0.85, "seeking ahead raises it")
+    /// Skipping to the end and back before closing changes nothing permanent: not done, and the
+    /// bookmark stays. Mutation: decide either from the session's maximum and this fails.
+    @Test func seekingForwardThenBackNeitherCompletesNorRemoves() throws {
+        let watched = session(start: 0, 0.99, 0.4)
+        #expect(Progress.applyCheckpoint(nil, session: watched, closes: true) == Entry(furthest: 0.4))
+        #expect(!Progress.removesFromWatchlist(watched, closes: true))
+        let atEnd = session(start: 0, 0.99)
+        #expect(!Progress.removesFromWatchlist(atEnd, closes: false), "only a close removes")
+        #expect(Progress.removesFromWatchlist(atEnd, closes: true))
+        #expect(!Progress.removesFromWatchlist(session(start: 0, 0.979), closes: true))
+    }
+
+    /// The first seconds count as not started, as for the resume point.
+    @Test func theFirstSecondsAreNotStarted() {
+        #expect(Progress.fraction(position: 4.9, playerDuration: 100, archiveMinutes: nil) == 0)
+        #expect(Progress.fraction(position: 5, playerDuration: 100, archiveMinutes: nil) == 0.05)
+    }
+
+    /// A failed close retried after a newer checkpoint still completes the lecture, but leaves the
+    /// newer position. Mutation: ignore `isPositionSuperseded` and the position expectation fails.
+    @Test func aSupersededCheckpointCompletesWithoutMovingThePosition() {
+        var old = session(start: 0, 0.95)
+        old.supersedePosition()
+        #expect(Progress.applyCheckpoint(Entry(furthest: 0.1), session: old, closes: true) == Entry(furthest: 0.1, completed: .playback))
+        #expect(Progress.applyCheckpoint(Entry(furthest: 0.1), session: old, closes: false) == nil)
+    }
+
+    /// The playing position replaces the saved one, also when it is behind it.
+    @Test func liveReplacesStored() {
+        #expect(Progress.currentFraction(stored: 0.8, live: 0.2) == 0.2)
+        #expect(Progress.currentFraction(stored: 0.8, live: nil) == 0.8)
     }
 
     /// Observations that aren't finite are ignored and the rest are clamped, so a bad report can't
@@ -60,14 +87,14 @@ struct RecordingWatchProgressTests {
     /// value out of range. Guards against NaN poisoning `max`.
     @Test func badObservationsAreIgnoredOrClamped() {
         var s = RecordingWatchSession(start: nil)
-        #expect(s.maxFraction == nil)
+        #expect(s.lastFraction == nil)
         s.observe(.nan)
         s.observe(.infinity)
-        #expect(s.maxFraction == nil)
+        #expect(s.lastFraction == nil)
         s.observe(1.7)
-        #expect(s.maxFraction == 1)
+        #expect(s.lastFraction == 1)
         s.observe(-3)
-        #expect(s.maxFraction == 1)
+        #expect(s.lastFraction == 0)
 
         #expect(Progress.applyCheckpoint(nil, session: RecordingWatchSession(start: nil), closes: true) == nil,
                 "nothing observed and nothing stored: nothing to write, even at close")
@@ -92,18 +119,16 @@ struct RecordingWatchProgressTests {
         let short = try #require(Progress.applyCheckpoint(nil, session: session(start: 0, 0.899), closes: true))
         #expect(short.completed == nil)
 
-        // A pause at 95 %, then a later close without going further: furthest is what counts.
+        // A pause at 95 %, then a later close there.
         let later = try #require(Progress.applyCheckpoint(paused, session: session(start: 0.95), closes: true))
         #expect(later.completed == .playback)
     }
 
-    /// Completion by playback reads the stored furthest point, not just this session: a lecture
-    /// paused at 95 % earlier, reopened from the start and closed at 10 % is done. Guards against
-    /// a student who watched almost all of it across sessions never seeing it done. Mutation:
-    /// test `(session.maxFraction ?? 0) >= completionThreshold` instead of `furthest` and this fails.
-    @Test func completionUsesTheStoredFurthestPoint() throws {
-        let reopened = try #require(Progress.applyCheckpoint(Entry(furthest: 0.95), session: session(start: 0, 0.1), closes: true))
-        #expect(reopened == Entry(furthest: 0.95, completed: .playback))
+    /// A close completes from the final position. A session that saw nothing keeps the saved one.
+    @Test func completionUsesTheFinalPosition() throws {
+        #expect(Progress.applyCheckpoint(Entry(furthest: 0.95), session: session(start: 0, 0.1), closes: true) == Entry(furthest: 0.1))
+        #expect(Progress.applyCheckpoint(Entry(furthest: 0.95), session: RecordingWatchSession(start: nil), closes: true)
+                == Entry(furthest: 0.95, completed: .playback))
     }
 
     /// Which checkpoints are closes: a close is; a replacement by a different lecture is (or by
@@ -120,16 +145,17 @@ struct RecordingWatchProgressTests {
         #expect(!Progress.checkpointCloses(reason: .paused, reportedID: "a", nextID: "b"))
     }
 
-    /// Watching a done lecture again keeps it done, and furthest may still rise. Guards against a
+    /// Watching a done lecture again keeps it done, and the position still follows. Guards against a
     /// rewatch that stops early "un-completing" a lecture. Mutation: recompute `completed` from
     /// this close only and the short-rewatch expectation fails.
     @Test func rewatchKeepsCompleted() throws {
         let done = Entry(furthest: 0.5, completed: .manual)
-        #expect(Progress.applyCheckpoint(done, session: session(start: 0, 0.3), closes: true) == nil)
+        #expect(Progress.applyCheckpoint(done, session: session(start: 0, 0.3), closes: true) == Entry(furthest: 0.3, completed: .manual))
         let further = try #require(Progress.applyCheckpoint(done, session: session(start: 0, 0.7), closes: true))
         #expect(further == Entry(furthest: 0.7, completed: .manual), "still ticked, not turned into playback")
         let byPlayback = Entry(furthest: 0.95, completed: .playback)
-        #expect(Progress.applyCheckpoint(byPlayback, session: session(start: 0, 0.1), closes: false) == nil)
+        #expect(Progress.applyCheckpoint(byPlayback, session: session(start: 0, 0.1), closes: true) == Entry(furthest: 0.1, completed: .playback),
+                "reopened and closed early: still done")
     }
 
     // MARK: Manual ticks
@@ -170,12 +196,12 @@ struct RecordingWatchProgressTests {
         #expect(Progress.applyCheckpoint(blocked, session: session(start: 0.92), closes: true) == nil,
                 "resumed at 92 % and closed: still not done")
         #expect(Progress.applyCheckpoint(blocked, session: session(start: 0.92, 0.95, 0.5), closes: true)
-                == Entry(furthest: 0.95, completed: nil, autoCompletionBlocked: true), "above, then back below: no crossing")
+                == Entry(furthest: 0.5, completed: nil, autoCompletionBlocked: true), "above, then back below: not done")
 
         let crossed = try #require(Progress.applyCheckpoint(blocked, session: session(start: 0.5, 0.91), closes: true))
-        #expect(crossed == Entry(furthest: 0.92, completed: .playback, autoCompletionBlocked: false))
+        #expect(crossed == Entry(furthest: 0.91, completed: .playback, autoCompletionBlocked: false))
 
-        #expect(Progress.applyCheckpoint(blocked, session: session(start: 0.5, 0.91), closes: false) == nil,
+        #expect(Progress.applyCheckpoint(blocked, session: session(start: 0.5, 0.92), closes: false) == nil,
                 "a crossing still needs the close")
 
         let unblocked = Entry(furthest: 0.92)
@@ -190,7 +216,7 @@ struct RecordingWatchProgressTests {
         #expect(s.crossedAfterBelow)
         s.resetCrossing()
         #expect(!s.crossedAfterBelow && !s.sawBelowThreshold)
-        #expect(s.maxFraction == 0.95, "the furthest point stays")
+        #expect(s.lastFraction == 0.95, "the position stays")
 
         let blocked = Entry(furthest: 0.95, autoCompletionBlocked: true)
         #expect(Progress.applyCheckpoint(blocked, session: s, closes: true) == nil, "un-ticked at 95 %, then closed: not done")
@@ -203,9 +229,9 @@ struct RecordingWatchProgressTests {
     // MARK: Course summary
 
     /// Done and total count every row, including "0 min" and unknown-length ones; remaining is
-    /// the minutes left of the rows not done, taking the larger of stored and live progress, and
+    /// the minutes left of the rows not done, live progress replacing the stored one, and
     /// rounded once at the end. Mutation: round per row and the 3 × 0.5 min case gives 3 instead
-    /// of 2; ignore `live` and the 60-minute row adds 60 instead of 15; skip unknown rows in
+    /// of 2; ignore `live` and the 60-minute row adds 30 instead of 15; skip unknown rows in
     /// `total` and the total fails; stop clamping live values and the 170 % one subtracts minutes.
     @Test func courseSummaryAddsUpTheArchive() {
         let rows: [(id: String, minutes: Int?)] = [
@@ -217,8 +243,8 @@ struct RecordingWatchProgressTests {
             "live": Entry(furthest: 0.5),
         ]
         let summary = Progress.courseSummary(rows, entries: entries, live: ["live": 0.75, "half": 0.2])
-        // half: 100 × 0.5 = 50 (live 0.2 is behind the stored 0.5); live: 60 × 0.25 = 15; fresh 30.
-        #expect(summary == CourseWatchSummary(done: 1, total: 6, remainingMinutes: 95, unknownDurationCount: 1))
+        // half: 100 × 0.8 = 80 (live 0.2 replaces the stored 0.5); live: 60 × 0.25 = 15; fresh 30.
+        #expect(summary == CourseWatchSummary(done: 1, total: 6, remainingMinutes: 125, unknownDurationCount: 1))
 
         let thirds: [(id: String, minutes: Int?)] = [("a", 1), ("b", 1), ("c", 1)]
         let halves = Progress.courseSummary(thirds, entries: [:], live: ["a": 0.5, "b": 0.5, "c": 0.5])
@@ -282,6 +308,30 @@ struct RecordingWatchProgressTests {
         #expect(line(30, 30, 0) == BilingualText("Analisi 2 — 30/30 · tutte fatte", "Analisi 2 — 30/30 · all done"))
         #expect(line(29, 30, 0) == BilingualText("Analisi 2 — 29/30", "Analisi 2 — 29/30"), "only a \"0 min\" lecture left")
         #expect(line(0, 0, 0) == BilingualText("Analisi 2 — nessuna registrazione", "Analisi 2 — no recordings"))
+    }
+
+    private func remaining(_ lessons: [(Int?, Double?)]) -> RemainingWatchTime {
+        var result = RemainingWatchTime()
+        for (minutes, watched) in lessons { result.add(minutes: minutes, watched: watched) }
+        return result
+    }
+
+    @Test func remainingWatchTimeAddsFullAndPartLengthsAndRoundsOnce() {
+        #expect(remaining([(90, 0), (90, 0.5)]).text == BilingualText("~2 h", "~2 h"))
+        #expect(remaining([(59, 0)]).text == BilingualText("~59 min", "~59 min"))
+        #expect(remaining([(1, 0.6), (1, 0.6), (1, 0.6)]).roundedMinutes == 1)
+        #expect(remaining([]).text == nil)
+        #expect(remaining([(90, 1)]).text == nil)
+    }
+
+    @Test func remainingWatchTimeWithUnknownLecturesIsALowerBound() {
+        // 179.5 minutes: "~3 h" when complete, but only "at least 2 h" when something is missing.
+        let partial = remaining([(359, 0.5), (nil, 0)])
+        #expect(partial.text == BilingualText("almeno 2 h", "at least 2 h") && partial.unknownCount == 1)
+        #expect(remaining([(91, 0.5), (90, nil)]).text == BilingualText("almeno 45 min", "at least 45 min"))
+        #expect(remaining([(nil, 0), (-1, 0), (90, nil), (90, .nan)]).unknownCount == 4)
+        #expect(remaining([(nil, 0), (90, nil)]).text == nil)
+        #expect(remaining([(nil, 0), (1, 0.5)]).text == nil)
     }
 
     /// The time-left text shared by the menu bar and the window's course header: nothing when

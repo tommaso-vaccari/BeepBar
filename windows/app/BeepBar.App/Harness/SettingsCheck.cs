@@ -208,7 +208,7 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         session.Refresh(); // the fixture's engine takes the change and still says no: the switch follows the engine
         Expect(!agents.IsOn && agents.FocusState == FocusState.Keyboard, "and the switch shows what the engine says");
         var choose = (Button)Find("settings.agents.folder.choose")!;
-        string Folder() => Look.Below(Find("settings.row[3]")!).OfType<TextBlock>().ElementAt(1).Text;
+        string Folder() => Look.Below(Find("settings.row[4]")!).OfType<TextBlock>().ElementAt(1).Text;
         Expect(choose.IsEnabled && Folder() == @"Downloads\BeepBar", $"the folder of the agents is under their switch, not {Folder()}");
         choose.Focus(FocusState.Keyboard);
         context.Folders = (_, _) => Status.InvalidArgument;

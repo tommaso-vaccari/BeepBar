@@ -335,8 +335,8 @@ struct EngineCoursesTests {
         #expect(install.fakes.settings.value(EngineSettings.Key.enabledCourses) == .strings(["1"]))
     }
 
-    /// Windows: the first confirmed list selects this year's courses, once. macOS leaves it to the user.
-    @Test(arguments: [true, false]) func aNewInstallationStartsWithTheCurrentCourses(isWindows: Bool) async throws {
+    /// The first confirmed list selects this year's courses, once, on macOS and Windows alike (#872, #891).
+    @Test func aNewInstallationStartsWithTheCurrentCourses() async throws {
         let install = try await Install.make(seed: false)
         defer { install.remove() }
         let now = install.fakes.clock.now()
@@ -344,21 +344,18 @@ struct EngineCoursesTests {
             RemoteCourseSummary(id: id, shortName: String(id), displayName: "Course \(id)", isVisible: true, startDate: now - days * 86_400, endDate: nil)
         }
         install.api.answer("A", .success([]))
-        var platform = install.platform()
-        platform.selectsCurrentCoursesAtFirst = isWindows
-        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform())
         let recorder = EventRecorder()
         engine.setObserver { recorder.record($0, $1) }
         // Not in any course yet: the empty list does not use up the first selection.
         await refreshed(engine, recorder)
-        #expect((install.fakes.settings.value(EngineSettings.Key.enabledCourses) == nil) == isWindows)
+        #expect(install.fakes.settings.value(EngineSettings.Key.enabledCourses) == nil)
         install.api.answer("A", .success([course(1, startedDaysAgo: 100), course(2, startedDaysAgo: 900)]))
         await refreshAgain(engine, recorder)
-        let first: Set<Int64> = isWindows ? [1] : []
+        let first: Set<Int64> = [1]
         #expect(engine.snapshot().settings.enabledCourses == first)
         #expect(Set(engine.snapshot().courses.courses.filter(\.isEnabled).map(\.id)) == first)
         #expect(Set(try await install.database.scopes(rootID: install.rootID).filter(\.enabled).map(\.courseID)) == first)
-        guard isWindows else { return }
 
         // The user turns it off: a refresh does not turn it on again.
         #expect(engine.submit(.setCourseEnabled(id: 1, enabled: false)) == .ok)
@@ -366,6 +363,23 @@ struct EngineCoursesTests {
         await refreshAgain(engine, recorder)
         #expect(engine.snapshot().settings.enabledCourses.isEmpty)
         #expect(install.fakes.settings.value(EngineSettings.Key.enabledCourses) == .strings([]))
+    }
+
+    /// An upgrade, a new folder: whoever has a stored selection, also an empty one, has chosen (#891).
+    @Test(arguments: [[String](), ["2"]]) func aStoredSelectionIsNeverReplaced(stored: [String]) async throws {
+        let install = try await Install.make(seed: false)
+        defer { install.remove() }
+        install.fakes.settings.set(.strings(stored), for: EngineSettings.Key.enabledCourses)
+        let now = install.fakes.clock.now()
+        install.api.answer("A", .success([1, 2].map {
+            RemoteCourseSummary(id: $0, shortName: String($0), displayName: "Course \($0)", isVisible: true, startDate: now - 86_400, endDate: nil)
+        }))
+        let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform())
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        await refreshed(engine, recorder)
+        #expect(engine.snapshot().settings.enabledCourses == Set(stored.compactMap(Int64.init)))
+        #expect(install.fakes.settings.value(EngineSettings.Key.enabledCourses) == .strings(stored))
     }
 
     /// Enabling writes `enabled-courses.v1` and the scope; disabling keeps the local files (#386).

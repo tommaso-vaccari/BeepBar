@@ -11,7 +11,7 @@ Ultra-optimised for each platform: a native interface on each, over one shared S
 <!-- One release holds both apps under fixed names, so releases/latest/download/<name> always serves the newest:
      nothing to bump after a release (windows/release/README.md). -->
 <p align="center">
-  <a href="https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/00-Beepbar.dmg"><strong>Download for Mac</strong></a> ·
+  <a href="https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/BeepBar.dmg"><strong>Download for Mac</strong></a> ·
   <a href="https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/BeepBar-windows-x64.msi"><strong>Download for Windows</strong></a> ·
   <a href="https://www.tommasovaccari.com/beepbar/en">Website</a> ·
   <a href="CHANGELOG.md">What's new</a>
@@ -56,13 +56,13 @@ Ultra-optimised for each platform: a native interface on each, over one shared S
 | | Mac | Windows |
 |---|---|---|
 | Requires | macOS 14 or later, Apple Silicon (Intel Macs are not supported) | Windows 11 22H2 or later, x64 or Arm64 |
-| Download | [00-Beepbar.dmg](https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/00-Beepbar.dmg) | [Installer for x64](https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/BeepBar-windows-x64.msi) (most PCs) · [Installer for Arm64](https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/BeepBar-windows-arm64.msi) (for example Snapdragon) |
+| Download | [BeepBar.dmg](https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/BeepBar.dmg) | [Installer for x64](https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/BeepBar-windows-x64.msi) (most PCs) · [Installer for Arm64](https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/BeepBar-windows-arm64.msi) (for example Snapdragon) |
 
 BeepBar is free and independent. It is **not code-signed**: Apple has not notarized it and Microsoft does not know its publisher, so both systems warn you the first time. Download it only from this repository.
 
 ### Mac
 
-1. Open `00-Beepbar.dmg` and drag BeepBar into **Applications**.
+1. Open `BeepBar.dmg` and drag BeepBar into **Applications**.
 2. Open it once and dismiss the warning, then choose **Open Anyway** in **System Settings › Privacy & Security**.
 3. Sign in to your university and choose where to keep your courses. A short tour shows you around.
 
@@ -84,6 +84,8 @@ If **Smart App Control** blocks BeepBar, there is no "Run anyway" and no excepti
 ### Updates
 
 Both apps update themselves from GitHub Releases: Sparkle on the Mac, WinSparkle on Windows. Each update is checked against an EdDSA signature before it is installed. On Windows BeepBar asks before installing.
+
+Mac versions 2.0.31 to 2.0.42 no longer find updates: download the latest `BeepBar.dmg` and replace the app once.
 
 ## Where it works
 

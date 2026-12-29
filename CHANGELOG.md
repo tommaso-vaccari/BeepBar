@@ -1,6 +1,30 @@
 # Changelog
 
+A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sentence of at most 200 characters.
+
 ## Unreleased
+
+## 2026-12-29 (4.1.1)
+
+### In short
+
+Signing out no longer deletes what you watched, and a sync that missed some files says so even after a restart.
+
+### Fixed
+
+- Downloading files from the command line stops as soon as the site asks for fewer requests, instead of going on with the remaining files.
+- When a site asks for fewer requests more than once during the same sync, BeepBar now waits for the longest time asked before the next automatic sync.
+- A sync that could not complete is remembered: after a restart BeepBar shows it as incomplete instead of saying it never synced, and the time of the last complete sync stays visible.
+- Lecture recordings: if Polimi refuses your only sign-in while a lesson is playing, the video goes on and the recordings pages now ask you to sign in again.
+- A file that the university lists but no longer serves does not make a sync incomplete any more.
+- A file with a very long name keeps its extension when BeepBar shortens the name, so it opens with a double click. This is for new downloads: files already in your folder keep the name they have.
+
+### Improved
+
+- The Mac download is now called `BeepBar.dmg`.
+- On a new installation on Mac, the courses of the current academic year are already selected, as on Windows. You can change the selection; if you already use BeepBar, it stays as it is.
+- On the first launch, the choice for universities other than Politecnico di Milano has the same description for Padua as for the others.
+- Signing out no longer deletes what you watched: when you sign in again with the same account, watched marks, progress, resume points, Watchlist and added lessons are back. Another account never sees them. “Forget study data” still erases them.
 
 ## 2026-12-29
 

@@ -2,18 +2,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Usage: verify.sh [--development|--release] [--pass all|parallel|serial] [--skip-build]
+# Usage: verify.sh [--development|--release] [--part all|tests|app] [--pass all|parallel|serial] [--skip-build]
+#   --part        with --release: only the tests, or only the Release app and its packaging; gate.yml runs
+#                 the two on separate machines (#945). `all`, the default, is the whole gate.
 #   --pass        run one of the test passes (CI shards them over parallel jobs); `all` is the default
 #   --skip-build  `swift test --skip-build`: reuse the .build restored by an earlier CI job
 mode=--release
+part=all
 pass=all
 skip_build=()
 while (( $# )); do
     case "$1" in
         --development|--release) mode=$1 ;;
+        --part) shift; part=${1:-}; [[ "$part" == all || "$part" == tests || "$part" == app ]] || { echo "Unknown part: $part" >&2; exit 2; } ;;
         --pass) shift; pass=${1:-}; [[ "$pass" == all || "$pass" == parallel || "$pass" == serial ]] || { echo "Unknown pass: $pass" >&2; exit 2; } ;;
         --skip-build) skip_build=(--skip-build) ;;
-        *) echo "Usage: $0 [--development|--release] [--pass all|parallel|serial] [--skip-build]" >&2; exit 2 ;;
+        *) echo "Usage: $0 [--development|--release] [--part all|tests|app] [--pass all|parallel|serial] [--skip-build]" >&2; exit 2 ;;
     esac
     shift
 done
@@ -22,7 +26,17 @@ if [[ "$mode" == --release && ( "$pass" != all || ${#skip_build[@]} -gt 0 ) ]]; 
     exit 2
 fi
 
+if [[ "$part" != all && "$mode" != --release ]]; then
+    echo "--part splits --release only" >&2
+    exit 2
+fi
+
 bash scripts/checks/check-toolchain.sh
+test_log=$(mktemp)
+trap 'rm -f "$test_log"' EXIT
+
+# Left unindented: everything up to the closing brace is `--part tests`.
+run_tests() {
 bash scripts/checks/check-test-waits.sh
 bash scripts/checks/check-engine-imports.sh
 swift --version
@@ -49,8 +63,6 @@ fi
 # One run per test target: the folders under Tests/ that hold Swift sources. Folders of fixtures
 # only (Tests/SyncOracle, the cross-platform oracle's scenarios and references, #256) are not
 # targets and start no run; counting them made the gate expect a run that never comes.
-test_log=$(mktemp)
-trap 'rm -f "$test_log"' EXIT
 test_targets=$(find Tests -mindepth 2 -name '*.swift' | cut -d/ -f2 | sort -u | wc -l | tr -d ' ')
 # Suites that drive a real WKWebView load the main thread
 # so heavily that, in one parallel queue of ~1000 tests, time-sensitive tests (theirs and other
@@ -85,25 +97,33 @@ serial_tests="$webview_tests|$player_tests|$hosted_tests"
 metadata_socket_tests='^BeepbarCoreTests\.MetadataHTTPTests/'
 # bash 3.2 (macOS) rejects an empty array under `set -u`, hence the `+` expansion.
 sb=${skip_build[@]+"${skip_build[@]}"}
+# Nobody reads the index store on a CI runner, and writing it lengthens the gate's debug build. Kept for
+# local runs, where editors use it. Debug info stays: crash traces need it.
+index=${CI:+--disable-index-store}
 if [[ "$pass" == all || "$pass" == parallel ]]; then
-    swift test $sb --skip "$serial_tests|$metadata_socket_tests" 2>&1 | tee "$test_log"
+    swift test $sb $index --skip "$serial_tests|$metadata_socket_tests" 2>&1 | tee "$test_log"
     bash scripts/checks/check-test-run-complete.sh "$test_log" "$test_targets"
     bash scripts/checks/check-warnings.sh "$test_log"
+    # On the debug app the tests just built: an AppKit callback that got an executor check (#30, #241).
+    bash scripts/checks/check-executor-checks.sh "$(swift build --show-bin-path)/Beepbar"
 fi
 if [[ "$pass" == all || "$pass" == serial ]]; then
-    swift test $sb --no-parallel --filter "$metadata_socket_tests" 2>&1 | tee "$test_log"
+    swift test $sb $index --no-parallel --filter "$metadata_socket_tests" 2>&1 | tee "$test_log"
     bash scripts/checks/check-test-run-complete.sh "$test_log" 1 3
     bash scripts/checks/check-warnings.sh "$test_log"
-    swift test $sb --no-parallel --filter "$serial_tests" 2>&1 | tee "$test_log"
+    swift test $sb $index --no-parallel --filter "$serial_tests" 2>&1 | tee "$test_log"
     bash scripts/checks/check-test-run-complete.sh "$test_log" 1 308
 fi
-[[ "$mode" == --release ]] || exit 0
+}
+[[ "$part" == app ]] || run_tests
+[[ "$mode" == --release && "$part" != tests ]] || exit 0
 bash scripts/probes/check-probes.sh
-bash scripts/release/test-release-notes.sh
 bash scripts/release/test-build-version.sh
 commit=$(git rev-parse --short=8 HEAD)
+# ARCHS on the command line reaches the package targets too; the project sets arm64 on the app target only,
+# so CSQLite, Core and Engine were also built for x86_64, which is never shipped.
 xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -clonedSourcePackagesDirPath build/SourcePackages build \
-    CODE_SIGNING_ALLOWED=NO "BEEPBAR_COMMIT=$commit" 2>&1 | tee "$test_log"
+    CODE_SIGNING_ALLOWED=NO ARCHS=arm64 "BEEPBAR_COMMIT=$commit" 2>&1 | tee "$test_log"
 bash scripts/checks/check-warnings.sh "$test_log"
 file build/Release/Beepbar.app/Contents/MacOS/Beepbar | grep -q 'arm64'
 plutil -lint build/Release/Beepbar.app/Contents/Info.plist

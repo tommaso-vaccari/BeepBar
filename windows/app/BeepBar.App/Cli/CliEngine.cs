@@ -12,20 +12,32 @@ internal sealed class CliEngine(Engine engine, IUiDispatcher ui) : ICliEngine
     /// <summary>The commands that the UI thread has not taken yet.</summary>
     private readonly HashSet<StrongBox<Action<int, string>>> _waiting = [];
     private bool _isClosed;
+    private int _running;
 
-    public bool Execute(string argumentsJson, Action<int, string> completion)
+    /// <summary>A command is not answered yet, such as a download for an agent: BeepBar is in use (#865).</summary>
+    public bool IsBusy => Volatile.Read(ref _running) > 0;
+
+    public bool Execute(string argumentsJson, Action<int, string> answer)
     {
+        Action<int, string> completion = (exitCode, json) =>
+        {
+            Interlocked.Decrement(ref _running); // before the answer: whoever has it finds BeepBar free
+            answer(exitCode, json);
+        };
         var command = new StrongBox<Action<int, string>>(completion);
         lock (_waiting)
         {
             if (_isClosed) return false;
             _waiting.Add(command);
+            Interlocked.Increment(ref _running);
         }
         if (ui.TryEnqueue(() =>
         {
             if (Take(command) && engine.ExecuteCli(argumentsJson, completion) != Status.Ok) Cancel(completion);
         })) return true;
-        return !Take(command); // answered by Close in the meantime
+        if (!Take(command)) return true; // answered by Close in the meantime
+        Interlocked.Decrement(ref _running);
+        return false;
     }
 
     /// <summary>

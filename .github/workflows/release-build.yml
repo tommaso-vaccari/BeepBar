@@ -1,0 +1,173 @@
+name: Release build
+
+# Compiles everything a release `v<version>` holds, once: the Mac DMG and ffmpeg source, the two Windows
+# installers and their ffmpeg source, into the artifact `build-<tree>-<version>` with a manifest of their
+# SHA-256 (#945, #956). Both platforms are built from the same commit under the same number. It has no key,
+# publishes nothing and needs no write permission: release-pr.yml calls it, release.yml signs and publishes.
+#
+# With `release: false` it is the dry run: the same build, signed with a key that is thrown away, with
+# placeholder notes where the changelog is not ready. It is started by hand on any branch with
+# **Actions → CI → Run workflow → dry_run** (through ci.yml, which is on the default branch and so can be
+# dispatched before this file gets there).
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        required: true
+        description: 'Hold the changelogs to their gates'
+      ref:
+        type: string
+        required: true
+        description: 'The commit to build, which must stay in the history of main'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: ${{ !inputs.release }}
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tree: ${{ steps.version.outputs.tree }}
+      commit: ${{ steps.version.outputs.commit }}
+      artifact: ${{ steps.version.outputs.artifact }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      update_test: ${{ steps.version.outputs.update_test }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.ref }}
+      - name: Compute build version
+        id: version
+        run: python3 scripts/publish_release.py version
+      - id: matrix
+        run: echo "matrix=$(python3 scripts/windows_release.py matrix --channel stable --arm64-channel stable)" >> "$GITHUB_OUTPUT"
+      # The changelog gates (issue #210), before anything is compiled. release.yml runs them again.
+      - name: Verify release notes
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          EXTRA=()
+          if [ "$RELEASE" != true ]; then EXTRA=(--lenient); fi
+          python3 scripts/publish_release.py notes --repository "$GITHUB_REPOSITORY" "${EXTRA[@]}"
+
+  mac:
+    name: Mac DMG
+    needs: [version]
+    runs-on: xcode-27
+    env:
+      FULL_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Verify toolchain
+        run: bash scripts/checks/check-toolchain.sh
+      # ARCHS on the command line reaches the package targets too; the project sets arm64 on the app target
+      # only, so CSQLite, Core and Engine were also built for x86_64, which is never shipped.
+      - name: Build arm64 Release app
+        run: |
+          xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 "MARKETING_VERSION=$FULL_VERSION" "CURRENT_PROJECT_VERSION=$FULL_VERSION" \
+            "BEEPBAR_COMMIT=$(git rev-parse --short=8 HEAD)"
+      - name: Verify app
+        run: |
+          file build/Release/Beepbar.app/Contents/MacOS/Beepbar | grep -q 'arm64'
+          # The appcast, written on main, announces this number.
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/Release/Beepbar.app/Contents/Info.plist)" = "$FULL_VERSION" ]
+          bash scripts/build-ffmpeg.sh --output build/FFmpeg
+          bash scripts/release/package-release-app.sh build/Release/Beepbar.app build/FFmpeg
+      - name: Create DMG
+        run: scripts/release/create-dmg.sh build/Release/Beepbar.app build/BeepBar.dmg
+      - name: Collect the Mac files
+        run: |
+          mkdir release-mac
+          cp build/BeepBar.dmg build/FFmpeg/ffmpeg-source.tar.gz release-mac/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-mac
+          path: release-mac/
+          if-no-files-found: error
+          # A re-run of a job that failed after this step finds the first attempt's artifact still on the
+          # run, and without this the upload is refused (#823).
+          overwrite: true
+
+  windows:
+    name: Windows
+    needs: [version]
+    uses: ./.github/workflows/windows-build.yml
+    with:
+      channel: stable
+      version: ${{ needs.version.outputs.version }}
+      matrix: ${{ needs.version.outputs.matrix }}
+      ref: ${{ inputs.ref }}
+      update_test: ${{ needs.version.outputs.update_test == 'true' }}
+
+  package:
+    name: Record the release files
+    needs: [version, mac, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-mac
+          path: built
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-release
+          path: built
+      - name: Write the manifest
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ needs.version.outputs.commit }}
+          TREE: ${{ needs.version.outputs.tree }}
+        run: |
+          python3 scripts/publish_release.py package --directory built --version "$VERSION" --commit "$COMMIT" --tree "$TREE"
+          { echo "## Files of v$VERSION"; echo; echo '```'; cat built/manifest.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.version.outputs.artifact }}
+          path: built/
+          if-no-files-found: error
+          # From the PR to the merge; after that the manual run on main builds again.
+          retention-days: 30
+          overwrite: true
+
+  # What release.yml does with the files, up to publication, with a key that is thrown away.
+  dry-run:
+    name: Sign (dry run)
+    needs: [version, package]
+    if: ${{ !inputs.release }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.version.outputs.artifact }}
+          path: built
+      - env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python -m pip install --disable-pip-version-check cryptography==46.0.1
+          python scripts/publish_release.py notes --repository "$GITHUB_REPOSITORY" --out notes --lenient
+          python scripts/publish_release.py sign --built built --release release --notes notes \
+            --repository "$GITHUB_REPOSITORY" --version "$VERSION"
+          { echo "## Draft of v$VERSION"; echo; echo '```'; ls -l release/assets; echo '```'; echo
+            cat release/body.md; } >> "$GITHUB_STEP_SUMMARY"
+          cat release/assets/appcast.xml release/assets/appcast-windows.xml

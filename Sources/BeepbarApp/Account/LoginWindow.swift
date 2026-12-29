@@ -133,10 +133,11 @@ enum LoginNavigation: Equatable {
 
     /// Loads the sign-in page again, for Reload and for the automatic retry alike.
     private func startAgain() {
-        guard site.university != .polimi, site.university != .unipd else {
+        // The rule is the shared one, which Windows reads too: no second copy here (#825, #921).
+        guard site.needsNewSessionToStartAgain else {
             webView.load(URLRequest(url: site.loginURL)); return
         }
-        // Many catalogue sites give the token only right after a sign-in (`isAuthenticatedLandingURL`).
+        // Those sites give the token only right after a sign-in (`isAuthenticatedLandingURL`).
         // If that moment was missed, reloading with the session still open only shows Moodle's "you are
         // already logged in" page: forget the session, so the new sign-in can succeed.
         let store = webView.configuration.websiteDataStore

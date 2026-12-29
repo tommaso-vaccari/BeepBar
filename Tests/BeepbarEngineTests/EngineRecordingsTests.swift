@@ -1004,7 +1004,7 @@ struct EngineRecordingsTests {
         }
     }
 
-    @Test func signingOutForgetsThePlacesAndEndsThePlayer() async throws {
+    @Test func signingOutEndsThePlayerAndKeepsThePlaces() async throws {
         try await with { setup in
             let (engine, recorder) = await signedIn(setup)
             let shown = try await playing("a", setup, engine, recorder)
@@ -1013,7 +1013,8 @@ struct EngineRecordingsTests {
             #expect(engine.submit(.signOut) == .ok)
             await until(engine, recorder) { $0.access == .off }
             await engine.settleRecordings()
-            #expect(engine.snapshot().recordings.playback == nil && setup.install.fakes.settings.value(RecordingsKey.resume) == nil)
+            #expect(engine.snapshot().recordings.playback == nil)
+            #expect(try place(setup) == 900)
         }
     }
 
@@ -2167,7 +2168,251 @@ struct EngineRecordingsTests {
     }
 }
 
+// MARK: - Sign-out keeps what was studied (#916)
+
+extension EngineRecordingsTests {
+    private static let lessonLink = URL(string: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=def456")!
+
+    private func signOut(_ engine: BeepbarEngine, _ recorder: EventRecorder) async {
+        #expect(engine.submit(.signOut) == .ok)
+        await until(engine, recorder) { $0.access == .off && !$0.canForgetStudyData }
+        await engine.settleRecordings()
+    }
+
+    /// Signs in as `userID` (also straight over another account) and reads the course's list.
+    private func signIn(_ token: String, userID: Int, _ setup: Setup, _ engine: BeepbarEngine, _ recorder: EventRecorder) async {
+        setup.install.api.answer(token, userID: userID, .success(Self.courses))
+        setup.install.fakes.validator.answer(token, .success(FakeAccountValidator.info(userID: userID)))
+        #expect(engine.submit(.completeLogin(callbackURL: EngineCoursesTests().loginCallback(token), cookies: [])) == .ok)
+        await untilSnapshot(engine, recorder) { $0.account.userID == userID && $0.account.state == .connected && !$0.account.isAuthenticating }
+        await EngineCoursesTests().refreshAgain(engine, recorder)
+        await engine.settleRecordings()
+        #expect(engine.submit(.recordings(.signIn)) == .ok)
+        await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil && $0.listings[Self.key]?.isCached == false }
+        await engine.settleRecordings()
+    }
+
+    /// Watchlist «a», an added lesson marked done, «b» done, «c» new and seen, «a» left at 900 s.
+    private func studiedForLater(_ setup: Setup) async throws -> (BeepbarEngine, EventRecorder) {
+        let (engine, recorder) = await signedIn(setup)
+        #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == nil)
+        #expect(await run(.addLesson(link: Self.lessonLink.absoluteString, title: "Recupero", courseID: 1), engine, recorder) == nil)
+        let added = try #require(engine.snapshot().recordings.added.lessons.first)
+        #expect(await run(.setDone(lessonID: RecordingsStudyState.identity(added.recording), true, leavesWatchlist: false), engine, recorder) == nil)
+        #expect(await run(.setDone(lessonID: Self.identity("b"), true, leavesWatchlist: false), engine, recorder) == nil)
+        try await leaving(at: 900, setup, engine, recorder)
+        return (engine, recorder)
+    }
+
+    private func expectStudy(_ setup: Setup, _ state: RecordingsSnapshot) throws {
+        #expect(state.study.bookmarks.map(\.id) == [Self.identity("a")])
+        #expect(state.added.lessons.map(\.title) == ["Recupero"] && state.added.lessons.first?.progress?.isCompleted == true)
+        #expect(state.progress[Self.identity("b")]?.isCompleted == true)
+        #expect(state.progress[Self.identity("a")]?.furthest ?? 0 > 0)
+        #expect(state.summaries[Self.key]?.done == 1)
+        #expect(try place(setup) == 900)
+    }
+
+    private func expectNothingStudied(_ state: RecordingsSnapshot) {
+        #expect(state.study.bookmarks.isEmpty && state.added.lessons.isEmpty)
+        #expect(state.progress.values.allSatisfy { $0 == .untouched })
+        #expect(state.summaries[Self.key]?.done ?? 0 == 0)
+    }
+
+    /// Also in a later launch: what is kept is on disk, not in memory.
+    @Test(arguments: [false, true]) func theSameAccountFindsItsStudyAgain(relaunch: Bool) async throws {
+        try await with { setup in
+            var (engine, recorder) = try await studiedForLater(setup)
+            await signOut(engine, recorder)
+            let out = engine.snapshot().recordings
+            #expect(out.study.bookmarks.isEmpty && out.added.lessons.isEmpty && out.progress.isEmpty && out.summaries.isEmpty && out.listings.isEmpty)
+            // The session and the lists do not outlive the sign-in.
+            #expect(setup.session.value == nil && setup.listings.value == nil)
+            if relaunch { (engine, recorder) = await setup.launch(refreshes: false) }
+            await signIn("A", userID: 1, setup, engine, recorder)
+            try expectStudy(setup, engine.snapshot().recordings)
+        }
+    }
+
+    /// With a sign-out in between or straight over the other one.
+    @Test(arguments: [false, true]) func anotherAccountSeesNoneOfItAndTheFirstFindsItAgain(signsOut: Bool) async throws {
+        try await with { setup in
+            let (engine, recorder) = try await studiedForLater(setup)
+            if signsOut { await signOut(engine, recorder) }
+            await signIn("B", userID: 22, setup, engine, recorder)
+            expectNothingStudied(engine.snapshot().recordings)
+            // B's own place and tick neither show A's nor take them away.
+            try await leaving(at: 300, setup, engine, recorder)
+            #expect(try place(setup) == 300)
+            #expect(await run(.setDone(lessonID: Self.identity("c"), true, leavesWatchlist: false), engine, recorder) == nil)
+            await engine.settleRecordings()
+
+            if signsOut { await signOut(engine, recorder) }
+            await signIn("A", userID: 1, setup, engine, recorder)
+            let back = engine.snapshot().recordings
+            #expect(back.study.bookmarks.map(\.id) == [Self.identity("a")] && back.added.lessons.count == 1)
+            #expect(back.progress[Self.identity("b")]?.isCompleted == true && back.progress[Self.identity("c")]?.isCompleted != true)
+            #expect(back.summaries[Self.key]?.done == 1)
+            // The next Play starts where A was, not where B was.
+            _ = try await playing("a", setup, engine, recorder)
+            #expect(engine.snapshot().recordings.playback?.startAt == 900)
+        }
+    }
+
+    @Test func erasingOneAccountsStudyKeepsTheOthers() async throws {
+        try await with { setup in
+            let (engine, recorder) = try await studiedForLater(setup)
+            await signIn("B", userID: 22, setup, engine, recorder)
+            #expect(await run(.setDone(lessonID: Self.identity("c"), true, leavesWatchlist: false), engine, recorder) == nil)
+            try await leaving(at: 300, setup, engine, recorder)
+            #expect(await run(.forgetStudyData, engine, recorder) == nil)
+            await engine.settleRecordings()
+            expectNothingStudied(engine.snapshot().recordings)
+            #expect(try place(setup) == nil)
+            #expect(setup.install.fakes.settings.value(RecordingsKey.accountErasurePending) == nil)
+
+            await signIn("A", userID: 1, setup, engine, recorder)
+            let back = engine.snapshot().recordings
+            #expect(back.progress[Self.identity("b")]?.isCompleted == true && back.progress[Self.identity("c")]?.isCompleted != true)
+            _ = try await playing("a", setup, engine, recorder)
+            #expect(engine.snapshot().recordings.playback?.startAt == 900)
+        }
+    }
+
+    /// A file that cannot be written: the erasure is owed, nothing of that account is read meanwhile, and the next
+    /// launch does it.
+    @Test func anErasureThatFailsIsDoneAtTheNextLaunchBeforeAnythingIsRead() async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            let (engine, recorder) = try await studiedForLater(setup)
+            setup.disk.isLocked = true
+            #expect(await run(.forgetStudyData, engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.studyDeletionFailed)
+            #expect(settings.value(RecordingsKey.accountErasurePending) == .strings(["1"]))
+            #expect(engine.submit(.recordings(.refresh(courseIDs: [1], force: true))) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.problem == .historyUnavailable }
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.progress.values.allSatisfy { $0 == .untouched })
+
+            setup.disk.isLocked = false
+            let (second, secondRecorder) = await setup.launch()
+            await second.settleRecordings()
+            #expect(settings.value(RecordingsKey.accountErasurePending) == nil)
+            #expect(second.submit(.recordings(.signIn)) == .ok)
+            await until(second, secondRecorder) { $0.listings[Self.key]?.isCached == false }
+            await second.settleRecordings()
+            expectNothingStudied(second.snapshot().recordings)
+        }
+    }
+
+    /// The player is open, its last report not followed by a pause or a close.
+    @Test func signingOutWithThePlayerOpenKeepsThePlaceWithoutCompleting() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let shown = try await playing("a", setup, engine, recorder)
+            #expect(engine.submit(.recordings(.report(.playing, streamID: shown.streamID, position: 5_300, duration: 5_400))) == .ok)
+            await signOut(engine, recorder)
+            #expect(engine.snapshot().recordings.playback == nil)
+            await signIn("A", userID: 1, setup, engine, recorder)
+            let progress = engine.snapshot().recordings.progress[Self.identity("a")]
+            #expect(progress?.furthest ?? 0 > 0.9 && progress?.isCompleted != true)
+        }
+    }
+
+    /// The history is kept, so the first sync after weeks away says what was published meanwhile as one notification,
+    /// as for an app that was closed that long, and says it once.
+    @Test func comingBackAfterWeeksGivesOneNotificationWithTheCount() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            await signOut(engine, recorder)
+            setup.archive.answer(Self.key, .success(["a", "b", "c", "d", "e"].map { Self.lecture($0) }))
+            setup.install.fakes.validator.answer("A", .success(FakeAccountValidator.info(userID: 1)))
+            #expect(engine.submit(.completeLogin(callbackURL: EngineCoursesTests().loginCallback("A"), cookies: [])) == .ok)
+            await untilSnapshot(engine, recorder) { $0.account.userID == 1 && $0.account.state == .connected && !$0.account.isAuthenticating }
+            await EngineCoursesTests().refreshAgain(engine, recorder)
+            await engine.settleRecordings()
+            #expect(await run(.offerSession(cookies: [Self.cookie("SSO")], owner: 1), engine, recorder) == nil)
+            for _ in 0..<2 {
+                let events = await engine.refreshRecordings(after: .completed(conflicts: 0, failures: 0), trigger: .manual)
+                await engine.publish(events, rejection: nil)
+                await engine.settleRecordings()
+                let items = engine.snapshot().notifications.items.filter { $0.kind == .newRecordings }
+                #expect(items.map(\.title.english) == ["2 new recordings"])
+            }
+        }
+    }
+
+    /// A list on its way when the account signs out, and after a sync: it brings nothing back.
+    @Test func signingOutWhileAListIsReadShowsNothingLateAndKeepsTheStudy() async throws {
+        try await with { setup in
+            let (engine, recorder) = try await studiedForLater(setup)
+            let gate = PlainGate()
+            setup.archive.holdLists(gate)
+            #expect(engine.submit(.recordings(.refresh(courseIDs: [1], force: true))) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.isLoading == true }
+            #expect(engine.submit(.signOut) == .ok)
+            await until(engine, recorder) { $0.access == .off }
+            setup.archive.holdLists(nil)
+            gate.open()
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.listings.isEmpty && engine.snapshot().recordings.progress.isEmpty)
+            await signIn("A", userID: 1, setup, engine, recorder)
+            try expectStudy(setup, engine.snapshot().recordings)
+        }
+    }
+
+    /// The tick is still to be written when the account goes: it is written to that account, and the next one to sign
+    /// in does not see it (the history is no longer rotated at sign-out).
+    @Test func aTickStillBeingWrittenAtSignOutReachesItsOwnAccountOnly() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            await engine.tickThenSignOut(Self.identity("b"))
+            await until(engine, recorder) { $0.access == .off }
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.progress.isEmpty)
+            await signIn("B", userID: 22, setup, engine, recorder)
+            expectNothingStudied(engine.snapshot().recordings)
+            await signIn("A", userID: 1, setup, engine, recorder)
+            #expect(engine.snapshot().recordings.progress[Self.identity("b")]?.isCompleted == true)
+        }
+    }
+
+    /// What 4.0.x and 4.1.0 left: a history under a namespace, one value each for places and counts. Written here as
+    /// they wrote it, so a change of format or of name fails.
+    @Test(arguments: [false, true]) func whatAnEarlierVersionStoredSurvivesASignOut(hasNamespace: Bool) async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            let namespace = hasNamespace ? UUID() : nil
+            if let namespace { settings.set(.string(namespace.uuidString), for: "io.github.tvaccari.beepbar.recordings-history-namespace.v2") }
+            let folder = setup.install.storeFolder
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let store = RecordingsSeenStore(directory: { folder }, namespace: namespace)
+            _ = try store.seen(owner: 1, key: Self.key, ids: ["a", "b"], establishBaseline: true, legacy: .init(ids: [], baselines: []))
+            _ = try store.applyProgress(owner: 1, key: Self.key, id: "b", event: .manual(done: true))
+            var places = RecordingResumePoints(owner: 1)
+            places.apply(.remember(900), for: Self.identity("a"))
+            settings.set(.data(try PropertyListEncoder().encode(places)), for: "io.github.tvaccari.beepbar.recordings-resume.v1")
+
+            setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("b", day: 2), Self.lecture("c", day: 3)]))
+            let (engine, recorder) = await setup.launch()
+            await signOut(engine, recorder)
+            await signIn("A", userID: 1, setup, engine, recorder)
+            let state = engine.snapshot().recordings
+            #expect(state.progress[Self.identity("b")]?.isCompleted == true)
+            #expect(state.listings[Self.key]?.seenIDs == ["a", "b"])
+            #expect(try place(setup) == 900)
+        }
+    }
+}
+
 private extension BeepbarEngine {
+    /// In one turn of the actor: the write cannot have started when the account goes.
+    func tickThenSignOut(_ identity: String) {
+        _ = perform(.setDone(lessonID: identity, true, leavesWatchlist: false))
+        resetAccount()
+        publish([.account, .recordings], rejection: nil)
+    }
     /// The tick is still being written when its history goes.
     func tickThenForget(_ identity: String) {
         _ = perform(.setDone(lessonID: identity, true, leavesWatchlist: false))

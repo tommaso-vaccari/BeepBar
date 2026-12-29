@@ -27,6 +27,11 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         Expect(Title() != home && course is NavigationViewItem { IsSelected: true }, "a click on a course opens and marks it");
         await Click("nav.account.settings");
         Expect(Navigation().SelectedItem is null, "no row is marked while the settings are open");
+        Expect(Find("settings.tab[4]") is SelectorBarItem { IsSelected: false }, "the gear opens the settings where they were");
+        await Click("nav.item[3]");
+        await Click("nav.account.open");
+        await Settled(); // the page opens first, then its tab
+        Expect(Find("settings.tab[4]") is SelectorBarItem { IsSelected: true }, "a click on the account opens its page of the settings");
 
         Change(Model.Tray, tray => tray["courses"]![0]!["newCount"] = 42);
         session.Published(EngineEventKind.News);
@@ -147,13 +152,83 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
             Navigation().IsPaneOpen = false;
             await Settled();
         }
+        view.Width = 1300;
+        view.UpdateLayout();
+        await Settled();
+        await Settled();
+        var grip = (FrameworkElement)Find("nav.grip")!;
+        foreach (var (wanted, window, width) in new[] { (420d, 1300d, 420d), (900, 1300, 480), (420, 1300, 420), (420, 900, 340), (420, 1300, 420), (100, 1300, 272) })
+        {
+            if (view.Width != window)
+            {
+                view.Width = window;
+                view.UpdateLayout();
+                await Settled();
+                await Settled();
+                Navigation().IsPaneOpen = true;
+            }
+            else view.ResizeSidebar(wanted);
+            await Settled(); // the grip follows a pane that opens one turn later
+            view.UpdateLayout();
+            double edge = grip.TransformToVisual(view).TransformPoint(default).X;
+            Expect(Navigation().OpenPaneLength == width && grip.Visibility == Visibility.Visible && Math.Abs(edge - width) < 1,
+                $"at {window}, a sidebar of {wanted} is {width} wide with the grip on its edge ({Navigation().OpenPaneLength:0.#}, {grip.Visibility} at {edge:0.#})");
+            Apart($"with a sidebar of {width}");
+        }
+        // A wide sidebar while the window goes to the size where it is over the page, and back.
+        view.ResizeSidebar(420);
+        foreach (var (window, width) in new[] { (900d, 340d), (700, 272), (1300, 420), (700, 272), (1300, 420) })
+        {
+            view.Width = window;
+            view.UpdateLayout();
+            await Settled();
+            await Settled();
+            Expect(Navigation().OpenPaneLength == width, $"at {window}, the wide sidebar is {width} ({Navigation().OpenPaneLength:0.#})");
+            Expect(window > 832 || grip.Visibility == Visibility.Collapsed, $"at {window}, the sidebar over the page has no grip");
+        }
+        view.ResizeSidebar(272);
+        Navigation().IsPaneOpen = false;
+        await Settled();
+        Expect(grip.Visibility == Visibility.Collapsed, "a closed sidebar has no grip");
+        Navigation().IsPaneOpen = true;
+        await Settled();
+
         int Titles() => new[] { "nav.section[0]", "nav.section[1]" }.Count(id => Find(id) is UIElement { Visibility: Visibility.Visible, Opacity: 1 });
 
         view.Width = size.Width;
         Expect(ReferenceEquals(course, Find("nav.item[3]")), "a course keeps its row when it goes and comes back, and when the colours change");
 
+        await Click("nav.item[3]");
+        foreach (double width in new[] { 900, 700, 560 })
+        {
+            view.Width = width;
+            view.UpdateLayout();
+            await Settled();
+            await Settled();
+            await Press("titlebar.search");
+            await Settled();
+            Apart($"at {width}, with the search of a course open");
+            double field = ((FrameworkElement)view.FindName("SearchBox")).ActualWidth;
+            Expect(field is >= 120 and <= 320, $"at {width}: the search has room for some words ({field:0})");
+            ((Control)view.FindName("SettingsButton")).Focus(FocusState.Programmatic);
+            await Settled();
+            Expect(((UIElement)view.FindName("Commands")).Visibility == Visibility.Visible, $"at {width}: the commands of the course are there when the search closes");
+        }
+        view.Width = size.Width;
+        view.UpdateLayout();
+        await Settled();
+
         await Click("nav.item[0]");
         Expect(Title() == home, "Home opens again");
+        foreach (bool can in new[] { true, false, true })
+        {
+            Change(Model.Watchlist, watchlist => watchlist["canAddLessons"] = can);
+            session.Published(EngineEventKind.Recordings);
+            await Settled();
+            Expect(Find("home.toWatch.add") is not null == can, $"the button that adds a lesson is in Home only while one can be added: {can}");
+        }
+        foreach (var (key, json) in before) documents[key] = json;
+        session.Published(EngineEventKind.Recordings);
         while (((TitleBar)view.FindName("Bar")).IsBackButtonEnabled) session.Back();
         if (_failures.Count > 0) throw new InvalidOperationException("The main window does not do this:\n" + string.Join('\n', _failures));
     }

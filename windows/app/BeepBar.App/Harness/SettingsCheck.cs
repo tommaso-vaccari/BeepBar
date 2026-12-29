@@ -208,7 +208,7 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         session.Refresh(); // the fixture's engine takes the change and still says no: the switch follows the engine
         Expect(!agents.IsOn && agents.FocusState == FocusState.Keyboard, "and the switch shows what the engine says");
         var choose = (Button)Find("settings.agents.folder.choose")!;
-        string Folder() => Look.Below(Find("settings.row[3]")!).OfType<TextBlock>().ElementAt(1).Text;
+        string Folder() => Look.Below(RowOf("settings.agents.folder.choose")).OfType<TextBlock>().ElementAt(1).Text;
         Expect(choose.IsEnabled && Folder() == @"Downloads\BeepBar", $"the folder of the agents is under their switch, not {Folder()}");
         choose.Focus(FocusState.Keyboard);
         context.Folders = (_, _) => Status.InvalidArgument;
@@ -397,7 +397,17 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
     private void Press(string id) => ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer((Button)Find(id)!)).Invoke();
     private ToggleSwitch Login() => (ToggleSwitch)Find("settings.toggle[0]")!;
     private Windows.UI.Color Picture() => ((SolidColorBrush)Look.Below(Find("settings.theme[1]")!).OfType<Border>().First(border => border.Child is Canvas).Background).Color;
-    private Windows.UI.Color Ink() => ((SolidColorBrush)Look.Below(Find("settings.row[0]")!).OfType<TextBlock>().First().Foreground).Color;
+    private Windows.UI.Color Ink() => ((SolidColorBrush)Look.Below(FirstRow()).OfType<TextBlock>().First().Foreground).Color;
+    // A card is numbered by its place, so a new one above it moves the number: rows are found by what they hold.
+    private static bool IsRow(DependencyObject part) => part is Border && AutomationProperties.GetAutomationId(part).StartsWith("settings.row[", StringComparison.Ordinal);
+    private DependencyObject FirstRow() => Look.Below(view).First(IsRow);
+
+    private DependencyObject RowOf(string control)
+    {
+        var at = Find(control)!;
+        while (!IsRow(at)) at = VisualTreeHelper.GetParent(at);
+        return at;
+    }
     private Windows.UI.Color Colour(string key) => ((SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^2].ThemeDictionaries[view.ActualTheme == ElementTheme.Dark ? "Dark" : "Light"])[key]).Color;
 
     /// <summary>What a frame has to make first does not come at a known turn.</summary>

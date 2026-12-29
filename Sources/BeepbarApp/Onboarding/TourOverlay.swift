@@ -1015,13 +1015,18 @@ private struct TourCursor: View {
     }
 
     private var ripple_: some View {
-        let label = BeepbarStyle.Tokens.label.color
+        let label: Color = BeepbarStyle.Tokens.label.color
+        // Typed one by one: inferred inside the modifier chain they took the type checker 2.5 s (#954).
+        let fill: Color = isStatic ? Color.white.opacity(0.35) : Color.clear
+        let scale: CGFloat = isStatic ? 0.9 : 0.3 + 1.2 * progress
+        let fading: CGFloat = ripple == 0 ? 0 : 0.9 * (1 - progress)
+        let opacity: Double = isStatic ? 0.7 : Double(fading)
         return Circle()
             .strokeBorder(label, lineWidth: 2)
-            .background(Circle().fill(isStatic ? Color.white.opacity(0.35) : .clear))
+            .background(Circle().fill(fill))
             .frame(width: 30, height: 30)
-            .scaleEffect(isStatic ? 0.9 : 0.3 + 1.2 * progress)
-            .opacity(isStatic ? 0.7 : (ripple == 0 ? 0 : 0.9 * (1 - progress)))
+            .scaleEffect(scale)
+            .opacity(opacity)
             .offset(x: -15, y: -15)
     }
 }

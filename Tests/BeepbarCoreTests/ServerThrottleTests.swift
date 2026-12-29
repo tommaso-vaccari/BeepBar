@@ -42,6 +42,16 @@ import Testing
         #expect(ServerThrottle(response)?.retryAfter == 300)
     }
 
+    /// #908: two requests in flight can both be refused; the run keeps the longer wait, whichever came first.
+    @Test(arguments: [(nil, 86_400, 86_400), (86_400, nil, 86_400), (60, 120, 120), (120, 60, 120), (nil, nil, nil)] as [(TimeInterval?, TimeInterval?, TimeInterval?)])
+    func aRunKeepsTheLongestWaitItWasAskedFor(_ first: TimeInterval?, _ second: TimeInterval?, _ kept: TimeInterval?) {
+        let refusal = ServerRefusal()
+        refusal.record(.throttled(ServerThrottle(status: 429, retryAfter: first)))
+        refusal.record(.throttled(ServerThrottle(status: 503, retryAfter: second)))
+        guard case .throttled(let throttle) = refusal.error else { Issue.record("no refusal kept"); return }
+        #expect(throttle.retryAfter == kept)
+    }
+
     @Test func aThrottleReadsAsTheServiceBeingUnavailable() {
         #expect(SyncServiceFailure(.throttled(ServerThrottle(status: 429, retryAfter: nil))) == .serviceUnavailable)
     }

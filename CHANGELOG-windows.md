@@ -1,8 +1,41 @@
 # BeepBar for Windows changelog
 
-Kept apart from CHANGELOG.md, which the macOS release reads and which starts a macOS release when it changes on `main`.
+Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from each. A release without a new dated section here says it has no Windows changes. A dated section starts with `### In short` and one sentence of at most 200 characters.
 
 ## Unreleased
+
+## 2026-12-29 (4.1.1)
+
+### In short
+
+BeepBar can now install updates by itself, you can widen the sidebar to read long course names, and undo works in more places.
+
+- If you close the first launch after choosing the folder, automatic sync stays off, as on the Mac: courses are not downloaded on their own.
+- On the first launch, the choice for universities other than Politecnico di Milano has the same description for Padua as for the others.
+- Signing out no longer deletes what you watched: when you sign in again with the same account, watched marks, progress, resume points, Watchlist and added lessons are back. Another account never sees them. “Forget study data” still erases them.
+- Ctrl+Z after moving a file to the Recycle Bin also works from another course and after the window was closed and opened again: the next sync downloads the file again. If you had edited it, or it was your own file, BeepBar says to restore it from the Recycle Bin.
+- The Watchlist, the tray panel and the page of a course ask for the lists of the lessons they show, as on the Mac: opened before Home, they have the lesson numbers, the next lesson to play and the lessons of courses that are not synced.
+- In News, a click on a new lesson plays it and a click on a file opens it, also for a course that is not synced. Before, it only opened the page of the course.
+- Home, as on the Mac: a course list that could not be read has “Retry”, a saved list says from when it is and has “Refresh”, and what the sign-in answered is shown with a way to the account.
+- The menu of a lesson in Home adds it to the Watchlist or removes it, and the menu of a file copies its path.
+- “Undo” after marking a lesson as done puts it back exactly as it was, so watching it to the end can still mark it. Before, it counted as unticked by you.
+- The new-file counts in the sidebar, on a course and on What's New, clear once you open them, as on the Mac.
+- Rows no longer flash light grey when the pointer enters or leaves them.
+- The search fits the title bar of a narrow window: it gets shorter, and the commands of the page make room for it while it is open.
+- The tiles of the courses that are not synced are sharp also when BeepBar starts in the background or its window goes to another screen.
+- With a contrast theme of Windows on, a new palette reaches the pictures of the courses at once.
+- “From Webex link” is in Home exactly while a lesson can be added.
+- The sign-in goes on after five seconds when its browser does not answer.
+- A file that the university lists but no longer serves does not make a sync incomplete any more.
+- With a recording paused, a click on the timeline shows the picture of the new place. Before, the old one could stay until you pressed play.
+- Signing in again with the same account after a restart no longer removes BeepBar's notifications from the notification centre. Those of another account still go.
+- BeepBar can install updates by itself, as on the Mac: turn on “Install updates automatically” in Settings, Advanced. It does so only while you are not using it: no window open, no lecture, no sync. If an update does not install, BeepBar asks you as before, and after three days it asks in any case.
+- If BeepBar cannot open its data and closes, it first looks for an update that may fix it, or offers to when the automatic check is off.
+- The large cover of a course has the same drawing as its tile.
+- Folders in the materials list have the folder symbol of Windows.
+- While Windows hides the BeepBar icon behind the arrow, its right-click menu has “Keep BeepBar in sight”, which opens the taskbar settings.
+- A click on the account at the bottom of the sidebar opens Settings › Account.
+- You can drag the edge of the sidebar to make it wider and read long course names. BeepBar remembers the width; a double click on the edge gives the usual one back.
 
 ## 2026-12-29
 

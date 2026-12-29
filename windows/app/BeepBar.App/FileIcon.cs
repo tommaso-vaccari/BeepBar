@@ -36,21 +36,13 @@ internal static partial class FileIcon
         _ => ("DOC", "Other"),
     };
 
-    /// <summary>The compact Mac folder silhouette, tinted with the current course palette.</summary>
+    /// <summary>The folder of Windows, FolderFill, tinted with the current course palette. The Mac draws its own.</summary>
     public static Grid Folder(Look look, long hue)
     {
         var course = look.Picture(hue).Color;
         var fill = new SolidColorBrush(look.IsDark ? Look.Mix(course, Resource<Color>("TintBlack"), .25)
             : Look.Mix(course, Resource<Color>("TintWhite"), .30));
-        var folder = new Grid
-        {
-            Width = 22, Height = 21,
-            Children =
-            {
-                new Border { Width = 9, Height = 5, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, CornerRadius = Resource<CornerRadius>("FolderTabRadius"), Background = fill },
-                new Border { Height = 18, VerticalAlignment = VerticalAlignment.Bottom, CornerRadius = Resource<CornerRadius>("FolderBodyRadius"), Background = fill },
-            },
-        };
+        var folder = new Grid { Width = 22, Height = 21, Children = { Look.Icon("\uE8D5", 22, fill) } };
         AutomationProperties.SetAccessibilityView(folder, AccessibilityView.Raw);
         return folder;
     }

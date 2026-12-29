@@ -63,6 +63,10 @@ internal sealed partial class AppHost
     private bool _sessionEnds;
     /// <summary>A window was asked for that cannot be shown before the engine is there.</summary>
     private bool _isWindowDue;
+    /// <summary>An update was already put off since BeepBar started: see <see cref="UpdateSchedule.Next"/>.</summary>
+    private bool _putOffUpdate;
+    /// <summary>The engine refused to start: see <see cref="GiveUp"/>.</summary>
+    private bool _isBroken;
     private bool _finished;
     private string? _installer;
 
@@ -103,7 +107,7 @@ internal sealed partial class AppHost
 
         _look = ShellPreferences.Load(LookFile);
         _strings = new AppText(_look.Language ?? AppText.OfWindows);
-        _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit, () => _folder!.MenuLine, () => Perform(new PanelAction(PanelCommand.AnswerFolder)));
+        _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit, () => _folder!.MenuLine, () => Perform(new PanelAction(PanelCommand.AnswerFolder))) { KeepInSight = OpenTaskbar };
         _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
         Look.Use(_look.Palette, _look.Custom);
         _contrast = new ContrastWatch(_hostWindow, _queue);
@@ -131,7 +135,8 @@ internal sealed partial class AppHost
         if (!background) OpenWindow();
 #if !DEBUG
         // As on the Mac, a development build never updates itself.
-        Updater.Start(Version, _strings.Language, _look.ChecksForUpdates, installer => _queue.TryEnqueue(() => Install(installer)));
+        if (_look.InstallsUpdates) Updater.InstallAlone(DecideUpdate);
+        Updater.Start(Version, _strings.Language, _look.ChecksForUpdates, (installer, isAlone) => _queue.TryEnqueue(() => Downloaded(installer, isAlone)));
 #endif
         if (Environment.CommandLine.Contains(UpdateHelper.FailedArgument, StringComparison.Ordinal))
             _queue.TryEnqueue(DispatcherQueuePriority.Low, () => NativeDialog.Error(_strings.GetString("UpdateFailed")));
@@ -151,6 +156,8 @@ internal sealed partial class AppHost
     private void OpenWindow(ShellPage? page, Action? then = null)
     {
         if (_finished) return;
+        // There is nothing to show, but the request stays: BeepBar starts again when it ends, and says what is wrong.
+        if (_isBroken) return;
         Program.Launches.Handled();
         // The user started BeepBar while it was quitting: start it again once the engine has let go of its files.
         if (_quitting) { _relaunch = true; return; }
@@ -248,7 +255,8 @@ internal sealed partial class AppHost
         var clicks = new LessonClicks(TimeProvider.System, doubleClick);
         _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile, command => Perform(new PanelAction(command)), clicks);
         if (_main is { Visible: false }) _home.Visible(false); // made again while minimised, which raises no event
-        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, doubleClick);
+        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, ShowFile,
+            (root, path) => Task.Run(() => NewsSession.Look(root, path)), TimeProvider.System, doubleClick);
         _links = new LessonLinks(() => LiveEngine, _texts, Browse, ClipboardText.Copy);
         _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go, _links, clicks);
         var player = new LecturePlayer(_queue);
@@ -266,14 +274,15 @@ internal sealed partial class AppHost
             ShowExcluded = course => { _course.ShowExcluded(course); _shell.Go(ShellPage.Course(course)); }, Organize = course => { _shell.Go(ShellPage.Course(course)); _organize!.Open(course, restore: false); },
             SignIn = SignIn, LeaveSignIn = () => _signIn?.Close(), PickFolder = PickFolder, PickAgentDownloads = () => PickFolder("choose_where_files_downloaded_by_agents_are_save_c4ea28"), NotificationsBlocked = _notifications.BlockedAsync,
             OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
-            Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck), CheckForUpdates = Updater.Check, SetAutomaticUpdates = SetAutomaticUpdates,
+            Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck, _look.InstallsUpdates), CheckForUpdates = Updater.Check, SetAutomaticUpdates = SetAutomaticUpdates, SetInstallsUpdates = SetInstallsUpdates,
         }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
         _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
         _menus = new CourseMenuSession(() => LiveEngine, _strings.GetString, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ShowFile, address => Start(new ProcessStartInfo(address) { UseShellExecute = true }));
         var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _enrolment, _strings.GetString, Perform, _look, SetLayout, _lecture, player.Show)
         {
-            TourHost = new TourHost { Read = ReadTour, Opened = TourOpened, Demo = DemoPalette, OpenTaskbar = () => Start(new ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true }), Ui = new DispatcherQueueDispatcher(_queue) },
+            SidebarResized = width => { _look = _look with { Sidebar = width }; _look.Save(LookFile); },
+            TourHost = new TourHost { Read = ReadTour, Opened = TourOpened, Demo = DemoPalette, OpenTaskbar = OpenTaskbar, Ui = new DispatcherQueueDispatcher(_queue) },
         };
         _shell.Open();
         _organize.Start();
@@ -418,6 +427,8 @@ internal sealed partial class AppHost
             case PanelCommand.OpenFolder: OpenFolder(); return true;
             case PanelCommand.Quit: Quit(); return true;
             case PanelCommand.OpenSettings: OpenWindow(new(ShellPageKind.Settings)); return true;
+            case PanelCommand.OpenAccount: OpenWindow(new(ShellPageKind.Settings), () => _settings?.Show(SettingsTab.Account)); return true;
+            case PanelCommand.RefreshCourses: return LiveEngine?.RefreshCourses() == Status.Ok;
             case PanelCommand.OpenNews: OpenWindow(new(ShellPageKind.News)); return true;
             case PanelCommand.Resolve:
                 OpenWindow(new(ShellPageKind.News), () => _news?.Show(NewsTab.Resolve));
@@ -426,8 +437,10 @@ internal sealed partial class AppHost
             case PanelCommand.OpenApp: OpenWindow(); return true;
             case PanelCommand.Play: OpenWindow(ShellPage.Lesson(action.LessonId!, action.CourseId)); return true;
             case PanelCommand.MarkDone or PanelCommand.Undo:
-                if (LiveEngine?.SetLessonDone(action.LessonId!, action.Command == PanelCommand.MarkDone, leavesWatchlist: false) == Status.Ok) return true;
-                OpenWindow(ShellPage.Course(action.CourseId)); // where the user can see why
+                int? asked = action.Command == PanelCommand.MarkDone
+                    ? LiveEngine?.SetLessonDone(action.LessonId!, true, leavesWatchlist: false) : LiveEngine?.UndoLessonDone(action.LessonId!);
+                if (asked == Status.Ok) return true;
+                if (action.Command == PanelCommand.MarkDone) OpenWindow(ShellPage.Course(action.CourseId)); // where the user can see why
                 return false;
             case PanelCommand.SignInWeBeep:
                 OpenWindow(new(ShellPageKind.Settings), () => { _settings?.Show(SettingsTab.Account); _settings?.SignIn(); });
@@ -614,6 +627,74 @@ internal sealed partial class AppHost
         Updater.SetAutomatic(isAutomatic);
     }
 
+    /// <summary>It needs the automatic check, as on the Mac.</summary>
+    private void SetInstallsUpdates(bool installs)
+    {
+        _look = _look with { InstallsUpdates = installs, UpdateWaitingSince = null };
+        _look.Save(LookFile);
+        Updater.InstallAlone(installs ? DecideUpdate : null);
+        if (installs && !_look.ChecksForUpdates) SetAutomaticUpdates(true);
+    }
+
+    /// <summary>
+    /// From the thread of the updater. Remembers a new version before it is tried, since the attempt ends this process, and
+    /// before the user is asked: installing without asking ignores what they answer, also «skip this version».
+    /// </summary>
+    private Task<UpdateStep> DecideUpdate(Version? offered)
+    {
+        var decided = new TaskCompletionSource<UpdateStep>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_queue.TryEnqueue(() => decided.SetResult(UpdateSchedule.OrAsk(() =>
+            {
+                if (_quitting || _isBroken) return UpdateStep.Later;
+                var current = System.Version.Parse(Version);
+                var (now, last) = (DateTimeOffset.UtcNow, Updater.LastCheck);
+                var step = UpdateSchedule.Next(offered, current, _look.TriedUpdate, IsIdle, IsSeen, UpdateSchedule.WasPutOff(_putOffUpdate, _look.UpdateWaitingSince), UpdateSchedule.IsOverdue(_look.UpdateWaitingSince ?? last, now));
+                _putOffUpdate |= step == UpdateStep.Later;
+                var look = _look with { UpdateWaitingSince = UpdateSchedule.Since(step, offered, _look.UpdateWaitingSince, last, now) };
+                if (step != UpdateStep.Later && offered > current) look = look with { TriedUpdate = offered.ToString() };
+                if (look != _look) (_look = look).Save(LookFile);
+                return step;
+            })))) decided.SetResult(UpdateStep.Later);
+        return decided.Task;
+    }
+
+    private void Tried(string? version)
+    {
+        _look = _look with { TriedUpdate = version };
+        _look.Save(LookFile);
+    }
+
+    private bool IsSeen => Current?.AppWindow.IsVisible == true || _recordings?.Window?.IsVisible == true || _tray.IsPanelOpen;
+
+    /// <summary>Nobody is using BeepBar: no window, no lecture, no sync, no command of an agent. A paused lecture is one somebody means to go on with.</summary>
+    private bool IsIdle
+    {
+        get
+        {
+            if (IsSeen || _isWindowDue || _signIn is not null || _commands?.IsBusy == true || LiveEngine is not { } engine) return false;
+            try
+            {
+                return engine.Read<SyncStatusModel>(0, out var sync) == Status.Ok && sync!.Phase is not (SyncStatusPhase.Starting or SyncStatusPhase.Checking or SyncStatusPhase.Syncing or SyncStatusPhase.Cancelling)
+                    && engine.Read<PlaybackModel>(0, out var lecture) == Status.Ok && lecture!.Playback is null;
+            }
+            catch (JsonException error) { Debug.WriteLine(error); return false; }
+        }
+    }
+
+    /// <summary>The download took a while: somebody may have opened BeepBar meanwhile, or turned this off. Then a later check tries again.</summary>
+    private void Downloaded(string installer, bool isAlone)
+    {
+        if (isAlone && !(_look.InstallsUpdates && IsIdle))
+        {
+            _ = Task.Run(() => UpdateSchedule.Discard(installer));
+            if (UpdateSchedule.TriesAgain(_look.UpdateWaitingSince, DateTimeOffset.UtcNow)) Tried(null);
+            return;
+        }
+        // It goes in: what comes after it waits from its own day.
+        if (_look.UpdateWaitingSince is not null) (_look = _look with { UpdateWaitingSince = null }).Save(LookFile);
+        Install(installer);
+    }
+
     private void SetPalette(Palette palette)
     {
         _look = _look with { Palette = palette };
@@ -692,6 +773,8 @@ internal sealed partial class AppHost
         return Start(new ProcessStartInfo(explorer, arguments));
     }
 
+    private static void OpenTaskbar() => Start(new ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true });
+
     private static bool Start(ProcessStartInfo program)
     {
         try { Process.Start(program)?.Dispose(); }
@@ -700,7 +783,7 @@ internal sealed partial class AppHost
     }
 
     /// <summary>
-    /// The user chose to install a downloaded update: quit, then install. As on the Mac, a running sync is cancelled and
+    /// The user chose to install a downloaded update, or lets BeepBar do it: quit, then install. As on the Mac, a running sync is cancelled and
     /// given the drain limit to stop; the journal recovers a run that needed longer.
     /// </summary>
     private void Install(string installer)
@@ -794,8 +877,9 @@ internal sealed partial class AppHost
             // Unsupported is a Core without this part of the contract (#463): the shell runs without an engine.
             if (status != Status.Unsupported && !_quitting)
             {
-                NativeDialog.Error(string.Format(CultureInfo.CurrentCulture, _strings.GetString("EngineStartFailed"), status));
-                Quit();
+                _isBroken = true;
+                // Once this method has returned: the quit at the end waits for it.
+                _queue.TryEnqueue(() => GiveUp(status));
             }
             return null;
         }
@@ -852,6 +936,27 @@ internal sealed partial class AppHost
             OfferTour(); // the window may have opened before
         });
         return host;
+    }
+
+    /// <summary>
+    /// The engine refused to start. A later release may be the only cure, and no other check would ever run: this process
+    /// ends before the first one is due, and closing the error would close the window of one under way (#865). So the error
+    /// first, then a check that asks, whatever the settings say about installing; without the automatic check, only if the
+    /// user wants it.
+    /// </summary>
+    private async void GiveUp(int status)
+    {
+        if (_quitting) return;
+        string error = string.Format(CultureInfo.CurrentCulture, _strings.GetString("EngineStartFailed"), status);
+        bool looks = Updater.IsRunning;
+        if (looks && !_look.ChecksForUpdates) looks = NativeDialog.Ask($"{error}\n\n{_strings.GetString("check_for_updates_190a52").TrimEnd('…')}?");
+        else NativeDialog.Error(error);
+        if (looks && !_quitting)
+        {
+            var (answered, found) = Updater.Offer();
+            await UpdateSchedule.Answered(answered, found, Task.Delay(UpdateSchedule.OfferLimit));
+        }
+        Quit(); // nothing to do if the answer was to install: Downloaded has quit already
     }
 
     private async void OfferCrashReport(object sender, RoutedEventArgs e)

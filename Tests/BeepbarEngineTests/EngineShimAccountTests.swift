@@ -40,6 +40,35 @@ struct EngineShimAccountTests {
         await harness.destroyAndWaitForRelease(engine)
     }
 
+    /// A host tells "the same person signed in again" from "somebody else did" also after a relaunch (#909).
+    @Test func aRelaunchStillNamesTheAccountOfTheStoredToken() async throws {
+        let harness = ShimHarness()
+        harness.fakes.validator.answer("fake-token", .success(FakeAccountValidator.info(userID: 7)))
+        let first = try harness.create()
+        try await harness.settle(first)
+        let events = try harness.record(first)
+        #expect(beepbarAccountCompleteLogin(first, callback) == ok)
+        try await harness.until(first, events, .account) { $0["state"] as? String == "connected" }
+        await harness.destroyAndWaitForRelease(first)
+
+        let second = try harness.create()
+        try await harness.settle(second)
+        #expect(harness.read(second, .account)?["userId"] as? Int == 7)
+        #expect(harness.read(second, .account)?["displayName"] is NSNull, "nobody has asked Moodle in this launch")
+        let later = try harness.record(second)
+        #expect(beepbarAccountSignOut(second) == ok)
+        try await harness.until(second, later, .account) { $0["state"] as? String == "notConnected" }
+        #expect(harness.read(second, .account)?["userId"] is NSNull)
+        await harness.destroyAndWaitForRelease(second)
+
+        // Another token was stored behind BeepBar: the record says nothing about it.
+        try harness.fakes.credentials.save("unknown")
+        let third = try harness.create()
+        try await harness.settle(third)
+        #expect(harness.read(third, .account)?["userId"] is NSNull)
+        await harness.destroyAndWaitForRelease(third)
+    }
+
     /// Which cookies count is not the host's to say: the tracker and the one that is over stay out.
     @Test(arguments: [true, false]) func theCookiesOfTheSignInReachTheRecordings(hasCookies: Bool) async throws {
         let harness = ShimHarness()

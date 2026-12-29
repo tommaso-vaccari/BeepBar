@@ -7,6 +7,7 @@ Windows release workflow, which installs it, runs them all.
 """
 import base64
 import importlib.util
+import json
 import os
 import re
 import struct
@@ -18,6 +19,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # keep the checkout clean for the pre-push gate
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import publish_release as pr  # noqa: E402
 import windows_release as wr  # noqa: E402
 
 HAS_CRYPTOGRAPHY = importlib.util.find_spec("cryptography") is not None
@@ -138,7 +140,6 @@ class DependencyWalk(unittest.TestCase):
             wr.pe_info(b"not a dll" * 10)
 
 
-@unittest.skipUnless(HAS_CRYPTOGRAPHY, "cryptography is not installed")
 class Stage(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -178,6 +179,7 @@ class Stage(unittest.TestCase):
             self.stage()
 
 
+@unittest.skipUnless(HAS_CRYPTOGRAPHY, "cryptography is not installed")
 class Appcast(unittest.TestCase):
     def setUp(self):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -227,6 +229,14 @@ class Appcast(unittest.TestCase):
             self.assertEqual(item.findtext(f"{SPARKLE}releaseNotesLink"), "https://github.com/owner/BeepBar/blob/main/CHANGELOG-windows.md")
             # What WinSparkle checks: an Ed25519 signature of the file's bytes by SUPublicEDKey.
             wr.verify(self.public, path, enclosure.get(f"{SPARKLE}edSignature"))
+
+    def test_a_release_s_appcast_points_at_its_own_tag_never_at_latest(self):
+        output = self.root / "stable.xml"
+        archive = self.root / wr.STABLE_INSTALLERS["x64"]
+        archive.write_bytes(b"installer")
+        wr.main(["appcast", "--version", "4.1.1", "--tag", "v4.1.1", "--repository", "o/r", "--output", str(output), f"--archive=x64={archive}"])
+        self.assertEqual(ET.parse(output).getroot().find("channel/item/enclosure").get("url"),
+                         "https://github.com/o/r/releases/download/v4.1.1/BeepBar-windows-x64.msi")
 
     def test_a_signature_does_not_verify_another_file(self):
         root = self.run_appcast("--key-env", "TEST_SPARKLE_KEY", key=base64.b64encode(self.seed).decode())
@@ -309,18 +319,15 @@ class DevChannel(unittest.TestCase):
         with self.assertRaises(SystemExit):
             wr.dev_version(255 * 65536)
 
-    def test_a_dev_publication_only_touches_the_dev_feed(self):
-        self.assertEqual(wr.feed_targets("dev", "0.1.5", {}), ["windows-dev-feed"])
-        self.assertEqual(wr.feed_targets("dev", "0.1.10", {"windows-dev-feed": "0.1.9", "windows-feed": "4.1.0"}), ["windows-dev-feed"])
-
-    def test_a_stable_publication_also_reaches_the_testers(self):
-        self.assertEqual(wr.feed_targets("stable", "4.1.0", {"windows-dev-feed": "0.1.90"}), ["windows-feed", "windows-dev-feed"])
-
-    def test_no_feed_moves_down(self):
-        # A dev build must not take the testers back off a stable release, nor a re-run of an old run.
-        self.assertEqual(wr.feed_targets("dev", "0.1.91", {"windows-dev-feed": "4.1.0"}), [])
-        self.assertEqual(wr.feed_targets("dev", "0.1.8", {"windows-dev-feed": "0.1.9"}), [])
-        self.assertEqual(wr.feed_targets("stable", "4.1.0", {"windows-feed": "4.2.0", "windows-dev-feed": "4.1.0"}), [])
+    def test_old_feeds_only_move_up_and_the_test_one_once(self):
+        both = lambda stable, test: {"windows-feed": stable, "windows-dev-feed": test}
+        self.assertEqual(wr.feed_targets("4.1.1", both("4.1.0", "4.1.0")), ["windows-feed", "windows-dev-feed"])
+        self.assertEqual(wr.feed_targets("4.1.2", both("4.1.1", "4.1.1")), ["windows-feed"])
+        # A first release above 4.1.1 still moves the test builds.
+        self.assertEqual(wr.feed_targets("4.2.0", both("4.1.0", "0.1.200")), ["windows-feed", "windows-dev-feed"])
+        # A re-run of an old release changes nothing, and a feed that does not exist is not a target.
+        self.assertEqual(wr.feed_targets("4.1.1", both("4.2.0", "4.2.0")), [])
+        self.assertEqual(wr.feed_targets("4.1.1", {}), [])
 
     def test_reads_the_version_a_feed_offers(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -330,34 +337,30 @@ class DevChannel(unittest.TestCase):
             self.assertEqual(wr.feed_version(feed), "0.1.12")
             self.assertIn("<sparkle:releaseNotesLink>https://example.test/n<", feed.read_text(encoding="utf-8"))
 
-    def test_pruning_deletes_only_old_dev_releases(self):
-        tags = ["v4.0.2", "windows-v4.1.0", "windows-feed", "windows-dev-feed", "latest", "windows-dev-v4.1.0",
-                "windows-dev-v0.1.1-keep", *[f"windows-dev-v0.1.{n}" for n in (2, 3, 9, 10, 11, 12, 13)]]
-        releases = [{"id": i, "tag_name": tag, "draft": False} for i, tag in enumerate(tags)]
-        releases += [{"id": 100, "tag_name": "windows-dev-v0.1.4", "draft": True},
-                     {"id": 101, "tag_name": "windows-dev-v0.1.14", "draft": True},
-                     {"id": 102, "tag_name": "windows-v4.0.0", "draft": True}]
-        self.assertEqual(sorted(r["tag_name"] for r in wr.prunable(releases, "0.1.13")),
-                         ["windows-dev-v0.1.2", "windows-dev-v0.1.3", "windows-dev-v0.1.4"])
-
-    def test_the_app_and_the_release_check_agree_on_the_feeds(self):
-        repository = "tommaso-vaccari/BeepBar"
+    def test_the_app_and_the_release_check_read_the_feed_the_release_holds(self):
+        url = f"https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/{wr.FEED_ASSET}"
         project = (ROOT / "windows/app/BeepBar.App/BeepBar.App.csproj").read_text(encoding="utf-8")
-        self.assertIn(f">{wr.feed_url(repository, 'stable')}<", project)
-        check = (ROOT / "scripts/windows/check-release-app.ps1").read_text(encoding="utf-8")
-        for name in wr.FEEDS.values():
-            self.assertIn(f"'{name}'", check)
+        self.assertIn(f">{url}<", project)
+        self.assertIn(f"'{url}'", (ROOT / "scripts/windows/check-release-app.ps1").read_text(encoding="utf-8"))
+        self.assertIn(wr.FEED_ASSET, pr.ASSETS)
 
-    def test_dev_tags_stay_out_of_the_stable_and_macos_lookups(self):
-        self.assertFalse(wr.TAG_PREFIXES["dev"].startswith((wr.TAG_PREFIXES["stable"], "v")))
-        self.assertFalse(wr.FEEDS["dev"].startswith(wr.TAG_PREFIXES["stable"]))
+    def test_a_test_build_never_updates_itself(self):
+        # #976: test builds have no feed, so the app must not start WinSparkle on the placeholder.
+        build = (ROOT / ".github/workflows/windows-build.yml").read_text(encoding="utf-8")
+        self.assertIn("$property = @('BeepBarUpdateFeed=none')", build)
+        self.assertIn("$Channel -eq 'dev' ? 'none'", (ROOT / "scripts/windows/check-release-app.ps1").read_text(encoding="utf-8"))
+        updater = (ROOT / "windows/app/BeepBar.App/Updates/Updater.cs").read_text(encoding="utf-8")
+        self.assertIn('if (Setting("BeepBarUpdateFeed") == "none") return;', updater)
 
-    def test_dev_releases_are_never_tagged_on_the_dev_commit(self):
-        # GITHUB_TOKEN may not tag a commit whose workflows differ from the default branch's (#475).
+    def test_dev_tags_stay_out_of_the_release_lookups(self):
+        self.assertIsNone(pr.RELEASE_TAG.fullmatch("windows-dev-v0.1.5"))
+        self.assertIsNone(pr.RELEASE_TAG.fullmatch("windows-feed"))
+
+    def test_a_test_build_publishes_nothing(self):
+        # #976: artifacts only. No release, tag or feed, and so no write token or key.
         text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
-        self.assertIn('if [ "$CHANNEL" = dev ]; then TARGET=main; fi', text)
-        self.assertEqual(re.findall(r'--target "\$(\w+)"', text), ["TARGET", "TARGET"])
-        self.assertEqual(text.count("--target "), 2)
+        for write in ("contents: write", "gh release", "gh api", "secrets"):
+            self.assertNotIn(write, text)
 
     def test_a_public_release_must_hold_exactly_the_built_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -366,48 +369,58 @@ class DevChannel(unittest.TestCase):
                 folder.mkdir()
                 (folder / "BeepBar.msi").write_bytes(b"installer")
                 (folder / "appcast-windows.xml").write_bytes(b"feed")
-            arguments = ["check-published", "--published", str(published), "--built", str(built)]
-            wr.main(arguments)
+            self.assertEqual(wr.published_differences(published, built), [])
             # Same length, other bytes: a rebuilt installer the appcast would sign differently.
             (published / "BeepBar.msi").write_bytes(b"INSTALLER")
             self.assertEqual(wr.published_differences(published, built), ["BeepBar.msi"])
-            with self.assertRaises(SystemExit):
-                wr.main(arguments)
             (published / "BeepBar.msi").unlink()
             self.assertEqual(wr.published_differences(published, built), ["BeepBar.msi"])
 
-    def test_a_re_run_never_writes_to_a_public_release(self):
-        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
-        public = text.split("already public: only the feeds", 1)[1].split("\n          else\n", 1)[0]
-        self.assertIn("check-published", public)
-        for write in ("gh release create", "gh release upload", "gh release edit", "gh api -X"):
-            self.assertNotIn(write, public)
-
     def test_every_release_artifact_can_be_uploaded_again(self):
         # Artifacts are immutable within a run: without `overwrite` a re-run stops at the upload (#823).
-        for workflow, only in (("ci.yml", "Beepbar-dmg"), ("windows-release.yml", None), ("windows-ffmpeg.yml", None)):
+        for workflow in ("release-build.yml", "windows-build.yml", "windows-ffmpeg.yml"):
             text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
             steps = [step for step in re.split(r"\n(?=      - )", text) if "actions/upload-artifact@" in step]
-            if only:
-                steps = [step for step in steps if only in step]
             self.assertTrue(steps, workflow)
             for step in steps:
                 self.assertIn("overwrite: true", step, f"{workflow}: {step}")
 
     def test_the_appcast_takes_no_artifact_but_the_msis(self):
         # On a re-run the run still holds the earlier `windows-release`, with MSIs of the same names (#823).
-        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
-        job = text.split("\n  appcast:\n", 1)[1].split("\n  publish:\n", 1)[0]
+        text = (ROOT / ".github/workflows/windows-build.yml").read_text(encoding="utf-8")
+        job = text.split("\n  appcast:\n", 1)[1]
         downloads = [re.findall(r"^ +(name|pattern|artifact-ids): (.+)$", step, re.M)
                      for step in re.split(r"\n(?=      - )", job) if "actions/download-artifact@" in step]
         self.assertEqual(downloads, [[("pattern", "windows-{x64,arm64}")], [("name", "ffmpeg-windows-x64")]])
 
-    def test_a_push_to_dev_publishes_for_everything_the_installer_packages(self):
-        def push_paths(workflow):
-            text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
-            block = text[text.index("\n  push:"):text.index("\n  workflow_dispatch:")]
-            return set(re.findall(r"^      - '([^']+)'$", block, re.M))
-        self.assertLessEqual(push_paths("windows-installer.yml"), push_paths("windows-release.yml"))
+    def test_test_builds_are_started_by_hand_only(self):
+        # A push trigger compiled the Core again after the gate, for builds nobody was offered (#954).
+        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
+        triggers = text.split("\non:\n", 1)[1].split("\npermissions:\n", 1)[0]
+        self.assertEqual(re.findall(r"^  (\w+):", triggers, re.M), ["workflow_dispatch"])
+
+
+class StableFiles(unittest.TestCase):
+    """The names a joint release gives the Windows files (#945). Standard library only: ci.yml runs it."""
+
+    def test_names_have_no_version_and_a_missing_file_renames_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in ("BeepBar-4.1.1-windows-x64.msi", "ffmpeg-source.tar.gz"):
+                (folder / name).write_bytes(name.encode())
+            with self.assertRaisesRegex(SystemExit, "arm64"):
+                wr.stable_names(folder, "4.1.1")
+            self.assertTrue((folder / "BeepBar-4.1.1-windows-x64.msi").exists())
+            (folder / "BeepBar-4.1.1-windows-arm64.msi").write_bytes(b"arm64")
+            wr.main(["stable-names", "--dir", tmp, "--version", "4.1.1"])
+            self.assertEqual(sorted(p.name for p in folder.iterdir()),
+                             ["BeepBar-windows-arm64.msi", "BeepBar-windows-x64.msi", "ffmpeg-source-windows.tar.gz"])
+
+    def test_the_matrix_of_a_release_and_of_a_test_build(self):
+        release = json.loads(wr.build_matrix("stable", "stable"))["include"]
+        self.assertEqual([(m["arch"], m["channel"], m["runner"]) for m in release],
+                         [("x64", "stable", "windows-2022"), ("arm64", "stable", "windows-11-arm")])
+        self.assertEqual([m["arch"] for m in json.loads(wr.build_matrix("dev", None))["include"]], ["x64"])
 
 
 if __name__ == "__main__":

@@ -20,12 +20,22 @@ public sealed class WatchlistSessionTests : IDisposable
     private readonly List<WatchlistPage> _drawn = [];
     private readonly List<ShellPage> _went = [];
     private readonly List<string> _asked = [];
+    /// <summary>The lists of lessons asked for, apart from what the clicks ask.</summary>
+    private readonly List<string> _lookups = [];
+    private bool _running = true;
     private readonly Engine _engine;
     private int _answer = Status.Ok;
+    /// <summary>The one request for lessons that the engine never takes.</summary>
+    private string? _refused;
 
     public WatchlistSessionTests() => _engine = Engine.Create(new FixtureNative(_documents)
     {
-        Folders = (name, arguments) => { _asked.Add($"{name} {string.Join(' ', arguments)}".TrimEnd()); return _answer; },
+        Folders = (name, arguments) =>
+        {
+            string asked = $"{name} {string.Join(' ', arguments)}".TrimEnd();
+            (name == "RecordingsRefresh" ? _lookups : _asked).Add(asked);
+            return asked == _refused ? Status.NotFound : _answer;
+        },
     }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
 
     public void Dispose() => _engine.Dispose();
@@ -41,7 +51,7 @@ public sealed class WatchlistSessionTests : IDisposable
     private WatchlistSession Session()
     {
         var text = new EngineText(key => Texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock());
-        var session = new WatchlistSession(() => _engine, new WatchlistBuilder(text), _went.Add, clicks: new LessonClicks(_time, TimeSpan.FromMilliseconds(500)));
+        var session = new WatchlistSession(() => _running ? _engine : null, new WatchlistBuilder(text), _went.Add, clicks: new LessonClicks(_time, TimeSpan.FromMilliseconds(500)));
         session.Open(_drawn.Add);
         return session;
     }
@@ -121,9 +131,26 @@ public sealed class WatchlistSessionTests : IDisposable
         Publish(session, model => Remove(model, "l101-15"));
         Assert.Equal("Lezione 15 · Gradient descent and momentum segnata come fatta", Shown.Toast);
         session.Undo();
-        Assert.Equal(["RecordingsSetDone l101-15 False False", "RecordingsSetWatchlisted l101-15 101 True"], _asked[1..]);
+        // The engine's undo, which also puts the lesson back on the list (#933).
+        Assert.Equal(["RecordingsUndoDone l101-15"], _asked[1..]);
         Assert.Null(Shown.Toast);
         session.Undo();
+        Assert.Equal(2, _asked.Count);
+    }
+
+    [Fact]
+    public void A_refused_undo_says_so_and_stays_on_offer()
+    {
+        var session = Session();
+        session.Tick(Row("l101-15"), Spot);
+        Publish(session, model => Remove(model, "l101-15"));
+        _answer = Status.State;
+        session.Undo();
+        Assert.Equal("Impossibile annullare: la lezione resta segnata come fatta", Shown.Problem);
+        Assert.NotNull(Shown.Toast);
+        _answer = Status.Ok;
+        session.Undo();
+        Assert.Null(Shown.Toast);
         Assert.Equal(3, _asked.Count);
     }
 
@@ -169,7 +196,7 @@ public sealed class WatchlistSessionTests : IDisposable
         Publish(session, model => Entry(model, "webex-seminar")["lesson"]!["isDone"] = true);
         Assert.Equal((true, "Seminario: Scientific Machine Learning segnata come fatta"), (Row("webex-seminar").IsDone, Shown.Toast));
         session.Undo();
-        Assert.Equal("RecordingsSetDone webex-seminar False False", Assert.Single(_asked[1..]));
+        Assert.Equal("RecordingsUndoDone webex-seminar", Assert.Single(_asked[1..]));
         session.Tick(Row("webex-seminar"), Spot);
         Assert.Equal("RecordingsSetDone webex-seminar False False", _asked[^1]);
     }
@@ -276,5 +303,102 @@ public sealed class WatchlistSessionTests : IDisposable
         int drawn = _drawn.Count;
         session.Published(EngineEventKind.Recordings);
         Assert.Equal(drawn, _drawn.Count);
+    }
+
+    // ----- The lists of the lessons (#933) -----
+
+    private const string Lookup = "RecordingsRefresh 0 False";
+
+    private void Change(int model, Action<JsonObject> change)
+    {
+        var document = JsonNode.Parse(_documents[(model, 0)])!.AsObject();
+        change(document);
+        _documents[(model, 0)] = document.ToJsonString();
+    }
+
+    private void Synced(long course, bool synced) => Change(Model.Courses, model =>
+        model["courses"]!.AsArray().Single(item => (long)item!["id"]! == course)!["isEnabled"] = synced);
+
+    [Fact]
+    public void Opening_the_Watchlist_asks_for_the_lessons_once()
+    {
+        var session = Session();
+        Assert.Equal([Lookup], _lookups);
+        foreach (int kind in (int[])[EngineEventKind.Recordings, EngineEventKind.Courses, EngineEventKind.Account, EngineEventKind.Settings])
+            session.Published(kind);
+        Assert.Single(_lookups);
+        session.Close();
+        session.Open(_drawn.Add);
+        Assert.Equal([Lookup, Lookup], _lookups);
+    }
+
+    [Fact]
+    public void A_saved_lesson_of_a_course_that_is_not_synced_is_asked_for_too()
+    {
+        Synced(103, false);
+        Session();
+        Assert.Equal([Lookup, "RecordingsRefresh 103 False"], _lookups);
+    }
+
+    [Fact]
+    public void A_course_that_is_always_refused_does_not_have_everything_asked_again()
+    {
+        Synced(102, false);
+        Synced(103, false);
+        _refused = "RecordingsRefresh 102 False";
+        var session = Session();
+        for (int answer = 0; answer < 3; answer++)
+        {
+            session.Published(EngineEventKind.Recordings);
+            session.Published(EngineEventKind.Courses);
+        }
+        Assert.Equal([Lookup, "RecordingsRefresh 102 False", "RecordingsRefresh 103 False"], _lookups.Order());
+    }
+
+    /// <summary>A lesson added from a link is not in the list of its course.</summary>
+    [Fact]
+    public void A_lesson_added_from_a_link_needs_no_list()
+    {
+        Synced(101, false);
+        Publish(Session(), model => { Remove(model, "l101-15"); });
+        Assert.Equal([Lookup, "RecordingsRefresh 101 False"], _lookups);
+        _lookups.Clear();
+        Session(); // only the lesson from a link is left of that course
+        Assert.Equal([Lookup], _lookups);
+    }
+
+    [Fact]
+    public void An_engine_that_starts_after_the_Watchlist_opened_is_asked()
+    {
+        _running = false;
+        var session = Session();
+        Assert.Empty(_lookups);
+        _running = true;
+        session.EngineStarted();
+        Assert.Equal([Lookup], _lookups);
+    }
+
+    [Fact]
+    public void Nothing_is_asked_until_the_archive_can_answer()
+    {
+        Change(Model.Watchlist, model => model["access"] = "needsSignIn");
+        var session = Session();
+        foreach (string access in (string[])["signingIn", "off"])
+            Publish(session, model => model["access"] = access);
+        Assert.Empty(_lookups);
+        Publish(session, model => model["access"] = "ready");
+        Publish(session, model => model["access"] = "ready");
+        Assert.Equal([Lookup], _lookups);
+    }
+
+    [Fact]
+    public void A_request_the_engine_refused_is_made_again()
+    {
+        _answer = Status.State;
+        var session = Session();
+        _answer = Status.Ok;
+        session.Published(EngineEventKind.Recordings);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal([Lookup, Lookup], _lookups);
     }
 }

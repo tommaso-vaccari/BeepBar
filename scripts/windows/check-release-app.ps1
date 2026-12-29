@@ -1,17 +1,16 @@
-# Fails unless the published app updates from the feed of its channel with the key the Mac app trusts, and is not a build
-# of the update test (#475). Reads the assembly metadata of BeepBar.dll, so it checks what would be packaged.
+# Fails unless the published app updates from the feed of the latest release (a test build: from none) with the key the Mac
+# app trusts, and is not a build of the update test (#475, #976). Reads the assembly metadata of BeepBar.dll, so it checks what would be packaged.
 #Requires -Version 7.4
 param(
     [Parameter(Mandatory)] [string]$AppDir,
-    # `dev`: a test build from dev, which reads the dev feed.
+    # `dev`: a test build, which never updates itself.
     [ValidateSet('stable', 'dev')] [string]$Channel = 'stable'
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$release = $Channel -eq 'dev' ? 'windows-dev-feed' : 'windows-feed'
-$feed = "https://github.com/tommaso-vaccari/BeepBar/releases/download/$release/appcast-windows.xml"
+$feed = $Channel -eq 'dev' ? 'none' : 'https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/appcast-windows.xml'
 $plist = [xml](Get-Content -Raw (Join-Path $PSScriptRoot '..\..\App\Info.plist'))
 $key = $plist.SelectSingleNode('//key[.="SUPublicEDKey"]/following-sibling::*[1]').InnerText
 
@@ -25,4 +24,4 @@ foreach ($attribute in [Reflection.Assembly]::LoadFile((Resolve-Path (Join-Path 
 if ($metadata.ContainsKey('BeepBarUpdateTest')) { throw 'this is an update-test build' }
 if ($metadata['BeepBarUpdateFeed'] -cne $feed) { throw "update feed is '$($metadata['BeepBarUpdateFeed'])', expected '$feed'" }
 if ($metadata['BeepBarUpdateKey'] -cne $key) { throw 'update key is not SUPublicEDKey of App/Info.plist' }
-Write-Host "ok: the app updates from the $Channel feed with the shipped key"
+Write-Host "ok: the $Channel build has its update feed ($feed) and the shipped key"

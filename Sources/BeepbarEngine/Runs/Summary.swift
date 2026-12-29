@@ -56,7 +56,6 @@ public struct SyncCompletionSummary: Codable, Equatable, Sendable {
     /// share of the totals are replaced by the run's; every other course, and the time of the last
     /// complete run, stay as they were, so a one-course run never reads as «all courses synced now».
     public func replacingCourse(_ courseID: Int64, with run: SyncProgress) -> SyncCompletionSummary {
-        func failureCount(_ course: CourseSyncCount) -> Int { course.failedItems.count + (course.courseFailure == nil ? 0 : 1) }
         let old = perCourse.first { $0.courseID == courseID }
         let new = run.perCourse.first { $0.courseID == courseID }
         let kept = perCourse.filter { $0.courseID != courseID }
@@ -68,7 +67,7 @@ public struct SyncCompletionSummary: Codable, Equatable, Sendable {
             unchanged: unchanged,
             preservedLocal: preservedLocal,
             conflicts: conflicts,
-            failures: max(0, failures - (old.map(failureCount) ?? 0)) + run.failures,
+            failures: max(0, failures - (old?.failures ?? 0)) + run.failures,
             perCourse: merged)
     }
 
@@ -92,7 +91,7 @@ public struct SyncCompletionSummary: Codable, Equatable, Sendable {
             let updatedPart = u == 1 ? tr("1 aggiornato", "1 updated") : tr("\(u) aggiornati", "\(u) updated")
             activity = "\(addedPart) · \(updatedPart)."
         }
-        return activity + movedSuffix + preservedSuffix
+        return activity + movedSuffix + preservedSuffix + refusedSuffix
     }
 
     /// "+12 nuovi · 4 aggiornati" — for places with room for a few words only.
@@ -113,6 +112,17 @@ public struct SyncCompletionSummary: Codable, Equatable, Sendable {
     private var movedSuffix: String {
         guard moved > 0 else { return "" }
         return moved == 1 ? tr(" 1 file spostato nella sua nuova cartella.", " 1 file moved to its new folder.") : tr(" \(moved) file spostati nella loro nuova cartella.", " \(moved) files moved to their new folder.")
+    }
+    /// The sentence about refused files as one part of a line, for a result with nothing else to report: they are no
+    /// failure (#894), so a line built from the counts alone would say «Nessuna novità» while files are missing (#441).
+    /// Cut out of the suffix, so that there is one wording and no new string. `nil` with none refused.
+    public var refusedNote: String? {
+        refusedSuffix.isEmpty ? nil : refusedSuffix.trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+    }
+    private var refusedSuffix: String {
+        let refused = perCourse.reduce(0) { $0 + $1.failedItems.count { $0.refused == true } }
+        guard refused > 0 else { return "" }
+        return refused == 1 ? tr(" 1 file elencato ma non disponibile sul sito.", " 1 file listed but not available on the site.") : tr(" \(refused) file elencati ma non disponibili sul sito.", " \(refused) files listed but not available on the site.")
     }
     private var preservedSuffix: String {
         guard preservedLocal > 0 else { return "" }

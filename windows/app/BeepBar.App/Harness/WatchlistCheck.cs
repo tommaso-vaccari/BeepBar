@@ -35,7 +35,7 @@ internal sealed class WatchlistCheck(ShellView view, WatchlistSession session, P
         Expect(FocusManager.GetFocusedElement(view.XamlRoot) is ListViewItem next && AutomationProperties.GetAutomationId(next).StartsWith("watchlist.", StringComparison.Ordinal), "the keyboard stays in the list");
         ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement((Button)Find("watchlist.toast.button")!).GetPattern(PatternInterface.Invoke)).Invoke();
         await QueueAsync();
-        Expect(asked[^1] == "RecordingsSetWatchlisted l102-17 102 True", "and is back on the list");
+        Expect(asked[^1] == "RecordingsUndoDone l102-17", $"the engine takes it back, onto the list too (#933): {asked[^1]}");
         Restore();
 
         list.Enter(session.Shown!.Rows[0]);

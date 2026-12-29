@@ -104,7 +104,8 @@ internal sealed partial class HomeView
         else if (!small && hasLessons && card.MarkTarget is not null)
         {
             Func<PointerSpot?> pressed = null!;
-            mark = Look.Filled(Look.Check(11, _look.Brush("OkInk")), $"{card.MarkLabel}, {card.Name}", $"home.course.attendance[{index}]", _look.Brush("LayerSolid"), () => _session.Mark(card, pressed()), _look.Brush("OkBackground"));
+            mark = Look.Filled(Look.Check(11, _look.Brush("OkInk")), $"{card.MarkLabel}, {card.Name}", $"home.course.attendance[{index}]", _look.Brush("LayerSolid"), () => _session.Mark(card, pressed()),
+                new SolidColorBrush(Look.Over(_look.Brush("OkBackground").Color, _look.Brush("LayerSolid").Color))); // solid like its ground, or it flashes
             pressed = PointerPresses.Of(mark);
             Look.Round(mark, 28);
             Corner(mark, HorizontalAlignment.Right, VerticalAlignment.Top);

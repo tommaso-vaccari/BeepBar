@@ -35,7 +35,8 @@ private let courseFiles = 5
 
 // Serialized on purpose. Parallel was tried in #768: on the 4-core Windows x64 runner the fixtures starved each
 // other (three tests over the 10 s limit of `waitForDownloads`) and the Core pass did not get faster (143 s
-// against 140-170 s).
+// against 140-170 s). It is the end of that pass on Windows (188 and 204 s of it in two runs of 2026-12-29,
+// the other suites ended at about 90 s): still the reason to try again only with more cores or cheaper flushes.
 @Suite(.serialized) struct SyncCoordinatorEndToEndTests {
     @Test(arguments: [false, true])
     func directorySyncFailureRetainsRemoteMoveJournalAndStopsPlanning(_ swap: Bool) async throws {
@@ -551,7 +552,7 @@ private let courseFiles = 5
         fixture.upstream.setFile(course: 1, file: 0, value: "changed", revision: "2")
         fixture.upstream.setStatus(course: 1, file: 0, status: 404)
         let failed = try await fixture.synchronize(targets: [fixture.targets[0]])
-        #expect(failed.failures == 1)
+        #expect(failed.failures == 0 && failed.perCourse.first?.failedItems.map(\.refused) == [true]) // listed, not counted (#441)
         #expect(try Data(contentsOf: destination) == original)
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: remoteID) == baseline)
 
@@ -601,6 +602,24 @@ private let courseFiles = 5
         let course = try #require(result.perCourse.first)
         #expect(course.failedItems.map(\.name) == ["0.txt"])
         #expect(course.failedItems.first?.reason == "Errore del server (503).")
+    }
+
+    /// A web server that hides `README.txt` answers 404 for a teacher's file with that name, at every sync (#441).
+    @Test(arguments: [404, 410]) func aFileTheSiteRefusesIsListedAndTriedAgainButIsNoFailure(_ status: Int) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.setStatus(course: 1, file: 0, status: status)
+
+        let result = try await fixture.synchronize(targets: [fixture.targets[0]])
+
+        #expect(result.added == courseFiles - 1 && result.failures == 0)
+        let item = try #require(result.perCourse.first?.failedItems.first)
+        #expect(item.name == "0.txt" && item.refused == true && item.reason.contains("\(status)"))
+        #expect(result.perCourse.first?.failures == 0)
+
+        fixture.upstream.setStatus(course: 1, file: 0, status: 200)
+        let next = try await fixture.synchronize(targets: [fixture.targets[0]])
+        #expect(next.added == 1 && next.perCourse.first?.failedItems.isEmpty == true)
     }
 
     @Test func allServerFailuresStillReportServiceUnavailable() async throws {
@@ -692,6 +711,95 @@ private let courseFiles = 5
         if downloading { #expect(fixture.contents("Course 1/Lezioni/0.txt") == "x", "what was installed stays") }
     }
 
+    /// The files of course 1, as the download phase gets them.
+    private func preparedItems(_ fixture: Fixture) async throws -> [PreparedSyncItem] {
+        let contents = try await fixture.client.fetchContents(courseID: 1, token: "test-token")
+        return try contents.sections.flatMap(\.modules).flatMap(\.files).map {
+            PreparedSyncItem(remote: $0, destination: try RelativePath("Course 1/\($0.filename)"))
+        }
+    }
+
+    /// #906: a refusal belongs to the run that received it, not to the actor that ran it.
+    @Test func aReusedRunAsksTheServerAgainAfterAThrottle() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.populate(courses: 1, filesPerCourse: 1)
+        let items = try await preparedItems(fixture)
+        let run = ManualSyncRun(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate, downloader: fixture.downloader, networkAccess: .unrestricted)
+        fixture.upstream.setStatus(course: 1, file: 0, status: 429)
+        await #expect(throws: WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: nil))) {
+            _ = try await run.start(items: items, token: "test-token") { _ in }
+        }
+
+        fixture.upstream.setStatus(course: 1, file: 0, status: 200)
+        let again = try await run.start(items: items, token: "test-token") { _ in }
+
+        #expect(again.added == 1)
+        #expect(fixture.upstream.downloadCount == 2, "one request for each start")
+    }
+
+    /// #907: another worker is refused while this one is opening its stage.
+    @Test func noRequestStartsAfterARefusalReceivedWhileTheStageWasBeingOpened() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.populate(courses: 1, filesPerCourse: 1)
+        let item = try #require(try await preparedItems(fixture).first)
+        let refusal = ServerRefusal()
+        let throttle = WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: 120))
+        let downloader = RemoteDownloader(transport: FixtureHTTPTransport(SyncFixtureProtocol.self), policy: fixture.policy, afterStageOpened: { refusal.record(throttle) })
+        let engine = ManualSyncEngine(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, downloader: downloader, networkAccess: .unrestricted)
+
+        await #expect(throws: throttle) {
+            _ = try await engine.sync(file: item.remote, destination: item.destination, token: "test-token", transferProgress: nil, refusal: refusal)
+        }
+
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(fixture.stagingFiles().isEmpty)
+    }
+
+    /// #907: the other workers must know before the refused one has finished discarding its stage.
+    @Test func aRefusalIsRecordedBeforeTheRefusedStageIsDiscarded() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.populate(courses: 1, filesPerCourse: 1)
+        let items = try await preparedItems(fixture)
+        fixture.upstream.setStatus(course: 1, file: 0, status: 429)
+        let stagedAtRecord = OSAllocatedUnfairLock(initialState: [Int]())
+        let refusal = ServerRefusal(probe: { stopped in
+            guard !stopped else { return }
+            let count = fixture.stagingFiles().count
+            stagedAtRecord.withLock { $0.append(count) }
+        })
+        let run = ManualSyncRun(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate, downloader: fixture.downloader, networkAccess: .unrestricted, maximumConcurrentDownloads: 1, refusal: refusal)
+
+        await #expect(throws: WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: nil))) {
+            _ = try await run.start(items: items, token: "test-token") { _ in }
+        }
+
+        #expect(stagedAtRecord.withLock { $0 } == [1])
+        #expect(fixture.stagingFiles().isEmpty)
+    }
+
+    /// #907: a file that was not asked for because of the refusal is not a file that "could not be saved".
+    @Test func aRequestStoppedByARefusalEndsTheRunInsteadOfCountingAsAFailedFile() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.populate(courses: 1, filesPerCourse: 2)
+        let items = try await preparedItems(fixture)
+        let refusal = ServerRefusal()
+        let throttle = WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: 60))
+        refusal.record(throttle)
+        let run = ManualSyncRun(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate, downloader: fixture.downloader, networkAccess: .unrestricted, maximumConcurrentDownloads: 1, refusal: refusal)
+        let reported = ProgressRecorder()
+
+        await #expect(throws: throttle) {
+            _ = try await run.start(items: items, token: "test-token") { reported.append($0) }
+        }
+
+        #expect(reported.values.allSatisfy { $0.failures == 0 })
+        #expect(fixture.upstream.downloadCount == 0)
+    }
+
     @Test(arguments: [401, 403])
     func validatesTokenOnceBeforeClassifyingDownloadAuthorizationFailure(_ status: Int) async throws {
         let fixture = try await Fixture()
@@ -748,6 +856,82 @@ private let courseFiles = 5
         #expect(result.installed == courseFiles)
         #expect(baseline.relativePath == destination)
         #expect(FileManager.default.fileExists(atPath: fixture.root.appending(path: destination.value).path))
+    }
+
+    /// Up to 4.1.0 a name over 100 bytes was saved without its extension (#883): the file already on disk is neither moved nor downloaded again.
+    @Test func aLongNameSavedWithoutItsExtensionStaysWhereItIs() async throws {
+        let fixture = try await Fixture(filesPerCourse: 0)
+        defer { fixture.remove() }
+        let filename = String(repeating: "a", count: 120) + ".pdf"
+        fixture.upstream.addFile(course: 1, file: 0, filename: filename, value: "slides", revision: "1")
+        let remoteID = fixture.remoteID(course: 1, file: 0, filename: filename)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let old = try await fixture.saveUnderOldName(filename, remoteID: remoteID)
+        let downloads = fixture.upstream.downloadCount
+
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+
+        #expect(fixture.upstream.downloadCount == downloads)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: remoteID)?.relativePath == old)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.root.appending(path: "Course 1/Lezioni").path) == [old.components[2]])
+    }
+
+    /// The same file under its old name (#883), in the ways a sync recognizes a file by its place.
+    @Test(arguments: [false, true])
+    func aLongNameSavedWithoutItsExtensionIsKnownWhenUploadedAgain(edited: Bool) async throws {
+        let fixture = try await Fixture(filesPerCourse: 0)
+        defer { fixture.remove() }
+        let filename = String(repeating: "a", count: 120) + ".pdf", hash = String(repeating: "c", count: 40)
+        fixture.upstream.addFile(course: 1, file: 0, filename: filename, value: "slides", revision: "1", contentHash: hash)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let old = try await fixture.saveUnderOldName(filename, remoteID: fixture.remoteID(course: 1, file: 0, filename: filename))
+        if edited { try fixture.write("my notes", to: old.value) }
+        fixture.upstream.removeFile(course: 1, file: 0)
+        fixture.upstream.addModule(course: 1, id: 150, section: "Materiali", name: "Lezioni")
+        fixture.upstream.addFile(course: 1, file: 1, filename: filename, value: "slides", revision: "1", module: 150, contentHash: hash)
+        fixture.upstream.resetDownloadCount()
+
+        let result = try await fixture.synchronize(targets: [fixture.targets[0]])
+
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(result.conflicts == 0 && result.moved == 0)
+        #expect(fixture.contents(old.value) == (edited ? "my notes" : "slides"))
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 1, module: 150, filename: filename))?.relativePath == old)
+        #expect(try await fixture.changes().isEmpty)
+    }
+
+    @Test func aLongNameSavedWithoutItsExtensionIsKnownInARenamedModuleFolder() async throws {
+        let fixture = try await Fixture(filesPerCourse: 0)
+        defer { fixture.remove() }
+        let filename = String(repeating: "a", count: 120) + ".pdf"
+        fixture.upstream.addFile(course: 1, file: 0, filename: filename, value: "slides", revision: "1")
+        fixture.upstream.addFile(course: 1, file: 1, filename: "b.pdf", value: "more", revision: "1")
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        _ = try await fixture.saveUnderOldName(filename, remoteID: fixture.remoteID(course: 1, file: 0, filename: filename))
+        try FileManager.default.moveItem(at: fixture.root.appending(path: "Course 1/Lezioni"), to: fixture.root.appending(path: "Course 1/Mie slide"))
+        fixture.upstream.resetDownloadCount()
+
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(try await fixture.database.modulePathOverrides(rootID: fixture.rootID).map(\.localFolder) == ["Mie slide"])
+    }
+
+    @Test func aLongNameSavedWithoutItsExtensionIsKnownUnderALegacyID() async throws {
+        let fixture = try await Fixture(filesPerCourse: 0)
+        defer { fixture.remove() }
+        let filename = String(repeating: "a", count: 120) + ".pdf"
+        fixture.upstream.addFile(course: 1, file: 0, filename: filename, value: "slides", revision: "1")
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let remoteID = fixture.remoteID(course: 1, file: 0, filename: filename), legacyID = fixture.legacyRemoteID(course: 1, file: 0)
+        let old = try await fixture.saveUnderOldName(filename, remoteID: remoteID, as: legacyID)
+        fixture.upstream.resetDownloadCount()
+
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: legacyID) == nil)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: remoteID)?.relativePath == old)
     }
 
     @Test func ghostBaselineWithNoLocalFileDoesNotStealAFreshFilesName() async throws {
@@ -2507,6 +2691,19 @@ private final class Fixture: @unchecked Sendable {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(value.utf8).write(to: url)
         }
+        /// Puts a file that was just synced where 4.1.0 saved it: a name over 100 bytes had no extension.
+        func saveUnderOldName(_ filename: String, remoteID: String, as savedID: String? = nil) async throws -> RelativePath {
+            let new = try #require(await database.baseline(rootID: rootID, remoteID: remoteID))
+            #expect(new.relativePath.value.hasSuffix(".pdf"))
+            let old = try RelativePath((new.relativePath.components.dropLast() + [LocalPathPolicy.component(filename)]).joined(separator: "/"))
+            #expect(!old.value.hasSuffix(".pdf"))
+            try FileManager.default.moveItem(at: root.appending(path: new.relativePath.value), to: root.appending(path: old.value))
+            if savedID != nil { try await database.forgetBaseline(rootID: rootID, remoteID: remoteID, at: new.relativePath) }
+            try await database.upsertBaseline(rootID: rootID, baseline: Baseline(
+                remoteID: savedID ?? remoteID, relativePath: old, sha256: new.sha256, remoteRevision: new.remoteRevision, courseID: savedID == nil ? new.courseID : nil, moduleID: savedID == nil ? new.moduleID : nil))
+            return old
+        }
+
         func legacyRemoteID(course: Int64, file: Int) -> String { "\(course):\(course * 100):/webservice/pluginfile.php/\(course)/\(file).txt" }
 
         func stagingFiles() -> [URL] {

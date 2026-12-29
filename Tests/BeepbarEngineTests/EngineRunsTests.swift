@@ -71,6 +71,11 @@ struct RunHarness {
             await harness.until { $0.courses.freshness == .current }
             await engine.settleCourseListIO()
         }
+        // The refresh goes on after the list is current: it opens the folder and restores the last result, which reads
+        // the pending choices too. Left running, that can be the call a test's gate holds, and the test then acts
+        // before its own run reaches it (#940).
+        await engine.courseRuntime.refreshTask?.value
+        await engine.choiceRuntime.reload?.value
         return harness
     }
 

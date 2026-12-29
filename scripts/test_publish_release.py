@@ -458,8 +458,8 @@ class GateRerun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp, "log")
             gh = Path(tmp, "gh")
-            gh.write_text(newline="\n", data=f'#!/bin/bash\necho "$*" >> "{log}"\n'
-                          f'if [[ "$*" == *rerun* ]]; then exit {rerun_status}; fi\necho "{found}"\n')
+            gh.write_bytes((f'#!/bin/bash\necho "$*" >> "{log}"\n'
+                          f'if [[ "$*" == *rerun* ]]; then exit {rerun_status}; fi\necho "{found}"\n').encode())  # LF on Windows too
             gh.chmod(0o755)
             result = subprocess.run([BASH, "-eo", "pipefail", "-c", script], capture_output=True, text=True,
                                     env={"PATH": os.pathsep.join([tmp, str(Path(BASH).parent), "/usr/bin", "/bin"]), "GITHUB_REPOSITORY": REPO, "GITHUB_SHA": "abc",

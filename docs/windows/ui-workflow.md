@@ -141,12 +141,12 @@ done when that report is attached and the owner has tried a build.
 - No full Core suite for a UI-only change (CI skips it too). No arm64 locally.
 - No hand edits of `Theme/`, `Strings/`, `Assets/` or the references: change the source, regenerate.
 - No visual value "by eye": if a token is missing, ask for it on #476.
-- Shared code (`Sources/`, `Package.swift`, `Tests/`) goes to `dev` first, never straight to `windows` (ADR-5).
+- Shared code (`Sources/`, `Package.swift`, `Tests/`) goes through a PR into `dev`, like all work (ADR-5).
 - Core data-safety paths (sync, file store, recovery, persistence) never take the UI shortcuts: targeted tests,
   a fault-injection test when needed, the full suite and an independent review.
 
 ## When the design changes
 
 The Mac side imports the new export, re-renders the references and boxes (`render-reference.sh --boxes`),
-regenerates `parity-boards.json`, tokens, strings and icons, and opens one PR into `windows`. Your next parity run
+regenerates `parity-boards.json`, tokens, strings and icons, and opens one PR into `dev`. Your next parity run
 shows what moved.

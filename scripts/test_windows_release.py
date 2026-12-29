@@ -418,11 +418,21 @@ class DevChannel(unittest.TestCase):
         self.assertEqual(downloads, [[("pattern", "windows-{x64,arm64}")], [("name", "ffmpeg-windows-x64")]])
 
     def test_a_push_to_dev_publishes_for_everything_the_installer_packages(self):
-        def push_paths(workflow):
-            text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
-            block = text[text.index("\n  push:"):text.index("\n  workflow_dispatch:")]
-            return set(re.findall(r"^      - '([^']+)'$", block, re.M))
-        self.assertLessEqual(push_paths("windows-installer.yml"), push_paths("windows-release.yml"))
+        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
+        block = text[text.index("\n  push:"):text.index("\n  workflow_dispatch:")]
+        paths = set(re.findall(r"^      - '([^']+)'$", block, re.M))
+        # What goes into the package, on top of the installer's own files: a path missing from the trigger
+        # ships no test build for a change testers need.
+        packaged = {
+            "windows/installer/**", "scripts/windows/build-msi.ps1", "scripts/windows/smoke-msi.ps1",
+            "scripts/windows/msi-common.ps1", "scripts/windows/smoke-update.ps1", "scripts/windows_release.py",
+            ".github/workflows/windows-installer.yml", ".github/workflows/windows-ffmpeg.yml",
+            "scripts/build-ffmpeg.*", "windows/ffmpeg/**", "windows/app/**", "Package.swift", "Package.resolved",
+            "Sources/BeepbarCore/**", "Sources/BeepbarEngine/**", "Sources/BeepbarHeadless/**",
+            "Sources/BeepbarHeadlessSwift/**", "Sources/CSQLite/**", "Sources/CWinFilesystem/**",
+            "Sources/CWinHTTP/**", "!**/*.md",
+        }
+        self.assertLessEqual(packaged, paths)
 
 
 class StableFiles(unittest.TestCase):

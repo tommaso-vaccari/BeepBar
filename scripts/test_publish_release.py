@@ -300,6 +300,11 @@ class TestedTree(unittest.TestCase):
                 self.assertRegex(job(name, key), r"\n    if: inputs\.gate \|\| ")
         self.assertIn("-BuildOnly:$${{ !inputs.gate && ", workflow("windows-core.yml"))
 
+    def test_theme_and_strings_are_checked_on_prs_into_dev_and_in_the_gate(self):
+        # A stale Windows string table reached `dev` twice (#894, #940): no condition may drop the gate run.
+        self.assertIn("\n    if: github.event_name != 'pull_request' || github.base_ref == 'dev'\n",
+                      job("windows-app.yml", "windows-theme-strings"))
+
     def test_the_pr_and_the_release_ask_for_the_gate_and_test_nothing(self):
         for name, key in (("ci.yml", "test"), ("release.yml", "gate")):
             self.assertIn("tested_tree.py require", job(name, key))

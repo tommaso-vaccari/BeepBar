@@ -1,16 +1,16 @@
 name: Windows Core
 
 # Job-level path filter (`changes`), not `on.paths`: a workflow skipped by `on.paths` never reports
-# its checks, so the required `Windows Core x64` check of the `windows` ruleset would stay pending
-# on a PR that touches no Windows path; a job skipped by `if` counts as passed.
-# Push runs only on the integration branches; a branch with a PR runs on the PR. A push to dev runs
-# no tests: it compiles everything and saves the build cache that PRs into dev start from.
+# its checks, so a ruleset that requires `Windows Core x64` would wait forever on a PR that touches
+# no Windows path; a job skipped by `if` counts as passed.
+# Push runs only on dev; a branch with a PR runs on the PR. A push to dev runs no tests: it compiles
+# everything and saves the build cache that PRs into dev start from.
 # The steps live in scripts/ci-local.ps1 (run it on a Windows machine to replicate this job).
 on:
   pull_request:
-    branches: [dev, main, feature/new-ui, windows]
+    branches: [dev, main]
   push:
-    branches: [dev, windows, feature/new-ui]
+    branches: [dev]
   workflow_call:
     inputs:
       # From gate.yml: run everything, whatever changed.
@@ -65,7 +65,7 @@ jobs:
     # A push to dev takes another name, so a build without tests never reports the required check.
     name: ${{ !inputs.gate && github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'Windows build cache' || 'Windows Core x64' }}
     needs: [changes]
-    if: inputs.gate || ((github.event_name != 'pull_request' || github.base_ref == 'dev' || github.base_ref == 'feature/new-ui' || github.base_ref == 'windows') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true'))
+    if: inputs.gate || ((github.event_name != 'pull_request' || github.base_ref == 'dev') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true'))
     timeout-minutes: 45
     # Swift 6.2.1's Clang predates the minimum required by the VS 2026 STL.
     runs-on: windows-2022
@@ -134,12 +134,12 @@ jobs:
             ~/AppData/Local/clang/ModuleCache
           key: ${{ steps.cache-key.outputs.key }}
 
-  # arm64 is on the slower arm64 runner: not on PRs. It runs on push to windows / feature/new-ui (after the merge), in the full gate of dev
-  # (gate.yml), and by hand (workflow_dispatch). x64 is the PR gate.
+  # arm64 is on the slower arm64 runner: not on PRs. It runs in the full gate of dev (gate.yml) and by hand
+  # (workflow_dispatch). x64 is the PR gate.
   windows-core-arm64:
     name: Windows Core arm64
     needs: [changes]
-    if: inputs.gate || (github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/dev') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true'))
+    if: inputs.gate || github.event_name == 'workflow_dispatch'
     timeout-minutes: 45
     # The only run of the arm64 Core tests that gates a release, through gate.yml (#945).
     runs-on: windows-11-arm

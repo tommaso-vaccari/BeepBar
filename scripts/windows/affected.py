@@ -2,8 +2,8 @@
 """Map a diff to the checks it needs (docs/windows/ui-workflow.md, "Test policy").
 
 Usage:
-    python scripts/windows/affected.py                 # origin/windows...HEAD plus uncommitted changes
-    python scripts/windows/affected.py --base origin/dev
+    python scripts/windows/affected.py                 # origin/dev...HEAD plus uncommitted changes
+    python scripts/windows/affected.py --base origin/main
     python scripts/windows/affected.py --summary       # short form, used by the Claude Code Stop hook
     python scripts/windows/affected.py --json          # machine-readable
     python scripts/windows/affected.py --files a b c   # classify an explicit list (no git)
@@ -286,7 +286,7 @@ def render(r: Result, summary: bool) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Map a diff to the checks it needs.")
-    ap.add_argument("--base", default="origin/windows", help="merge base ref (default origin/windows)")
+    ap.add_argument("--base", default="origin/dev", help="merge base ref (default origin/dev)")
     ap.add_argument("--committed", action="store_true", help="ignore uncommitted and untracked changes")
     ap.add_argument("--files", nargs="*", help="classify these paths instead of asking git")
     ap.add_argument("--summary", action="store_true", help="short output for hooks")

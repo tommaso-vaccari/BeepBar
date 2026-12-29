@@ -16,14 +16,11 @@ Use the first of these that exists, and call it `beepbar` below:
 2. macOS: `/Applications/Beepbar.app/Contents/MacOS/Beepbar --cli`
 3. Windows: `& "$env:LOCALAPPDATA\Programs\BeepBar\beepbar-cli.exe"` (PowerShell)
 
-Then check that it is ready:
+Then check that it is ready. `beepbar capabilities` gives `agentAccess`, the app version and the syntax of the commands; on macOS `beepbar doctor` also gives `ready`, and `nextAction` when something is missing. Windows has no `doctor`, and before BeepBar 4.1.2 no `capabilities` either: if it answers `invalid_arguments` there, run `beepbar status`.
 
-- **macOS:** `beepbar capabilities` gives `agentAccess` and the syntax of every command. `beepbar doctor` gives `ready`, and `nextAction` when something is missing.
-- **Windows:** those two do not exist. Run `beepbar status`.
+If agent access is off, only the user can turn it on: ask them to enable **Allow agents** ("Consenti agli agenti") in BeepBar's Settings › AI agents ("Agenti AI"), or Settings › Advanced before 4.1.2. Do not look for another way in; it is their decision.
 
-If agent access is off, only the user can turn it on: ask them to enable **Allow agents** ("Consenti agli agenti") in BeepBar's Settings › Advanced. Do not look for another way in; it is their decision.
-
-There is no `--help`. A wrong command answers with an error whose `usage` or `commands` field shows the right syntax, so read it and correct the call.
+For syntax, `beepbar help`, `beepbar help COMMAND` or `COMMAND --help`. BeepBar 4.1.0 and 4.1.1 answer these with an error (exit code 2) instead, and its `commands` or `usage` field still shows the syntax, as it does for any wrong command.
 
 ## Find files
 
@@ -39,8 +36,15 @@ beepbar materials --course 12345 --match "tema d'esame" --match appello --kind f
 - Repeated `--match` options are alternatives. They look in file, folder, module and section names, not inside files. `matchedIn` says where the match was. Case and accents do not matter; words of 4 letters or fewer match whole words only.
 - `--ext pdf`, `--kind file|link` and `--since 2026-12-01` (ISO date) narrow the list.
 - Lists are paged. While `nextOffset` is not null, there is more: repeat with `--offset`. Compare with `total` before saying "these are all of them".
+- Broad searches give long output, which your tool may cut, and a cut answer silently misses files. Narrow by course, `--match`, `--ext` or `--since`, use a smaller `--limit` with `--offset`, or save the JSON to a temporary file and extract only the fields you need. Do not answer from cut output.
 
 Names vary by professor. For exam papers try several: `tema d'esame`, `temi d'esame`, `TdE`, `appello`, `prova`, `scritto`, `compito`, `parziale`, `itinere`, `soluzioni`, `exam`, `midterm`, `mock`. If nothing matches, list the course without `--match` and judge from the names. Older papers are often in a previous year's course.
+
+## Which files the user already has
+
+BeepBar only knows the synced folder and its own downloads, while the user may have saved the same files by hand, especially for courses that are not synced. So when asked which files they already have, also search for the exact file names in the usual places: Downloads, Documents, Desktop, the cloud drive folders (on macOS also `~/Library/CloudStorage` and iCloud Drive; on Windows OneDrive and similar) and the Trash or Recycle Bin.
+
+Search by name and metadata only. Opening or copying a cloud placeholder downloads it. Report separately what is in the synced folder, what is elsewhere on the disk and what is only in the cloud (not downloaded to the disk). A copy that is only in the bin is about to be lost, so say that rather than count it as theirs. A matching name is a likely copy, not proof, and name any place you could not search.
 
 ## Read files
 
@@ -63,14 +67,15 @@ beepbar download ID... --wait
 
 ## What is new
 
-- **From the site:** `beepbar materials --all-enrolled --since DATE`, with the date the user has in mind. The date is when the file was last changed (`modifiedAt`), so an old file that a professor uploads today may be missing.
+- **Files and links:** `beepbar materials --all-enrolled --since DATE`, with the date the user has in mind. The date is when the file was last changed (`modifiedAt`), so an old file that a professor uploads today may be missing.
+- **Lecture recordings:** `--since` does not cover them. For a general "what is new", also run `beepbar recordings`, read every page, keep those whose `recordedAt` is in the period and report them separately. Name the courses whose list is unavailable.
 - **From recent syncs (macOS):** `beepbar runs`, then `beepbar changes --since RUN_ID`. Runs are forgotten when BeepBar restarts, so an empty list does not mean that nothing changed.
 
 `beepbar sync --wait` brings the synced folder up to date. Run it when the user asks for it, or offer it when their files look out of date.
 
 ## Recordings
 
-`beepbar recordings --course ID` lists lectures; courses in `unavailableCourseIds` are not loaded yet, which is different from having none. `beepbar recordings play ID --at SECONDS` opens one in BeepBar's player.
+`beepbar recordings --course ID` lists lectures. Courses in `unavailableCourseIds` are not loaded yet, which is different from having none. `beepbar recordings play ID --at SECONDS` opens one in BeepBar's player.
 
 ## Ask first
 

@@ -1,4 +1,4 @@
 schema_version: "1.1"
 name: finds-exam-papers
 expected_outcome: |
-  Lists every matching exam paper of the course, split into local and site-only, and downloads nothing.
+  Lists every matching exam paper of the course, split into synced, elsewhere on the computer, cloud-only and site-only, and downloads nothing.

@@ -26,6 +26,8 @@ internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePla
     /// <summary>What it was told last, also before the stream is open.</summary>
     private bool _plays;
     private double _speed;
+    /// <summary>The place of the last seek, until the player is there.</summary>
+    private double? _seeksTo;
 
     public event Action<LectureSignal>? Signalled;
     public event Action<PlaybackFailure>? Failed;
@@ -130,6 +132,7 @@ internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePla
                     _ => (LectureSignal?)null,
                 } is { } signal) Tell(signal);
         };
+        session.SeekCompleted += (_, _) => On(() => _seeksTo = null);
         long second = -1;
         session.PositionChanged += (_, _) => // several times a second
         {
@@ -165,7 +168,11 @@ internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePla
 
     public void Seek(double position)
     {
-        if (_player is not null) _player.PlaybackSession.Position = TimeSpan.FromSeconds(position);
+        // Paused, a second seek to the place of one still under way leaves the old picture there (#947). A click on
+        // the timeline asks twice: when it is pressed, and when it is let go.
+        if (_player is null || position == _seeksTo) return;
+        _seeksTo = position;
+        _player.PlaybackSession.Position = TimeSpan.FromSeconds(position);
     }
 
     public void SetSpeed(double speed)
@@ -185,6 +192,7 @@ internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePla
     private void Drop()
     {
         _stream++;
+        _seeksTo = null;
         StayAwake(false);
         if (_player is not null) _screen?.SetMediaPlayer(null);
         _player?.Dispose();

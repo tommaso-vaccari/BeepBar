@@ -9,6 +9,9 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - With a contrast theme of Windows on, a new palette reaches the pictures of the courses at once.
 - “From Webex link” is in Home exactly while a lesson can be added.
 - The sign-in goes on after five seconds when its browser does not answer.
+
+## 2026-12-29
+
 - Ticking two different lessons in quick succession marks both, with the mouse, Space or the menu. Only the second click of a double click, on the lesson that slid under the pointer, is ignored.
 - The commands of a course and of a lecture are in the title bar, and the pages have no title over them: every page starts higher and has more room. In a narrow window the commands keep only their icons.
 - The sidebar shows the whole name of a course, also once it is synced. It changes only when you rename the course's folder.
@@ -21,6 +24,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - In Home, the lessons to watch and the new files end after a whole row at every window height.
 - Every page has the same space on its four sides, between its panes and inside them; checkboxes, icons, titles, times and buttons start and end on the same lines.
 - BeepBar no longer closes by itself when you change the palette, the theme or the courses to sync and then make the window or the sidebar narrower.
+- After a restart, Home loads the lessons by itself instead of staying on “Loading lessons…” until the next sync.
 - One arrow instead of two beside the order of the materials.
 - The window looks like the design: soft lights of the palette behind the pages, the same icons, sizes and spacing in the sidebar, and the open page marked in the palette's colour. Settings, menus, dialogs, lists, the player and the tray panel follow the same measures and colours.
 - The end of the first tour has “Keep BeepBar in sight”: a button opens Windows' taskbar settings, where the icon can be kept next to the clock.
@@ -53,3 +57,4 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - On Windows N without the Media Feature Pack, opening a lecture offers the browser instead of closing BeepBar.
 - A click on the path over a course's files no longer closes BeepBar when a sync empties that folder at the same moment.
 - When an agent opens another lecture while the Playback menu is open, the menu closes instead of acting on the new lecture.
+- In the first-run setup, the row of the recorded lectures follows the Polimi sign-in: before, it did not change when you signed in or when the sign-in failed.

@@ -27,6 +27,8 @@ public sealed class HomeSessionTests : IDisposable
     private readonly Engine _engine;
     private readonly List<string> _asked = [];
     private readonly List<bool> _told = [];
+    /// <summary>The lists of lessons asked for, apart from what the clicks ask.</summary>
+    private readonly List<string> _lookups = [];
     private int _answer = Status.Ok;
     private int _reads;
     private bool _running = true;
@@ -35,7 +37,12 @@ public sealed class HomeSessionTests : IDisposable
 
     public HomeSessionTests() => _engine = Engine.Create(new FixtureNative(_documents)
     {
-        Folders = (name, arguments) => { if (name == "HomeShow") _told.Add((bool)arguments[0]!); else _asked.Add($"{name} {string.Join(' ', arguments)}".TrimEnd()); return _answer; },
+        Folders = (name, arguments) =>
+        {
+            if (name == "HomeShow") _told.Add((bool)arguments[0]!);
+            else (name == "RecordingsRefresh" ? _lookups : _asked).Add($"{name} {string.Join(' ', arguments)}".TrimEnd());
+            return _answer;
+        },
     }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
     public void Dispose() => _engine.Dispose();
 
@@ -479,6 +486,120 @@ public sealed class HomeSessionTests : IDisposable
         Assert.Equal([true, false], _told);
         session.Visible(true);
         Assert.Equal([true, false], _told); // another page is there now
+    }
+
+    // ----- The lists of the lessons -----
+
+    private const string Lookup = "RecordingsRefresh 0 False";
+
+    private void Loading(int card) => Card(card, item => item["lessonsState"] = "loading");
+
+    private void Access(string access) => Change(Model.Settings, settings => settings["recordings"]!["access"] = access);
+
+    [Fact]
+    public void Opening_Home_asks_for_the_lessons_once()
+    {
+        Loading(0);
+        Session();
+        Assert.Equal([Lookup], _lookups);
+    }
+
+    [Fact]
+    public void A_course_that_starts_loading_is_asked_for_and_only_once()
+    {
+        var session = Session();
+        Loading(0);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal([Lookup, Lookup], _lookups);
+
+        // Every answer of the engine is an event: asking on each would never end.
+        foreach (int kind in (int[])[EngineEventKind.Recordings, EngineEventKind.Courses, EngineEventKind.Settings, EngineEventKind.SyncStatus])
+            session.Published(kind);
+        Card(0, item => item["lessonsState"] = "failed");
+        session.Published(EngineEventKind.Recordings);
+        Loading(0);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal(2, _lookups.Count);
+    }
+
+    [Fact]
+    public void An_engine_that_starts_after_Home_opened_is_asked()
+    {
+        _running = false;
+        var session = Session();
+        Assert.Empty(_lookups);
+        _running = true;
+        session.EngineStarted();
+        Assert.Equal([Lookup], _lookups);
+    }
+
+    [Fact]
+    public void Home_opened_again_asks_again()
+    {
+        var session = Session();
+        session.Close();
+        session.Open(_drawn.Add);
+        Assert.Equal([Lookup, Lookup], _lookups);
+    }
+
+    [Fact]
+    public void A_minimised_Home_asks_only_once_it_is_on_screen()
+    {
+        _running = false;
+        var session = Session();
+        session.Visible(false);
+        _running = true;
+        session.EngineStarted();
+        Loading(0);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Empty(_lookups);
+        session.Visible(true);
+        session.Visible(false);
+        session.Visible(true);
+        Assert.Equal([Lookup], _lookups);
+    }
+
+    [Fact]
+    public void Nothing_is_asked_while_the_archive_cannot_answer_and_everything_once_it_can()
+    {
+        Loading(0);
+        Access("needsSignIn");
+        var session = Session();
+        Assert.Empty(_lookups);
+        foreach (string access in (string[])["signingIn", "off"])
+        {
+            Access(access);
+            session.Published(EngineEventKind.Recordings);
+        }
+        Assert.Empty(_lookups);
+
+        Access("ready");
+        session.Published(EngineEventKind.Recordings);
+        Access("needsSignIn");
+        session.Published(EngineEventKind.Recordings);
+        Access("ready");
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal([Lookup, Lookup], _lookups);
+    }
+
+    [Fact]
+    public void Another_account_asks_again()
+    {
+        var session = Session();
+        Change(Model.Account, account => account["userId"] = 2);
+        session.Published(EngineEventKind.Account);
+        Assert.Equal([Lookup, Lookup], _lookups);
+    }
+
+    [Fact]
+    public void A_request_the_engine_refused_is_made_again()
+    {
+        _answer = Status.State;
+        var session = Session();
+        _answer = Status.Ok;
+        session.Published(EngineEventKind.Recordings);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal([Lookup, Lookup], _lookups);
     }
 
     // ----- Notices above the courses -----

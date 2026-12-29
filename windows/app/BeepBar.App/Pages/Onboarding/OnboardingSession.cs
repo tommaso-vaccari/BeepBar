@@ -80,7 +80,8 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
         if (kind == EngineEventKind.Account) (_signInFailed, _siteRefused) = (false, Status.Ok);
         if (kind == EngineEventKind.Courses && _siteRefused == Status.Busy) _siteRefused = Status.Ok;
         if (kind == EngineEventKind.Courses) _old = null; // from here on it speaks of the folder just picked, even with the same words
-        if (kind is EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.Account) Refresh();
+        // The engine publishes only Recordings for the sign-in of the recordings (running, done, failed), and the row of step 3 shows it.
+        if (kind is EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.Account or EngineEventKind.Recordings) Refresh();
     }
 
     public void Back()

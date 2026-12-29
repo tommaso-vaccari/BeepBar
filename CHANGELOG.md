@@ -8,7 +8,7 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 ### In short
 
-Signing out no longer deletes what you watched, and a sync that could not finish stays marked as incomplete, also after a restart.
+Signing out no longer deletes what you watched, and a sync that missed some files says so even after a restart.
 
 ### Fixed
 

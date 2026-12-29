@@ -1,9 +1,16 @@
 # BeepBar for Windows changelog
 
-Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from each. A release without a new dated section here says it has no Windows changes.
+Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from each. A release without a new dated section here says it has no Windows changes. A dated section starts with `### In short` and one sentence of at most 200 characters.
 
 ## Unreleased
 
+## 2026-12-29 (4.1.1)
+
+### In short
+
+BeepBar can now install updates by itself, you can widen the sidebar to read long course names, and undo works in more places.
+
+- If you close the first launch after choosing the folder, automatic sync stays off, as on the Mac: courses are not downloaded on their own.
 - On the first launch, the choice for universities other than Politecnico di Milano has the same description for Padua as for the others.
 - Signing out no longer deletes what you watched: when you sign in again with the same account, watched marks, progress, resume points, Watchlist and added lessons are back. Another account never sees them. “Forget study data” still erases them.
 - Ctrl+Z after moving a file to the Recycle Bin also works from another course and after the window was closed and opened again: the next sync downloads the file again. If you had edited it, or it was your own file, BeepBar says to restore it from the Recycle Bin.
@@ -22,7 +29,8 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 - A file that the university lists but no longer serves does not make a sync incomplete any more.
 - With a recording paused, a click on the timeline shows the picture of the new place. Before, the old one could stay until you pressed play.
 - Signing in again with the same account after a restart no longer removes BeepBar's notifications from the notification centre. Those of another account still go.
-- BeepBar can install updates by itself, as on the Mac: turn on “Install updates automatically” in Settings, Advanced. It does so only while you are not using it: no window open, no lecture, no sync. If an update does not install, BeepBar asks you as before.
+- BeepBar can install updates by itself, as on the Mac: turn on “Install updates automatically” in Settings, Advanced. It does so only while you are not using it: no window open, no lecture, no sync. If an update does not install, BeepBar asks you as before, and after three days it asks in any case.
+- If BeepBar cannot open its data and closes, it first looks for an update that may fix it, or offers to when the automatic check is off.
 - The large cover of a course has the same drawing as its tile.
 - Folders in the materials list have the folder symbol of Windows.
 - While Windows hides the BeepBar icon behind the arrow, its right-click menu has “Keep BeepBar in sight”, which opens the taskbar settings.

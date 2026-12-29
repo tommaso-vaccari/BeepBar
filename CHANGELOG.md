@@ -1,6 +1,14 @@
 # Changelog
 
+A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sentence of at most 200 characters.
+
 ## Unreleased
+
+## 2026-12-29 (4.1.1)
+
+### In short
+
+Signing out no longer deletes what you watched, and a sync that missed some files says so even after a restart.
 
 ### Fixed
 
@@ -13,6 +21,7 @@
 
 ### Improved
 
+- The Mac download is now called `BeepBar.dmg`.
 - On a new installation on Mac, the courses of the current academic year are already selected, as on Windows. You can change the selection; if you already use BeepBar, it stays as it is.
 - On the first launch, the choice for universities other than Politecnico di Milano has the same description for Padua as for the others.
 - Signing out no longer deletes what you watched: when you sign in again with the same account, watched marks, progress, resume points, Watchlist and added lessons are back. Another account never sees them. “Forget study data” still erases them.

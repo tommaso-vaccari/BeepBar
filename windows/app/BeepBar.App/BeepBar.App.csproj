@@ -19,8 +19,9 @@
     <PublishReadyToRun>true</PublishReadyToRun>
     <!-- No trimming or AOT at first: WinUI 3 + XAML trimming is fragile (#440 section 8.1). -->
     <PublishTrimmed>false</PublishTrimmed>
-    <!-- Updates (#475). The key is SUPublicEDKey of App/Info.plist (checked by a test). A test build overrides both. -->
-    <BeepBarUpdateFeed Condition="'$(BeepBarUpdateFeed)' == ''">https://github.com/tommaso-vaccari/BeepBar/releases/download/windows-feed/appcast-windows.xml</BeepBarUpdateFeed>
+    <!-- Updates (#475, #976): the feed of the latest release. The key is SUPublicEDKey of App/Info.plist (checked by a test).
+         A test build sets the feed to "none" and never updates itself; the update test overrides both. -->
+    <BeepBarUpdateFeed Condition="'$(BeepBarUpdateFeed)' == ''">https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/appcast-windows.xml</BeepBarUpdateFeed>
     <BeepBarUpdateKey Condition="'$(BeepBarUpdateKey)' == ''">MuhLUDcKP0PlrwcTowmYFg4oouSn9FVcfs2L19x0X7E=</BeepBarUpdateKey>
     <!-- Hosting/Program.cs is the entry point: single instance before XAML loads. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>

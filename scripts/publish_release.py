@@ -37,24 +37,32 @@ import windows_release as wr  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Fixed names, so `releases/latest/download/<name>` works for good. `00-Beepbar.dmg` and `appcast.xml` are
-# read by installed Macs and must never change. `appcast-windows.xml` is here so that a re-run can prove
-# that the public release holds what the feeds are about to offer.
-MAC_ASSETS = ("00-Beepbar.dmg", "appcast.xml", "ffmpeg-source.tar.gz")
+# Fixed names, so `releases/latest/download/<name>` works for good: installed apps read `appcast.xml` and
+# `appcast-windows.xml` there, and public pages link the installers. The DMG was `00-Beepbar.dmg` up to 4.1.0;
+# installed Macs take its URL from the appcast, not from its name. `appcast-windows.xml` is also here so that
+# a re-run can prove that the public release holds exactly the files this run signed (#823).
+DMG = "BeepBar.dmg"
+# A copy of the DMG under its old name: the notes of the releases up to 4.1.0, the website and links written by
+# others point at `latest/download/00-Beepbar.dmg`. The feed, the README and new notes name only `DMG`; a later
+# version may drop it.
+DMG_ALIAS = "00-Beepbar.dmg"
+MAC_ASSETS = (DMG, DMG_ALIAS, "appcast.xml", "ffmpeg-source.tar.gz")
 WINDOWS_ASSETS = (*wr.STABLE_INSTALLERS.values(), wr.STABLE_FFMPEG_SOURCE, wr.FEED_ASSET)
 ASSETS = (*MAC_ASSETS, *WINDOWS_ASSETS)
-# What the pull request builds: every asset but the two appcasts, which hold signatures made on `main`.
-BUILT = tuple(name for name in ASSETS if name not in ("appcast.xml", wr.FEED_ASSET))
+# What the pull request builds: every asset but the DMG's copy and the two appcasts, which hold signatures made
+# on `main`.
+BUILT = tuple(name for name in ASSETS if name not in (DMG_ALIAS, "appcast.xml", wr.FEED_ASSET))
 MANIFEST = "manifest.json"
 # What the WinSparkle update test can catch: the paths of this file, plus where the package versions
 # (WinSparkle's) and this step live.
 UPDATE_TEST_PATHS = ".github/update-test-paths.yml"
 UPDATE_TEST_EXTRA = ("windows/app/Directory.Packages.props", "windows/app/BeepBar.App/BeepBar.App.csproj",
                      ".github/workflows/windows-build.yml")
-# `windows-v*` are the stable Windows releases up to 4.1.0, `v*` the macOS ones and, since 4.1.1, both.
+# `v*` releases hold both apps since 4.1.0. `windows-v*` also counts: an earlier stable Windows tag may be left.
 # `windows-dev-v*`, the feeds and the frozen `latest` release match neither.
 RELEASE_TAG = re.compile(r"(?:windows-)?v(\d+\.\d+\.\d+)")
 NO_WINDOWS_CHANGES = "No changes specific to Windows in this version."
+IN_SHORT_LIMIT = 200
 
 
 def released_versions(tags: list[str]) -> list[str]:
@@ -69,49 +77,79 @@ def require_above(version: str, tags: list[str]) -> None:
 
 
 def newest_section(changelog: str) -> tuple[str, str] | None:
-    """Date and body of the first `## YYYY-MM-DD` section."""
-    match = re.search(r"^## (\d{4}-\d{2}-\d{2})\n(.*?)(?=^## |\Z)", changelog, re.M | re.S)
+    """Title and body of the first dated section: `## YYYY-MM-DD`, then anything, such as ` (4.1.1)`."""
+    match = re.search(r"^## (\d{4}-\d{2}-\d{2}(?: [^\n]*)?)\n(.*?)(?=^## |\Z)", changelog, re.M | re.S)
     return (match[1], match[2].strip()) if match else None
 
 
-def windows_notes(changelog: str, previous: str, repository: str) -> str:
-    """The gate of CHANGELOG-windows.md, as `release-notes.sh` is the gate of CHANGELOG.md, except that a
-    version may have no Windows changes: then the newest section is the previous release's, or none."""
+def anchor(title: str) -> str:
+    """The anchor GitHub gives a heading."""
+    return re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
+
+
+def in_short(name: str, section: tuple[str, str]) -> str:
+    """The one sentence of a section's `### In short`: all the release notes say about a platform (Tom,
+    2026-12-29: the notes stay short and link the changelog, never the list of changes)."""
+    title, body = section
+    match = re.match(r"### In short\n(.*?)(?=^#|\n\s*\n|\Z)", body, re.M | re.S)
+    sentence = " ".join(match[1].split()) if match else ""
+    if not sentence or sentence.startswith("-"):
+        raise SystemExit(f'{name}: the section {title} must start with "### In short" and one sentence, not a list')
+    if len(sentence) > IN_SHORT_LIMIT:
+        raise SystemExit(f'{name}: "### In short" of {title} is {len(sentence)} characters, over {IN_SHORT_LIMIT}')
+    return sentence
+
+
+def platform_notes(name: str, changelog: str, previous: str, repository: str) -> str | None:
+    """The gate of a changelog (issue #210): the notes of its newest dated section, or None when that section
+    is the last release's, so nothing new was dated since."""
     unreleased = re.search(r"^## Unreleased\n(.*?)(?=^## |\Z)", changelog, re.M | re.S)
     if unreleased and unreleased[1].strip():
-        raise SystemExit('CHANGELOG-windows.md: "## Unreleased" still has entries; move them under a dated heading')
+        raise SystemExit(f'{name}: "## Unreleased" still has entries; move them under a dated heading')
     section = newest_section(changelog)
     if not section or section == newest_section(previous):
-        return NO_WINDOWS_CHANGES + "\n"
-    date, body = section
-    if not body:
-        raise SystemExit(f"CHANGELOG-windows.md: the section {date} is empty")
-    return f"{body}\n\n[Read the full changelog](https://github.com/{repository}/blob/main/CHANGELOG-windows.md#{date}).\n"
+        return None
+    # The link of an older release's notes must keep landing on its own section: a second release of one day
+    # says its version in the heading, as GitHub gives the first of two equal headings the anchor of both.
+    if len(re.findall(rf"^## {re.escape(section[0])}$", changelog, re.M)) > 1:
+        raise SystemExit(f'{name}: two sections are headed "## {section[0]}"; add the version, as in "(4.1.1)"')
+    return f"{in_short(name, section)} [Full changelog](https://github.com/{repository}/blob/main/{name}#{anchor(section[0])})."
+
+
+def mac_notes(changelog: str, previous: str, repository: str) -> str:
+    # Every release needs its own dated section: otherwise it would publish the last release's notes (#210).
+    notes = platform_notes("CHANGELOG.md", changelog, previous, repository)
+    if notes is None:
+        raise SystemExit("CHANGELOG.md has no dated section newer than the last release's; add one")
+    return notes + "\n"
+
+
+def windows_notes(changelog: str, previous: str, repository: str) -> str:
+    """As `mac_notes`, except that a version may have no Windows changes."""
+    return (platform_notes("CHANGELOG-windows.md", changelog, previous, repository) or NO_WINDOWS_CHANGES) + "\n"
 
 
 def release_body(repository: str, version: str, sha: str, mac: str, windows: str) -> str:
     latest = f"https://github.com/{repository}/releases/latest/download"
     assets = f"https://github.com/{repository}/releases/download/v{version}"
     installers = wr.STABLE_INSTALLERS
-    return f"""[**Download BeepBar for macOS**]({latest}/00-Beepbar.dmg) · [**Windows x64**]({latest}/{installers['x64']}) (most PCs) · [**Windows Arm64**]({latest}/{installers['arm64']})
+    return f"""## Download
 
-Built from commit [`{sha}`](https://github.com/{repository}/commit/{sha}). The links above always give the newest release. The Mac app is ad-hoc signed, not notarized, and the Windows installer is not code-signed: see the [README](https://github.com/{repository}#tldr--install) for the first launch.
+- [**BeepBar for macOS**]({latest}/{DMG})
+- [**BeepBar for Windows x64**]({latest}/{installers['x64']}) (most PCs)
+- [**BeepBar for Windows Arm64**]({latest}/{installers['arm64']})
 
-## macOS: what’s new in BeepBar {version}
+## What’s new in {version}
 
-{mac.strip()}
+**macOS:** {mac.strip()}
 
-## Windows: what’s new in BeepBar {version}
+**Windows:** {windows.strip()}
 
-{windows.strip()}
-
-Uninstalling on Windows removes your sign-in from the PC and keeps your settings and your files.
-
----
-
-Includes [FFmpeg](https://ffmpeg.org/) under the LGPL 2.1 or later. Corresponding source and build scripts: [macOS]({assets}/ffmpeg-source.tar.gz), [Windows]({assets}/{wr.STABLE_FFMPEG_SOURCE}).
+The apps are not code-signed: see [how to install](https://github.com/{repository}#install) for the first launch.
 
 Found a problem? [Issues](https://github.com/{repository}/issues) and pull requests are welcome.
+
+<sub>Built from commit [`{sha[:7]}`](https://github.com/{repository}/commit/{sha}). Includes [FFmpeg](https://ffmpeg.org/) under the LGPL 2.1 or later; corresponding source and build scripts: [macOS]({assets}/ffmpeg-source.tar.gz), [Windows]({assets}/{wr.STABLE_FFMPEG_SOURCE}).</sub>
 """
 
 
@@ -164,19 +202,23 @@ def previous_file(name: str) -> str:
     return "" if result.returncode else result.stdout
 
 
+def check_changelogs() -> None:
+    """The `### In short` gate before the release pull request (script-tests.sh, so the dev gate too): a dated
+    section that no release holds yet must have it. Entries under Unreleased are work in progress."""
+    if not git("tag", "--list", "v[0-9]*").split():
+        print("::warning::no release tags here: cannot tell which changelog sections are released")
+        return
+    for name in ("CHANGELOG.md", "CHANGELOG-windows.md"):
+        section = newest_section(read(str(ROOT / name)))
+        if section and section != newest_section(previous_file(name)):
+            in_short(name, section)
+
+
 def changelog_notes(repository: str) -> tuple[str, str]:
-    """The notes of macOS and Windows; both changelog gates (issue #210). `release-notes.sh` refuses a
-    non-empty `## Unreleased`, a newest dated section without highlights, and notes identical to those of the
-    last release: every release needs its own dated section in CHANGELOG.md."""
-    with tempfile.TemporaryDirectory() as tmp:
-        previous = Path(tmp, "previous.md")
-        previous.write_text(previous_file("CHANGELOG.md"), encoding="utf-8")
-        mac = subprocess.run(["bash", str(ROOT / "scripts/release/release-notes.sh"), str(ROOT / "CHANGELOG.md"), str(previous)],
-                             stdout=subprocess.PIPE, text=True, env={**os.environ, "GITHUB_REPOSITORY": repository})
-    if mac.returncode:
-        raise SystemExit(mac.returncode)
-    windows = windows_notes(read(str(ROOT / "CHANGELOG-windows.md")), previous_file("CHANGELOG-windows.md"), repository)
-    return mac.stdout, windows
+    """The notes of macOS and Windows; both changelog gates."""
+    mac, windows = (notes(read(str(ROOT / name)), previous_file(name), repository)
+                    for name, notes in (("CHANGELOG.md", mac_notes), ("CHANGELOG-windows.md", windows_notes)))
+    return mac, windows
 
 
 def path_pattern(glob: str) -> re.Pattern:
@@ -257,7 +299,7 @@ def check_package(directory: Path, version: str, tree: str, known_commit) -> dic
 def mac_appcast(repository: str, version: str, signature: str, length: int, pubdate: str) -> str:
     """The Sparkle feed installed Macs read. Never add `sparkle:releaseNotesLink`: the description links the
     changelog, which Sparkle renders as Markdown."""
-    url = f"https://github.com/{repository}/releases/download/v{version}/00-Beepbar.dmg"
+    url = f"https://github.com/{repository}/releases/download/v{version}/{DMG}"
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
@@ -282,6 +324,7 @@ def sign(built: Path, assets: Path, repository: str, version: str, key_env: str 
     assets.mkdir(parents=True)
     for name in BUILT:
         shutil.copyfile(built / name, assets / name)
+    shutil.copyfile(built / DMG, assets / DMG_ALIAS)
     if key_env:
         encoded = os.environ.get(key_env, "")
         if not encoded.strip():
@@ -294,7 +337,7 @@ def sign(built: Path, assets: Path, repository: str, version: str, key_env: str 
     public = wr.public_base64(key)
     if key_env and public != wr.published_public_key(ROOT / "App/Info.plist"):
         raise SystemExit(f"{key_env} does not match SUPublicEDKey in App/Info.plist")
-    dmg = assets / "00-Beepbar.dmg"
+    dmg = assets / DMG
     signature = base64.b64encode(key.sign(dmg.read_bytes())).decode()
     wr.verify(public, dmg, signature)
     pubdate = email.utils.formatdate(usegmt=True).replace("GMT", "+0000")
@@ -335,7 +378,7 @@ def github(*arguments: str) -> str:
 
 def publish(gh, repository: str, version: str, sha: str, directory: Path, notes: Path) -> None:
     """Safe to run again at any point. Nothing is public until the one edit that also marks the release
-    latest; a public release is never written to again; the feeds only move up."""
+    latest; a public release is never written to again; the old feeds only move up."""
     check_assets(directory)
     tag = f"v{version}"
     repo = ("--repo", repository)
@@ -352,9 +395,9 @@ def publish(gh, repository: str, version: str, sha: str, directory: Path, notes:
 
     listed = releases()
     if any(r["tag_name"] == tag and not r["draft"] for r in listed):
-        # A re-run after a failure past publication: only the feeds are left, and only if the public
+        # A re-run after a failure past publication: only the old feeds are left, and only if the public
         # release holds exactly the files this run's appcasts sign (#823).
-        print(f"::notice::{tag} is already public: only the feeds are updated")
+        print(f"::notice::{tag} is already public: only the old feeds are updated")
         with tempfile.TemporaryDirectory() as downloaded:
             gh("release", "download", tag, *repo, "--dir", downloaded)
             if differences := wr.published_differences(Path(downloaded), directory):
@@ -373,23 +416,21 @@ def publish(gh, repository: str, version: str, sha: str, directory: Path, notes:
         gh("release", "edit", tag, *repo, "--draft=false", "--prerelease=false", "--latest")
         expected_latest = tag
 
-    # Installed Windows apps read the feeds (4.1.0 too): they move only now that the files are public.
+    # Windows apps from 4.1.1 read the feed of the latest release (#976). 4.1.0 and the test builds installed
+    # before then read a feed release of their own: those move only now that the files are public, and are
+    # never created, so deleting one retires it for good.
     exists = {r["tag_name"] for r in releases()}
     with tempfile.TemporaryDirectory() as tmp:
-        current = {}
-        for feed in wr.FEEDS.values():
-            if feed in exists and wr.FEED_ASSET in asset_names(feed):
+        current: dict[str, str | None] = {}
+        for feed in (wr.OLD_FEED, wr.OLD_TEST_FEED):
+            if feed not in exists:
+                continue
+            current[feed] = None
+            if wr.FEED_ASSET in asset_names(feed):
                 path = Path(tmp, f"{feed}.xml")
                 gh("release", "download", feed, *repo, "--pattern", wr.FEED_ASSET, "--output", str(path))
                 current[feed] = wr.feed_version(path)
-        targets = wr.feed_targets("stable", version, current)
-    if not targets:
-        print(f"::warning::the feeds already offer {version} or newer: left as they are")
-    for feed in targets:
-        if feed not in exists:
-            gh("release", "create", feed, *repo, "--target", sha, "--prerelease", "--latest=false",
-               "--title", f"Windows update feed ({feed})", "--notes",
-               "Read by BeepBar for Windows to find updates. Download the app from the newest release.")
+    for feed in wr.feed_targets(version, current):
         gh("release", "upload", feed, *repo, "--clobber", str(directory / wr.FEED_ASSET))
     # Every Mac reads `releases/latest/download/appcast.xml`.
     if (now := latest()) != expected_latest:
@@ -462,6 +503,8 @@ def main(argv: list[str] | None = None) -> None:
     n.add_argument("--out", help="folder for mac.md and windows.md")
     n.add_argument("--lenient", action="store_true", help="dry run: placeholder notes instead of failing")
     n.set_defaults(run=run_notes)
+    c = commands.add_parser("check-changelogs", help='fail on a new dated section without "### In short"')
+    c.set_defaults(run=lambda a: check_changelogs())
     k = commands.add_parser("package", help="write the manifest of the built files")
     for name in ("directory", "version", "commit", "tree"):
         k.add_argument(f"--{name}", required=True)

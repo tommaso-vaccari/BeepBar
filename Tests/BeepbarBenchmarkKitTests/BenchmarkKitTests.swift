@@ -257,37 +257,40 @@ struct BenchmarkKitTests {
     }
 }
 
+// A typed constant: inferred inside `@Test(arguments:)` this literal took the type checker 6 s (#954).
+private let rejectedInvocations: [(String, [String])] = [
+    ("baseline", ["--output", "report"]),
+    ("unchanged", ["--out", "report"]),
+    ("baseline", ["--json", "report.json"]),
+    ("idle", ["--files", "1"]),
+    ("large-update", ["--fraction", "0.5"]),
+    ("cancel", ["--files", "1"]),
+    ("unknown", []),
+    ("baseline", ["--out"]),
+    ("baseline", ["--out", "--runs", "1"]),
+    ("baseline", ["--out", ""]),
+    ("baseline", ["--runs", "1", "--runs", "2"]),
+    ("baseline", ["--dirty", "--dirty"]),
+    ("baseline", ["--runs", "0"]),
+    ("unchanged", ["--files", "-1"]),
+    ("unchanged", ["--courses", "0"]),
+    ("cancel", ["--fraction", "1.1"]),
+    ("cancel", ["--fraction", "nan"]),
+    ("large-update", ["--size-mb", String(Int.max)]),
+    ("cancel", ["--rate-mbps", String(Int.max)]),
+    ("baseline", ["--runs", String(Int.max)]),
+    ("unchanged", ["--warmup", String(Int.max)]),
+    ("unchanged", ["--files", String(Int.max)]),
+    ("unchanged", ["--files", "1", "--courses", String(Int.max)]),
+    ("unchanged", ["--files", String(Int.max - 1000), "--courses", "2000"]),
+    ("idle", []),
+    ("idle", ["--pid", "2147483648"]),
+    ("idle", ["--pid", "1", "--minutes", "inf"]),
+]
+
 /// Invalid CLI input must fail before creating a corpus, report directory or idle observer.
 struct BenchmarkOptionsTests {
-    @Test(arguments: [
-        ("baseline", ["--output", "report"]),
-        ("unchanged", ["--out", "report"]),
-        ("baseline", ["--json", "report.json"]),
-        ("idle", ["--files", "1"]),
-        ("large-update", ["--fraction", "0.5"]),
-        ("cancel", ["--files", "1"]),
-        ("unknown", []),
-        ("baseline", ["--out"]),
-        ("baseline", ["--out", "--runs", "1"]),
-        ("baseline", ["--out", ""]),
-        ("baseline", ["--runs", "1", "--runs", "2"]),
-        ("baseline", ["--dirty", "--dirty"]),
-        ("baseline", ["--runs", "0"]),
-        ("unchanged", ["--files", "-1"]),
-        ("unchanged", ["--courses", "0"]),
-        ("cancel", ["--fraction", "1.1"]),
-        ("cancel", ["--fraction", "nan"]),
-        ("large-update", ["--size-mb", String(Int.max)]),
-        ("cancel", ["--rate-mbps", String(Int.max)]),
-        ("baseline", ["--runs", String(Int.max)]),
-        ("unchanged", ["--warmup", String(Int.max)]),
-        ("unchanged", ["--files", String(Int.max)]),
-        ("unchanged", ["--files", "1", "--courses", String(Int.max)]),
-        ("unchanged", ["--files", String(Int.max - 1000), "--courses", "2000"]),
-        ("idle", []),
-        ("idle", ["--pid", "2147483648"]),
-        ("idle", ["--pid", "1", "--minutes", "inf"]),
-    ])
+    @Test(arguments: rejectedInvocations)
     func rejectsBeforeWork(command: String, arguments: [String]) {
         #expect(throws: CLIError.self) {
             try BenchmarkOptions(arguments[...], command: command)

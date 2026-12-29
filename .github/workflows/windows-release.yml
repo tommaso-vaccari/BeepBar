@@ -1,24 +1,13 @@
-name: Windows Release
+name: Windows test build
 
-# Test builds of BeepBar for Windows (#475), by hand only, when a tester needs one: a run from `dev` with
-# `publish` publishes a `windows-dev-v*` prerelease (x64, arm64 on request). Versions are 0.x, below every
-# stable one; the app reads the `windows-dev-feed` release. Nothing publishes on a push (#954): it compiled
-# the Core a second time after the gate.
-# Stable Windows installers are part of the release `v<version>` of both platforms (release.yml, #945).
-#
-# - The real key is used only on `dev` or on `main`: never for unmerged code.
-#
-# No test release is ever marked "latest": the macOS app's feed (SUFeedURL in App/Info.plist) is
-# `releases/latest/download/appcast.xml`. The `windows-` prefix also keeps these tags out of the `v*` lookup
-# that numbers releases.
+# Test builds of BeepBar for Windows (#475), by hand only, when a tester needs one. They are artifacts of the
+# run and nothing else: no release, no tag, no feed (#976), and the build never updates itself. Versions are
+# 0.x, below every stable one, so a stable MSI installs over it. Stable installers are part of the release
+# `v<version>` of both platforms (release.yml, #945).
 
 on:
   workflow_dispatch:
     inputs:
-      publish:
-        description: 'Publish the test build (from dev only; otherwise artifacts only)'
-        type: boolean
-        default: false
       arm64:
         description: 'Also build arm64'
         type: boolean
@@ -27,8 +16,6 @@ on:
 permissions:
   contents: read
 
-# One run at a time: a newer one replaces the queued one, never the running one, so a publication is never
-# cut in half.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -38,153 +25,27 @@ jobs:
     name: Version
     runs-on: ubuntu-latest
     outputs:
-      run: ${{ steps.version.outputs.run }}
       version: ${{ steps.version.outputs.version }}
-      tag: ${{ steps.version.outputs.tag }}
-      publish: ${{ steps.version.outputs.publish }}
-      real_key: ${{ steps.version.outputs.real_key }}
-      dev_feed: ${{ steps.version.outputs.dev_feed }}
       matrix: ${{ steps.version.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
       - id: version
         env:
-          INPUT_PUBLISH: ${{ inputs.publish }}
           INPUT_ARM64: ${{ inputs.arm64 }}
         run: |
-          PUBLISH=$INPUT_PUBLISH
           VERSION=$(python3 scripts/windows_release.py dev-version --run-number "$GITHUB_RUN_NUMBER")
-          TAG=windows-dev-v$VERSION
-          # Until the app reaches dev there is nothing to package.
-          RUN=true
-          if [ ! -f windows/app/BeepBar.sln ]; then RUN=false; PUBLISH=false; fi
-          if [ "$PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/dev ]; then
-            echo "Test builds are published from dev only, not $GITHUB_REF" >&2; exit 1
-          fi
-          REAL_KEY=false
-          case "$GITHUB_REF" in refs/heads/dev|refs/heads/main) REAL_KEY=true ;; esac
           # x64 only unless asked: arm64 takes twice as long and the testers' PCs are x64.
           ARM64=()
           if [ "$INPUT_ARM64" = true ]; then ARM64=(--arm64-channel dev); fi
           MATRIX=$(python3 scripts/windows_release.py matrix --channel dev "${ARM64[@]}")
-          DEV_FEED=$(python3 scripts/windows_release.py feed-url --repository "$GITHUB_REPOSITORY" --channel dev)
-          echo "Version $VERSION, tag $TAG, publish $PUBLISH, real key $REAL_KEY, run $RUN"
-          { echo "run=$RUN"; echo "version=$VERSION"; echo "tag=$TAG"; echo "publish=$PUBLISH"
-            echo "real_key=$REAL_KEY"; echo "dev_feed=$DEV_FEED"; echo "matrix=$MATRIX"; } >> "$GITHUB_OUTPUT"
+          echo "Test build $VERSION"
+          { echo "version=$VERSION"; echo "matrix=$MATRIX"; } >> "$GITHUB_OUTPUT"
 
   build:
     name: Build
     needs: [prepare]
-    if: needs.prepare.outputs.run == 'true'
     uses: ./.github/workflows/windows-build.yml
     with:
       channel: dev
       version: ${{ needs.prepare.outputs.version }}
-      tag: ${{ needs.prepare.outputs.tag }}
       matrix: ${{ needs.prepare.outputs.matrix }}
-      dev_feed: ${{ needs.prepare.outputs.dev_feed }}
-      real_key: ${{ needs.prepare.outputs.real_key == 'true' }}
-    secrets:
-      SPARKLE_PRIVATE_KEY: ${{ needs.prepare.outputs.real_key == 'true' && secrets.SPARKLE_PRIVATE_KEY || '' }}
-
-  publish:
-    name: Publish
-    needs: [prepare, build]
-    if: needs.prepare.outputs.publish == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    # One publication at a time: this and the stable release (release.yml) write the dev feed. `queue: max`
-    # keeps a waiting stable publication from being cancelled by the next test build.
-    concurrency:
-      group: windows-release-publish
-      cancel-in-progress: false
-      queue: max
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: windows-release
-          path: dist
-      - name: Create the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-        run: |
-          set -o pipefail
-          latest() { gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName; }
-          releases() { gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | {id, tag_name, draft}'; }
-          MAC_LATEST=$(latest)
-          # GitHub refuses GITHUB_TOKEN (it can never hold the `workflows` permission) a new tag on a commit
-          # whose workflow files differ from the default branch's, which a commit of dev usually is (403/404
-          # from "Create a release"). Dev releases are therefore tagged on main; their notes link the commit
-          # that was built.
-          TARGET=main
-          COMMIT="commit [\`$GITHUB_SHA\`](https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA)"
-          TITLE="BeepBar for Windows $VERSION (test build from dev)"
-          cat > notes.md <<EOF
-          **Test build** of BeepBar for Windows from the \`dev\` branch: per-user installer for Windows 11. Not code-signed, and it may have bugs. Built from $COMMIT.
-
-          Found a bug, or something that looks wrong or unlike the Mac app? [Open an issue](https://github.com/$GITHUB_REPOSITORY/issues/new) with this version number and the steps.
-
-          Once installed it updates itself to newer test builds, and moves to the first stable release on its own.
-          EOF
-          cat >> notes.md <<EOF
-
-          Includes [FFmpeg](https://ffmpeg.org/) under the LGPL 2.1 or later: its source and build scripts are in \`ffmpeg-source.tar.gz\`.
-
-          Uninstalling removes your sign-in from this PC and keeps your settings and your files.
-          EOF
-          # A re-run after a failure past publication finds the release already public: its assets are
-          # left as they are, and only the feeds are finished, if it holds exactly the files this run's
-          # appcast signs (#823). Listed into a file first: a listing that fails must stop the job.
-          releases > existing.jsonl
-          if jq -e --arg tag "$TAG" -s 'any(.[]; .tag_name == $tag and (.draft | not))' existing.jsonl >/dev/null; then
-            echo "::notice::$TAG is already public: only the feeds are updated"
-            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir published
-            python3 scripts/windows_release.py check-published --published published --built dist
-          else
-            # Created as a draft, so nobody sees it until every asset is attached. A draft left by a
-            # failed earlier attempt has no tag yet and the same name: delete it first, so the edit
-            # below cannot publish an incomplete one.
-            releases | jq -r --arg tag "$TAG" 'select(.draft and .tag_name == $tag) | .id' |
-              while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --draft \
-              --title "$TITLE" --notes-file notes.md --prerelease --latest=false \
-              dist/BeepBar-*.msi dist/appcast-windows.xml dist/ffmpeg-source.tar.gz
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
-          fi
-          # The feeds move only now that the files they point at are public, and never to an older version
-          # (scripts/windows_release.py). A feed that cannot be read stops the job rather than count as absent.
-          releases > releases.jsonl
-          CURRENT=()
-          for feed in windows-dev-feed; do
-            if jq -e --arg tag "$feed" -s 'any(.[]; .tag_name == $tag)' releases.jsonl >/dev/null; then
-              assets=$(gh release view "$feed" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-              if grep -qx appcast-windows.xml <<< "$assets"; then
-                gh release download "$feed" --repo "$GITHUB_REPOSITORY" --pattern appcast-windows.xml --output "current-$feed.xml"
-                CURRENT+=(--current "$feed=current-$feed.xml")
-              fi
-            fi
-          done
-          TARGETS=$(python3 scripts/windows_release.py feed-targets --channel dev --version "$VERSION" "${CURRENT[@]}")
-          if [ -z "$TARGETS" ]; then echo "::warning::the feeds already offer $VERSION or newer: left as they are"; fi
-          for feed in $TARGETS; do
-            if ! jq -e --arg tag "$feed" -s 'any(.[]; .tag_name == $tag)' releases.jsonl >/dev/null; then
-              gh release create "$feed" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --prerelease --latest=false \
-                --title "Windows update feed ($feed)" --notes "Read by BeepBar for Windows to find updates. Download the app from the newest release of its channel."
-            fi
-            gh release upload "$feed" --repo "$GITHUB_REPOSITORY" --clobber dist/appcast-windows.xml
-          done
-          # Only the newest few test builds are kept; `prune` returns windows-dev-v releases and nothing else.
-          python3 scripts/windows_release.py prune --releases releases.jsonl --version "$VERSION" > prune.txt
-          while read -r id tag state; do
-            echo "Deleting $state release $tag"
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
-            if [ "$state" = published ]; then gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag"; fi
-          done < prune.txt
-          # No test release may become "latest" (see the top of this file).
-          if [ "$(latest)" != "$MAC_LATEST" ]; then
-            echo "::error::the latest release changed from $MAC_LATEST: mark the newest v* release as latest again" >&2; exit 1
-          fi

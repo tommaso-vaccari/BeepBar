@@ -62,6 +62,10 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
         if (Read<SettingsModel>(engine) is not { } settings) return null;
         if (settings.OnboardingCompleted) return false;
         if (settings.RootPath is not { Length: > 0 }) return true;
+        // Closed after the folder step (#877): nothing is downloaded that was not asked for. The engine turns automatic sync
+        // on when the first run completes and nothing is stored for it, so «off» is stored first. The Mac writes the flag
+        // past that rule and stays off. If «off» is not taken, the next time asks again.
+        if (!settings.AutoSync.Enabled && engine!.Set(EngineSetting.AutoSync, 0) != Status.Ok) return false;
         engine!.Set(EngineSetting.OnboardingCompleted, 1);
         return false;
     }

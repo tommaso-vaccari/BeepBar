@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -172,15 +173,39 @@ class Publication(unittest.TestCase):
     def test_a_public_release_of_other_files_is_never_written_to(self):
         # The same number from another commit: its appcasts would sign other bytes.
         self.publish()
-        (self.assets / "00-Beepbar.dmg").write_bytes(b"rebuilt")
+        (self.assets / "BeepBar.dmg").write_bytes(b"rebuilt")
         self.gh.log = []
-        self.assertRaisesRegex(SystemExit, "00-Beepbar.dmg", self.publish)
+        self.assertRaisesRegex(SystemExit, "BeepBar.dmg", self.publish)
         self.assertEqual(self.gh.log, [])
 
     def test_refuses_a_version_that_is_not_above_the_old_and_new_tag_names(self):
         self.gh.add("windows-v4.2.0")
         self.assertRaisesRegex(SystemExit, "not above the released 4.2.0", self.publish)
         self.assertEqual(self.gh.log, [])
+
+    def test_the_test_builds_feed_gets_one_last_stable_version(self):
+        # As 4.1.0 left it (#976).
+        self.gh.find("windows-dev-feed")["assets"][wr.FEED_ASSET] = feed("4.1.0")
+        self.publish()
+        self.assertEqual(self.offered("windows-dev-feed"), "4.1.1")
+        self.gh.log = []
+        (self.assets / wr.FEED_ASSET).write_bytes(feed("4.1.2"))
+        self.publish("4.1.2")
+        self.assertEqual((self.offered("windows-feed"), self.offered("windows-dev-feed")), ("4.1.2", "4.1.1"))
+        self.assertNotIn("release upload windows-dev-feed", self.writes())
+
+    def test_a_retired_feed_is_never_created_again(self):
+        # #976: deleting a feed release ends it, for this run, its re-runs and every later release.
+        for name in ("windows-feed", "windows-dev-feed"):
+            del self.gh.releases[next(i for i, r in self.gh.releases.items() if r["tag_name"] == name)]
+        self.publish()
+        self.publish()
+        self.assertEqual(self.writes(), ["release create v4.1.1", "release edit v4.1.1"])
+
+    def test_a_feed_left_empty_by_an_interrupted_upload_is_filled(self):
+        self.gh.find("windows-dev-feed")["assets"].clear()
+        self.publish()
+        self.assertEqual(self.offered("windows-dev-feed"), "4.1.1")
 
     def test_no_feed_moves_down(self):
         self.gh.find("windows-feed")["assets"][wr.FEED_ASSET] = feed("5.0.0")
@@ -200,34 +225,72 @@ class Publication(unittest.TestCase):
 
 
 class Notes(unittest.TestCase):
-    OLD = "# Windows\n\n## Unreleased\n\n## 2026-12-29\n\n- Old.\n"
+    OLD = "# Changelog\n\n## Unreleased\n\n## 2026-12-29\n\n- Old.\n"
 
-    def notes(self, changelog):
-        return pr.windows_notes(changelog, self.OLD, REPO)
+    def dated(self, section):
+        return self.OLD.replace("## 2026-12-29", f"## 2027-01-10\n\n{section}\n\n## 2026-12-29")
 
-    def test_a_new_section_is_the_notes(self):
-        notes = self.notes(self.OLD.replace("## 2026-12-29", "## 2027-01-10\n\n- New.\n\n## 2026-12-29"))
-        self.assertTrue(notes.startswith("- New.\n\n[Read the full changelog]"))
-        self.assertIn("CHANGELOG-windows.md#2027-01-10", notes)
-        self.assertNotIn("Old.", notes)
+    def test_the_notes_are_one_sentence_and_the_link(self):
+        changelog = self.dated("### In short\n\nSign out keeps what\nyou watched.\n\n### Fixed\n\n- A detail.")
+        for name, notes in (("CHANGELOG.md", pr.mac_notes), ("CHANGELOG-windows.md", pr.windows_notes)):
+            self.assertEqual(notes(changelog, self.OLD, REPO), "Sign out keeps what you watched. "
+                             f"[Full changelog](https://github.com/{REPO}/blob/main/{name}#2027-01-10).\n")
 
-    def test_a_version_may_have_no_windows_changes(self):
-        self.assertEqual(self.notes(self.OLD), pr.NO_WINDOWS_CHANGES + "\n")
+    def test_refuses_a_missing_long_or_listed_sentence(self):
+        # Over the limit by one; the limit itself passes.
+        pr.mac_notes(self.dated("### In short\n" + "a" * 200), self.OLD, REPO)
+        for section in ("- A change.", "### In short\n\n### Fixed\n- A change.", "### In short\n- A change.",
+                        "### In short\n" + "a" * 201):
+            for notes in (pr.mac_notes, pr.windows_notes):
+                with self.subTest(section=section[:40], notes=notes.__name__):
+                    self.assertRaises(SystemExit, notes, self.dated(section), self.OLD, REPO)
 
-    def test_refuses_entries_left_unreleased_or_an_empty_section(self):
-        for changelog in (self.OLD.replace("## Unreleased\n", "## Unreleased\n\n- Pending.\n"),
-                          self.OLD.replace("## 2026-12-29", "## 2027-01-10\n\n## 2026-12-29")):
-            self.assertRaises(SystemExit, self.notes, changelog)
+    # #210: a release PR merged with its entries under Unreleased, or without a new section, would
+    # publish the last release's notes.
+    def test_refuses_entries_left_unreleased(self):
+        changelog = self.dated("### In short\nNew.").replace("## Unreleased\n", "## Unreleased\n\n- Pending.\n")
+        for notes in (pr.mac_notes, pr.windows_notes):
+            self.assertRaises(SystemExit, notes, changelog, self.OLD, REPO)
 
-    def test_the_body_has_both_platforms_and_both_sources(self):
-        body = pr.release_body(REPO, "4.1.1", "abc", "- Mac fix.", "- Windows fix.")
-        self.assertLess(body.index("- Mac fix."), body.index("- Windows fix."))
-        for name in ("00-Beepbar.dmg", *wr.STABLE_INSTALLERS.values()):
+    def test_a_second_release_of_one_day_says_its_version(self):
+        old = "# Changelog\n\n## Unreleased\n\n## 2026-12-29\n\n- Old.\n"
+        new = old.replace("## 2026-12-29", "## 2026-12-29 (4.1.1)\n\n### In short\nNew.\n\n## 2026-12-29")
+        self.assertEqual(pr.mac_notes(new, old, REPO),
+                         f"New. [Full changelog](https://github.com/{REPO}/blob/main/CHANGELOG.md#2026-12-29-411).\n")
+        # Without it, the new section would take the anchor the older notes link.
+        twice = old.replace("## 2026-12-29", "## 2026-12-29\n\n### In short\nNew.\n\n## 2026-12-29")
+        self.assertRaisesRegex(SystemExit, "two sections", pr.mac_notes, twice, old, REPO)
+
+    def test_the_dev_gate_asks_a_new_dated_section_for_its_sentence(self):
+        old = "## Unreleased\n\n## 2026-12-29\n\n- Old.\n"
+
+        def check(changelog, tags="v4.1.0"):
+            with mock.patch.object(pr, "git", lambda *_: tags), mock.patch.object(pr, "previous_file", lambda _: old), \
+                    mock.patch.object(pr, "read", lambda _: changelog), contextlib.redirect_stdout(io.StringIO()):
+                pr.check_changelogs()
+        check(old)  # released
+        check(old.replace("## Unreleased\n", "## Unreleased\n\n- Pending.\n"))  # work in progress
+        dated = old.replace("## 2026-12-29", "## 2026-12-29 (4.1.1)\n\n- New.\n\n## 2026-12-29")
+        self.assertRaises(SystemExit, check, dated)
+        check(dated, tags="")  # a clone without tags cannot tell
+
+    def test_the_mac_needs_a_new_section_and_windows_may_have_no_changes(self):
+        for changelog in (self.OLD, "# Changelog\n\n## Unreleased\n"):
+            self.assertRaises(SystemExit, pr.mac_notes, changelog, self.OLD, REPO)
+            self.assertEqual(pr.windows_notes(changelog, self.OLD, REPO), pr.NO_WINDOWS_CHANGES + "\n")
+
+    def test_the_body_is_downloads_first_then_one_line_for_each_platform(self):
+        body = pr.release_body(REPO, "4.1.1", "abcdef0123", "Mac news.\n", "Windows news.\n")
+        self.assertTrue(body.startswith("## Download\n"))
+        self.assertIn("\n**macOS:** Mac news.\n\n**Windows:** Windows news.\n", body)
+        for name in ("BeepBar.dmg", *wr.STABLE_INSTALLERS.values()):
             self.assertIn(f"releases/latest/download/{name}", body)
         for name in ("ffmpeg-source.tar.gz", wr.STABLE_FFMPEG_SOURCE):
             self.assertIn(f"releases/download/v4.1.1/{name}", body)
-        # Tom wants every release to close with it, as 4.1.0 did.
-        self.assertTrue(body.endswith(f"\nFound a problem? [Issues](https://github.com/{REPO}/issues) and pull requests are welcome.\n"))
+        self.assertIn(f"/{REPO}#install)", body)
+        self.assertIn("\n## Install\n", (ROOT / "README.md").read_text(encoding="utf-8"))
+        # Tom wants every release to say it, as 4.1.0 did.
+        self.assertIn(f"Found a problem? [Issues](https://github.com/{REPO}/issues) and pull requests are welcome.", body)
 
 
 def workflow(name):
@@ -380,7 +443,7 @@ class Package(unittest.TestCase):
         pr.package(self.built, "4.1.1", "abc", "aaaa")
         self.assertEqual(self.check()["commit"], "abc")
         # Signatures are made on main, never on the pull request.
-        self.assertEqual(set(pr.ASSETS) - set(pr.BUILT), {"appcast.xml", wr.FEED_ASSET})
+        self.assertEqual(set(pr.ASSETS) - set(pr.BUILT), {pr.DMG_ALIAS, "appcast.xml", wr.FEED_ASSET})
 
     def test_refuses_another_version_tree_or_commit(self):
         pr.package(self.built, "4.1.1", "abc", "aaaa")
@@ -390,13 +453,13 @@ class Package(unittest.TestCase):
 
     def test_refuses_other_bytes_a_missing_or_an_extra_file(self):
         pr.package(self.built, "4.1.1", "abc", "aaaa")
-        dmg = self.built / "00-Beepbar.dmg"
+        dmg = self.built / "BeepBar.dmg"
         dmg.write_bytes(dmg.read_bytes().upper())  # same length
-        self.assertRaisesRegex(SystemExit, "not the bytes the build recorded: 00-Beepbar.dmg", self.check)
+        self.assertRaisesRegex(SystemExit, "not the bytes the build recorded: BeepBar.dmg", self.check)
         dmg.unlink()
-        self.assertRaisesRegex(SystemExit, "missing \\['00-Beepbar.dmg'\\]", self.check)
+        self.assertRaisesRegex(SystemExit, "missing \\['BeepBar.dmg'\\]", self.check)
         self.assertRaisesRegex(SystemExit, "missing", pr.package, self.built, "4.1.1", "abc", "aaaa")
-        dmg.write_bytes(b"00-Beepbar.dmg")
+        dmg.write_bytes(b"BeepBar.dmg")
         (self.built / "extra").write_bytes(b"x")
         self.assertRaisesRegex(SystemExit, "unexpected \\['extra'\\]", self.check)
 
@@ -436,8 +499,11 @@ class Signing(unittest.TestCase):
         for name in pr.BUILT:
             self.assertEqual((self.assets / name).read_bytes(), name.encode())
         mac = (self.assets / "appcast.xml").read_text(encoding="utf-8")
-        self.assertIn(f"https://github.com/{REPO}/releases/download/v4.1.1/00-Beepbar.dmg", mac)
-        self.assertIn(f'length="{len("00-Beepbar.dmg")}"', mac)
+        # Links published before 4.1.1 ask for the old name.
+        self.assertEqual((self.assets / "00-Beepbar.dmg").read_bytes(), (self.assets / "BeepBar.dmg").read_bytes())
+        self.assertNotIn("00-Beepbar", mac)
+        self.assertIn(f"https://github.com/{REPO}/releases/download/v4.1.1/BeepBar.dmg", mac)
+        self.assertIn(f'length="{len("BeepBar.dmg")}"', mac)
         self.assertNotIn("releaseNotesLink", mac)
         self.assertEqual(wr.feed_version(self.assets / wr.FEED_ASSET), "4.1.1")
 

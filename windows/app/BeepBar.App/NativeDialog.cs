@@ -9,4 +9,7 @@ internal static partial class NativeDialog
 
     /// <summary>Modal error box with no owner window (MB_OK | MB_ICONERROR), usable before any window exists.</summary>
     public static void Error(string text) => MessageBox(0, text, "BeepBar", 0x10);
+
+    /// <summary>The same box with Yes and No, in the words of Windows.</summary>
+    public static bool Ask(string text) => MessageBox(0, text, "BeepBar", 0x10 | 0x4) == 6;
 }

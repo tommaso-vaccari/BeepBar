@@ -2362,6 +2362,22 @@ extension EngineRecordingsTests {
         }
     }
 
+    /// The tick is still to be written when the account goes: it is written to that account, and the next one to sign
+    /// in does not see it (the history is no longer rotated at sign-out).
+    @Test func aTickStillBeingWrittenAtSignOutReachesItsOwnAccountOnly() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            await engine.tickThenSignOut(Self.identity("b"))
+            await until(engine, recorder) { $0.access == .off }
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.progress.isEmpty)
+            await signIn("B", userID: 22, setup, engine, recorder)
+            expectNothingStudied(engine.snapshot().recordings)
+            await signIn("A", userID: 1, setup, engine, recorder)
+            #expect(engine.snapshot().recordings.progress[Self.identity("b")]?.isCompleted == true)
+        }
+    }
+
     /// What 4.0.x and 4.1.0 left: a history under a namespace, one value each for places and counts. Written here as
     /// they wrote it, so a change of format or of name fails.
     @Test(arguments: [false, true]) func whatAnEarlierVersionStoredSurvivesASignOut(hasNamespace: Bool) async throws {
@@ -2391,6 +2407,12 @@ extension EngineRecordingsTests {
 }
 
 private extension BeepbarEngine {
+    /// In one turn of the actor: the write cannot have started when the account goes.
+    func tickThenSignOut(_ identity: String) {
+        _ = perform(.setDone(lessonID: identity, true, leavesWatchlist: false))
+        resetAccount()
+        publish([.account, .recordings], rejection: nil)
+    }
     /// The tick is still being written when its history goes.
     func tickThenForget(_ identity: String) {
         _ = perform(.setDone(lessonID: identity, true, leavesWatchlist: false))

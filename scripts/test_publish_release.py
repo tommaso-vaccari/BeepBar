@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -251,6 +252,28 @@ class Notes(unittest.TestCase):
         for notes in (pr.mac_notes, pr.windows_notes):
             self.assertRaises(SystemExit, notes, changelog, self.OLD, REPO)
 
+    def test_a_second_release_of_one_day_says_its_version(self):
+        old = "# Changelog\n\n## Unreleased\n\n## 2026-12-29\n\n- Old.\n"
+        new = old.replace("## 2026-12-29", "## 2026-12-29 (4.1.1)\n\n### In short\nNew.\n\n## 2026-12-29")
+        self.assertEqual(pr.mac_notes(new, old, REPO),
+                         f"New. [Full changelog](https://github.com/{REPO}/blob/main/CHANGELOG.md#2026-12-29-411).\n")
+        # Without it, the new section would take the anchor the older notes link.
+        twice = old.replace("## 2026-12-29", "## 2026-12-29\n\n### In short\nNew.\n\n## 2026-12-29")
+        self.assertRaisesRegex(SystemExit, "two sections", pr.mac_notes, twice, old, REPO)
+
+    def test_the_dev_gate_asks_a_new_dated_section_for_its_sentence(self):
+        old = "## Unreleased\n\n## 2026-12-29\n\n- Old.\n"
+
+        def check(changelog, tags="v4.1.0"):
+            with mock.patch.object(pr, "git", lambda *_: tags), mock.patch.object(pr, "previous_file", lambda _: old), \
+                    mock.patch.object(pr, "read", lambda _: changelog), contextlib.redirect_stdout(io.StringIO()):
+                pr.check_changelogs()
+        check(old)  # released
+        check(old.replace("## Unreleased\n", "## Unreleased\n\n- Pending.\n"))  # work in progress
+        dated = old.replace("## 2026-12-29", "## 2026-12-29 (4.1.1)\n\n- New.\n\n## 2026-12-29")
+        self.assertRaises(SystemExit, check, dated)
+        check(dated, tags="")  # a clone without tags cannot tell
+
     def test_the_mac_needs_a_new_section_and_windows_may_have_no_changes(self):
         for changelog in (self.OLD, "# Changelog\n\n## Unreleased\n"):
             self.assertRaises(SystemExit, pr.mac_notes, changelog, self.OLD, REPO)
@@ -420,7 +443,7 @@ class Package(unittest.TestCase):
         pr.package(self.built, "4.1.1", "abc", "aaaa")
         self.assertEqual(self.check()["commit"], "abc")
         # Signatures are made on main, never on the pull request.
-        self.assertEqual(set(pr.ASSETS) - set(pr.BUILT), {"appcast.xml", wr.FEED_ASSET})
+        self.assertEqual(set(pr.ASSETS) - set(pr.BUILT), {pr.DMG_ALIAS, "appcast.xml", wr.FEED_ASSET})
 
     def test_refuses_another_version_tree_or_commit(self):
         pr.package(self.built, "4.1.1", "abc", "aaaa")
@@ -476,6 +499,9 @@ class Signing(unittest.TestCase):
         for name in pr.BUILT:
             self.assertEqual((self.assets / name).read_bytes(), name.encode())
         mac = (self.assets / "appcast.xml").read_text(encoding="utf-8")
+        # Links published before 4.1.1 ask for the old name.
+        self.assertEqual((self.assets / "00-Beepbar.dmg").read_bytes(), (self.assets / "BeepBar.dmg").read_bytes())
+        self.assertNotIn("00-Beepbar", mac)
         self.assertIn(f"https://github.com/{REPO}/releases/download/v4.1.1/BeepBar.dmg", mac)
         self.assertIn(f'length="{len("BeepBar.dmg")}"', mac)
         self.assertNotIn("releaseNotesLink", mac)

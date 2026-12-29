@@ -30,9 +30,9 @@
 | `BeepBar-windows-arm64.msi` | `BeepBar-<version>-windows-arm64.msi` (not in most) | The same for ARM64 |
 | `appcast-windows.xml` | | WinSparkle feed: one item per architecture (`sparkle:os="windows-x64"` / `"windows-arm64"`), each with `sparkle:edSignature` and `length` |
 | `ffmpeg-source-windows.tar.gz` | `ffmpeg-source.tar.gz` | FFmpeg source and build script (LGPL) |
-| `BeepBar.dmg`, `appcast.xml`, `ffmpeg-source.tar.gz` | | The macOS app, its Sparkle feed and FFmpeg source |
+| `BeepBar.dmg` (and its copy `00-Beepbar.dmg`), `appcast.xml`, `ffmpeg-source.tar.gz` | | The macOS app, its Sparkle feed and FFmpeg source |
 
-Stable names have no version, so `releases/latest/download/<name>` always serves the newest release. The appcasts point to `releases/download/v<version>/`, never to `latest`. Never rename `appcast.xml` or `appcast-windows.xml`: installed apps read them. The DMG was `00-Beepbar.dmg` up to 4.1.0; installed Macs take its URL from the appcast.
+Stable names have no version, so `releases/latest/download/<name>` always serves the newest release. The appcasts point to `releases/download/v<version>/`, never to `latest`. Never rename `appcast.xml` or `appcast-windows.xml`: installed apps read them. The DMG was `00-Beepbar.dmg` up to 4.1.0; installed Macs take its URL from the appcast. From 4.1.1 the release also holds a copy under that old name, for links already published; a later version may drop it.
 
 ## Feeds (#976)
 
@@ -72,7 +72,7 @@ Two checks run before anything is published:
 
 ## How to release
 
-Releasing a stable version is the user's decision alone, and that decision is the merge into `main`. Test builds are started by hand when a tester needs one (below); nothing publishes them on a push.
+Releasing a stable version is the user's decision alone, and that decision is the merge into `main`. Merge `dev` into `main` **only with a merge commit**: after a squash or a rebase `main` does not hold the commit the files were built from, and the release stops. Test builds are started by hand when a tester needs one (below); nothing publishes them on a push.
 
 First the full gate must be green on the `dev` head ([what it runs](../../docs/ci.md#full-gate-of-dev)). The release runs no test and stops when the files of `main` did not pass it.
 
@@ -85,7 +85,7 @@ About 3 minutes from merge to published (estimate until the first release). Rele
 
 **Updater test.** When the updater, the installer, their scripts, the FFmpeg build or the package versions changed since the last `v*` tag, both Windows builds of the pull request also update one test build to the next through WinSparkle (`smoke-update.ps1`). It does not run with a normal user's rights (the runner is elevated), so it cannot catch #922; the `asInvoker` check in `build-msi.ps1` does.
 
-**Before merging into `main`:** move both changelogs' entries under dated headings. `CHANGELOG.md` needs a new dated section for every release, also for a fix that concerns Windows alone. `CHANGELOG-windows.md` needs one only if Windows changed. Each new dated section starts with `### In short` and one sentence of at most 200 characters, which is all the release notes say: without it the release PR fails in its `Version` job, before anything is compiled.
+**Before merging into `main`:** move both changelogs' entries under dated headings. `CHANGELOG.md` needs a new dated section for every release, also for a fix that concerns Windows alone. `CHANGELOG-windows.md` needs one only if Windows changed. A second release of one day says its version in the heading (`## 2026-12-29 (4.1.1)`), so the older link keeps its anchor. Each new dated section starts with `### In short` and one sentence of at most 200 characters, which is all the release notes say: without it the dev gate fails (`script-tests.sh`), and so does the release PR in its `Version` job, before anything is compiled.
 
 **If the pull request's check is red** because the gate had not finished, the gate re-runs it when it passes; its own failures are re-run from the pull request.
 

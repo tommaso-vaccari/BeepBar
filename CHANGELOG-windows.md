@@ -4,6 +4,12 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 
 ## Unreleased
 
+## 2026-12-29 (4.1.1)
+
+### In short
+
+BeepBar can now install updates by itself, you can widen the sidebar to read long course names, and undo works in more places.
+
 - If you close the first launch after choosing the folder, automatic sync stays off, as on the Mac: courses are not downloaded on their own.
 - On the first launch, the choice for universities other than Politecnico di Milano has the same description for Padua as for the others.
 - Signing out no longer deletes what you watched: when you sign in again with the same account, watched marks, progress, resume points, Watchlist and added lessons are back. Another account never sees them. “Forget study data” still erases them.

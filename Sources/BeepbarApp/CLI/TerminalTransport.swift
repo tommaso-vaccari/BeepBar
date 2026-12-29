@@ -243,8 +243,18 @@ private enum TerminalWire {
 }
 
 enum TerminalClient {
+    /// What this process answers by itself: help, which must work with BeepBar closed, agents off
+    /// and no account, and must never reach the command it is about (#985).
+    static func localResponse(_ arguments: [String], language: AppLanguage) -> TerminalResponse? {
+        CLIHelp.response(to: arguments, host: .mac, language: language).map { TerminalResponse(exitCode: $0.exitCode, json: $0.json) }
+    }
+
     static func run(arguments: [String]) -> Int32 {
         AppLanguage.current = AppLanguage.preferred(from: Locale.preferredLanguages)
+        if let answer = localResponse(arguments, language: .current) {
+            FileHandle.standardOutput.write(answer.json + Data([10]))
+            return answer.exitCode
+        }
         func fail(_ message: String, code: String = "transport_error", exitCode: Int32 = 1) -> Int32 {
             let response = TerminalResponse.failure(code: code, message: message, exitCode: exitCode)
             FileHandle.standardOutput.write(response.json + Data([10]))

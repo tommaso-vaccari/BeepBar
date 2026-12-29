@@ -86,7 +86,7 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
                 "build": bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "development",
                 "commands": TerminalCommand.syntax, "agentCommands": AgentCLI.agentCommandSyntax,
                 "agentAccess": host.engineHost.engine.snapshot().settings.agentAccess,
-                "defaultLimit": 50, "maximumLimit": 200
+                "help": CLIHelp.usage, "defaultLimit": CLIHelp.defaultLimit, "maximumLimit": CLIHelp.maximumLimit
             ]
             if let commit = bundle.object(forInfoDictionaryKey: "BeepBarCommit") as? String, !commit.isEmpty {
                 fields["commit"] = commit

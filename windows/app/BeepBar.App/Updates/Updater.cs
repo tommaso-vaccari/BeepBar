@@ -79,27 +79,35 @@ internal static class Updater
                 return;
             }
         }
-        var step = Decide(); // not under the lock: it reads the feed
-        lock (s_lock)
+        UpdateSchedule.Attempt(() =>
         {
-            if (s_next is null) return;
-            s_installsAlone = step == UpdateStep.Install;
-            if (step == UpdateStep.Install) WinSparkle.CheckAndInstall();
-            else if (step == UpdateStep.Ask) WinSparkle.CheckQuietly(); // it keeps the time of the check
-            s_next.Change(UpdateSchedule.Again, Timeout.InfiniteTimeSpan);
-        }
+            var step = Decide(); // not under the lock: it reads the feed
+            lock (s_lock)
+            {
+                if (s_next is null) return;
+                s_installsAlone = step == UpdateStep.Install;
+                if (step == UpdateStep.Install) WinSparkle.CheckAndInstall();
+                else if (step == UpdateStep.Ask) WinSparkle.CheckQuietly(); // it keeps the time of the check
+            }
+        }, () =>
+        {
+            lock (s_lock) s_next?.Change(UpdateSchedule.Again, Timeout.InfiniteTimeSpan);
+        });
     }
 
     private static UpdateStep Decide()
     {
         if (s_decide is not { } decide) return UpdateStep.Ask;
-        try
+        return UpdateSchedule.OrAsk(() =>
         {
-            var answer = decide(UpdateFeed.Read(Setting("BeepBarUpdateFeed"), s_stop.Token));
-            answer.Wait(s_stop.Token); // the UI thread answers, and at the end it waits for this one
-            return answer.Result;
-        }
-        catch (OperationCanceledException) { return UpdateStep.Later; }
+            try
+            {
+                var answer = decide(UpdateFeed.Read(Setting("BeepBarUpdateFeed"), s_stop.Token));
+                answer.Wait(s_stop.Token); // the UI thread answers, and at the end it waits for this one
+                return answer.Result;
+            }
+            catch (OperationCanceledException) { return UpdateStep.Later; } // BeepBar is ending
+        });
     }
 
     /// <summary>After what is already being done, and off the UI thread.</summary>

@@ -20,17 +20,75 @@ public sealed class UpdateScheduleTests
     [InlineData("4.1.1", null, true, 1)]
     [InlineData("4.1.1", null, true, 1, 100)] // the computer was off
     [InlineData("4.1.1", null, false, 2)] // in use
-    [InlineData("4.1.1", null, false, 2, 71)]
-    [InlineData("4.1.1", null, false, 0, 72)] // for days: better to ask
-    [InlineData("4.1.1", null, false, 0, null)] // never checked
-    [InlineData("4.1.1", null, false, 0, -1)] // the clock was put back
+    [InlineData("4.1.1", null, false, 2, 71, true, true)]
+    [InlineData("4.1.1", null, false, 0, 72, true)] // for days, and somebody to ask
+    [InlineData("4.1.1", null, false, 2, 72)] // nothing open, first try
+    [InlineData("4.1.1", null, false, 0, 72, false, true)] // nothing open, put off before (#865)
+    [InlineData("4.1.1", null, false, 0, null, true)] // never checked
+    [InlineData("4.1.1", null, false, 0, -1, true)] // the clock was put back
     [InlineData("4.1.1", "4.1.1", true, 0)] // tried, and still there
     [InlineData("4.1.2", "4.1.1", true, 1)]
     [InlineData("4.1.0", null, true, 0)] // nothing new
     [InlineData("4.0.9", null, true, 0)]
     [InlineData(null, null, true, 0)] // the feed was not read
-    public void A_new_version_installs_itself_once_and_only_while_nobody_uses_BeepBar(string? offered, string? tried, bool isIdle, int step, int? hoursAgo = 8) =>
-        Assert.Equal((UpdateStep)step, UpdateSchedule.Next(offered is null ? null : Version.Parse(offered), new Version(4, 1, 0), tried, isIdle, UpdateSchedule.IsOverdue(hoursAgo is { } ago ? Now.AddHours(-ago) : null, Now)));
+    public void A_new_version_installs_itself_once_and_only_while_nobody_uses_BeepBar(string? offered, string? tried, bool isIdle, int step, int? hoursAgo = 8, bool isSeen = false, bool wasPutOff = false) =>
+        Assert.Equal((UpdateStep)step, UpdateSchedule.Next(offered is null ? null : Version.Parse(offered), new Version(4, 1, 0), tried, isIdle, isSeen, wasPutOff, UpdateSchedule.IsOverdue(hoursAgo is { } ago ? Now.AddHours(-ago) : null, Now)));
+
+    /// <summary>The tries of one process that is never seen, an hour apart, as AppHost makes them.</summary>
+    private static (int Hour, UpdateStep Step) FirstNotLater(int lastCheckHoursAgo)
+    {
+        DateTimeOffset? since = null, last = Now.AddHours(-lastCheckHoursAgo);
+        var offered = new Version(4, 1, 1);
+        for (int hour = 0; ; hour++)
+        {
+            var now = Now.AddHours(hour);
+            var step = UpdateSchedule.Next(offered, new Version(4, 1, 0), null, false, false, hour > 0, UpdateSchedule.IsOverdue(since ?? last, now));
+            since = UpdateSchedule.Since(step, offered, since, last, now);
+            if (step != UpdateStep.Later || hour > 100) return (hour, step);
+        }
+    }
+
+    [Theory]
+    [InlineData(8, 64)] // never idle: three days after the last check (#865)
+    [InlineData(200, 1)] // off for days: not at the first try
+    public void A_BeepBar_that_is_never_free_asks_after_three_days(int lastCheckHoursAgo, int hour) =>
+        Assert.Equal((hour, UpdateStep.Ask), FirstNotLater(lastCheckHoursAgo));
+
+    [Fact]
+    public void Downloads_dropped_again_and_again_end_in_a_question()
+    {
+        DateTimeOffset? since = null;
+        var offered = new Version(4, 1, 1);
+        string? tried = null;
+        int downloads = 0;
+        // A check every eight hours that finds BeepBar free, and a download that finds it in use.
+        for (var now = Now; ; now = now.Add(UpdateSchedule.Interval))
+        {
+            var step = UpdateSchedule.Next(offered, new Version(4, 1, 0), tried, true, false, false, false);
+            since = UpdateSchedule.Since(step, offered, since, now - UpdateSchedule.Interval, now);
+            if (step == UpdateStep.Ask) break;
+            tried = UpdateSchedule.TriesAgain(since, now) ? null : offered.ToString();
+            Assert.True(++downloads <= 10);
+        }
+        Assert.Equal(10, downloads); // at 0, 8, ... 72 hours
+        Assert.Null(since);
+    }
+
+    [Theory]
+    [InlineData(0, true, null)] // asked: nothing waits
+    [InlineData(2, false, 5)] // the feed was not read
+    [InlineData(1, true, 5)] // a newer version does not start again
+    public void An_update_waits_from_the_first_time_it_was_put_off(int step, bool wasRead, int? hoursAgo) =>
+        Assert.Equal(hoursAgo is { } ago ? Now.AddHours(-ago) : null, UpdateSchedule.Since((UpdateStep)step, wasRead ? new Version(4, 1, 1) : null, Now.AddHours(-5), Now.AddHours(-8), Now));
+
+    [Fact]
+    public void A_failed_check_is_tried_again_and_a_failed_decision_asks()
+    {
+        int again = 0;
+        UpdateSchedule.Attempt(() => throw new InvalidOperationException(), () => again++);
+        Assert.Equal(1, again);
+        Assert.Equal(UpdateStep.Ask, UpdateSchedule.OrAsk(() => throw new ObjectDisposedException("engine")));
+    }
 
     [Fact]
     public void The_feed_offers_the_newest_version_for_this_computer()

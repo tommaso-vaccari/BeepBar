@@ -89,10 +89,6 @@ public enum LocalPathPolicy {
         return currentDefault
     }
 
-    /// `weekFolder`: the course is organized «Per settimana» and the file belongs to this week's
-    /// folder (sync-behavior §5.1). Its folder then depends on nothing Moodle can move: a single-file
-    /// resource goes directly in the week, the files of a Moodle folder in a subfolder with the
-    /// module's name. Module folders of «Organizza cartelle» are ignored.
     /// Every place where some version put this file when it was new, the current one first. Up to 4.1.0 a name over
     /// 100 bytes lost its extension (#883): whoever recognizes a file by its place must accept that one too.
     static func destinations(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String? = nil, weekFolder: String? = nil) throws -> [RelativePath] {
@@ -101,6 +97,10 @@ public enum LocalPathPolicy {
         return current == earlier ? [current] : [current, earlier]
     }
 
+    /// `weekFolder`: the course is organized «Per settimana» and the file belongs to this week's
+    /// folder (sync-behavior §5.1). Its folder then depends on nothing Moodle can move: a single-file
+    /// resource goes directly in the week, the files of a Moodle folder in a subfolder with the
+    /// module's name. Module folders of «Organizza cartelle» are ignored.
     public static func destination(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String? = nil, weekFolder: String? = nil) throws -> RelativePath {
         try destination(courseFolder: courseFolder, file: file, moduleFolderOverride: moduleFolderOverride, weekFolder: weekFolder, keepingExtension: true)
     }

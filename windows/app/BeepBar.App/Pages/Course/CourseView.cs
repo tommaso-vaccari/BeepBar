@@ -67,8 +67,8 @@ internal sealed partial class CourseView : UserControl
     private readonly CourseSession _session;
     private readonly Func<string, string> _text;
     private readonly Border _cover = new() { CornerRadius = Look.Radius };
-    /// <summary>The Moodle picture of the course under its shade, which keeps the title readable.</summary>
     private readonly long _id;
+    /// <summary>The Moodle picture of the course under its shade, which keeps the title readable.</summary>
     private readonly Border _picture = new() { CornerRadius = Look.Radius, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     private readonly InfoBar _problem = new() { Severity = InfoBarSeverity.Warning, IsClosable = true, Margin = new Thickness(0, Gap, 0, 0) };
     private readonly SelectorBar _lessonFilter, _fileFilter;

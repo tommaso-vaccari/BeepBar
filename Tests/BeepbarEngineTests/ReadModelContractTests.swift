@@ -348,6 +348,21 @@ struct ReadModelContractTests {
         #expect(Set(targets).count == targets.count && targets.allSatisfy { !$0.isEmpty })
     }
 
+    /// #985: the look first, the agents second, then the steps as they were.
+    @Test func tourStartsWithTheLookAndTheAgents() {
+        #expect(TourSteps.all.map(\.id) == ["welcome", "aspetto", "agenti", "barra", "laterale", "lezioni", "materiali", "lezione", "novita", "fine"])
+        #expect(TourSteps.all.map(\.index) == Array(0..<TourSequence.stepCount))
+        #expect(TourSequence.finale == 9 && TourSequence.lastNumberedStep == 8)
+    }
+
+    /// #985: nothing that the tour does by itself touches the access of the agents.
+    @Test func tourNeverActsOnTheAgentStep() throws {
+        let step = try #require(TourSteps.all.first { $0.id == "agenti" })
+        #expect(step.scene == .settingsAgents && step.interactive)
+        #expect(step.phases.map(\.target) == ["settings.agents"] && step.tags.map(\.target) == ["settings.agents.setup", "settings.agents.copy"])
+        #expect(step.script.allSatisfy { $0.action == nil })
+    }
+
     @Test func everyModelCarriesTheCourseHueOfTheSnapshot() {
         let s = Fx.snapshot { $0.courses.courses[1].hueIndex = 7 }
         for model in [ReadModelID.courses, .home, .tray] {

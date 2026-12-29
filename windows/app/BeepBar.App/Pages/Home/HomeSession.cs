@@ -10,7 +10,8 @@ namespace BeepBar.App;
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
 /// <param name="perform">Does what the button of a notice says, as in the tray panel.</param>
 /// <param name="make">Makes a page away from the UI thread (#858).</param>
-internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, Action<PanelCommand> perform, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null)
+/// <param name="agents">Without it, Home says nothing about AI agents.</param>
+internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, Action<PanelCommand> perform, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null, AgentsNoticeHost? agents = null)
 {
     private static readonly HomePage.Source Nothing = new(null, null, null, null, null);
 
@@ -50,7 +51,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         ReadAll();
         AskForLessons();
         _isStale = true;
-        Draw(builder.Build(_source, Layout)); // here: there is nothing else to show meanwhile
+        Draw(builder.Build(_source, Layout, OffersAgents())); // here: there is nothing else to show meanwhile
     }
 
     /// <summary>False while the window is minimised: the engine then reads no files for the page.</summary>
@@ -187,7 +188,29 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
 
     public void Act(HomeNotice notice)
     {
-        if (notice.Action is not null) perform(notice.Command);
+        if (notice.Action is null) return;
+        if (notice.IsNews) DismissNews(); // opened: it has said what it had to
+        perform(notice.Command);
+    }
+
+    /// <summary>The user closed the notice about AI agents, or followed it.</summary>
+    public void DismissNews()
+    {
+        agents?.Handle();
+        Refresh();
+    }
+
+    /// <summary>Something outside the engine that the notices depend on changed: the tour opened.</summary>
+    public void NoticesChanged() => Refresh();
+
+    /// <summary>Agents that are allowed are handled for good: turning them off later does not bring the notice back.</summary>
+    private bool OffersAgents()
+    {
+        if (agents is null || agents.IsHandled()) return false;
+        bool? allowed = _source.Settings?.AgentAccess;
+        if (allowed != true) return AgentsNotice.Shows(agents.TourSeen(), allowed, agents.TourThisLaunch(), handled: false);
+        agents.Handle();
+        return false;
     }
 
     public void OpenFile(HomeFileRow file) => Show(file, CourseFiles.Opens(file.Path));
@@ -224,8 +247,8 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
             while (_isStale && _draw is not null)
             {
                 _isStale = false;
-                var (source, layout) = (_source, Layout);
-                var page = await (make ?? Task.Run)(() => builder.Build(source, layout));
+                var (source, layout, offers) = (_source, Layout, OffersAgents());
+                var page = await (make ?? Task.Run)(() => builder.Build(source, layout, offers));
                 if (!_isStale && _draw is not null) Draw(page);
             }
         }

@@ -52,11 +52,11 @@ public sealed class HomeSessionTests : IDisposable
         return new ParityFixtures(json).Documents(board);
     }
 
-    private HomeSession Session(string language = "it", TimeProvider? time = null)
+    private HomeSession Session(string language = "it", TimeProvider? time = null, AgentsNoticeHost? agents = null)
     {
         var texts = Texts(language);
         var builder = new HomeBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), time ?? new ParityClock()));
-        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), _did.Add, new LessonClicks(_time, DoubleClick), make => _make(make));
+        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), _did.Add, new LessonClicks(_time, DoubleClick), make => _make(make), agents);
         session.Open(_drawn.Add);
         return session;
     }
@@ -711,6 +711,68 @@ public sealed class HomeSessionTests : IDisposable
         Assert.Equal(("Accesso", "Accesso non salvato.", "Account"), (notice.Title, notice.Detail, notice.Action));
         session.Act(notice);
         Assert.Equal([PanelCommand.OpenAccount], _did);
+    }
+
+    // ----- The notice about AI agents (#985) -----
+
+    private bool _tourSeen = true, _tourThisLaunch, _handled;
+
+    private AgentsNoticeHost Agents => new(() => _tourSeen, () => _tourThisLaunch, () => _handled, () => _handled = true);
+
+    [Theory]
+    [InlineData(true, false, false, false, true)]
+    [InlineData(false, false, false, false, false)] // the tour has its own step
+    [InlineData(true, true, false, false, false)] // already allowed
+    [InlineData(true, null, false, false, false)] // the engine does not say
+    [InlineData(true, false, true, false, false)]
+    [InlineData(true, false, false, true, false)]
+    public void The_notice_about_agents_is_for_who_has_not_met_them(bool tourSeen, bool? allowed, bool tourThisLaunch, bool handled, bool shows) =>
+        Assert.Equal(shows, AgentsNotice.Shows(tourSeen, allowed, tourThisLaunch, handled));
+
+    [Theory]
+    [InlineData("it", "Novità: un assistente AI può aiutarti con i materiali dei corsi.", "Scopri come")]
+    [InlineData("en", "New: an AI assistant can help you with your course material.", "See how")]
+    public void Following_the_notice_opens_the_agents_and_it_does_not_come_back(string language, string title, string action)
+    {
+        var session = Session(language, agents: Agents);
+        var notice = Assert.Single(Shown.Notices);
+        Assert.Equal((title, action, true), (notice.Title, notice.Action, notice.IsNews));
+        session.Act(notice);
+        Assert.Equal([PanelCommand.OpenAgents], _did);
+        Assert.True(_handled);
+        Assert.Empty(Shown.Notices);
+    }
+
+    [Fact]
+    public void A_closed_notice_stays_closed_and_allows_nothing()
+    {
+        var session = Session(agents: Agents);
+        session.DismissNews();
+        Assert.True(_handled);
+        Assert.Empty(Shown.Notices);
+        Assert.Empty(_did);
+    }
+
+    [Fact]
+    public void Agents_that_are_allowed_are_handled_for_good()
+    {
+        Change(Model.Settings, settings => settings["agentAccess"] = true);
+        var session = Session(agents: Agents);
+        Assert.True(_handled);
+        Change(Model.Settings, settings => settings["agentAccess"] = false);
+        session.Published(EngineEventKind.Settings);
+        Assert.Empty(Shown.Notices);
+    }
+
+    [Fact]
+    public void The_notice_leaves_when_the_tour_opens()
+    {
+        var session = Session(agents: Agents);
+        Assert.Single(Shown.Notices);
+        _tourThisLaunch = true;
+        session.NoticesChanged();
+        Assert.Empty(Shown.Notices);
+        Assert.False(_handled); // only the step about agents, or the user, handles it
     }
 
     // ----- The menus of the rows -----

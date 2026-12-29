@@ -44,7 +44,7 @@ internal sealed partial class SettingsView : UserControl
     public SettingsView(SettingsSession session, Func<string, string> text, Action tour)
     {
         (_session, _text, _look, _tour) = (session, text, Look.Of(this), tour);
-        foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Sync, "sync_1ea3b9"), (SettingsTab.Lessons, "lessons_fd7e5a"), (SettingsTab.Account, "account_ea4b7f"), (SettingsTab.Advanced, "advanced_f6d201") })
+        foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Sync, "sync_1ea3b9"), (SettingsTab.Lessons, "lessons_fd7e5a"), (SettingsTab.Account, "account_ea4b7f"), (SettingsTab.Agents, "ai_agents_c45163"), (SettingsTab.Advanced, "advanced_f6d201") })
         {
             var item = Tabs.Tab(text(key), tab);
             AutomationProperties.SetAutomationId(item, $"settings.tab[{(int)tab}]");
@@ -100,8 +100,12 @@ internal sealed partial class SettingsView : UserControl
         else if (page.Tab == SettingsTab.Lessons) Lessons(page);
         else if (page.Account is { } shown) Account(shown, page.Lessons);
         else if (page.Updates is { } updates) Advanced(updates);
+        else if (page.Tab == SettingsTab.Agents) Agents(page);
         else Appearance(page);
         // Narrator says what became of the folder just picked.
+        // And that the instructions are on the clipboard.
+        if (page.Copied && before is { Copied: false } && Look.Below(_body).OfType<Button>().FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == CopyId) is { } copy)
+            FrameworkElementAutomationPeer.CreatePeerForElement(copy).RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent, _text("copied_d62f51"), "settings.agents.copied");
         if (page.Tab == SettingsTab.General && before?.Tab == page.Tab && (before.Folder, before.FolderDetail) != (page.Folder, page.FolderDetail))
             FrameworkElementAutomationPeer.CreatePeerForElement(_choose!).RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, $"{page.Folder}. {page.FolderDetail}", "settings.folder");
         if (string.IsNullOrEmpty(id)) return;
@@ -428,29 +432,60 @@ internal sealed partial class SettingsView : UserControl
         Card("check_for_updates_automatically_6f92b5", null, automatic);
         Card("install_updates_automatically_211197", null, installs);
 
-        // The board's button installs a command: here beepbar-cli.exe comes with BeepBar, and the choice is who may use it.
-        Title("SettingsCommandLine");
-        var agents = Toggle("allow_agents_254638", "settings.agents", _text("SettingsAgentsDetail"), page => page.Agents == true, _session.SetAgents);
-        Card("allow_agents_254638", _text("SettingsAgentsDetail"), agents);
-        agents.IsEnabled = _shown!.Agents is not null;
-        _follow += page => agents.IsEnabled = page.Agents is not null;
-        var choose = Button("change_1a6c2e", "settings.agents.folder.choose", _session.ChooseDownloads);
-        var folder = Card("agent_download_folder_0e598f", _shown.Downloads ?? "", choose, live: page => page.Downloads ?? "");
-        Offer(_shown);
-        _follow += Offer;
-
-        void Offer(SettingsPage page)
-        {
-            choose.IsEnabled = page.Downloads is not null;
-            AutomationProperties.SetHelpText(choose, $"{_text("agent_download_folder_0e598f")}. {page.DownloadsPath}");
-            ToolTipService.SetToolTip(folder, page.DownloadsPath);
-        }
-
         // At the end of the tab and without a section of its own, as on the Mac.
         var privacy = new HyperlinkButton { Content = _text("privacy_notice_5c4e33"), Padding = new Thickness(0), Margin = new Thickness(4, 12, 0, 0) };
         AutomationProperties.SetAutomationId(privacy, "settings.privacy");
         privacy.Click += (_, _) => PrivacyNoticeDialog.Show(this, _text);
         _body.Children.Add(privacy);
+    }
+
+    // ----- AI agents -----
+
+    private const string CopyId = "settings.agents.copy";
+
+    /// <summary>
+    /// The whole setup of an assistant (#985). On the Mac the button also installs the command; here it comes with BeepBar,
+    /// so the button only allows, and is there while that is missing.
+    /// </summary>
+    private void Agents(SettingsPage page)
+    {
+        var intro = _look.Text(_text("an_ai_assistant_on_this_computer_can_search_your_d0e4be"), "Body", "Secondary");
+        (intro.TextWrapping, intro.TextTrimming, intro.Margin) = (TextWrapping.Wrap, TextTrimming.None, new Thickness(4, 4, 4, 8));
+        _body.Children.Add(intro);
+
+        var setup = new Button { Content = _text("set_up_for_agents_36db3c"), Style = (Style)Application.Current.Resources["AccentButtonStyle"], Margin = new Thickness(0, 0, 0, 8) };
+        AutomationProperties.SetAutomationId(setup, "settings.agents.setup");
+        setup.Click += (_, _) => _session.SetAgents(true);
+        _body.Children.Add(setup);
+
+        var agents = Toggle("allow_agents_254638", "settings.agents", _text("SettingsAgentsDetail"), page => page.Agents == true, _session.SetAgents);
+        Card("allow_agents_254638", _text("SettingsAgentsDetail"), agents);
+
+        string command = page.Command is not { } found ? _text("AgentsCommandLooking")
+            : found.Path is { } path ? string.Format(CultureInfo.CurrentCulture, _text("AgentsCommandReady"), path) : _text("AgentsCommandMissing");
+        Card("SettingsCommandLine", command, null);
+
+        var copy = Button(page.Copied ? "copied_d62f51" : "copy_instructions_for_your_assistant_8f14bf", CopyId, _session.CopyInstructions);
+        (copy.IsEnabled, copy.Margin) = (page.Command?.Path is not null, new Thickness(0, 8, 0, 8));
+        _body.Children.Add(copy);
+
+        var choose = Button("change_1a6c2e", "settings.agents.folder.choose", _session.ChooseDownloads);
+        var folder = Card("agent_download_folder_0e598f", page.Downloads ?? "", choose, live: page => page.Downloads ?? "");
+
+        Offer(page);
+        _follow += Offer;
+
+        void Offer(SettingsPage page)
+        {
+            agents.IsEnabled = page.Agents is not null;
+            // The keyboard does not stay on a button that goes away.
+            if (page.Agents == true && setup.FocusState != FocusState.Unfocused) agents.Focus(setup.FocusState);
+            setup.IsEnabled = page.Agents is not null;
+            setup.Visibility = page.Agents == true ? Visibility.Collapsed : Visibility.Visible;
+            choose.IsEnabled = page.Downloads is not null;
+            AutomationProperties.SetHelpText(choose, $"{_text("agent_download_folder_0e598f")}. {page.DownloadsPath}");
+            ToolTipService.SetToolTip(folder, page.DownloadsPath);
+        }
     }
 
     // ----- Appearance -----

@@ -10,7 +10,7 @@ internal enum PanelCommand
     Sync, Stop, OpenApp, OpenFolder, OpenSettings, Quit,
     Resolve, SignInWeBeep, SignInPolimi, ChooseFolder, AnswerFolder,
     OpenNews, OpenCourse, OpenCourseFiles, Play, MarkDone, Undo,
-    RefreshCourses, OpenAccount,
+    RefreshCourses, OpenAccount, OpenAgents,
 }
 
 internal sealed record PanelAction(PanelCommand Command, long CourseId = 0, string? LessonId = null);

@@ -70,3 +70,29 @@ jobs:
     uses: ./.github/workflows/release.yml
     secrets:
       SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+
+  # TEMPORARY: one run to find the slow type-checks (#954). Removed before the merge.
+  type-check-timing:
+    name: Type-check timing
+    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref != 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.perflevel0.physicalcpu hw.memsize vm.loadavg
+          SECONDS=0
+          status=0
+          swift build --build-tests --disable-index-store -v \
+            -Xswiftc -Xfrontend -Xswiftc -debug-time-function-bodies \
+            -Xswiftc -Xfrontend -Xswiftc -debug-time-expression-type-checking > build.log 2>&1 || status=$?
+          echo "build: $SECONDS s, exit $status"
+          sysctl -n vm.loadavg
+          grep -E '^[0-9]+\.[0-9]+ms' build.log | sed "s|$PWD/||" | sort -rn | awk '!seen[$0]++' > times.txt
+          echo "== timed lines: $(wc -l < times.txt)"
+          head -120 times.txt
+          echo "== ms per target (functions and expressions, both counted)"
+          awk -F'\t' '{split($2,p,"/"); sum[p[1]"/"p[2]] += $1+0} END {for (k in sum) printf "%10.0f %s\n", sum[k], k}' times.txt | sort -rn
+          echo "== end"
+          [ "$status" = 0 ] || tail -40 build.log
+          exit "$status"

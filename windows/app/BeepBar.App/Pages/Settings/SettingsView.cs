@@ -102,10 +102,10 @@ internal sealed partial class SettingsView : UserControl
         else if (page.Updates is { } updates) Advanced(updates);
         else if (page.Tab == SettingsTab.Agents) Agents(page);
         else Appearance(page);
-        // Narrator says what became of the folder just picked.
-        // And that the instructions are on the clipboard.
+        // Narrator says that the instructions are on the clipboard.
         if (page.Copied && before is { Copied: false } && Look.Below(_body).OfType<Button>().FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == CopyId) is { } copy)
             FrameworkElementAutomationPeer.CreatePeerForElement(copy).RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent, _text("copied_d62f51"), "settings.agents.copied");
+        // And what became of the folder just picked.
         if (page.Tab == SettingsTab.General && before?.Tab == page.Tab && (before.Folder, before.FolderDetail) != (page.Folder, page.FolderDetail))
             FrameworkElementAutomationPeer.CreatePeerForElement(_choose!).RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, $"{page.Folder}. {page.FolderDetail}", "settings.folder");
         if (string.IsNullOrEmpty(id)) return;

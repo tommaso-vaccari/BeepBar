@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,8 @@ import windows_release as wr  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "o/BeepBar"
+# By its path: Windows would take the bash of WSL in System32 before the one of Git on PATH.
+BASH = shutil.which("bash") or "bash"
 
 
 def feed(version):
@@ -455,11 +458,11 @@ class GateRerun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp, "log")
             gh = Path(tmp, "gh")
-            gh.write_text(f'#!/bin/bash\necho "$*" >> "{log}"\n'
+            gh.write_text(newline="\n", data=f'#!/bin/bash\necho "$*" >> "{log}"\n'
                           f'if [[ "$*" == *rerun* ]]; then exit {rerun_status}; fi\necho "{found}"\n')
             gh.chmod(0o755)
-            result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], capture_output=True, text=True,
-                                    env={"PATH": f"{tmp}:/usr/bin:/bin", "GITHUB_REPOSITORY": REPO, "GITHUB_SHA": "abc",
+            result = subprocess.run([BASH, "-eo", "pipefail", "-c", script], capture_output=True, text=True,
+                                    env={"PATH": os.pathsep.join([tmp, str(Path(BASH).parent), "/usr/bin", "/bin"]), "GITHUB_REPOSITORY": REPO, "GITHUB_SHA": "abc",
                                          "RETRY_SECONDS": "0"})
             calls = log.read_text().splitlines()
         self.assertEqual(result.returncode, 0, result.stderr)  # never turns the gate red
@@ -541,7 +544,7 @@ class Workflows(unittest.TestCase):
 
         def passes(changes="success", gate="success", build="success", production="true", found=""):
             env = {"CHANGES": changes, "GATE": gate, "BUILD": build, "PRODUCTION": production, "FOUND": found}
-            return subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, capture_output=True).returncode == 0
+            return subprocess.run([BASH, "-eo", "pipefail", "-c", script], env=env, capture_output=True).returncode == 0
         self.assertTrue(passes())
         self.assertTrue(passes(build="skipped", found="7"))
         self.assertTrue(passes(build="skipped", production="false"))

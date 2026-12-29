@@ -1,12 +1,12 @@
 name: Release build
 
-# Everything a release `v<version>` holds, in the artifact `release`: the Mac DMG, appcast and ffmpeg source,
-# the two Windows installers, their appcast and ffmpeg source, and the body (#945). Both platforms are built
-# from the same commit under the same number. It publishes nothing and needs no write permission:
-# release.yml calls it and then publishes.
+# Compiles everything a release `v<version>` holds, once: the Mac DMG and ffmpeg source, the two Windows
+# installers and their ffmpeg source, into the artifact `build-<tree>-<version>` with a manifest of their
+# SHA-256 (#945, #956). Both platforms are built from the same commit under the same number. It has no key,
+# publishes nothing and needs no write permission: release-pr.yml calls it, release.yml signs and publishes.
 #
-# On a pull request that touches the release tooling it is the dry run: the same build and assembly, signed
-# with keys that are thrown away, with placeholder notes where the changelog is not ready.
+# On a pull request into dev that touches the release tooling it is the dry run: the same build, signed with a
+# key that is thrown away, with placeholder notes where the changelog is not ready.
 
 on:
   workflow_call:
@@ -14,17 +14,17 @@ on:
       release:
         type: boolean
         required: true
-        description: 'Sign with the real key and hold the changelogs to their gates'
-    outputs:
-      version:
-        value: ${{ jobs.version.outputs.version }}
-    secrets:
-      SPARKLE_PRIVATE_KEY:
-        required: false
+        description: 'Hold the changelogs to their gates'
+      ref:
+        type: string
+        required: true
+        description: 'The commit to build, which must stay in the history of main'
   pull_request:
     branches: [dev]
     paths:
+      - '.github/release-paths.yml'
       - '.github/workflows/release.yml'
+      - '.github/workflows/release-pr.yml'
       - '.github/workflows/release-build.yml'
       - '.github/workflows/windows-build.yml'
       - 'scripts/publish_release.py'
@@ -42,34 +42,32 @@ concurrency:
 jobs:
   version:
     name: Version
-    runs-on: xcode-27
+    runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
-      matrix: ${{ steps.version.outputs.matrix }}
+      tree: ${{ steps.version.outputs.tree }}
+      commit: ${{ steps.version.outputs.commit }}
+      artifact: ${{ steps.version.outputs.artifact }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      update_test: ${{ steps.version.outputs.update_test }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      # The version follows the last published release's `v*` tag (the same lookup as the release
-      # notes step): a higher MARKETING_VERSION starts at patch 0 (3.0 after v2.2.35 is 3.0.0), the
-      # same one moves the patch up by one. It fails closed rather than publish a version twice:
-      # no previous tag (tags not fetched), this commit already released, or the tag already taken.
-      # `check-version` covers the `windows-v*` tags of the releases up to 4.1.0 too: WinSparkle offers only
-      # a higher version.
+          ref: ${{ inputs.ref }}
       - name: Compute build version
         id: version
+        run: python3 scripts/publish_release.py version
+      - id: matrix
+        run: echo "matrix=$(python3 scripts/windows_release.py matrix --channel stable --arm64-channel stable)" >> "$GITHUB_OUTPUT"
+      # The changelog gates (issue #210), before anything is compiled. release.yml runs them again.
+      - name: Verify release notes
+        env:
+          RELEASE: ${{ inputs.release }}
         run: |
-          BASE_VERSION=$(xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -showBuildSettings | awk '/ MARKETING_VERSION =/ { print $3 }')
-          PREVIOUS_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
-          if [ -z "$PREVIOUS_TAG" ]; then echo "No previous v* release tag found" >&2; exit 1; fi
-          if [ -n "$(git tag --points-at HEAD --list 'v[0-9]*')" ]; then echo "This commit is already released as $(git tag --points-at HEAD --list 'v[0-9]*')" >&2; exit 1; fi
-          FULL_VERSION=$(scripts/release/build-version.sh "$BASE_VERSION" "$PREVIOUS_TAG")
-          if git rev-parse -q --verify "refs/tags/v$FULL_VERSION" >/dev/null; then echo "Tag v$FULL_VERSION already exists" >&2; exit 1; fi
-          git tag --list > tags.txt
-          python3 scripts/publish_release.py check-version "$FULL_VERSION" --tags tags.txt
-          echo "Releasing $FULL_VERSION (previous: $PREVIOUS_TAG)"
-          echo "version=$FULL_VERSION" >> "$GITHUB_OUTPUT"
-          echo "matrix=$(python3 scripts/windows_release.py matrix --channel stable --arm64-channel stable)" >> "$GITHUB_OUTPUT"
+          EXTRA=()
+          if [ "$RELEASE" != true ]; then EXTRA=(--lenient); fi
+          python3 scripts/publish_release.py notes --repository "$GITHUB_REPOSITORY" "${EXTRA[@]}"
 
   mac:
     name: Mac DMG
@@ -80,28 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
-      # Changelog release gate (issue #210), first so a bad changelog fails before the build.
-      # `release-notes.sh` refuses a non-empty `## Unreleased`, a newest dated section without
-      # highlights, and notes identical to those of the last published release, whose CHANGELOG.md
-      # is read from its `v*` tag (all tags are fetched above). Without such a tag, or with an
-      # older changelog format there, the comparison is skipped. Consequence: a push to `main`
-      # that publishes a release needs its own dated CHANGELOG section. The later appcast step
-      # uses the `release-notes.md` written here.
-      - name: Verify release notes
-        env:
-          RELEASE: ${{ inputs.release }}
-        run: |
-          PREVIOUS_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
-          : > previous-changelog.md
-          if [ -n "$PREVIOUS_TAG" ] && git cat-file -e "$PREVIOUS_TAG:CHANGELOG.md" 2>/dev/null; then
-            git show "$PREVIOUS_TAG:CHANGELOG.md" > previous-changelog.md
-          fi
-          if ! bash scripts/release/release-notes.sh CHANGELOG.md previous-changelog.md > release-notes.md; then
-            if [ "$RELEASE" = true ]; then exit 1; fi
-            echo "::warning::CHANGELOG.md is not ready for a release: placeholder notes"
-            echo "Dry run: no release notes." > release-notes.md
-          fi
+          ref: ${{ inputs.ref }}
       - name: Verify toolchain
         run: bash scripts/checks/check-toolchain.sh
       # ARCHS on the command line reaches the package targets too; the project sets arm64 on the app target
@@ -114,48 +91,16 @@ jobs:
       - name: Verify app
         run: |
           file build/Release/Beepbar.app/Contents/MacOS/Beepbar | grep -q 'arm64'
+          # The appcast, written on main, announces this number.
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/Release/Beepbar.app/Contents/Info.plist)" = "$FULL_VERSION" ]
           bash scripts/build-ffmpeg.sh --output build/FFmpeg
           bash scripts/release/package-release-app.sh build/Release/Beepbar.app build/FFmpeg
       - name: Create DMG
         run: scripts/release/create-dmg.sh build/Release/Beepbar.app build/00-Beepbar.dmg
-      - name: Generate Sparkle appcast
-        env:
-          SPARKLE_PRIVATE_KEY: ${{ inputs.release && secrets.SPARKLE_PRIVATE_KEY || '' }}
-          RELEASE: ${{ inputs.release }}
-        run: |
-          # A dry run signs with a key that is thrown away: its appcast is never published.
-          if [ "$RELEASE" != true ]; then SPARKLE_PRIVATE_KEY=$(openssl rand -base64 32); fi
-          curl -sL "https://github.com/sparkle-project/Sparkle/releases/download/2.10.0/Sparkle-2.10.0.tar.xz" -o /tmp/sparkle.tar.xz
-          echo "c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c  /tmp/sparkle.tar.xz" | shasum -a 256 -c -
-          mkdir -p /tmp/sparkle-tools
-          tar -xf /tmp/sparkle.tar.xz -C /tmp/sparkle-tools
-          SHORT_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" build/Release/Beepbar.app/Contents/Info.plist)
-          SIGNATURE=$(echo "$SPARKLE_PRIVATE_KEY" | /tmp/sparkle-tools/bin/sign_update --ed-key-file - build/00-Beepbar.dmg -p)
-          LENGTH=$(stat -f%z build/00-Beepbar.dmg)
-          PUBDATE=$(date -u +"%a, %d %b %Y %H:%M:%S +0000")
-          cat > appcast.xml <<XMLEOF
-          <?xml version="1.0" encoding="utf-8"?>
-          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-            <channel>
-              <title>BeepBar</title>
-              <item>
-                <title>BeepBar $SHORT_VERSION</title>
-                <pubDate>$PUBDATE</pubDate>
-                <sparkle:version>$SHORT_VERSION</sparkle:version>
-                <sparkle:shortVersionString>$SHORT_VERSION</sparkle:shortVersionString>
-                <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-                <description sparkle:format="markdown"><![CDATA[[View the changelog](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)]]></description>
-                <enclosure url="https://github.com/${{ github.repository }}/releases/download/v$FULL_VERSION/00-Beepbar.dmg" sparkle:version="$SHORT_VERSION" sparkle:edSignature="$SIGNATURE" length="$LENGTH" type="application/octet-stream"/>
-              </item>
-            </channel>
-          </rss>
-          XMLEOF
-          ! grep -q 'sparkle:releaseNotesLink' appcast.xml
-          grep -Fq '[View the changelog](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)' appcast.xml
       - name: Collect the Mac files
         run: |
           mkdir release-mac
-          cp build/00-Beepbar.dmg appcast.xml build/FFmpeg/ffmpeg-source.tar.gz release-notes.md release-mac/
+          cp build/00-Beepbar.dmg build/FFmpeg/ffmpeg-source.tar.gz release-mac/
       - uses: actions/upload-artifact@v7
         with:
           name: release-mac
@@ -174,55 +119,70 @@ jobs:
       version: ${{ needs.version.outputs.version }}
       tag: v${{ needs.version.outputs.version }}
       matrix: ${{ needs.version.outputs.matrix }}
-      real_key: ${{ inputs.release || false }}
-    secrets:
-      SPARKLE_PRIVATE_KEY: ${{ inputs.release && secrets.SPARKLE_PRIVATE_KEY || '' }}
+      ref: ${{ inputs.ref }}
+      update_test: ${{ needs.version.outputs.update_test == 'true' }}
 
-  assemble:
-    name: Assemble the release
+  package:
+    name: Record the release files
     needs: [version, mac, windows]
     runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-mac
+          path: built
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-release
+          path: built
+      - name: Write the manifest
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ needs.version.outputs.commit }}
+          TREE: ${{ needs.version.outputs.tree }}
+        run: |
+          # Signed with a throwaway key by the build: the real feed is written on main.
+          rm built/appcast-windows.xml
+          python3 scripts/publish_release.py package --directory built --version "$VERSION" --commit "$COMMIT" --tree "$TREE"
+          { echo "## Files of v$VERSION"; echo; echo '```'; cat built/manifest.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.version.outputs.artifact }}
+          path: built/
+          if-no-files-found: error
+          # From the PR to the merge; after that the manual run on main builds again.
+          retention-days: 30
+          overwrite: true
+
+  # What release.yml does with the files, up to publication, with a key that is thrown away.
+  dry-run:
+    name: Sign (dry run)
+    needs: [version, package]
+    if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
       - uses: actions/download-artifact@v8
         with:
-          name: release-mac
-          path: release/assets
-      - uses: actions/download-artifact@v8
-        with:
-          name: windows-release
-          path: release/assets
-      - name: Write the release body
-        env:
-          RELEASE: ${{ inputs.release }}
+          name: ${{ needs.version.outputs.artifact }}
+          path: built
+      - env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          mv release/assets/release-notes.md mac-notes.md
-          PREVIOUS_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
-          : > previous-windows.md
-          if [ -n "$PREVIOUS_TAG" ] && git cat-file -e "$PREVIOUS_TAG:CHANGELOG-windows.md" 2>/dev/null; then
-            git show "$PREVIOUS_TAG:CHANGELOG-windows.md" > previous-windows.md
-          fi
-          if ! python3 scripts/publish_release.py windows-notes CHANGELOG-windows.md previous-windows.md --repository "$GITHUB_REPOSITORY" > windows-notes.md; then
-            if [ "$RELEASE" = true ]; then exit 1; fi
-            echo "::warning::CHANGELOG-windows.md is not ready for a release: placeholder notes"
-            echo "Dry run: no release notes." > windows-notes.md
-          fi
-          python3 scripts/publish_release.py body --repository "$GITHUB_REPOSITORY" --version "$VERSION" --sha "$GITHUB_SHA" \
-            --mac-notes mac-notes.md --windows-notes windows-notes.md > release/body.md
-      - name: Check and show what the release would hold
-        run: |
-          python3 scripts/publish_release.py check-assets release/assets
+          python -m pip install --disable-pip-version-check cryptography==46.0.1
+          # With `cryptography` the signing tests run too.
+          python scripts/test_publish_release.py
+          python scripts/publish_release.py notes --repository "$GITHUB_REPOSITORY" --out notes --lenient
+          python scripts/publish_release.py sign --built built --release release --notes notes \
+            --repository "$GITHUB_REPOSITORY" --version "$VERSION"
           { echo "## Draft of v$VERSION"; echo; echo '```'; ls -l release/assets; echo '```'; echo
             cat release/body.md; } >> "$GITHUB_STEP_SUMMARY"
           cat release/assets/appcast.xml release/assets/appcast-windows.xml
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release
-          path: release/
-          if-no-files-found: error
-          retention-days: 14
-          overwrite: true

@@ -113,3 +113,35 @@ jobs:
           # The longest GitHub keeps one: a release older than that needs the gate again.
           retention-days: 90
           overwrite: true
+
+  # A dev -> main PR opened before this run ended has a red check that nothing else starts again: re-run it
+  # (#956). The only job with `actions: write`. It checks out nothing and runs no code of the repository, and it
+  # never turns the gate red: the record above stays valid.
+  release-pr:
+    name: Re-run the release PR check
+    needs: [record]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Re-run the check of the open release PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RETRY_SECONDS: 30
+        run: |
+          query='[.workflow_runs[] | select(.head_branch == "dev" and .head_repository.full_name == env.GITHUB_REPOSITORY)]
+            | sort_by(.created_at) | last | if . then "\(.id) \(.status) \(.conclusion)" else "" end'
+          # A few tries: a run that is still going cannot be re-run.
+          for attempt in 1 2 3; do
+            if found=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-pr.yml/runs?head_sha=$GITHUB_SHA&event=pull_request&per_page=100" --jq "$query"); then
+              if [ -z "$found" ]; then echo "No release PR for $GITHUB_SHA"; exit 0; fi
+              read -r id status conclusion <<< "$found"
+              if [ "$status" = completed ]; then
+                if [ "$conclusion" = success ]; then echo "Run $id is already green"; exit 0; fi
+                if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/rerun"; then exit 0; fi
+              fi
+            fi
+            sleep "$RETRY_SECONDS"
+          done
+          echo "::warning::could not re-run the release PR check: if it is red, re-run it from the pull request"

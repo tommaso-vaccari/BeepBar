@@ -30,6 +30,14 @@ on:
       real_key:
         type: boolean
         default: false
+      ref:
+        type: string
+        default: ''
+        description: 'The commit to build; default: the one of the run'
+      update_test:
+        type: boolean
+        default: false
+        description: 'Also update one test build to the next through WinSparkle'
     secrets:
       SPARKLE_PRIVATE_KEY:
         required: false
@@ -52,6 +60,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
@@ -117,6 +127,15 @@ jobs:
         run: |
           $m = "$env:RUNNER_TEMP\msi"
           ./scripts/windows/smoke-msi.ps1 -Msi "$m\BeepBar-${{ inputs.version }}-windows-${{ matrix.arch }}.msi" -LowerMsi "$m\BeepBar-0.0.1-windows-${{ matrix.arch }}.msi" -Payload "$m\app"
+      # A release whose updater changed (release-build.yml decides). It builds its own two test MSIs, with a local
+      # feed and a throwaway key: those of the release have the real ones compiled in. Here the Core is already
+      # built. The runner is elevated, so it cannot catch what only a normal user meets (windows/release/README.md).
+      - name: Update through WinSparkle
+        if: inputs.update_test
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check cryptography==46.0.1
+          ./scripts/windows/smoke-update.ps1 -Arch ${{ matrix.arch }} -FFmpeg out/ffmpeg -WorkDir "$env:RUNNER_TEMP\update"
       - uses: actions/upload-artifact@v7
         with:
           name: windows-${{ matrix.arch }}
@@ -132,6 +151,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'

@@ -1,6 +1,6 @@
 # CI: what runs where, and how to run it locally
 
-Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows Core), `windows-app.yml` (Windows app, C#), `release.yml` and `release-build.yml` (the release of both platforms, called by `ci.yml`), `windows-release.yml` (Windows test builds from `dev`), `windows-build.yml` (the MSI build both use) and the Windows-only ones for screens, installer and measurements. The steps of the macOS and Windows Core jobs live in scripts, not in the YAML, so the same command runs on a dev machine.
+Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows Core), `windows-app.yml` (Windows app, C#), `release-pr.yml` and `release-build.yml` (the release build, on the `dev` → `main` PR), `release.yml` (signing and publication, called by `ci.yml`), `windows-release.yml` (Windows test builds from `dev`), `windows-build.yml` (the MSI build both use) and the Windows-only ones for screens, installer and measurements. The steps of the macOS and Windows Core jobs live in scripts, not in the YAML, so the same command runs on a dev machine.
 
 ## What runs when
 
@@ -10,17 +10,17 @@ Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows
 | push to `dev` (a PR merged) | `Build tests` (compiles, refreshes the build cache) and **`Full gate`** (`gate.yml`, see below) | `Windows build cache`, and the Windows part of `Full gate` |
 | PR into `windows` | none | `Windows Core x64` (**required** by the `windows` ruleset), arm64 informational |
 | push to `windows` / `feature/new-ui` | none | x64 and arm64 (arm64 is informational). Other branches run on their PR, not on push |
-| PR `dev` → `main` | **`Test`**: no tests. Seconds: the PR's merge tree passed the full gate of `dev`, or it fails and says what to run | none |
-| push to `main` | No tests. For production changes `Release` checks the gate of these files, then builds, signs, checks the packages and publishes one `v<version>` ([how](../windows/release/README.md#how-to-release), #945) | none |
+| PR `dev` → `main` | `Release PR` (`release-pr.yml`): no tests. It checks that the merge tree passed the full gate of `dev`, then builds the DMG and MSIs once. **`Test`** passes only when those files exist ([how](../windows/release/README.md#how-to-release), #956) | built by `Release PR`, plus the updater test when the updater changed |
+| push to `main` | No tests. For production changes `Release` checks the gate, takes the files the PR built, signs and publishes one `v<version>`; it compiles nothing ([how](../windows/release/README.md#how-to-release), #945, #956) | none |
 | push to `dev` that changes the Windows package | none | `windows-release.yml` publishes a test build (x64, about 20 min; #475) |
-| manual `CI` run on `main` with `release` ticked | `Release`, with the same gate check | built by `Release` |
-| PR that touches the release tooling | `Release build` as a dry run (throwaway keys, nothing published) | the same run |
+| manual `CI` run on `main` with `release` ticked | `Release`, with the same gate check; builds only what is missing or expired | built by `Release` |
+| PR into `dev` that touches the release tooling | `Release build` as a dry run (throwaway keys, nothing published) | the same run |
 
 ## Full gate of `dev`
 
-`gate.yml` is the only full run (#945): `scripts/verify.sh --release` (every test pass, Release build, packaging checks; split over two machines, `--part tests` and `--part app`), Windows Core and app tests on x64 and arm64, and the script tests. When all pass, it records the git tree as the artifact `gate-<tree hash>` (kept 90 days). `scripts/tested_tree.py` accepts it only from a green `Full gate` run on `dev` of this repository; no record, a red, cancelled or unfinished run, a fork, or an API error stops the `dev` → `main` PR and the release. A newer push to `dev` cancels the older run. To run it again (cancelled or expired): **Actions → Full gate → Run workflow** on `dev`, or re-run the failed jobs.
+`gate.yml` is the only full run (#945): `scripts/verify.sh --release` (every test pass, Release build, packaging checks; split over two machines, `--part tests` and `--part app`), Windows Core and app tests on x64 and arm64, and the script tests. When all pass, it records the git tree as the artifact `gate-<tree hash>` (kept 90 days). `scripts/tested_tree.py` accepts it only from a green `Full gate` run on `dev` of this repository; no record, a red, cancelled or unfinished run, a fork, or an API error stops the `dev` → `main` PR and the release. A newer push to `dev` cancels the older run. Its last job re-runs the check of an open `dev` → `main` PR that started before the gate ended. To run it again (cancelled or expired): **Actions → Full gate → Run workflow** on `dev`, or re-run the failed jobs.
 
-Times, estimated from recent runs: macOS about 13 min per half, Windows Core about 20 (x64, the longest) and 15 (arm64), Windows app about 12, all in parallel: about 20 to 25 minutes. The PR check takes under a minute, and merge to published about 20 (the Windows builds).
+Times, estimated from recent runs: macOS about 13 min per half, Windows Core about 20 (x64, the longest) and 15 (arm64), Windows app about 12, all in parallel: about 20 to 25 minutes. The release PR takes about 20 more (the Windows builds), and merge to published about 3.
 
 Path filters are **job-level** (`changes` jobs), never `on.paths`: a workflow skipped by `on.paths` reports no checks, so a required check would stay pending forever, while a job skipped by `if` counts as passed. Never rename a check that a ruleset requires (`Windows Core x64`, `Test`, `Test (dev)`). Markdown alone starts no macOS or Windows job (`!**/*.md`), even under `Sources/` or `windows/`; the `Detect changes` job of `ci.yml` runs `scripts/checks/check-docs.py` on every PR into `dev` and `main` instead (links, the documentation index, the privacy notice rules). A text-only push to `dev` builds nothing on macOS.
 

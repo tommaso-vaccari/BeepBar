@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
 """The one release `v<version>` with the Mac DMG and both Windows installers (#945).
 
-Used by `.github/workflows/release-build.yml` and `release.yml`; tested by `scripts/test_publish_release.py`
-against a fake `gh`. Standard library only.
+The files are built once, on the dev -> main pull request, and published from there (#956): release-pr.yml and
+release-build.yml build them without any key, release.yml finds them by git tree on `main`, signs those bytes
+and publishes them. Tested by `scripts/test_publish_release.py` against a fake `gh`. Standard library only,
+except `sign`, which needs `cryptography`.
 
 Subcommands:
 
-- `check-version`: the new version is above every released one, under the old tag names too.
-- `windows-notes`: the Windows part of the notes, from CHANGELOG-windows.md; the gate of that file.
-- `body`: the release body.
-- `check-assets`: the folder holds exactly the files of a release.
+- `version`: the version of the next release, above every released one.
+- `notes`: the gates of both changelogs, and the notes of each platform.
+- `package`: the manifest of the built files: version, commit, tree, SHA-256.
+- `find`: the files already built for this tree and version.
+- `sign`: checks the built files against the manifest, signs both appcasts and writes the body.
 - `publish`: draft with every file, public and latest in one edit, then the Windows feeds.
 """
 from __future__ import annotations
 
 import argparse
+import base64
+import email.utils
+import hashlib
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,7 +32,10 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tested_tree as tt  # noqa: E402
 import windows_release as wr  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
 
 # Fixed names, so `releases/latest/download/<name>` works for good. `00-Beepbar.dmg` and `appcast.xml` are
 # read by installed Macs and must never change. `appcast-windows.xml` is here so that a re-run can prove
@@ -32,6 +43,14 @@ import windows_release as wr  # noqa: E402
 MAC_ASSETS = ("00-Beepbar.dmg", "appcast.xml", "ffmpeg-source.tar.gz")
 WINDOWS_ASSETS = (*wr.STABLE_INSTALLERS.values(), wr.STABLE_FFMPEG_SOURCE, wr.FEED_ASSET)
 ASSETS = (*MAC_ASSETS, *WINDOWS_ASSETS)
+# What the pull request builds: every asset but the two appcasts, which hold signatures made on `main`.
+BUILT = tuple(name for name in ASSETS if name not in ("appcast.xml", wr.FEED_ASSET))
+MANIFEST = "manifest.json"
+# What the WinSparkle update test can catch: the pull request paths of windows-installer.yml, read from there so
+# that the two cannot drift, plus where the package versions (WinSparkle's) and this step live.
+UPDATE_TEST_WORKFLOW = ".github/workflows/windows-installer.yml"
+UPDATE_TEST_EXTRA = ("windows/app/Directory.Packages.props", "windows/app/BeepBar.App/BeepBar.App.csproj",
+                     ".github/workflows/windows-build.yml")
 # `windows-v*` are the stable Windows releases up to 4.1.0, `v*` the macOS ones and, since 4.1.1, both.
 # `windows-dev-v*`, the feeds and the frozen `latest` release match neither.
 RELEASE_TAG = re.compile(r"(?:windows-)?v(\d+\.\d+\.\d+)")
@@ -96,12 +115,219 @@ Found a problem? [Issues](https://github.com/{repository}/issues) and pull reque
 """
 
 
-def check_assets(directory: Path) -> None:
+def git(*arguments: str) -> str:
+    return subprocess.run(["git", *arguments], check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def in_history(commit: str, head: str = "HEAD") -> bool:
+    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, head], stderr=subprocess.DEVNULL).returncode == 0
+
+
+def marketing_version(project: str) -> str:
+    """MAJOR.MINOR of the Xcode project. Read from the file so that Linux, which has no xcodebuild, computes
+    the same number as the Mac that builds (the build checks the app's version against it)."""
+    found = set(re.findall(r"\bMARKETING_VERSION = ([^;]+);", project))
+    if len(found) != 1:
+        raise SystemExit(f"expected one MARKETING_VERSION in the Xcode project, found {sorted(found)}")
+    return found.pop().strip().strip('"')
+
+
+def next_version(base: str, tags: list[str], head_tags: list[str]) -> str:
+    """The version after the last `v*` release (build-version.sh). Fails closed rather than publish a version
+    twice: no previous tag (tags not fetched), this commit already released, or a number not above all."""
+    released = [tag for tag in tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag)]
+    if not released:
+        raise SystemExit("no previous v* release tag found")
+    if taken := [tag for tag in head_tags if tag in released]:
+        raise SystemExit(f"this commit is already released as {', '.join(taken)}")
+    previous = max(released, key=lambda tag: wr.numbers(tag[1:]))
+    result = subprocess.run(["sh", str(ROOT / "scripts/release/build-version.sh"), base, previous],
+                            stdout=subprocess.PIPE, text=True)
+    if result.returncode:
+        raise SystemExit(result.returncode)
+    version = result.stdout.strip()
+    require_above(version, tags)
+    return version
+
+
+def current_version(head: str = "HEAD") -> str:
+    project = read(str(ROOT / "Beepbar.xcodeproj/project.pbxproj"))
+    return next_version(marketing_version(project), git("tag", "--list").split(), git("tag", "--points-at", head).split())
+
+
+def previous_file(name: str) -> str:
+    """`name` as the last release had it, or nothing."""
+    tags = [tag for tag in git("tag", "--list", "v[0-9]*", "--sort=-v:refname").split()]
+    if not tags:
+        return ""
+    result = subprocess.run(["git", "show", f"{tags[0]}:{name}"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return "" if result.returncode else result.stdout
+
+
+def changelog_notes(repository: str) -> tuple[str, str]:
+    """The notes of macOS and Windows; both changelog gates (issue #210). `release-notes.sh` refuses a
+    non-empty `## Unreleased`, a newest dated section without highlights, and notes identical to those of the
+    last release: every release needs its own dated section in CHANGELOG.md."""
+    with tempfile.TemporaryDirectory() as tmp:
+        previous = Path(tmp, "previous.md")
+        previous.write_text(previous_file("CHANGELOG.md"), encoding="utf-8")
+        mac = subprocess.run(["bash", str(ROOT / "scripts/release/release-notes.sh"), str(ROOT / "CHANGELOG.md"), str(previous)],
+                             stdout=subprocess.PIPE, text=True, env={**os.environ, "GITHUB_REPOSITORY": repository})
+    if mac.returncode:
+        raise SystemExit(mac.returncode)
+    windows = windows_notes(read(str(ROOT / "CHANGELOG-windows.md")), previous_file("CHANGELOG-windows.md"), repository)
+    return mac.stdout, windows
+
+
+def path_pattern(glob: str) -> re.Pattern:
+    """A GitHub path filter as a regular expression: `**` crosses folders, `*` does not."""
+    parts = re.split(r"(\*\*/|\*\*|\*)", glob)
+    return re.compile("".join({"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}.get(part, re.escape(part)) for part in parts))
+
+
+def update_test_paths(workflow: str) -> list[str]:
+    block = workflow[workflow.index("\n  pull_request:"):workflow.index("\n  push:")]
+    paths = re.findall(r"^      - '([^']+)'$", block, re.M)
+    if not paths:
+        raise SystemExit(f"no pull request paths in {UPDATE_TEST_WORKFLOW}")
+    return [*paths, *UPDATE_TEST_EXTRA]
+
+
+def touches_updates(changed: list[str], globs: list[str]) -> bool:
+    included = [path_pattern(glob) for glob in globs if not glob.startswith("!")]
+    excluded = [path_pattern(glob[1:]) for glob in globs if glob.startswith("!")]
+    return any(any(p.fullmatch(path) for p in included) and not any(p.fullmatch(path) for p in excluded)
+               for path in changed)
+
+
+def update_test_needed(run=git) -> bool:
+    """Whether the Windows builds of a release must also update through WinSparkle (#956): something it can
+    catch changed since the last release. No previous release, or any doubt, runs it."""
+    try:
+        tags = run("tag", "--list", "v[0-9]*", "--sort=-v:refname").split()
+        if not tags:
+            return True
+        # Both names of a rename: without it, a file moved out of these paths would not show.
+        changed = run("diff", "--name-only", "--no-renames", tags[0], "HEAD").splitlines()
+        return touches_updates(changed, update_test_paths(read(str(ROOT / UPDATE_TEST_WORKFLOW))))
+    except (Exception, SystemExit) as error:
+        print(f"::warning::cannot tell whether the updater changed ({error}): running the update test")
+        return True
+
+
+def artifact_name(tree: str, version: str) -> str:
+    """By files and number: a release published since the build changes the number the files carry."""
+    return f"build-{tree}-{version}"
+
+
+def sha256(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def require_files(directory: Path, names: tuple[str, ...]) -> None:
     present = {path.name for path in directory.iterdir()}
-    if present != set(ASSETS):
-        raise SystemExit(f"{directory}: missing {sorted(set(ASSETS) - present)}, unexpected {sorted(present - set(ASSETS))}")
-    if empty := [name for name in ASSETS if not (directory / name).stat().st_size]:
+    if present != set(names):
+        raise SystemExit(f"{directory}: missing {sorted(set(names) - present)}, unexpected {sorted(present - set(names))}")
+    if empty := [name for name in names if not (directory / name).stat().st_size]:
         raise SystemExit(f"{directory}: empty {empty}")
+
+
+def package(directory: Path, version: str, commit: str, tree: str) -> None:
+    require_files(directory, BUILT)
+    manifest = {"version": version, "commit": commit, "tree": tree,
+                "sha256": {name: sha256(directory / name) for name in BUILT}}
+    (directory / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+
+def check_package(directory: Path, version: str, tree: str, known_commit) -> dict:
+    """The manifest of built files that may be released as `version` from `tree`."""
+    require_files(directory, (*BUILT, MANIFEST))
+    manifest = json.loads((directory / MANIFEST).read_text(encoding="utf-8"))
+    if manifest["version"] != version:
+        raise SystemExit(f"the files were built as {manifest['version']}, this release is {version}")
+    if manifest["tree"] != tree:
+        raise SystemExit("the files were built from other sources than this commit")
+    if not known_commit(manifest["commit"]):
+        raise SystemExit(f"the files were built from {manifest['commit']}, which is not in the history of this commit")
+    if changed := [name for name in BUILT if manifest["sha256"].get(name) != sha256(directory / name)]:
+        raise SystemExit(f"not the bytes the build recorded: {', '.join(changed)}")
+    return manifest
+
+
+def mac_appcast(repository: str, version: str, signature: str, length: int, pubdate: str) -> str:
+    """The Sparkle feed installed Macs read. Never add `sparkle:releaseNotesLink`: the description links the
+    changelog, which Sparkle renders as Markdown."""
+    url = f"https://github.com/{repository}/releases/download/v{version}/00-Beepbar.dmg"
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>BeepBar</title>
+    <item>
+      <title>BeepBar {version}</title>
+      <pubDate>{pubdate}</pubDate>
+      <sparkle:version>{version}</sparkle:version>
+      <sparkle:shortVersionString>{version}</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown"><![CDATA[[View the changelog](https://github.com/{repository}/blob/main/CHANGELOG.md)]]></description>
+      <enclosure url="{url}" sparkle:version="{version}" sparkle:edSignature="{signature}" length="{length}" type="application/octet-stream"/>
+    </item>
+  </channel>
+</rss>
+"""
+
+
+def sign(built: Path, assets: Path, repository: str, version: str, key_env: str | None) -> None:
+    """Writes the assets of a release from checked built files: the same bytes, plus the two appcasts signed
+    with the EdDSA key in `key_env` (an ephemeral one for a dry run). The apps are not signed again."""
+    assets.mkdir(parents=True)
+    for name in BUILT:
+        shutil.copyfile(built / name, assets / name)
+    if key_env:
+        encoded = os.environ.get(key_env, "")
+        if not encoded.strip():
+            raise SystemExit(f"{key_env} is empty: set the repository secret (windows/release/README.md)")
+    else:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        print("warning: signing with an ephemeral key; these appcasts must not be published", file=sys.stderr)
+        encoded = base64.b64encode(Ed25519PrivateKey.generate().private_bytes_raw()).decode()
+    key = wr.private_key(encoded)
+    public = wr.public_base64(key)
+    if key_env and public != wr.published_public_key(ROOT / "App/Info.plist"):
+        raise SystemExit(f"{key_env} does not match SUPublicEDKey in App/Info.plist")
+    dmg = assets / "00-Beepbar.dmg"
+    signature = base64.b64encode(key.sign(dmg.read_bytes())).decode()
+    wr.verify(public, dmg, signature)
+    pubdate = email.utils.formatdate(usegmt=True).replace("GMT", "+0000")
+    (assets / "appcast.xml").write_text(mac_appcast(repository, version, signature, dmg.stat().st_size, pubdate), encoding="utf-8")
+    # The Windows feed goes through the same code as the test builds, with the same key.
+    os.environ["BEEPBAR_SIGNING_KEY"] = encoded
+    try:
+        wr.main(["appcast", "--version", version, "--tag", f"v{version}", "--repository", repository,
+                 "--output", str(assets / wr.FEED_ASSET), "--installer-arguments", "/passive",
+                 *(["--key-env", "BEEPBAR_SIGNING_KEY"] if key_env else []),
+                 *(a for arch, name in wr.STABLE_INSTALLERS.items() for a in ("--archive", f"{arch}={assets / name}"))])
+    finally:
+        del os.environ["BEEPBAR_SIGNING_KEY"]
+
+
+def find(api, repository: str, tree: str, version: str, known_commit, required: bool) -> str:
+    """The run of the release PR that holds this release's files, or "" to build them. On a push to `main`
+    they are `required`: nothing is compiled there. An API error stops; it never counts as "not built"."""
+    name = artifact_name(tree, version)
+    try:
+        run = tt.build_run(api, repository, name, known_commit)
+    except Exception as error:
+        raise SystemExit(f"::error::cannot ask GitHub for the built files ({type(error).__name__}: {error}). Re-run this job.")
+    if not run and required:
+        raise SystemExit(f"::error::no green release PR run holds {name}: the PR was merged without its files, they expired "
+                         "after 30 days, or a release published since changed the version. To build and release this "
+                         "commit: Actions > CI > Run workflow on main, with release ticked.")
+    return run or ""
+
+
+def check_assets(directory: Path) -> None:
+    require_files(directory, ASSETS)
 
 
 def github(*arguments: str) -> str:
@@ -175,26 +401,85 @@ def read(path: str | None) -> str:
     return Path(path).read_text(encoding="utf-8") if path and Path(path).is_file() else ""
 
 
+def output(**values: str) -> None:
+    lines = "".join(f"{key}={value}\n" for key, value in values.items())
+    print(lines, end="")
+    if path := os.environ.get("GITHUB_OUTPUT"):
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(lines)
+
+
+def run_version(args: argparse.Namespace) -> None:
+    version = current_version()
+    tree = tt.tree()
+    output(version=version, tree=tree, commit=git("rev-parse", "HEAD").strip(), artifact=artifact_name(tree, version),
+           update_test=json.dumps(update_test_needed()))
+
+
+def run_notes(args: argparse.Namespace) -> None:
+    try:
+        mac, windows = changelog_notes(args.repository)
+    except SystemExit:
+        if not args.lenient:
+            raise
+        print("::warning::the changelogs are not ready for a release: placeholder notes")
+        mac = windows = "Dry run: no release notes.\n"
+    if args.out:
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "mac.md").write_text(mac, encoding="utf-8")
+        (out / "windows.md").write_text(windows, encoding="utf-8")
+
+
+def run_find(args: argparse.Namespace) -> None:
+    # On a release PR the merge commit is built from nothing but the head: GitHub would merge other files.
+    if args.head != "HEAD" and tt.tree() != git("rev-parse", f"{args.head}^{{tree}}").strip():
+        raise SystemExit("::error::main has changes that dev lacks: merge main into dev first")
+    version = current_version(args.head)
+    tree = tt.tree()
+    known = lambda commit: in_history(commit, args.head)
+    output(version=version, artifact=artifact_name(tree, version),
+           run=find(tt.github, args.repository, tree, version, known, args.required))
+
+
+def run_sign(args: argparse.Namespace) -> None:
+    built, release = Path(args.built), Path(args.release)
+    manifest = check_package(built, args.version, tt.tree(), in_history)
+    sign(built, release / "assets", args.repository, args.version, args.key_env)
+    notes = Path(args.notes)
+    (release / "body.md").write_text(release_body(args.repository, args.version, manifest["commit"],
+                                                  (notes / "mac.md").read_text(encoding="utf-8"),
+                                                  (notes / "windows.md").read_text(encoding="utf-8")), encoding="utf-8")
+    check_assets(release / "assets")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    v = commands.add_parser("check-version", help="fail unless the version is above every released tag")
-    v.add_argument("version")
-    v.add_argument("--tags", required=True, help="file with one tag per line")
-    v.set_defaults(run=lambda a: require_above(a.version, read(a.tags).split()))
-    w = commands.add_parser("windows-notes", help="print the Windows part of the notes")
-    w.add_argument("changelog")
-    w.add_argument("previous", nargs="?", help="CHANGELOG-windows.md of the last release, if it had one")
-    w.add_argument("--repository", default="tommaso-vaccari/BeepBar")
-    w.set_defaults(run=lambda a: print(windows_notes(Path(a.changelog).read_text(encoding="utf-8"), read(a.previous), a.repository), end=""))
-    b = commands.add_parser("body", help="print the release body")
-    for name in ("repository", "version", "sha", "mac-notes", "windows-notes"):
-        b.add_argument(f"--{name}", required=True)
-    b.set_defaults(run=lambda a: print(release_body(a.repository, a.version, a.sha, Path(a.mac_notes).read_text(encoding="utf-8"),
-                                                    Path(a.windows_notes).read_text(encoding="utf-8")), end=""))
-    c = commands.add_parser("check-assets", help="fail unless the folder holds exactly the files of a release")
-    c.add_argument("directory")
-    c.set_defaults(run=lambda a: check_assets(Path(a.directory)))
+    v = commands.add_parser("version", help="print the version, tree, commit and artifact name of the next release")
+    v.set_defaults(run=run_version)
+    n = commands.add_parser("notes", help="run the changelog gates and write the notes")
+    n.add_argument("--repository", required=True)
+    n.add_argument("--out", help="folder for mac.md and windows.md")
+    n.add_argument("--lenient", action="store_true", help="dry run: placeholder notes instead of failing")
+    n.set_defaults(run=run_notes)
+    k = commands.add_parser("package", help="write the manifest of the built files")
+    for name in ("directory", "version", "commit", "tree"):
+        k.add_argument(f"--{name}", required=True)
+    k.set_defaults(run=lambda a: package(Path(a.directory), a.version, a.commit, a.tree))
+    f = commands.add_parser("find", help="find the run that built the files of this tree and version")
+    f.add_argument("--repository", required=True)
+    f.add_argument("--head", default="HEAD", help="the PR head, when HEAD is the PR's merge commit")
+    f.add_argument("--required", action="store_true", help="fail instead of asking for a build")
+    f.set_defaults(run=run_find)
+    s = commands.add_parser("sign", help="check the built files, sign both appcasts, write the body")
+    s.add_argument("--built", required=True)
+    s.add_argument("--release", required=True, help="new folder for assets/ and body.md")
+    s.add_argument("--notes", required=True)
+    s.add_argument("--repository", required=True)
+    s.add_argument("--version", required=True)
+    s.add_argument("--key-env", help="environment variable holding the Sparkle private key; omit for a dry run")
+    s.set_defaults(run=run_sign)
     p = commands.add_parser("publish", help="publish the release and move the Windows feeds")
     for name in ("repository", "version", "sha", "assets", "notes"):
         p.add_argument(f"--{name}", required=True)

@@ -1,0 +1,21 @@
+# What either app ships. A push to `main` that changes any of it releases both (ci.yml), and a pull request
+# into main that changes it must build the release files first (release-pr.yml). One list for both (#956).
+production:
+  - 'Sources/**'
+  - 'App/**'
+  - 'Tests/**'
+  - 'Beepbar.xcodeproj/**'
+  - 'windows/**'
+  - 'scripts/**'
+  # Neither app ships these.
+  - '!scripts/ci-local.ps1'
+  - '!scripts/test_windows_release.py'
+  - '!scripts/test_publish_release.py'
+  - '!windows/**/*.md'
+  - 'Package.swift'
+  - 'Package.resolved'
+  - 'CHANGELOG.md'
+  - 'CHANGELOG-windows.md'
+  - '.github/release-paths.yml'
+  - '.github/workflows/ci.yml'
+  - '.github/workflows/{release,release-pr,release-build,windows-build,windows-ffmpeg}.yml'

@@ -1,11 +1,12 @@
 name: CI
 
 on:
+  # A pull request into main has its own workflow, release-pr.yml: it builds the release (#956).
   pull_request:
-    branches: [main, dev]
+    branches: [dev]
   push:
     # Pushes to main publish releases, without tests. A push to dev only builds here (`build`); the full
-    # gate of dev is gate.yml, and `Test` on dev → main PRs only asks for its result.
+    # gate of dev is gate.yml, and dev → main PRs are release-pr.yml.
     branches: [main, dev]
   workflow_dispatch:
     inputs:
@@ -30,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       macos: ${{ steps.filter.outputs.macos }}
-      production: ${{ steps.filter.outputs.production }}
+      production: ${{ steps.release.outputs.production }}
       probes: ${{ steps.filter.outputs.probes }}
     steps:
       - uses: actions/checkout@v7
@@ -39,7 +40,7 @@ jobs:
       # Every pull request into dev, text-only ones included: links, the index, the privacy notice rules and
       # the script tests. Into main nothing is tested again: the full gate on dev ran the same (gate.yml).
       - name: Check documentation and scripts
-        if: github.base_ref != 'main' && github.ref != 'refs/heads/main'
+        if: github.ref != 'refs/heads/main'
         run: bash scripts/checks/script-tests.sh
       - uses: dorny/paths-filter@v4
         id: filter
@@ -67,33 +68,13 @@ jobs:
               - 'Sources/BeepbarEngine/{Platform,Recordings}/**'
               - 'Sources/BeepbarApp/{Engine/SystemEngineClock,Recordings/RecmanWebSession,Recordings/WebexURLSessionTransport}.swift'
               - '.github/workflows/ci.yml'
-            # A push to `main` that changes what either platform ships releases both.
-            production:
-              - 'Sources/**'
-              - 'App/**'
-              - 'Tests/**'
-              - 'Beepbar.xcodeproj/**'
-              - 'windows/**'
-              - 'scripts/**'
-              # Neither app ships these.
-              - '!scripts/ci-local.ps1'
-              - '!scripts/test_windows_release.py'
-              - '!scripts/test_publish_release.py'
-              - '!windows/**/*.md'
-              - 'Package.swift'
-              - 'Package.resolved'
-              - 'CHANGELOG.md'
-              - 'CHANGELOG-windows.md'
-              - '.github/workflows/ci.yml'
-              - '.github/workflows/{release,release-build,windows-build,windows-ffmpeg}.yml'
-      # The release gate (issue #210) otherwise runs only on the push to `main`, after the merge: a
-      # broken changelog would merge and publish nothing (#823). No previous-release comparison here,
-      # which needs the tags; release-build.yml does that one.
-      - name: Check release notes
-        if: github.event_name == 'pull_request' && github.base_ref == 'main' && steps.filter.outputs.production == 'true'
-        run: |
-          bash scripts/release/release-notes.sh CHANGELOG.md > /dev/null
-          python3 scripts/publish_release.py windows-notes CHANGELOG-windows.md > /dev/null
+      # A push to `main` that changes what either platform ships releases both.
+      - uses: dorny/paths-filter@v4
+        id: release
+        with:
+          base: ${{ github.event_name == 'push' && github.ref || '' }}
+          predicate-quantifier: some-with-excludes
+          filters: .github/release-paths.yml
       - name: Check test waits
         if: github.event_name == 'pull_request' && github.base_ref == 'dev' && steps.filter.outputs.macos == 'true'
         # HEAD is the PR merge commit, so its first parent is the base it was built on. The event's
@@ -101,25 +82,6 @@ jobs:
         run: |
           bash scripts/checks/test-check-test-waits.sh
           bash scripts/checks/check-test-waits.sh --base "$(git rev-parse HEAD^1)"
-
-  # The required check of dev -> main PRs. It tests nothing: in seconds it verifies that the merge tree of the
-  # PR passed the full gate on dev (gate.yml), and fails saying what to run when it did not.
-  test:
-    name: Test
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs: [changes]
-    if: >-
-      !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev'
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v7
-      - name: Require the full gate of dev
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/tested_tree.py require
 
   # Compiles every target and test target once. On a PR into dev it hands `.build` to the two test
   # shards below as a one-day artifact, which the PR's next run also starts from (else dev's cache); on the push that merges into dev it is the whole job (no
@@ -272,9 +234,9 @@ jobs:
           fi
 
   # One release `v<version>` with the Mac DMG and both Windows installers, public only when all of them are
-  # built (#945): release.yml. The concurrency is here, on the caller, to cover the whole chain: a second push
-  # must compute its version after the first one is public. `queue: max` so that no waiting release is
-  # dropped by a later one.
+  # there (#945): release.yml, which signs and publishes what the release PR built (#956). The concurrency is
+  # here, on the caller, to cover the whole chain: a second push must compute its version after the first one is
+  # public. `queue: max` so that no waiting release is dropped by a later one.
   release:
     name: Release
     needs: [changes]

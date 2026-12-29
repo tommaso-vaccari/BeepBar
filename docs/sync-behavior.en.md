@@ -280,6 +280,7 @@ An older version of BeepBar keeps tracking the files in their week folders; the 
 The [terminal API](cli.md) starts the same manual sync as “Sincronizza ora”. It can report the result of that run or read BeepBar’s current state, courses, pending choices, and available recordings as JSON. If requested from Terminal while BeepBar is closed, it launches into the menu bar.
 
 - A course Moodle refuses (no longer enrolled, hidden, restricted) does not block the others; it shows as "Corso non accessibile" in the details.
+- **[Unreleased]** A file Moodle lists but does not give (error 404 or 410) does not make the sync incomplete, and the last sync is saved. The file stays in What's New with the reason, a copy already on disk is left alone, and every sync tries it again.
 - If every course fails because of the site or the connection, the sync is reported as failed and no file is touched.
 - Automatic sync uses any network, your phone's hotspot included, like "Sincronizza ora".
 - On a new installation automatic sync is on, every 8 hours, once the first-run setup is completed; the first automatic sync comes a whole interval later. An installation that had already completed the setup keeps what it had, off if you never turned it on. «Solo manuale», once chosen, is never undone by signing out, changing account or university, or going through the setup again.

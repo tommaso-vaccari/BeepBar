@@ -81,9 +81,9 @@ internal static class ShellIcons
         return Vector2.Distance(point, from + along * line);
     }
 
-    public static ImageIcon Tile(ImageSource picture)
+    public static ImageIcon Tile()
     {
-        var icon = new ImageIcon { Source = picture, Width = 24, Height = 24 };
+        var icon = new ImageIcon { Width = 24, Height = 24 };
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
         return icon;
     }

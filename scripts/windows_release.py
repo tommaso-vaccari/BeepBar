@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Windows release tooling: stage the Core next to the app, sign the MSI, write the WinSparkle appcast.
 
-Used by `.github/workflows/windows-release.yml`; tested by `scripts/test_windows_release.py`.
+Used by `.github/workflows/windows-build.yml` and `windows-release.yml`; tested by `scripts/test_windows_release.py`.
 
 Subcommands:
 
@@ -14,8 +14,8 @@ Subcommands:
   copy. Every bundled DLL must match the requested machine type.
 - `appcast`: signs each archive with the Sparkle EdDSA key and writes `appcast-windows.xml`.
 - `check-published`: a re-run finds its release already public and may only move the feeds (#823).
-- `dev-version`, `feed-url`, `feed-targets`, `prune`: the decisions of the two release channels (stable
-  from `main`, test builds from `dev`), kept here so they are tested without GitHub.
+- `matrix`, `stable-names`, `dev-version`, `feed-url`, `feed-targets`, `prune`: the decisions of the two
+  release channels (stable from `main`, test builds from `dev`), kept here so they are tested without GitHub.
 
 Signing reuses the macOS Sparkle key (secret `SPARKLE_PRIVATE_KEY`, the base64 private key
 exported by Sparkle's `generate_keys -x`). Before signing, the public key derived from it must
@@ -52,11 +52,17 @@ NOT_ON_CLEAN_WINDOWS = re.compile(r"^(vcruntime140(_\d+)?d|msvcp140(_\w+)?d|conc
 # API sets are resolved by the Windows loader, never real files to ship.
 API_SET = re.compile(r"^(api|ext)-ms-", re.I)
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
-# The two channels (#475, #440 D4). `dev` publishes test builds; its tags and its feed have their own
-# prefix, so they never reach the stable feed, the `windows-v*` version check or the macOS `v*` lookup.
-TAG_PREFIXES = {"stable": "windows-v", "dev": "windows-dev-v"}
+# The two channels (#475, #440 D4). `dev` publishes test builds; its tags (`windows-dev-v*`) and its feed have
+# their own prefix, so they never reach the stable feed or the `v*` lookup that numbers releases. Stable
+# installers are assets of the release `v<version>`, beside the Mac DMG (#945).
 FEEDS = {"stable": "windows-feed", "dev": "windows-dev-feed"}
 FEED_ASSET = "appcast-windows.xml"
+# Without the version, so that `releases/latest/download/<name>` works for good. The appcast still points
+# to the versioned URL. The ffmpeg source is not the Mac's (other build script), which keeps its name.
+STABLE_INSTALLERS = {arch: f"BeepBar-windows-{arch}.msi" for arch in MACHINES}
+STABLE_FFMPEG_SOURCE = "ffmpeg-source-windows.tar.gz"
+# The runner of each architecture, as in windows-installer.yml.
+RUNNERS = {"x64": ("windows-2022", "amd64"), "arm64": ("windows-11-arm", "arm64")}
 # Only tags this exact are ever deleted: not the feed, not a stable release, not a macOS one.
 DEV_TAG = re.compile(r"windows-dev-v(0\.\d+\.\d+)")
 KEPT_DEV_RELEASES = 5
@@ -311,6 +317,26 @@ def dev_version(run_number: int) -> str:
     return f"0.{minor + 1}.{patch}"
 
 
+def stable_names(directory: Path, version: str) -> None:
+    """Renames what the builds made to the names of a release; a missing file stops the build."""
+    renames = {f"BeepBar-{version}-windows-{arch}.msi": name for arch, name in STABLE_INSTALLERS.items()}
+    renames["ffmpeg-source.tar.gz"] = STABLE_FFMPEG_SOURCE
+    if missing := [name for name in renames if not (directory / name).is_file()]:
+        raise SystemExit(f"{directory}: no {', '.join(missing)}")
+    for old, new in renames.items():
+        (directory / old).rename(directory / new)
+
+
+def build_matrix(channel: str, arm64_channel: str | None) -> str:
+    """The `matrix` of windows-build.yml. `arm64_channel` is None for an x64-only build."""
+    include = []
+    for arch, built in (("x64", channel), ("arm64", arm64_channel)):
+        if built:
+            runner, swift_arch = RUNNERS[arch]
+            include.append({"arch": arch, "runner": runner, "swift_arch": swift_arch, "channel": built})
+    return json.dumps({"include": include}, separators=(",", ":"))
+
+
 def feed_url(repository: str, channel: str) -> str:
     return f"https://github.com/{repository}/releases/download/{FEEDS[channel]}/{FEED_ASSET}"
 
@@ -356,6 +382,14 @@ def check_published(args: argparse.Namespace) -> None:
         raise SystemExit(f"the public release differs from this run's files: {', '.join(differences)}. "
                          "Its assets are never replaced: re-run the failed jobs of the run that published it, "
                          "or release a new version")
+
+
+def rename_stable(args: argparse.Namespace) -> None:
+    stable_names(Path(args.dir), args.version)
+
+
+def print_matrix(args: argparse.Namespace) -> None:
+    print(build_matrix(args.channel, args.arm64_channel))
 
 
 def print_dev_version(args: argparse.Namespace) -> None:
@@ -409,6 +443,14 @@ def main(argv: list[str] | None = None) -> None:
     c.add_argument("--published", required=True, help="folder with the release's downloaded assets")
     c.add_argument("--built", required=True, help="folder with this run's files")
     c.set_defaults(run=check_published)
+    n = commands.add_parser("stable-names", help="rename the built files to the names of a release")
+    n.add_argument("--dir", required=True)
+    n.add_argument("--version", required=True)
+    n.set_defaults(run=rename_stable)
+    m = commands.add_parser("matrix", help="print the build matrix")
+    m.add_argument("--channel", choices=sorted(FEEDS), required=True)
+    m.add_argument("--arm64-channel", choices=sorted(FEEDS), help="omit to build x64 only")
+    m.set_defaults(run=print_matrix)
     v = commands.add_parser("dev-version", help="print the version of a dev build")
     v.add_argument("--run-number", type=int, required=True)
     v.set_defaults(run=print_dev_version)

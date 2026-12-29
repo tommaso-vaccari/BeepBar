@@ -17,7 +17,7 @@ internal sealed record ShellSync(PanelTone Tone, string Line, bool ShowsStop, bo
 
 /// <summary>What the main window shows around its pages, in one language: the Mac's sidebar and toolbar on the engine's read models.</summary>
 internal sealed record ShellModel(ShellSync Sync, IReadOnlyList<ShellCourse> Courses, IReadOnlyList<ShellCourse> Unsynced, bool HasWatchlist,
-    long News, long ToResolve, string AccountName, string Initials, long InWatchlist = 0)
+    long News, long ToResolve, string AccountName, string Initials, long InWatchlist = 0, bool CanAddLesson = false)
 {
     internal sealed record Source(TrayModel? Tray, CoursesModel? Courses, NewsModel? News, AccountModel? Account, SettingsModel? Settings, WatchlistModel? Watchlist = null);
 
@@ -38,11 +38,13 @@ internal sealed class ShellModelBuilder(EngineText text)
         var fresh = (tray?.Courses ?? []).ToDictionary(course => course.CourseId, course => course.NewCount);
         ShellCourse Course(CoursesCourseCard card) => new(card.Id, card.ShortName, card.DisplayName, card.SidebarName, card.HueIndex, fresh.GetValueOrDefault(card.Id));
         string? name = account is { State: not AccountState.NotConnected, DisplayName: { Length: > 0 } known } ? known : null;
+        bool hasWatchlist = settings?.MoodleSite is null or "polimi" && settings?.Recordings.IsEnabled != false; // the only university with recordings
         return new ShellModel(Sync(tray), [.. (courses?.Courses ?? []).Where(card => card.IsEnabled).Select(Course)],
             [.. (courses?.Courses ?? []).Where(card => !card.IsEnabled).Select(Course)],
-            settings?.MoodleSite is null or "polimi" && settings?.Recordings.IsEnabled != false, // the only university with recordings
+            hasWatchlist,
             // Once What's New was opened only its lessons count: the rest of the same list are file rows (#933).
-            (tray?.FileNewsSeen == true ? news?.Counts.Lessons : news?.Counts.All) ?? 0, tray?.PendingChoices ?? 0, name ?? text["not_signed_in_240613"], Initials(name), watchlist?.Lessons.Length ?? 0);
+            (tray?.FileNewsSeen == true ? news?.Counts.Lessons : news?.Counts.All) ?? 0, tray?.PendingChoices ?? 0, name ?? text["not_signed_in_240613"], Initials(name), watchlist?.Lessons.Length ?? 0,
+            hasWatchlist && watchlist?.CanAddLessons == true);
     }
 
     /// <summary>What a screen reader calls the page: nothing writes it in the window.</summary>

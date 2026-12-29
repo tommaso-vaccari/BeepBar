@@ -551,7 +551,7 @@ private let courseFiles = 5
         fixture.upstream.setFile(course: 1, file: 0, value: "changed", revision: "2")
         fixture.upstream.setStatus(course: 1, file: 0, status: 404)
         let failed = try await fixture.synchronize(targets: [fixture.targets[0]])
-        #expect(failed.failures == 1)
+        #expect(failed.failures == 0 && failed.perCourse.first?.failedItems.map(\.refused) == [true]) // listed, not counted (#441)
         #expect(try Data(contentsOf: destination) == original)
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: remoteID) == baseline)
 
@@ -601,6 +601,24 @@ private let courseFiles = 5
         let course = try #require(result.perCourse.first)
         #expect(course.failedItems.map(\.name) == ["0.txt"])
         #expect(course.failedItems.first?.reason == "Errore del server (503).")
+    }
+
+    /// A web server that hides `README.txt` answers 404 for a teacher's file with that name, at every sync (#441).
+    @Test(arguments: [404, 410]) func aFileTheSiteRefusesIsListedAndTriedAgainButIsNoFailure(_ status: Int) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.setStatus(course: 1, file: 0, status: status)
+
+        let result = try await fixture.synchronize(targets: [fixture.targets[0]])
+
+        #expect(result.added == courseFiles - 1 && result.failures == 0)
+        let item = try #require(result.perCourse.first?.failedItems.first)
+        #expect(item.name == "0.txt" && item.refused == true && item.reason.contains("\(status)"))
+        #expect(result.perCourse.first?.failures == 0)
+
+        fixture.upstream.setStatus(course: 1, file: 0, status: 200)
+        let next = try await fixture.synchronize(targets: [fixture.targets[0]])
+        #expect(next.added == 1 && next.perCourse.first?.failedItems.isEmpty == true)
     }
 
     @Test func allServerFailuresStillReportServiceUnavailable() async throws {

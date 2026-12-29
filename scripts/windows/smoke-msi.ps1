@@ -19,14 +19,6 @@ $lower = [regex]::Match((Split-Path -Leaf $LowerMsi), '\d+\.\d+\.\d+').Value
 
 . (Join-Path $PSScriptRoot 'msi-common.ps1')
 
-# Every staged file is installed, byte for byte, and nothing else is.
-function Check-Files {
-    $hashes = { param($root) Get-ChildItem $root -Recurse -File | ForEach-Object { "$([IO.Path]::GetRelativePath($root, $_.FullName)) $((Get-FileHash $_.FullName).Hash)" } | Sort-Object }
-    $difference = @(Compare-Object (& $hashes $Payload) (& $hashes $install))
-    $difference | ForEach-Object { Write-Host "  $($_.SideIndicator) $($_.InputObject)" }
-    Check ($difference.Count -eq 0) 'installed files match the staged folder'
-}
-
 Check (-not (Test-Path $install) -and @(Get-Entry).Count -eq 0) 'no BeepBar installed before the test'
 
 # Stand-ins for the user's data and courses: nothing may touch them.

@@ -51,6 +51,8 @@ Stable names have no version, so `releases/latest/download/<name>` always serves
 
 Each build job installs, launches, upgrades and uninstalls its MSI before uploading it. The update from one version to the next through WinSparkle is tested on the release pull request when the updater changed, and by `windows-installer.yml` by hand (`scripts/windows/smoke-update.ps1`).
 
+A stable build also upgrades the **published previous release**, with a profile, to its MSI through that release's own `BeepBarUpdate.exe` (`scripts/windows/smoke-upgrade.ps1`). `scripts/windows/previous-release.json` names that release and the SHA-256 of its two MSIs: after each stable release, set it to the new one (`gh api repos/tommaso-vaccari/BeepBar/releases/tags/v<version> --jq '.assets[] | [.name,.digest] | @tsv'`).
+
 The feeds are **pre-releases and never "latest"**: both apps read their appcast from the latest release, so any other release marked latest would cut them off from updates. Publication checks "latest".
 
 ## Signing key (secret to set)

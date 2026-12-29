@@ -113,6 +113,14 @@ jobs:
         run: |
           $m = "$env:RUNNER_TEMP\msi"
           ./scripts/windows/smoke-msi.ps1 -Msi "$m\BeepBar-${{ inputs.version }}-windows-${{ matrix.arch }}.msi" -LowerMsi "$m\BeepBar-0.0.1-windows-${{ matrix.arch }}.msi" -Payload "$m\app"
+      # Test builds are 0.x, which Windows refuses to install over a release.
+      - name: Upgrade from the previous release
+        if: matrix.channel == 'stable'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $m = "$env:RUNNER_TEMP\msi"
+          ./scripts/windows/smoke-upgrade.ps1 -Arch ${{ matrix.arch }} -Msi "$m\BeepBar-${{ inputs.version }}-windows-${{ matrix.arch }}.msi" -Payload "$m\app"
       # A release whose updater changed (release-build.yml decides). It builds its own two test MSIs, with a local
       # feed and a throwaway key: those of the release have the real ones compiled in. Here the Core is already
       # built. The runner is elevated, so it cannot catch what only a normal user meets (windows/release/README.md).

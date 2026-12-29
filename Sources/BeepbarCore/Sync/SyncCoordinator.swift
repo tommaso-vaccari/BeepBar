@@ -430,7 +430,7 @@ public actor SyncCoordinator {
             }
             for (index, files) in fetched.sorted(by: { $0.0 < $1.0 }) {
                 for file in files where currentBaselines[file.id] == nil {
-                    let preferred = try LocalPathPolicy.destination(courseFolder: targets[index].localFolder, file: file)
+                    let places = try LocalPathPolicy.destinations(courseFolder: targets[index].localFolder, file: file)
                     if baselineIDsByPath == nil {
                         var indexed: [RelativePath: [String]] = [:]
                         for (remoteID, baseline) in currentBaselines {
@@ -438,7 +438,7 @@ public actor SyncCoordinator {
                         }
                         baselineIDsByPath = indexed
                     }
-                    let legacyIDs = (baselineIDsByPath?[preferred] ?? []).filter { Self.isLegacyRemoteID($0, for: file) }
+                    let legacyIDs = places.flatMap { baselineIDsByPath?[$0] ?? [] }.filter { Self.isLegacyRemoteID($0, for: file) }
                     guard legacyIDs.count == 1, let legacyID = legacyIDs.first else { continue }
                     guard let migrated = try await database.migrateLegacyBaseline(rootID: rootID, legacyRemoteID: legacyID, remoteID: file.id, courseID: file.courseID, moduleID: file.moduleID) else {
                         deferredIDs.insert(file.id)
@@ -447,7 +447,7 @@ public actor SyncCoordinator {
                     }
                     currentBaselines.removeValue(forKey: legacyID)
                     currentBaselines[file.id] = migrated
-                    baselineIDsByPath?[preferred]?.removeAll { $0 == legacyID }
+                    for place in places { baselineIDsByPath?[place]?.removeAll { $0 == legacyID } }
                 }
             }
             let excludedUpdates = try await applyExclusions(fetched: &fetched, listings: listings, baselines: &currentBaselines, deferredIDs: deferredIDs)
@@ -504,11 +504,12 @@ public actor SyncCoordinator {
                     } else {
                         let override = overridesByCourse[file.courseID]?[file.moduleID]?.localFolder
                         let weekFolder = weeks.byID[file.id]
-                        let preferred = try LocalPathPolicy.destination(courseFolder: targets[index].localFolder, file: file, moduleFolderOverride: override, weekFolder: weekFolder)
+                        let places = try LocalPathPolicy.destinations(courseFolder: targets[index].localFolder, file: file, moduleFolderOverride: override, weekFolder: weekFolder)
+                        let preferred = places[0]
                         let reupload = vanished.reuploads[file.id]
                         // In «Per settimana» a re-upload stays where the user's copy is, even if
                         // the new copy's date falls in another week (sync-behavior §5.1).
-                        if let reupload, preferred.comparisonKey == reupload.ghost.relativePath.comparisonKey || reupload.ghost.userPlacement != nil || weekFolder != nil {
+                        if let reupload, places.contains(where: { $0.comparisonKey == reupload.ghost.relativePath.comparisonKey }) || reupload.ghost.userPlacement != nil || weekFolder != nil {
                             // Uploaded again in the very same place: the file already there is it,
                             // edited or not, so it just changes identity. Downloading the new copy
                             // onto an edited one would open a conflict about contents that did not

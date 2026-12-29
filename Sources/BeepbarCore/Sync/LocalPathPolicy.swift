@@ -89,11 +89,23 @@ public enum LocalPathPolicy {
         return currentDefault
     }
 
+    /// Every place where some version put this file when it was new, the current one first. Up to 4.1.0 a name over
+    /// 100 bytes lost its extension (#883): whoever recognizes a file by its place must accept that one too.
+    static func destinations(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String? = nil, weekFolder: String? = nil) throws -> [RelativePath] {
+        let current = try destination(courseFolder: courseFolder, file: file, moduleFolderOverride: moduleFolderOverride, weekFolder: weekFolder)
+        let earlier = try destination(courseFolder: courseFolder, file: file, moduleFolderOverride: moduleFolderOverride, weekFolder: weekFolder, keepingExtension: false)
+        return current == earlier ? [current] : [current, earlier]
+    }
+
     /// `weekFolder`: the course is organized «Per settimana» and the file belongs to this week's
     /// folder (sync-behavior §5.1). Its folder then depends on nothing Moodle can move: a single-file
     /// resource goes directly in the week, the files of a Moodle folder in a subfolder with the
     /// module's name. Module folders of «Organizza cartelle» are ignored.
     public static func destination(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String? = nil, weekFolder: String? = nil) throws -> RelativePath {
+        try destination(courseFolder: courseFolder, file: file, moduleFolderOverride: moduleFolderOverride, weekFolder: weekFolder, keepingExtension: true)
+    }
+
+    private static func destination(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String?, weekFolder: String?, keepingExtension: Bool) throws -> RelativePath {
         let course = try courseDirectoryComponent(courseFolder)
         if let weekFolder {
             let week = component(weekFolder)
@@ -104,7 +116,7 @@ public enum LocalPathPolicy {
                 return try RelativePath(([course, week] + remotePath + [ext.isEmpty ? module : "\(module).\(component(ext))"]).joined(separator: "/"))
             }
             let modulePrefix = file.moduleName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [component(file.moduleName)]
-            return try RelativePath(([course, week] + modulePrefix + remotePath + [fileComponent(file.filename)]).joined(separator: "/"))
+            return try RelativePath(([course, week] + modulePrefix + remotePath + [fileComponent(file.filename, keepingExtension: keepingExtension)]).joined(separator: "/"))
         }
         let module = component(file.moduleName)
         let remotePath = try file.remoteFilePath.split(separator: "/", omittingEmptySubsequences: true)
@@ -124,7 +136,7 @@ public enum LocalPathPolicy {
             return try RelativePath((prefix + remotePath + [resourceName]).joined(separator: "/"))
         }
         let modulePrefix = moduleFolderOverride == nil && !file.moduleName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [module] : []
-        return try RelativePath((prefix + modulePrefix + remotePath + [fileComponent(file.filename)]).joined(separator: "/"))
+        return try RelativePath((prefix + modulePrefix + remotePath + [fileComponent(file.filename, keepingExtension: keepingExtension)]).joined(separator: "/"))
     }
 
     /// A persisted course directory is an explicit selection on Windows.
@@ -163,6 +175,10 @@ public enum LocalPathPolicy {
     }
 
     public static func component(_ input: String) -> String {
+        component(input, keepingExtension: false)
+    }
+
+    private static func component(_ input: String, keepingExtension: Bool) -> String {
         let normalized = input.precomposedStringWithCanonicalMapping
         let replaced = normalized.unicodeScalars.map { scalar -> Character in
             switch scalar.value {
@@ -176,7 +192,7 @@ public enum LocalPathPolicy {
         let collapsed = String(replaced).trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "..", with: "-")
         let safe = collapsed.isEmpty || collapsed == "." || collapsed == ".." || ReservedNamespace.isReservedComponent(collapsed) ? "_" : collapsed
-        return limitedGeneratedComponent(safe)
+        return limitedGeneratedComponent(safe, keepingExtension: keepingExtension)
     }
 
     private static func validRemoteComponent(_ input: String) throws -> String {
@@ -186,8 +202,8 @@ public enum LocalPathPolicy {
         return component(input)
     }
 
-    private static func fileComponent(_ input: String) -> String {
-        component(input.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_"))
+    private static func fileComponent(_ input: String, keepingExtension: Bool) -> String {
+        component(input.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_"), keepingExtension: keepingExtension)
     }
 
     private static func equivalent(_ lhs: String, _ rhs: String) -> Bool {
@@ -208,27 +224,31 @@ public enum LocalPathPolicy {
 
     /// Generated names are adapted before relative-path validation. Stored course and module
     /// selections use their own validation before being used as destinations.
-    private static func limitedGeneratedComponent(_ value: String) -> String {
+    private static func limitedGeneratedComponent(_ value: String, keepingExtension: Bool = false) -> String {
         #if os(Windows)
         var safe = value.replacingOccurrences(of: "\\", with: "_")
         if safe.unicodeScalars.last?.value == 0x2E || safe.unicodeScalars.last?.value == 0x20 {
             safe.append("_")
         }
-        let bounded = limited(safe)
-        return RelativePath.isWindowsFilename(bounded[...]) ? bounded : limited("_" + safe)
+        let bounded = limited(safe, keepingExtension: keepingExtension)
+        return RelativePath.isWindowsFilename(bounded[...]) ? bounded : limited("_" + safe, keepingExtension: keepingExtension)
         #else
-        return limited(value)
+        return limited(value, keepingExtension: keepingExtension)
         #endif
     }
 
-    private static func limited(_ value: String) -> String {
+    /// At most 100 bytes. A file name keeps its extension, or no program would open the file; one over
+    /// 16 bytes is part of the title, not an extension.
+    private static func limited(_ value: String, keepingExtension: Bool = false) -> String {
         guard value.utf8.count > 100 else { return value }
+        let pathExtension = keepingExtension ? (value as NSString).pathExtension : ""
+        let ending = pathExtension.isEmpty || pathExtension.utf8.count > 16 ? "" : ".\(pathExtension)"
         let digest = SHA256.hash(data: Data(value.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
         var prefix = ""
         for character in value {
-            guard (prefix + String(character)).utf8.count <= 87 else { break }
+            guard (prefix + String(character)).utf8.count <= 87 - ending.utf8.count else { break }
             prefix.append(character)
         }
-        return "\(prefix)-\(digest)"
+        return "\(prefix)-\(digest)\(ending)"
     }
 }

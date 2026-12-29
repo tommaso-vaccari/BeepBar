@@ -8,12 +8,11 @@
 A native app for WeBeep and Moodle, on Mac and Windows.<br>
 Ultra-optimised for each platform: a native interface on each, over one shared Swift core compiled to native code.</p>
 
-<!-- Windows links name the version: Windows releases are pre-releases, so releases/latest serves only the Mac.
-     Stable windows-v* releases are never deleted and the app updates itself, so an old link still works.
-     Bump the links (here and under Install) after each stable Windows release: windows/release/README.md. -->
+<!-- One release holds both apps under fixed names, so releases/latest/download/<name> always serves the newest:
+     nothing to bump after a release (windows/release/README.md). -->
 <p align="center">
   <a href="https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/00-Beepbar.dmg"><strong>Download for Mac</strong></a> ·
-  <a href="https://github.com/tommaso-vaccari/BeepBar/releases/download/windows-v4.1.0/BeepBar-4.1.0-windows-x64.msi"><strong>Download for Windows</strong></a> ·
+  <a href="https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/BeepBar-windows-x64.msi"><strong>Download for Windows</strong></a> ·
   <a href="https://www.tommasovaccari.com/beepbar/en">Website</a> ·
   <a href="CHANGELOG.md">What's new</a>
 </p>
@@ -57,7 +56,7 @@ Ultra-optimised for each platform: a native interface on each, over one shared S
 | | Mac | Windows |
 |---|---|---|
 | Requires | macOS 14 or later, Apple Silicon (Intel Macs are not supported) | Windows 11 22H2 or later, x64 or Arm64 |
-| Download | [00-Beepbar.dmg](https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/00-Beepbar.dmg) | [Installer for x64](https://github.com/tommaso-vaccari/BeepBar/releases/download/windows-v4.1.0/BeepBar-4.1.0-windows-x64.msi) (most PCs) · [Installer for Arm64](https://github.com/tommaso-vaccari/BeepBar/releases/download/windows-v4.1.0/BeepBar-4.1.0-windows-arm64.msi) (for example Snapdragon) |
+| Download | [00-Beepbar.dmg](https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/00-Beepbar.dmg) | [Installer for x64](https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/BeepBar-windows-x64.msi) (most PCs) · [Installer for Arm64](https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/BeepBar-windows-arm64.msi) (for example Snapdragon) |
 
 BeepBar is free and independent. It is **not code-signed**: Apple has not notarized it and Microsoft does not know its publisher, so both systems warn you the first time. Download it only from this repository.
 

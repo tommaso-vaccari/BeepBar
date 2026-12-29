@@ -504,6 +504,11 @@
     "en": "The saved token is removed from this PC. The materials folder, sync database and saved study choices remain on this PC.",
     "comment": "The Mac's sign-out confirmation, with PC instead of Mac"
   },
+  "SidebarWidth": {
+    "it": "Larghezza della barra laterale",
+    "en": "Sidebar width",
+    "comment": "Screen reader, the edge of the sidebar that the user drags"
+  },
   "SignInRuntimeTitle": {
     "it": "Per accedere serve WebView2",
     "en": "Signing in needs WebView2",

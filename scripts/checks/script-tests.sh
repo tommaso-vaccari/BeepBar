@@ -5,6 +5,8 @@
 # (`pip install cryptography==46.0.1`); without it they are reported as skipped.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# On Windows `python3` is often only the Store's placeholder, and Python is `py`.
+python3 -c '' 2>/dev/null || { python3() { py "$@"; }; export -f python3; }
 
 python3 scripts/checks/test_check_docs.py
 python3 scripts/checks/check-docs.py

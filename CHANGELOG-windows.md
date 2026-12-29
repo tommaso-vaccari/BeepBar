@@ -1,6 +1,6 @@
 # BeepBar for Windows changelog
 
-Kept apart from CHANGELOG.md, which the macOS release reads and which starts a macOS release when it changes on `main`.
+Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from each. A release without a new dated section here says it has no Windows changes.
 
 ## Unreleased
 

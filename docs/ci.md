@@ -1,6 +1,6 @@
 # CI: what runs where, and how to run it locally
 
-Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows Core), `windows-app.yml` (Windows app, C#), `windows-release.yml` (Windows release pipeline: stable from `main`, test builds from `dev`) and the Windows-only ones for screens, installer and measurements. The steps of the macOS and Windows Core jobs live in scripts, not in the YAML, so the same command runs on a dev machine.
+Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows Core), `windows-app.yml` (Windows app, C#), `release.yml` and `release-build.yml` (the release of both platforms, called by `ci.yml`), `windows-release.yml` (Windows test builds from `dev`), `windows-build.yml` (the MSI build both use) and the Windows-only ones for screens, installer and measurements. The steps of the macOS and Windows Core jobs live in scripts, not in the YAML, so the same command runs on a dev machine.
 
 ## What runs when
 
@@ -11,9 +11,10 @@ Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows
 | PR into `windows` | none | `Windows Core x64` (**required** by the `windows` ruleset), arm64 informational |
 | push to `windows` / `feature/new-ui` | none | x64 and arm64 (arm64 is informational). Other branches run on their PR, not on push |
 | PR `dev` → `main` | **`Test`**: the full release gate (`scripts/verify.sh --release`: every test pass, Release build, packaging checks). Never filtered | x64 + arm64 |
-| push to `main` | For production changes, `Test` runs the full release gate on the pushed commit. `Release DMG` requires it to pass, and `Start Windows release` then dispatches the stable Windows release with the same version (#945). | none |
+| push to `main` | For production changes, `Test` runs the full release gate on the pushed commit. `Release` then builds both apps and publishes one `v<version>` ([how](../windows/release/README.md#how-to-release), #945). | none |
 | push to `dev` that changes the Windows package | none | `windows-release.yml` publishes a test build (x64, about 20 min; #475) |
-| tag `windows-v*` / manual / dispatch after a macOS release | none | `windows-release.yml` |
+| manual `CI` run on `main` with `release` ticked | `Test`, then `Release` | built by `Release` |
+| PR that touches the release tooling | `Release build` as a dry run (throwaway keys, nothing published) | the same run |
 
 Path filters are **job-level** (`changes` jobs), never `on.paths`: a workflow skipped by `on.paths` reports no checks, so a required check would stay pending forever, while a job skipped by `if` counts as passed. Never rename a check that a ruleset requires (`Windows Core x64`, `Test`, `Test (dev)`). Markdown alone starts no macOS or Windows job (`!**/*.md`), even under `Sources/` or `windows/`; the `Detect changes` job of `ci.yml` runs `scripts/checks/check-docs.py` on every PR into `dev` and `main` instead (links, the documentation index, the privacy notice rules). A text-only push to `dev` builds nothing on macOS.
 
@@ -90,5 +91,5 @@ It only writes `pre-push`. The existing pull/merge hook that runs `scripts/verif
 
 Tom's Mac with the label `macOS-self` and a Windows machine would take jobs when online, with GitHub-hosted fallback: `runs-on: ${{ vars.CI_MAC_RUNNER || 'xcode-27' }}` (repository variable switches runners without a PR). Risks to settle first: a self-hosted runner executes PR code from branches (restrict to the repo's own branches, never fork PRs, run as an unprivileged user), and the test suite touches Keychain, Dock and app state on a personal machine (use a dedicated user or VM). No change until decided.
 
-`windows-release.yml` runs on a PR only when a release file changes (`windows-release.yml`, `scripts/windows_release.py`, `scripts/test_windows_release.py`, `windows/release/**`; the PR run builds and smoke-tests both MSIs, x64 as a test build and arm64 as a stable one), so it no longer duplicates the Windows Core builds; otherwise it runs on a `windows-v*` tag, on a push to `dev` that changes the package, or manually. Its x64 test builds keep their own release build cache (`winbuild-v1-release-*`, saved on `dev` only); stable releases are built without cache.
+`windows-release.yml` runs on a PR only when a release file changes (`windows-release.yml`, `windows-build.yml`, `scripts/windows_release.py`, `scripts/test_windows_release.py`, `windows/release/**`; the PR run builds and smoke-tests both MSIs, x64 as a test build and arm64 as a stable one), so it no longer duplicates the Windows Core builds; otherwise it runs on a push to `dev` that changes the package, or manually. Its x64 test builds keep their own release build cache (`winbuild-v1-release-*`, saved on `dev` only); stable releases (`release-build.yml`) are built without cache.
 

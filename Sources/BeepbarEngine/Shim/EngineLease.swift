@@ -236,8 +236,7 @@ package struct EngineEnvironment: Sendable {
             rootAccess: LeasedRootAccess(access: Leased(rootAccess, lease)),
             syncRunner: { LeasedSyncRunner(runner: Leased(runner.value($0), lease)) },
             materials: materials.map { LeasedMaterials(store: Leased($0, lease)) },
-            courseFolders: folders, recordings: recordings.map { $0(pages).leased(by: lease) },
-            selectsCurrentCoursesAtFirst: true)
+            courseFolders: folders, recordings: recordings.map { $0(pages).leased(by: lease) })
     }
 }
 

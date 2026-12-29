@@ -20,6 +20,12 @@ public func beepbarCourseSetListVisible(_ engine: UnsafeMutableRawPointer?, _ vi
     submit(to: engine) { boolean(visible).map { .setCourseListVisible($0) } }
 }
 
+/// `course_id` 0: What's New (#933).
+@_cdecl("beepbar_news_mark_seen")
+public func beepbarNewsMarkSeen(_ engine: UnsafeMutableRawPointer?, _ courseID: Int64) -> Int32 {
+    submit(to: engine) { courseID >= 0 ? .markFileNewsSeen(courseID: courseID == 0 ? nil : courseID) : nil }
+}
+
 @_cdecl("beepbar_course_set_color")
 public func beepbarCourseSetColor(_ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ hueIndex: Int32) -> Int32 {
     submit(.setCourseColor(id: courseID, hue: Int(hueIndex)), to: engine)

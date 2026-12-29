@@ -95,6 +95,8 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
     public int RecordingsRetryStudyDeletion(nint engine) => Guard(() => NativeMethods.beepbar_recordings_retry_study_deletion(engine));
     public int RecordingsRetrySessionDeletion(nint engine) => Guard(() => NativeMethods.beepbar_recordings_retry_session_deletion(engine));
     public int RecordingsRefresh(nint engine, long courseId, bool force) => Guard(() => NativeMethods.beepbar_recordings_refresh(engine, courseId, force ? 1 : 0));
+    public int RecordingsUndoDone(nint engine, string lessonId) => Guard(() => NativeMethods.beepbar_recordings_undo_done(engine, lessonId));
+    public int NewsMarkSeen(nint engine, long courseId) => Guard(() => NativeMethods.beepbar_news_mark_seen(engine, courseId));
     public int RecordingsMarkSeen(nint engine, long courseId) => Guard(() => NativeMethods.beepbar_recordings_mark_seen(engine, courseId));
     public int RecordingsSetDone(nint engine, string lessonId, bool done, bool leavesWatchlist) => Guard(() => NativeMethods.beepbar_recordings_set_done(engine, lessonId, done ? 1 : 0, leavesWatchlist ? 1 : 0));
     public int RecordingsSetAllDone(nint engine, long courseId, bool done) => Guard(() => NativeMethods.beepbar_recordings_set_all_done(engine, courseId, done ? 1 : 0));

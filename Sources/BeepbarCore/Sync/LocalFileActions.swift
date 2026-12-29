@@ -416,6 +416,37 @@ public actor LocalFileActions {
         if let excluded { try await database.restoreExcluded(rootID: rootID, excluded, at: path, identity: record.identity) }
     }
 
+    /// Undo of «Sposta nel Cestino» where the file cannot be taken out of the bin (Windows, #920): a synced
+    /// file's exclusion ends, so the next sync downloads it again; the copy in the bin is not touched. A file
+    /// already put back by hand is tracked again. Refused, changing nothing: the student's own file, edits
+    /// that only the bin holds (downloading would not bring them back), a file that is no longer excluded
+    /// nor tracked, and a place that another file has taken.
+    public func undoWithoutRestoring(_ record: LocalTrashRecord) async throws {
+        guard let remoteID = record.remoteID else { throw LocalFileActionError.undoUnavailable }
+        try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
+            try await self.undoWithoutRestoringWithinLease(record, remoteID: remoteID)
+        }
+    }
+
+    private func undoWithoutRestoringWithinLease(_ record: LocalTrashRecord, remoteID: String) async throws {
+        try Task.checkCancellation()
+        try await settleJournals()
+        // By identity too: a re-upload of the file takes the exclusion over under a new remote id.
+        let items = try await database.excludedItems(rootID: rootID).filter { $0.phase == .excluded }
+        guard let item = items.first(where: { $0.remoteID == remoteID && $0.identity == record.identity })
+            ?? items.first(where: { $0.identity == record.identity }) else {
+            // Tracked again meanwhile: there is nothing left to undo.
+            if try await database.baseline(rootID: rootID, remoteID: remoteID) != nil { return }
+            throw LocalFileActionError.undoUnavailable
+        }
+        if try await trackAgainIfBack(item) { return }
+        if record.wasLocallyModified { throw LocalFileActionError.undoUnavailable }
+        let baselines = try await database.baselines(rootID: rootID)
+        let conflicts = try await database.conflicts(rootID: rootID)
+        if try await isTaken(item.relativePath, baselines: baselines, conflicts: conflicts) { throw LocalFileActionError.originTaken }
+        try await database.deleteExclusion(rootID: rootID, remoteID: item.remoteID)
+    }
+
     /// «Scarica di nuovo» (sync-behavior §2.2): removes the exclusion, so the file arrives at the next sync
     /// where it belongs now. If the user's copy is back at its place (same identity, or exactly
     /// the contents downloaded last time), it is tracked again and nothing is downloaded.
@@ -428,13 +459,17 @@ public actor LocalFileActions {
     private func downloadAgainWithinLease(remoteID: String) async throws {
         try await settleJournals()
         guard let item = try await database.excludedItems(rootID: rootID).first(where: { $0.remoteID == remoteID }) else { return }
-        if try await database.baseline(rootID: rootID, at: item.relativePath) == nil,
-           case .present(let there)? = try? await fileStore.snapshotRegularFile(item.relativePath),
-           DirectoryIdentity(device: there.device, inode: there.inode) == item.identity || there.sha256 == item.baseSHA256 {
-            try await database.restoreExcluded(rootID: rootID, item, at: item.relativePath, identity: DirectoryIdentity(device: there.device, inode: there.inode))
-        } else {
-            try await database.deleteExclusion(rootID: rootID, remoteID: remoteID)
-        }
+        if try await !trackAgainIfBack(item) { try await database.deleteExclusion(rootID: rootID, remoteID: remoteID) }
+    }
+
+    /// The user's copy is back at the excluded file's place: tracks it again. `false` changes nothing.
+    private func trackAgainIfBack(_ item: ExcludedItem) async throws -> Bool {
+        guard try await database.baseline(rootID: rootID, at: item.relativePath) == nil,
+              case .present(let there)? = try? await fileStore.snapshotRegularFile(item.relativePath) else { return false }
+        let identity = DirectoryIdentity(device: there.device, inode: there.inode)
+        guard identity == item.identity || there.sha256 == item.baseSHA256 else { return false }
+        try await database.restoreExcluded(rootID: rootID, item, at: item.relativePath, identity: identity)
+        return true
     }
 
     /// The excluded files of a course, newest first, for its «Esclusi» list.

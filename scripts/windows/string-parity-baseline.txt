@@ -146,8 +146,8 @@ skipped Sources/BeepbarApp/MenuBar/MenuPanelModel.swift 60370c849a
 skipped Sources/BeepbarApp/MenuBar/MenuPanelModel.swift a319a2f34b
 skipped Sources/BeepbarApp/MenuBar/MenuPanelModel.swift b48d9ccd5b
 skipped Sources/BeepbarApp/MenuBar/MenuPanelModel.swift fa462d170b
+skipped Sources/BeepbarApp/News/NewsScreen.swift 3ca86fbd20
 skipped Sources/BeepbarApp/News/NewsScreen.swift 7eff593ade
-skipped Sources/BeepbarApp/News/NewsScreen.swift cfbd3e9ff7
 skipped Sources/BeepbarApp/Onboarding/OnboardingModel.swift b2838d6c12
 skipped Sources/BeepbarApp/Player/RecordingPlayerControls.swift 4f15f22faa
 skipped Sources/BeepbarApp/Player/RecordingPlayerControls.swift e1dfb0a51f

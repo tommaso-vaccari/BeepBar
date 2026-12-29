@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "generation": 7,
-  "stepCount": 9,
-  "finaleIndex": 8,
+  "stepCount": 10,
+  "finaleIndex": 9,
   "steps": [
     {
       "index": 0,
@@ -27,11 +27,150 @@
     },
     {
       "index": 1,
+      "id": "aspetto",
+      "title": "Rendila tua",
+      "body": "Tocca una palette: l’app cambia subito. Qui anche tema, «Crea la tua» e colori dei corsi.",
+      "scene": "settingsLook",
+      "kicker": "Passo 1 di 8",
+      "nextLabel": "Avanti",
+      "interactive": true,
+      "notification": false,
+      "anchor": "center",
+      "dim": 0.24,
+      "phases": [
+        {
+          "target": "settings.appearance",
+          "hasCutOut": true
+        }
+      ],
+      "tags": [
+        {
+          "target": "settings.themeAuto",
+          "title": "Automatico segue Windows",
+          "side": "neutral",
+          "order": 1
+        },
+        {
+          "target": "settings.palettes",
+          "title": "Provale: l’app cambia subito",
+          "side": "neutral",
+          "order": 2
+        },
+        {
+          "target": "settings.courseColors",
+          "title": "Tasto destro su un corso per il colore",
+          "side": "neutral",
+          "order": 3
+        }
+      ],
+      "script": [
+        {
+          "at": 1500,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": "demoPaletteOn",
+          "target": "settings.palettes"
+        },
+        {
+          "at": 2300,
+          "phase": null,
+          "tag": 2,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 3300,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 4800,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": "demoPaletteOff",
+          "target": "settings.palettes"
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "id": "agenti",
+      "title": "Fatti aiutare da un assistente AI",
+      "body": "Claude Code, Codex e simili possono trovare e leggere i tuoi materiali. È spento: lo attivi tu, qui.",
+      "scene": "settingsAgents",
+      "kicker": "Passo 2 di 8",
+      "nextLabel": "Avanti",
+      "interactive": true,
+      "notification": false,
+      "anchor": "center",
+      "dim": 0.24,
+      "phases": [
+        {
+          "target": "settings.agents",
+          "hasCutOut": true
+        }
+      ],
+      "tags": [
+        {
+          "target": "settings.agents.setup",
+          "title": "Un clic e il comando è pronto",
+          "side": "neutral",
+          "order": 1
+        },
+        {
+          "target": "settings.agents.copy",
+          "title": "Le istruzioni da incollare nell’assistente",
+          "side": "neutral",
+          "order": 2
+        }
+      ],
+      "script": [
+        {
+          "at": 1500,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 2500,
+          "phase": null,
+          "tag": 2,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        }
+      ]
+    },
+    {
+      "index": 3,
       "id": "barra",
       "title": "Parti dall’area di notifica",
       "body": "Un clic sull’icona: prossima lezione, «Fatta» e corsi. Si riempie mentre sincronizza.",
       "scene": "home",
-      "kicker": "Passo 1 di 7",
+      "kicker": "Passo 3 di 8",
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
@@ -131,12 +270,12 @@
       ]
     },
     {
-      "index": 2,
+      "index": 4,
       "id": "laterale",
       "title": "Tutto in una colonna",
       "body": "Home, Watchlist e Novità in alto, poi i tuoi corsi. Quelli che non sincronizzi stanno in fondo.",
       "scene": "home",
-      "kicker": "Passo 2 di 7",
+      "kicker": "Passo 4 di 8",
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
@@ -229,12 +368,12 @@
       ]
     },
     {
-      "index": 3,
+      "index": 5,
       "id": "lezioni",
       "title": "Le lezioni, una per una",
       "body": "Il cerchio la segna «Fatta». La barra dice a che punto sei, i filtri tengono l’elenco corto.",
       "scene": "course",
-      "kicker": "Passo 3 di 7",
+      "kicker": "Passo 5 di 8",
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
@@ -297,12 +436,12 @@
       ]
     },
     {
-      "index": 4,
+      "index": 6,
       "id": "materiali",
       "title": "I materiali, in ordine",
       "body": "Spazio per l’anteprima, tasto destro per le azioni, trascina per organizzare.",
       "scene": "course",
-      "kicker": "Passo 4 di 7",
+      "kicker": "Passo 6 di 8",
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
@@ -365,12 +504,12 @@
       ]
     },
     {
-      "index": 5,
+      "index": 7,
       "id": "lezione",
       "title": "Guarda, poi segna",
       "body": "Velocità e audio migliorato nel lettore; sotto «Fatta» e Watchlist per non perdere il filo.",
       "scene": "lecture",
-      "kicker": "Passo 5 di 7",
+      "kicker": "Passo 7 di 8",
       "nextLabel": "Avanti",
       "interactive": false,
       "notification": false,
@@ -421,13 +560,13 @@
       ]
     },
     {
-      "index": 6,
+      "index": 8,
       "id": "novita",
       "title": "Novità e sincronizzazione",
       "body": "Sincronizzo da solo. Una notifica ti avvisa se arriva qualcosa o serve una tua scelta.",
       "scene": "news",
-      "kicker": "Passo 6 di 7",
-      "nextLabel": "Avanti",
+      "kicker": "Passo 8 di 8",
+      "nextLabel": "Fine",
       "interactive": false,
       "notification": true,
       "anchor": "center",
@@ -468,93 +607,7 @@
       ]
     },
     {
-      "index": 7,
-      "id": "aspetto",
-      "title": "Rendila tua",
-      "body": "Tocca una palette: l’app cambia subito. Qui anche tema, «Crea la tua» e colori dei corsi.",
-      "scene": "settingsLook",
-      "kicker": "Passo 7 di 7",
-      "nextLabel": "Fine",
-      "interactive": true,
-      "notification": false,
-      "anchor": "center",
-      "dim": 0.24,
-      "phases": [
-        {
-          "target": "settings.appearance",
-          "hasCutOut": true
-        }
-      ],
-      "tags": [
-        {
-          "target": "settings.themeAuto",
-          "title": "Automatico segue Windows",
-          "side": "neutral",
-          "order": 1
-        },
-        {
-          "target": "settings.palettes",
-          "title": "Provale: l’app cambia subito",
-          "side": "neutral",
-          "order": 2
-        },
-        {
-          "target": "settings.courseColors",
-          "title": "Tasto destro su un corso per il colore",
-          "side": "neutral",
-          "order": 3
-        }
-      ],
-      "script": [
-        {
-          "at": 1500,
-          "phase": null,
-          "tag": 1,
-          "ripple": false,
-          "notification": false,
-          "action": null,
-          "target": null
-        },
-        {
-          "at": 1900,
-          "phase": null,
-          "tag": null,
-          "ripple": true,
-          "notification": false,
-          "action": "demoPaletteOn",
-          "target": "settings.palettes"
-        },
-        {
-          "at": 2300,
-          "phase": null,
-          "tag": 2,
-          "ripple": false,
-          "notification": false,
-          "action": null,
-          "target": null
-        },
-        {
-          "at": 3300,
-          "phase": null,
-          "tag": 3,
-          "ripple": false,
-          "notification": false,
-          "action": null,
-          "target": null
-        },
-        {
-          "at": 4800,
-          "phase": null,
-          "tag": null,
-          "ripple": true,
-          "notification": false,
-          "action": "demoPaletteOff",
-          "target": "settings.palettes"
-        }
-      ]
-    },
-    {
-      "index": 8,
+      "index": 9,
       "id": "fine",
       "title": "Sei pronto",
       "body": "Tre cose da ricordare:",

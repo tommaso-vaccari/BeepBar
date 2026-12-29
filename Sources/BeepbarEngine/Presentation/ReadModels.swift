@@ -551,6 +551,7 @@ public enum ReadModels {
             case .lecture: "lecture"
             case .news: "news"
             case .settingsLook: "settingsLook"
+            case .settingsAgents: "settingsAgents"
             case .helpMenu: "helpMenu"
             }
         }

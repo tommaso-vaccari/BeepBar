@@ -20,7 +20,7 @@ internal sealed partial class SettingsView : UserControl
     private readonly SettingsSession _session;
     private readonly Func<string, string> _text;
     private readonly Action _tour;
-    private readonly SelectorBar _tabs = new() { Margin = new Thickness(6, 8, Look.PageInset, 4) };
+    private readonly SelectorBar _tabs = new();
     private readonly StackPanel _body = new() { Spacing = Gap, Padding = new Thickness(Look.PageInset, 4, Look.PageInset, Look.PageInset) };
     private Look _look;
     private readonly Dictionary<Palette, Look.Swatches> _palettes = [];
@@ -50,6 +50,8 @@ internal sealed partial class SettingsView : UserControl
             AutomationProperties.SetAutomationId(item, $"settings.tab[{(int)tab}]");
             _tabs.Items.Add(item);
         }
+        Tabs.Fit(_tabs, double.PositiveInfinity);
+        SizeChanged += (_, change) => Tabs.Fit(_tabs, change.NewSize.Width);
         AutomationProperties.SetName(_tabs, text("settings_456822"));
         _tabs.SelectionChanged += (bar, _) => { if (bar.SelectedItem?.Tag is SettingsTab tab && tab != _shown?.Tab) _session.Show(tab); };
         AutomationProperties.SetAutomationId(_body, "settings.body");

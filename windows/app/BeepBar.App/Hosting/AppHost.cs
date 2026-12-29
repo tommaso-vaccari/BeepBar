@@ -639,7 +639,7 @@ internal sealed partial class AppHost
     private Task<UpdateStep> DecideUpdate(Version? offered)
     {
         var decided = new TaskCompletionSource<UpdateStep>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!_queue.TryEnqueue(() => decided.SetResult(UpdateSchedule.OrLater(() =>
+        if (!_queue.TryEnqueue(() => decided.SetResult(UpdateSchedule.OrAsk(() =>
             {
                 if (_quitting) return UpdateStep.Later;
                 var current = System.Version.Parse(Version);

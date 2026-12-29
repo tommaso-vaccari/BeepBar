@@ -56,15 +56,16 @@ internal static class UpdateSchedule
     public static bool TriesAgain(DateTimeOffset? since, DateTimeOffset now) => since is null || !IsOverdue(since, now);
 
     /// <summary>
-    /// A decision that fails means not now. Its thread waits for an answer, and an exception there would leave none (#865).
+    /// A decision that fails means the user is asked: nothing installs without asking, and one that fails every time does
+    /// not put the update off for ever. Its thread waits for an answer, and an exception there would leave none (#865).
     /// </summary>
-    public static UpdateStep OrLater(Func<UpdateStep> decide)
+    public static UpdateStep OrAsk(Func<UpdateStep> decide)
     {
         try { return decide(); }
         catch (Exception error)
         {
             System.Diagnostics.Debug.WriteLine(error);
-            return UpdateStep.Later;
+            return UpdateStep.Ask;
         }
     }
 

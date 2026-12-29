@@ -82,12 +82,12 @@ public sealed class UpdateScheduleTests
         Assert.Equal(hoursAgo is { } ago ? Now.AddHours(-ago) : null, UpdateSchedule.Since((UpdateStep)step, wasRead ? new Version(4, 1, 1) : null, Now.AddHours(-5), Now.AddHours(-8), Now));
 
     [Fact]
-    public void A_failed_check_is_tried_again()
+    public void A_failed_check_is_tried_again_and_a_failed_decision_asks()
     {
         int again = 0;
         UpdateSchedule.Attempt(() => throw new InvalidOperationException(), () => again++);
         Assert.Equal(1, again);
-        Assert.Equal(UpdateStep.Later, UpdateSchedule.OrLater(() => throw new ObjectDisposedException("engine")));
+        Assert.Equal(UpdateStep.Ask, UpdateSchedule.OrAsk(() => throw new ObjectDisposedException("engine")));
     }
 
     [Fact]

@@ -97,13 +97,16 @@ internal static class Updater
     private static UpdateStep Decide()
     {
         if (s_decide is not { } decide) return UpdateStep.Ask;
-        try
+        return UpdateSchedule.OrAsk(() =>
         {
-            var answer = decide(UpdateFeed.Read(Setting("BeepBarUpdateFeed"), s_stop.Token));
-            answer.Wait(s_stop.Token); // the UI thread answers, and at the end it waits for this one
-            return answer.Result;
-        }
-        catch (OperationCanceledException) { return UpdateStep.Later; }
+            try
+            {
+                var answer = decide(UpdateFeed.Read(Setting("BeepBarUpdateFeed"), s_stop.Token));
+                answer.Wait(s_stop.Token); // the UI thread answers, and at the end it waits for this one
+                return answer.Result;
+            }
+            catch (OperationCanceledException) { return UpdateStep.Later; } // BeepBar is ending
+        });
     }
 
     /// <summary>After what is already being done, and off the UI thread.</summary>

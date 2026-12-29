@@ -71,7 +71,7 @@ jobs:
     secrets:
       SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
 
-  # TEMPORARY: one run to find the slow type-checks (#954). Removed before the merge.
+  # TEMPORARY: one run to verify the type-check fixes (#954). Removed before the merge.
   type-check-timing:
     name: Type-check timing
     if: github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref != 'refs/heads/main'
@@ -88,11 +88,7 @@ jobs:
             -Xswiftc -Xfrontend -Xswiftc -debug-time-expression-type-checking > build.log 2>&1 || status=$?
           echo "build: $SECONDS s, exit $status"
           sysctl -n vm.loadavg
-          grep -E '^[0-9]+\.[0-9]+ms' build.log | sed "s|$PWD/||" | sort -rn | awk '!seen[$0]++' > times.txt
-          echo "== timed lines: $(wc -l < times.txt)"
-          head -120 times.txt
-          echo "== ms per target (functions and expressions, both counted)"
-          awk -F'\t' '{split($2,p,"/"); sum[p[1]"/"p[2]] += $1+0} END {for (k in sum) printf "%10.0f %s\n", sum[k], k}' times.txt | sort -rn
-          echo "== end"
-          [ "$status" = 0 ] || tail -40 build.log
-          exit "$status"
+          grep -c ': warning:' build.log || true
+          grep -E '^[0-9]+\.[0-9]+ms' build.log | grep -E 'recentSelectionMatchesFullSort|HomeModelTests\.swift|TourOverlay|rejectsBeforeWork|BenchmarkKitTests\.swift' | sed "s|$PWD/||" | cut -c1-200 | sort -rn | head -15
+          [ "$status" = 0 ] || { grep -B3 -A6 ': error:' build.log | head -60; exit "$status"; }
+          swift test --skip-build --disable-index-store --filter 'HomeModelTests|BenchmarkOptionsTests' 2>&1 | tail -30

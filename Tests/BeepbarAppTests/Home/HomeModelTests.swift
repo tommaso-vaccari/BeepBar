@@ -237,23 +237,50 @@ import BeepbarEngine
         }
         let recent = (0..<30).map { i in file("id\(i % 9)", i % 2 == 0 ? "match\(i)" : "other\(i)", 1, i % 4) }
         let new = (0..<8).map { i in file("id\(i)", "new\(i)", 2, i) }
+        // The types are written out because the type checker took 7 s to infer them, in every gate build (#954).
+        typealias Row = (file: HomeFile, link: ShellCourseLink)
+        func matches(_ row: Row, _ needle: String) -> Bool {
+            if needle.isEmpty { return true }
+            let text: String = [row.file.name, row.link.abbreviation, row.link.name].joined(separator: " ")
+            return text.localizedStandardContains(needle)
+        }
+        func rows(_ courses: [HomeCourseInput], _ files: KeyPath<HomeCourseInput, [HomeFile]>) -> [Row] {
+            var rows: [Row] = []
+            for course in courses {
+                for file in course[keyPath: files] { rows.append((file: file, link: course.link)) }
+            }
+            return rows
+        }
+        func newerFirst(_ a: Row, _ b: Row) -> Bool {
+            a.file.when == b.file.when ? a.file.id > b.file.id : a.file.when > b.file.when
+        }
+        func keys(_ rows: [Row]) -> [String] {
+            rows.map { (row: Row) -> String in "\(row.file.name)-\(row.link.id)" }
+        }
+        let reversed: [HomeFile] = Array(recent.reversed())
         for count in [0, 1, 4, 5, 6, 8] {
             for query in ["", "match", "Course", "missing"] {
                 for resolve in [0, 1] {
-                    let courses = [HomeCourseInput(link: link(1, "Course One"), recentFiles: recent),
-                                   HomeCourseInput(link: link(2, "Course Two"), newFiles: Array(new.prefix(count)), recentFiles: recent.reversed().map { $0 })]
-                    let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let allNew = courses.flatMap { course in course.newFiles.map { (file: $0, link: course.link) } }
-                    let filteredNew = allNew.filter { needle.isEmpty || ($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name).localizedStandardContains(needle) }.sorted { $0.file.when > $1.file.when }
-                    let allRecent = courses.flatMap { course in course.recentFiles.map { (file: $0, link: course.link) } }
-                        .filter { needle.isEmpty || ($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name).localizedStandardContains(needle) }
-                        .sorted { ($0.file.when, $0.file.id) > ($1.file.when, $1.file.id) }
-                    let shown = allNew.isEmpty ? Array(allRecent.prefix(resolve > 0 ? 5 : 6)) : Array(filteredNew.prefix(6))
-                    let ids = Set(filteredNew.map { $0.file.id })
-                    let other = !allNew.isEmpty && needle.isEmpty ? Array(allRecent.filter { !ids.contains($0.file.id) }.prefix(max(0, 5 - shown.count))) : []
+                    let first = HomeCourseInput(link: link(1, "Course One"), recentFiles: recent)
+                    let second = HomeCourseInput(link: link(2, "Course Two"), newFiles: Array(new.prefix(count)), recentFiles: reversed)
+                    let courses: [HomeCourseInput] = [first, second]
+                    let needle: String = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let allNew: [Row] = rows(courses, \.newFiles)
+                    let filteredNew: [Row] = allNew.filter { matches($0, needle) }.sorted { (a: Row, b: Row) -> Bool in a.file.when > b.file.when }
+                    let allRecent: [Row] = rows(courses, \.recentFiles).filter { matches($0, needle) }.sorted(by: newerFirst)
+                    let limit: Int = resolve > 0 ? 5 : 6
+                    let shown: [Row] = allNew.isEmpty ? Array(allRecent.prefix(limit)) : Array(filteredNew.prefix(6))
+                    let ids = Set<String>(filteredNew.map { $0.file.id })
+                    var other: [Row] = []
+                    if !allNew.isEmpty && needle.isEmpty {
+                        let room: Int = max(0, 5 - shown.count)
+                        other = Array(allRecent.filter { !ids.contains($0.file.id) }.prefix(room))
+                    }
                     let model = HomeModel.make(courses: courses, toResolve: resolve, query: query)
-                    #expect(model.fileRows.map { $0.file.name + "-\($0.link.id)" } == shown.map { $0.file.name + "-\($0.link.id)" })
-                    #expect(model.otherFileRows.map { $0.file.name + "-\($0.link.id)" } == other.map { $0.file.name + "-\($0.link.id)" })
+                    let fileKeys: [String] = model.fileRows.map { "\($0.file.name)-\($0.link.id)" }
+                    let otherKeys: [String] = model.otherFileRows.map { "\($0.file.name)-\($0.link.id)" }
+                    #expect(fileKeys == keys(shown))
+                    #expect(otherKeys == keys(other))
                     #expect(model.newFilesTotal == allNew.count && model.matchingNewFilesTotal == filteredNew.count)
                 }
             }

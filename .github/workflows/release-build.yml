@@ -104,10 +104,12 @@ jobs:
           fi
       - name: Verify toolchain
         run: bash scripts/checks/check-toolchain.sh
+      # ARCHS on the command line reaches the package targets too; the project sets arm64 on the app target
+      # only, so CSQLite, Core and Engine were also built for x86_64, which is never shipped.
       - name: Build arm64 Release app
         run: |
           xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build \
-            CODE_SIGNING_ALLOWED=NO "MARKETING_VERSION=$FULL_VERSION" "CURRENT_PROJECT_VERSION=$FULL_VERSION" \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 "MARKETING_VERSION=$FULL_VERSION" "CURRENT_PROJECT_VERSION=$FULL_VERSION" \
             "BEEPBAR_COMMIT=$(git rev-parse --short=8 HEAD)"
       - name: Verify app
         run: |

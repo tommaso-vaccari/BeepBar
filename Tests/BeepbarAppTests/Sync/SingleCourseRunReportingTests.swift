@@ -103,7 +103,7 @@ private final class CourseDownloadProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         guard let url = request.url else { return }
         let failed = url.lastPathComponent == "failed-b.pdf"
-        let response = HTTPURLResponse(url: url, statusCode: failed ? 404 : 200, httpVersion: "HTTP/1.1",
+        let response = HTTPURLResponse(url: url, statusCode: failed ? 500 : 200, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Length": failed ? "0" : "1"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         if !failed { client?.urlProtocol(self, didLoad: Data("x".utf8)) }

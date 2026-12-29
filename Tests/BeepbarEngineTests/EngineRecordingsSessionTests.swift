@@ -212,6 +212,43 @@ extension EngineRecordingsTests {
         }
     }
 
+    /// #905: with no other session, the refusal is also the answer for the pages: the video goes on, the sign-in is asked.
+    @Test(arguments: [false, true]) func refusedOnlyCookiesAskForTheSignInWhileTheLessonPlays(anotherAccountsFile: Bool) async throws {
+        try await with { setup in
+            if anotherAccountsFile { setup.session.value = try session(owner: 2, setup) }
+            let (engine, recorder) = await setup.launch()
+            await offer(engine, recorder)
+            let lesson = try await addedLesson(engine, recorder)
+            setup.archive.answerStream(.success(Self.stream()))
+            setup.archive.answerWarm(.failure(RecmanBrowserError.needsSignIn))
+            #expect(await run(.play(lessonID: lesson, courseID: nil), engine, recorder) == nil)
+            await engine.settleRecordings()
+            let recordings = engine.snapshot().recordings
+            #expect(recordings.playback?.phase == .ready && recordings.playback?.stream != nil, "the video goes on")
+            #expect(recordings.access == .needsSignIn && setup.session.writes == 0)
+        }
+    }
+
+    /// Cookies of a sign-in made while the refused ones were being tried are still to be tried.
+    @Test func cookiesThatCameDuringARefusedWarmUpKeepTheAccess() async throws {
+        try await with { setup in
+            let (engine, recorder) = await setup.launch()
+            await offer(engine, recorder)
+            let lesson = try await addedLesson(engine, recorder)
+            let gate = PlainGate()
+            setup.archive.holdWarm(gate)
+            setup.archive.answerStream(.success(Self.stream()))
+            setup.archive.answerWarm(.failure(RecmanBrowserError.needsSignIn))
+            #expect(await run(.play(lessonID: lesson, courseID: nil), engine, recorder) == nil)
+            await setup.archive.wait(for: "warm")
+            #expect(await run(.offerSession(cookies: [Self.cookie("NEWER")], owner: 1), engine, recorder) == nil)
+            gate.open()
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.access == .ready && setup.session.writes == 0)
+            #expect(await engine.signInCookies.map(\.name) == ["NEWER"])
+        }
+    }
+
     @Test func aLessonAddedByLinkSavesTheCookiesOnlyAfterTheArchiveAcceptedThem() async throws {
         try await with { setup in
             let (engine, recorder) = try await offeredOverASavedSession(setup)
@@ -448,7 +485,7 @@ extension EngineRecordingsTests {
         }
     }
 
-    @Test func droppingAnotherAccountsSessionForgetsItsAddedLessonsProgress() async throws {
+    @Test func droppingAnotherAccountsSessionKeepsWhatItStudied() async throws {
         try await with { setup in
             var lesson = ManualWebexLesson(title: "Added", courseName: "", link: Self.playerLink, addedAt: Date(timeIntervalSince1970: 0))
             lesson.progress = RecordingWatchEntry(furthest: 0.5, completed: .manual)
@@ -457,7 +494,7 @@ extension EngineRecordingsTests {
             let (engine, recorder) = await setup.launch()
             await refresh(engine, recorder)
             guard case .data(let data)? = setup.install.fakes.settings.value(RecordingsKey.added(8)) else { Issue.record("The list is gone"); return }
-            #expect(try PropertyListDecoder().decode(ManualWebexLessons.self, from: data).lessons.first?.progress != lesson.progress)
+            #expect(try PropertyListDecoder().decode(ManualWebexLessons.self, from: data).lessons.first?.progress == lesson.progress)
         }
     }
 

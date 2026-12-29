@@ -19,7 +19,7 @@ struct EngineMaterialsTests {
 
         /// Course 1 with one synced file, `Slides/Notes.pdf`, and its page open.
         static func make(
-            systemTrash: Bool = false, withAccess: Bool = false, wrap: @escaping (CoreMaterialsStore) -> any MaterialsStore = { $0 }
+            systemTrash: Bool = false, opaqueBin: Bool = false, withAccess: Bool = false, wrap: @escaping (CoreMaterialsStore) -> any MaterialsStore = { $0 }
         ) async throws -> Fixture {
             let gate = RootOperationGate()
             let trash = FileManager.default.temporaryDirectory.appendingPathComponent("materials-trash-\(UUID().uuidString)", isDirectory: true)
@@ -33,14 +33,16 @@ struct EngineMaterialsTests {
                 try await install.database.upsertBaseline(rootID: install.rootID, baseline: Baseline(
                     remoteID: "remote", relativePath: path, sha256: snapshot.sha256, remoteRevision: "v1", courseID: 1, moduleID: 10))
             }, materials: { install in
-                wrap(CoreMaterialsStore(database: install.database, gate: gate, fileStore: systemTrash ? nil : try! Self.store(install.root, trash: trash)))
+                var core = CoreMaterialsStore(database: install.database, gate: gate, fileStore: systemTrash ? nil : try! Self.store(install.root, trash: trash))
+                if opaqueBin { core.binCannotRestore = true }
+                return wrap(core)
             })
             let fixture = Fixture(h: h, gate: gate, trash: trash)
             await fixture.show(1)
             return fixture
         }
 
-        /// A synthetic Trash. Only macOS reports where an item went.
+        /// A synthetic Trash. Only macOS can put an item back from it.
         private static func store(_ root: URL, trash: URL) throws -> FileStore {
             #if os(Windows)
             try FileStore(root: root, trash: { try FileManager.default.moveItem(at: $0, to: trash.appendingPathComponent(UUID().uuidString)) })
@@ -61,8 +63,17 @@ struct EngineMaterialsTests {
         }
         /// Submits an action and returns once it has ended and the listing was read again.
         func act(_ command: EngineCommand) async {
-            #expect(await h.run(command) == .ok)
+            // Not `run`: it returns at any publish, the late one of the action before included. A wait sent
+            // after the command completes once the engine has taken the command.
+            let waits = h.snapshot.waitsCompleted
+            #expect(h.engine.submit(command) == .ok)
+            #expect(h.engine.submit(.wait(until: .distantPast)) == .ok)
+            await h.until { $0.waitsCompleted > waits }
             await settled()
+        }
+        /// The sidebar no longer syncs course 1.
+        func stopSyncing() async {
+            #expect(await h.run(.setCourseEnabled(id: 1, enabled: false)) == .ok)
         }
         func settled() async { await h.until { !$0.materials.isBusy && $0.materials.loadingCourseID == nil } }
         func change(_ change: MaterialChange, id: String = "remote") async { await act(.changeMaterial(courseID: 1, id: id, change)) }
@@ -72,6 +83,21 @@ struct EngineMaterialsTests {
     }
 
     // MARK: Over the real Core
+
+    /// News opens a file of a course that is not synced, or was never open, through this listing (#932); it gives
+    /// its own listing up (`nil`) right before the course page asks for another.
+    @Test func aCourseThatIsNotSyncedIsListedWithItsSubfoldersAlsoRightAfterALeave() async throws {
+        let f = try await Fixture.make()
+        await f.stopSyncing()
+        #expect(f.h.snapshot.settings.enabledCourses.contains(1) == false)
+        try FileManager.default.createDirectory(at: f.h.install.root.appendingPathComponent("Analisi I/Slides/Week 2"), withIntermediateDirectories: true)
+        try f.write("new", to: "Analisi I/Slides/Week 2/More.pdf")
+        #expect(f.h.engine.submit(.showMaterials(courseID: nil)) == .ok)
+        await f.show(1)
+        await f.h.until { $0.materials.files[1]?.count == 2 }
+        #expect(f.files.map(\.path) == ["Slides/Notes.pdf", "Slides/Week 2/More.pdf"])
+        #expect(f.files.first?.id == "remote")
+    }
 
     @Test func theListingTellsSyncedFilesFromTheStudentsOwn() async throws {
         let f = try await Fixture.make()
@@ -154,6 +180,113 @@ struct EngineMaterialsTests {
         #expect(f.files.map(\.state) == [.synced] && f.contents("Analisi I/Slides/Edited.pdf") == "my annotations")
         #expect(try await f.database.excludedItems(rootID: f.rootID).isEmpty)
         #endif
+    }
+
+    // MARK: Undo where the file cannot be taken out of the bin, as on Windows (#920)
+
+    static func addSynced(_ name: String, _ remote: String, to f: Fixture) async throws {
+        try f.write(name, to: "Analisi I/Slides/\(name)")
+        let path = try RelativePath("Analisi I/Slides/\(name)")
+        guard case .present(let snapshot) = try await FileStore(root: f.h.install.root).snapshotRegularFile(path) else { throw LocalFileActionError.changed }
+        try await f.database.upsertBaseline(rootID: f.rootID, baseline: Baseline(
+            remoteID: remote, relativePath: path, sha256: snapshot.sha256, remoteRevision: "v1", courseID: 1, moduleID: 10))
+        await f.show(1)
+    }
+
+    /// From another course's page, or after the window was closed and opened again: the history is the engine's.
+    @Test(arguments: [2, nil] as [Int64?])
+    func undoOfABinnedFileWorksFromAnywhere(page: Int64?) async throws {
+        let f = try await Fixture.make(opaqueBin: true)
+        defer { f.remove() }
+        try await Self.addSynced("Other.pdf", "other", to: f)
+        await f.change(.trash)
+        await f.change(.trash, id: "other")
+        if let page { await f.show(page) } else { #expect(await f.h.run(.showMaterials(courseID: nil)) == .ok) }
+
+        await f.act(.undoMaterialChange)
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 1, "\(String(describing: f.materials.problem))")
+        #expect(try await f.database.excludedItems(rootID: f.rootID).map(\.remoteID) == ["remote"], "the later one first")
+        await f.act(.undoMaterialChange)
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem))")
+        #expect(try await f.database.excludedItems(rootID: f.rootID).isEmpty)
+        #expect(f.contents(Self.path) == nil, "it arrives with the next sync")
+    }
+
+    @Test func undoOfABinnedFileTracksTheOnePutBackByHand() async throws {
+        let f = try await Fixture.make(opaqueBin: true)
+        defer { f.remove() }
+        await f.change(.trash)
+        let binned = try FileManager.default.contentsOfDirectory(at: f.trash, includingPropertiesForKeys: nil)
+        try FileManager.default.moveItem(at: binned[0], to: f.h.install.root.appendingPathComponent(Self.path))
+
+        await f.act(.undoMaterialChange)
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem))")
+        #expect(f.contents(Self.path) == "original")
+        #expect(try await f.database.excludedItems(rootID: f.rootID).isEmpty)
+        #expect(try await f.database.baseline(rootID: f.rootID, remoteID: "remote") != nil)
+    }
+
+    @Test func undoOfABinnedFileThatIsTrackedAgainHasNothingToDo() async throws {
+        let f = try await Fixture.make(opaqueBin: true)
+        defer { f.remove() }
+        await f.change(.trash)
+        // As a sync that found it again would.
+        let item = try #require(try await f.database.excludedItems(rootID: f.rootID).first)
+        try f.write("original")
+        try await f.database.restoreExcluded(rootID: f.rootID, item, at: item.relativePath, identity: item.identity)
+
+        await f.act(.undoMaterialChange)
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem))")
+    }
+
+    @Test func undoOfABinnedFileNeverTouchesAnotherOneInItsPlace() async throws {
+        let f = try await Fixture.make(opaqueBin: true)
+        defer { f.remove() }
+        await f.change(.trash)
+        try f.write("new work")
+
+        await f.act(.undoMaterialChange)
+        #expect(f.materials.problem == .local(.originTaken) && f.materials.undoDepth == 1, "\(String(describing: f.materials.problem))")
+        #expect(f.contents(Self.path) == "new work")
+        #expect(try await f.database.excludedItems(rootID: f.rootID).count == 1)
+        // Once the place is free the same Undo works.
+        try FileManager.default.removeItem(at: f.h.install.root.appendingPathComponent(Self.path))
+        await f.act(.undoMaterialChange)
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem))")
+    }
+
+    /// What cannot be undone says so, and takes only its own entry with it.
+    @Test(arguments: [false, true])
+    func anUndoThatTheBinCannotDoKeepsTheOlderOnes(ownFile: Bool) async throws {
+        let f = try await Fixture.make(opaqueBin: true)
+        defer { f.remove() }
+        try await Self.addSynced("Other.pdf", "other", to: f)
+        await f.change(.trash, id: "other")
+        if ownFile {
+            try f.write("mine", to: "Analisi I/zz.txt")
+            await f.show(1)
+            await f.change(.trash, id: "local:Analisi I/zz.txt")
+        } else {
+            try f.write("my annotations") // only the bin has them: downloading is no Undo
+            await f.show(1)
+            await f.change(.trash)
+        }
+
+        await f.act(.undoMaterialChange)
+        #expect(f.materials.problem == .local(.undoUnavailable) && f.materials.undoDepth == 1, "\(String(describing: f.materials.problem))")
+        await f.act(.undoMaterialChange)
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 0, "\(String(describing: f.materials.problem))")
+        #expect(try await f.database.excludedItems(rootID: f.rootID).map(\.remoteID) == (ownFile ? [] : ["remote"]))
+    }
+
+    @Test func signingOutForgetsWhatCouldBeUndone() async throws {
+        let f = try await Fixture.make(opaqueBin: true)
+        defer { f.remove() }
+        await f.change(.trash)
+        #expect(await f.h.run(.signOut) == .ok)
+        #expect(f.materials.undoDepth == 0 && f.materials.undo == nil)
+        #expect(f.h.engine.submit(.undoMaterialChange) != .ok)
+        #expect(try await f.database.excludedItems(rootID: f.rootID).count == 1)
     }
 
     @Test func downloadAgainEndsTheExclusionAndItsUndo() async throws {

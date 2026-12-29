@@ -58,6 +58,39 @@ public sealed class ShellSessionTests : IDisposable
         session.Published(kind);
     }
 
+    /// <summary>The Mac's rule (#384), now the engine's (#933): opening a course or What's New says so, and so does a
+    /// result that arrives with the page open. The tour only walks past.</summary>
+    [Fact]
+    public void Opening_a_course_or_whats_new_reads_its_file_news()
+    {
+        var marked = new List<long>();
+        var native = new FixtureNative(_documents) { Folders = (name, args) => { if (name == nameof(IBeepbarNative.NewsMarkSeen)) marked.Add((long)args[0]!); return Status.Ok; } };
+        using var engine = Engine.Create(native, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+        var session = new ShellSession(() => engine, new ShellModelBuilder(new EngineText(key => Italian[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock())));
+        session.Open();
+        Assert.Empty(marked); // Home reads nothing
+        session.Go(ShellPage.Course(101));
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.Equal([101L], marked);
+        session.Published(EngineEventKind.RunEnded);
+        session.Go(new(ShellPageKind.News));
+        session.Go(new(ShellPageKind.Settings));
+        session.Published(EngineEventKind.RunEnded);
+        session.Replace(ShellPage.Course(102));
+        Assert.Equal([101L, 101L, 0L], marked);
+        session.Close();
+        session.Published(EngineEventKind.RunEnded);
+        Assert.Equal(3, marked.Count);
+    }
+
+    [Fact]
+    public void Once_whats_new_was_opened_its_badge_counts_only_the_lessons()
+    {
+        var session = Session();
+        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => tray["fileNewsSeen"] = true);
+        Assert.Equal(4, Shown.Model.News);
+    }
+
     [Fact]
     public void The_navigation_lists_the_courses_with_what_is_new()
     {
@@ -179,6 +212,21 @@ public sealed class ShellSessionTests : IDisposable
         Assert.Equal(1, Shown.Model.InWatchlist);
         Publish(session, Model.Settings, EngineEventKind.Recordings, settings => settings["recordings"]!["isEnabled"] = false);
         Assert.Equal((false, ShellPage.Home), (Shown.Model.HasWatchlist, Shown.Page));
+    }
+
+    /// <summary>The button of Home comes and goes with this alone: the page itself has nothing new to draw (#911).</summary>
+    [Fact]
+    public void A_lesson_can_be_added_while_the_watchlist_takes_one()
+    {
+        var session = Session();
+        void Set(bool can) => Publish(session, Model.Watchlist, EngineEventKind.Recordings, watchlist => watchlist["canAddLessons"] = can);
+        Set(true);
+        Assert.True(Shown.Model.CanAddLesson);
+        Set(false);
+        Assert.False(Shown.Model.CanAddLesson);
+        Set(true);
+        Publish(session, Model.Settings, EngineEventKind.Settings, settings => settings["moodleSite"] = "unipd-stem");
+        Assert.False(Shown.Model.CanAddLesson);
     }
 
     [Fact]

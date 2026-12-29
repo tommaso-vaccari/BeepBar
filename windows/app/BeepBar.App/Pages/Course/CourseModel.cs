@@ -160,7 +160,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
             LessonsProblem = lessonsProblem ?? archive.Problem,
             IsSigningIn = signingIn, CanAddLesson = archive.CanAddLessons, OldestFirst = oldest,
             Toast = edits.Last is not { } done ? null : new(done.Text, done.FileId is null ? CourseToastAction.Undo
-                : excluded.Any(file => file.Id == done.FileId) ? CourseToastAction.DownloadAgain : CourseToastAction.None /* or the listing is not read yet */, done.FileId is not null), // Windows does not say where a file went in the bin
+                : excluded.Any(file => file.Id == done.FileId) ? CourseToastAction.DownloadAgain : CourseToastAction.None /* or the listing is not read yet */, done.FileId is not null), // a binned file is offered as a download, not as an Undo
         };
     }
 

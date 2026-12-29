@@ -881,7 +881,7 @@ private struct HomeContent: View {
 #if DEBUG
         if HomeSample.active != nil { return tr("niente di nuovo dalle 10:42", "nothing new since 10:42") }
 #endif
-        guard let date = authentication.lastSyncSummary?.completedAt else { return tr("niente di nuovo", "nothing new") }
+        guard let date = authentication.lastSyncAt else { return tr("niente di nuovo", "nothing new") }
         let time = date.formatted(Date.FormatStyle(locale: BeepbarStyle.locale).hour().minute())
         return tr("niente di nuovo dalle \(time)", "nothing new since \(time)")
     }

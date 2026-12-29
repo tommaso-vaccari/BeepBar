@@ -109,15 +109,6 @@ extension RecordingsController {
         return RecordingPlaybackMetadata.course(of: recording, in: courses)
     }
 
-    /// Removes stored positions that don't belong to `owner`, without a controller: an account
-    /// change in a launch that never created Recordings must not leave the previous account's
-    /// places behind. Unreadable data goes too (it can't be shown to be this account's).
-    nonisolated static func forgetResumePoints(in defaults: UserDefaults, notOwnedBy owner: Int) {
-        guard let data = defaults.data(forKey: resumePointsKey) else { return }
-        if let stored = try? PropertyListDecoder().decode(RecordingResumePoints.self, from: data), stored.owner == owner { return }
-        defaults.removeObject(forKey: resumePointsKey)
-    }
-
     /// Removes the "email removed" marker (`emailDeclinedKey`) unless it is `owner`'s, without a
     /// controller: an account change in a launch that never created Recordings.
     nonisolated static func forgetEmailOptOut(in defaults: UserDefaults, notOwnedBy owner: Int) {
@@ -151,19 +142,9 @@ extension RecordingsController {
     /// The saved summaries of `owner`, or nil when there are none, they are unreadable, or they
     /// belong to another account. For the menu bar at launch, without a controller.
     nonisolated static func storedWatchSummaries(in defaults: UserDefaults, owner: Int) -> [RecmanCourseKey: CourseWatchSummary]? {
-        guard let data = defaults.data(forKey: watchSummaryKey),
-              let stored = try? PropertyListDecoder().decode(StoredWatchSummaries.self, from: data),
-              stored.owner == owner else { return nil }
+        guard let data = RecordingsAccountSlot.data(watchSummaryKey, owner: owner, read: { defaults.data(forKey: $0) }),
+              let stored = try? PropertyListDecoder().decode(StoredWatchSummaries.self, from: data) else { return nil }
         return stored.summaries
-    }
-
-    /// Removes saved summaries that don't belong to `owner`, without a controller (the pattern of
-    /// `forgetResumePoints(in:notOwnedBy:)`): an account change in a launch that never created
-    /// Recordings must not show the previous account's numbers. Unreadable data goes too.
-    nonisolated static func forgetWatchSummary(in defaults: UserDefaults, notOwnedBy owner: Int) {
-        guard let data = defaults.data(forKey: watchSummaryKey) else { return }
-        if let stored = try? PropertyListDecoder().decode(StoredWatchSummaries.self, from: data), stored.owner == owner { return }
-        defaults.removeObject(forKey: watchSummaryKey)
     }
 
     /// What the Settings field offers for the text in it. Pure, so the rules are tested without a

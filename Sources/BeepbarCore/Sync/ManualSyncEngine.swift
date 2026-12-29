@@ -49,13 +49,13 @@ public actor ManualSyncEngine {
         // state in the in-process `RootOperationGate`; recovery needs `.recovering`, so it cannot
         // sweep a live stage. The gate is per process: another process is not excluded here.
         let artifact: StagedArtifact
-        // Looked at here, right before the request: another worker may have been refused while this one
-        // read the database (#866).
+        // Another worker may have been refused while this one read the database (#866): no stage is opened
+        // then. The downloader looks again once the stage is open, right before the request (#907).
         try refusal?.check()
         do {
             if file.size > 0, file.size <= downloader.maximumSize { transferProgress?.begin(file.id, total: file.size) }
             defer { transferProgress?.end(file.id) }
-            artifact = try await downloader.download(file, token: token, access: networkAccess, into: fileStore, onBytes: { transferProgress?.add($0, id: file.id) })
+            artifact = try await downloader.download(file, token: token, access: networkAccess, into: fileStore, refusal: refusal, onBytes: { transferProgress?.add($0, id: file.id) })
         }
         let remote = RemoteState(sha256: artifact.sha256, revision: file.observedRevision)
         do {

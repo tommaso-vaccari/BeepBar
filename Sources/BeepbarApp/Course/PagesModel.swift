@@ -216,65 +216,6 @@ struct SyncSummaryPart: Equatable {
     let isProblem: Bool
 }
 
-/// A cheap stand-in for "the same summary": comparing two summaries walks every file of every
-/// course, which a body evaluation must not do. A sync stamps its own completion time, so two
-/// different summaries never share all of these.
-struct SyncSummaryIdentity: Equatable {
-    let completedAt: Date
-    let added: Int
-    let updated: Int
-    let unchanged: Int
-    let preservedLocal: Int
-    let conflicts: Int
-    let failures: Int
-    let courseCount: Int
-
-    init(_ summary: SyncCompletionSummary) {
-        completedAt = summary.completedAt
-        added = summary.added
-        updated = summary.updated
-        unchanged = summary.unchanged
-        preservedLocal = summary.preservedLocal
-        conflicts = summary.conflicts
-        failures = summary.failures
-        courseCount = summary.perCourse.count
-    }
-}
-
-/// Which of the last sync's file news the student has already looked at (#384). The file badges
-/// (a course row, Home's tile, the What's New count) have no stored seen state: they are tied to
-/// ONE sync summary, so opening a course or Novità clears what that summary showed and a later
-/// sync (another identity) makes them show again. In memory only, never persisted; a summary that
-/// is gone (logout, site or account change) matches nothing, so stale marks are never applied.
-struct FileNewsSeen: Equatable {
-    private(set) var summary: SyncSummaryIdentity?
-    private(set) var courses: Set<Int64> = []
-    private(set) var news = false
-
-    /// Courses whose news were seen, for `current`'s summary only.
-    func seenCourses(for current: SyncSummaryIdentity?) -> Set<Int64> {
-        current != nil && current == summary ? courses : []
-    }
-    func seesNews(for current: SyncSummaryIdentity?) -> Bool { current != nil && current == summary && news }
-
-    mutating func openCourse(_ id: Int64, summary current: SyncSummaryIdentity?) {
-        guard rebase(current) else { return }
-        courses.insert(id)
-    }
-    mutating func openNews(summary current: SyncSummaryIdentity?) {
-        guard rebase(current) else { return }
-        news = true
-    }
-    /// Starts over when the summary changed; false when there is no summary to mark. A nil summary
-    /// (a sync running) keeps the marks: a cancelled sync republishes the same summary, and reads
-    /// already compare against the identity, so stale marks never apply to another summary.
-    private mutating func rebase(_ current: SyncSummaryIdentity?) -> Bool {
-        guard let current else { return false }
-        if summary != current { self = FileNewsSeen(); summary = current }
-        return true
-    }
-}
-
 enum SyncSummaryLine {
     /// "Sync finished at 10:42" for today, "… on 29 Nov at 10:42" for another day this year and
     /// "… on 29 Nov 2025" for an earlier year, so an old result never reads as today's. `now`,

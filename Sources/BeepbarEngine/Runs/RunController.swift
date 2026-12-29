@@ -26,6 +26,12 @@ struct RunRuntime {
     /// The summary this session last saved or read for a folder (4.0.x `lastSavedSummary`); only
     /// ever compared for the outcome, never the time.
     var lastSaved: (rootID: UUID, summary: SyncCompletionSummary)?
+    /// The same for the last incomplete result (#896).
+    var lastSavedIncomplete: (rootID: UUID, summary: SyncCompletionSummary)?
+    /// When the folder's last complete sync ended; published as `SyncStatusSnapshot.lastCompleteSyncAt`.
+    var lastComplete: (rootID: UUID, at: Date)?
+    /// The same for the incomplete sync saved after it: what "last sync" says while none was ever complete.
+    var lastIncomplete: (rootID: UUID, at: Date)?
     /// What started the running run, and the network access it captured when it started (4.0.x captures
     /// "Risparmio dati" once: switching it mid-run changes the next run, not this one).
     var trigger: RunTrigger = .manual
@@ -547,11 +553,12 @@ extension BeepbarEngine {
         } else {
             aggregate = own
         }
-        // Only a successful aggregate is saved, and it is the aggregate's failures that decide, not
-        // this run's: a course A run must not publish an all-clear while course B still has failures (#412).
+        // Only a successful aggregate is saved as the last complete sync, and it is the aggregate's failures
+        // that decide, not this run's: a course A run must not publish an all-clear while course B still has
+        // failures (#412). An incomplete one is saved apart, to be shown again after a restart (#896).
         // The encode runs off the actor while this run is still the active one, and before the guard
         // below, which then also drops a result superseded or cancelled during it (R01, #109).
-        let encoded: EncodedSyncSummary? = if let aggregate, aggregate.failures == 0 { await EncodedSyncSummary.encode(aggregate) } else { nil }
+        let encoded: EncodedSyncSummary? = if let aggregate { await EncodedSyncSummary.encode(aggregate) } else { nil }
         await runtime.beforeRunState?()
         // Cancellation keeps the operation until its task unwinds: checking the id alone would
         // publish a completed result over the user's pending cancellation.
@@ -561,16 +568,12 @@ extension BeepbarEngine {
         }
         let open = pending.conflicts
         let phase: EngineSyncState
-        if let aggregate {
-            if let encoded, open == 0 {
-                phase = .synced(encoded.summary)
-                saveSuccessfulResult(encoded.summary, data: encoded.data, rootID: rootID)
-            } else if let encoded {
-                phase = .conflicts(open, aggregate)
-                saveSuccessfulResult(aggregate, data: encoded.data, rootID: rootID)
-            } else {
-                phase = .partial(aggregate)
-            }
+        if let encoded, encoded.summary.failures == 0 {
+            phase = open == 0 ? .synced(encoded.summary) : .conflicts(open, encoded.summary)
+            saveSuccessfulResult(encoded.summary, data: encoded.data, rootID: rootID)
+        } else if let encoded {
+            phase = .partial(encoded.summary)
+            saveIncompleteResult(encoded.summary, data: encoded.data, rootID: rootID)
         } else {
             // One-course run with no earlier complete result: pending choices are shown, the state
             // goes back to what it was.
@@ -615,6 +618,10 @@ extension BeepbarEngine {
             EngineSettings.setLastSuccessfulReconciliation(summary.completedAt, in: platform.settings, root: rootID)
         }
         recordSavedResultRoot(rootID)
+        runtime.lastComplete = (rootID, summary.completedAt)
+        EngineSettings.clearLastIncomplete(in: platform.settings, root: rootID)
+        runtime.lastSavedIncomplete = nil
+        runtime.lastIncomplete = nil
         if let data {
             if let saved = runtime.lastSaved, saved.rootID == rootID, saved.summary.hasSameOutcome(as: summary) { return }
             EngineSettings.setLastSuccessfulSummary(data, in: platform.settings, root: rootID)
@@ -622,13 +629,33 @@ extension BeepbarEngine {
         }
     }
 
+    /// Like `saveSuccessfulResult`, with keys of its own: the last complete sync keeps its time and summary
+    /// (#896). A file that always fails makes every run incomplete, so an unchanged outcome writes only the
+    /// time here too (#277).
+    private func saveIncompleteResult(_ summary: SyncCompletionSummary, data: Data?, rootID: UUID) {
+        if EngineSettings.lastIncompleteReconciliation(in: platform.settings, root: rootID) != summary.completedAt {
+            EngineSettings.setLastIncompleteReconciliation(summary.completedAt, in: platform.settings, root: rootID)
+        }
+        recordSavedResultRoot(rootID)
+        runtime.lastIncomplete = (rootID, summary.completedAt)
+        if let data {
+            if let saved = runtime.lastSavedIncomplete, saved.rootID == rootID, saved.summary.hasSameOutcome(as: summary) { return }
+            EngineSettings.setLastIncompleteSummary(data, in: platform.settings, root: rootID)
+            runtime.lastSavedIncomplete = (rootID, summary)
+        }
+    }
+
     /// Results are keyed by reusable folder id, so retiring an account removes every folder's, as
     /// 4.0.x does. A store that cannot list its keys reaches only the indexed and the current folder.
     func clearSavedSyncResults() {
         runtime.lastSaved = nil
+        runtime.lastSavedIncomplete = nil
+        runtime.lastComplete = nil
+        runtime.lastIncomplete = nil
         var roots = Set(savedResultRoots())
         if let rootID = state.settings.rootID { roots.insert(rootID.uuidString) }
-        let prefixes = [EngineSettings.Key.lastSuccessfulSummaryPrefix, EngineSettings.Key.lastSuccessfulReconciliationPrefix]
+        let prefixes = [EngineSettings.Key.lastSuccessfulSummaryPrefix, EngineSettings.Key.lastSuccessfulReconciliationPrefix,
+                        EngineSettings.Key.lastIncompleteSummaryPrefix, EngineSettings.Key.lastIncompleteReconciliationPrefix]
         var names = Set(prefixes.flatMap { prefix in roots.map { prefix + $0 } })
         // Also the results 4.0.x saved for other folders, which no index names.
         for prefix in prefixes { names.formUnion(platform.settings.keys(withPrefix: prefix) ?? []) }
@@ -722,16 +749,18 @@ extension BeepbarEngine {
         let serial = choiceRuntime.serial
         let timestamp = EngineSettings.lastSuccessfulReconciliation(in: platform.settings, root: rootID)
         let savedSummary = EngineSettings.lastSuccessfulSummary(in: platform.settings, root: rootID)
+        let incompleteTime = EngineSettings.lastIncompleteReconciliation(in: platform.settings, root: rootID)
+        let savedIncomplete = EngineSettings.lastIncompleteSummary(in: platform.settings, root: rootID)
         // A result saved before the index existed (4.0.x) joins it where the store cannot list keys,
         // so retiring the account clears it; a store that lists finds it by its key.
         if timestamp != nil || savedSummary != nil, platform.settings.keys(withPrefix: EngineSettings.Key.savedResultRoots) == nil {
             recordSavedResultRoot(rootID)
         }
-        var summary: SyncCompletionSummary?
-        if let data = savedSummary {
-            // A large Activity summary can take more than a frame to decode: off the actor.
-            summary = await Task.detached(priority: .userInitiated) { try? JSONDecoder().decode(SyncCompletionSummary.self, from: data) }.value
-        }
+        // A large Activity summary can take more than a frame to decode: off the actor.
+        let (summary, savedIncompleteSummary) = await Task.detached(priority: .userInitiated) {
+            func decode(_ data: Data?) -> SyncCompletionSummary? { data.flatMap { try? JSONDecoder().decode(SyncCompletionSummary.self, from: $0) } }
+            return (decode(savedSummary), decode(savedIncomplete))
+        }.value
         var conflicts = 0
         var unreadable = false
         var loaded: [PendingChoice]?
@@ -766,9 +795,25 @@ extension BeepbarEngine {
                 runtime.lastSaved = (rootID, legacy)
             }
         }
+        var incomplete = savedIncompleteSummary
+        if let saved = incomplete {
+            runtime.lastSavedIncomplete = (rootID, saved)
+            // One older than the last complete sync was left behind by a version that does not clear it
+            // (4.1.0 and earlier, after a downgrade): that sync has since succeeded.
+            let current = incompleteTime.map { saved.withCompletionTime(atLeast: $0) } ?? saved
+            incomplete = restored.map { current.completedAt < $0.completedAt } == true ? nil : current
+        }
+        let completeAt = restored?.completedAt
+        let shownAt = completeAt ?? incomplete?.completedAt
+        let timeChanged = shownAt != nil && state.sync.lastSyncAt != shownAt
+        if let completeAt { runtime.lastComplete = (rootID, completeAt) }
+        if let incomplete { runtime.lastIncomplete = (rootID, incomplete.completedAt) }
         let phase: EngineSyncState
         if unreadable {
             phase = .failed(.local(SyncCopy.pendingChoicesUnreadable))
+        } else if let incomplete {
+            // As the run itself showed it, open choices or not.
+            phase = .partial(incomplete)
         } else if conflicts > 0 {
             phase = .conflicts(conflicts, restored)
         } else if let restored {
@@ -781,7 +826,8 @@ extension BeepbarEngine {
             return
         }
         guard state.sync.phase != phase else {
-            if state.choices != choicesBefore { publish([.status], rejection: nil) }
+            if timeChanged { publish([.syncStatus], rejection: nil) }
+            else if state.choices != choicesBefore { publish([.status], rejection: nil) }
             return
         }
         state.sync.phase = phase

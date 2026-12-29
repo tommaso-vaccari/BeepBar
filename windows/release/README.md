@@ -83,7 +83,7 @@ About 3 minutes from merge to published (estimate until the first release). Rele
 
 **Updater test.** When the updater, the installer, their scripts, the FFmpeg build or the package versions changed since the last `v*` tag, both Windows builds of the pull request also update one test build to the next through WinSparkle (`smoke-update.ps1`). It does not run with a normal user's rights (the runner is elevated), so it cannot catch #922; the `asInvoker` check in `build-msi.ps1` does.
 
-**Before merging into `main`:** move both changelogs' entries under dated headings. `CHANGELOG.md` needs a new dated section for every release, also for a fix that concerns Windows alone. `CHANGELOG-windows.md` needs one only if Windows changed.
+**Before merging into `main`:** move both changelogs' entries under dated headings. `CHANGELOG.md` needs a new dated section for every release, also for a fix that concerns Windows alone. `CHANGELOG-windows.md` needs one only if Windows changed. Each new dated section starts with `### In short` and one sentence of at most 200 characters, which is all the release notes say: without it the release PR fails in its `Version` job, before anything is compiled.
 
 **If the pull request's check is red** because the gate had not finished, the gate re-runs it when it passes; its own failures are re-run from the pull request.
 

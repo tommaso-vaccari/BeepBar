@@ -1,5 +1,7 @@
 # Changelog
 
+A dated section starts with `### In short` and one sentence of at most 200 characters.
+
 ## Unreleased
 
 ### Fixed

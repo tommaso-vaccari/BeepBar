@@ -180,7 +180,10 @@ class Publication(unittest.TestCase):
         self.assertEqual(self.gh.log, [])
 
     def test_the_test_builds_feed_gets_one_last_stable_version(self):
+        # As 4.1.0 left it (#976).
+        self.gh.find("windows-dev-feed")["assets"][wr.FEED_ASSET] = feed("4.1.0")
         self.publish()
+        self.assertEqual(self.offered("windows-dev-feed"), "4.1.1")
         self.gh.log = []
         (self.assets / wr.FEED_ASSET).write_bytes(feed("4.1.2"))
         self.publish("4.1.2")

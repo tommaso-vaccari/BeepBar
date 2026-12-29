@@ -1,6 +1,6 @@
 # BeepBar for Windows changelog
 
-Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from each. A release without a new dated section here says it has no Windows changes.
+Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from each. A release without a new dated section here says it has no Windows changes. A dated section starts with `### In short` and one sentence of at most 200 characters.
 
 ## Unreleased
 

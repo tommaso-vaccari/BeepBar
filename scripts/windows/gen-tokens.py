@@ -466,7 +466,7 @@ def main(argv=None):
     if args.check:
         stale = [n for n, text in files.items() if not (out_dir / n).exists() or (out_dir / n).read_text(encoding="utf-8") != text]
         stale += [p.name for p in sorted(out_dir.glob("Palette.*.xaml")) if p.name not in files]   # its palette left win.css
-        for n in stale: print("stale: %s (run scripts/windows/gen-tokens.py; delete a palette that win.css no longer has)" % (out_dir / n), file=sys.stderr)
+        for n in stale: print("stale: %s (from the repository root run `python3 scripts/windows/gen-tokens.py`; delete a palette that win.css no longer has)" % (out_dir / n), file=sys.stderr)
         if stale: return 1
         print("tokens up to date (%d files)" % len(files))
         return 0

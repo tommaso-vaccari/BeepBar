@@ -230,10 +230,12 @@ public actor MaterialExporter {
         manifest: inout ExportManifest, results: inout [MaterialExportResult?], transferred: inout Int64
     ) async -> Bool {
         var manifestSaved = true
+        // One per export, as one per sync run: after a throttle no file is asked for any more (#866, #942).
+        let refusal = ServerRefusal()
         await withTaskGroup(of: (Int, Result<StagedArtifact, any Error>, Int64).self) { group in
             var next = 0
             func startNext() {
-                guard next < pending.count, !Task.isCancelled else { return }
+                guard next < pending.count, !Task.isCancelled, refusal.error == nil else { return }
                 let position = next
                 let file = files[pending[position].index]
                 group.addTask {
@@ -241,7 +243,7 @@ public actor MaterialExporter {
                     do {
                         let artifact = try await downloader.download(
                             Self.candidate(file), token: token, access: access, into: store,
-                            onBytes: { received.add($0) })
+                            refusal: refusal, onBytes: { received.add($0) })
                         return (position, .success(artifact), received.count)
                     } catch {
                         return (position, .failure(error), received.count)
@@ -266,6 +268,13 @@ public actor MaterialExporter {
                 }
                 results[index] = MaterialExportResult(identity: file.identity, status: status, path: path?.value, size: file.size)
                 startNext()
+            }
+        }
+        // Those never asked for failed for the server's reason: left without a result they would read as
+        // cancelled by the user.
+        if !Task.isCancelled, case .throttled(let throttle) = refusal.error {
+            for (index, _) in pending where results[index] == nil {
+                results[index] = MaterialExportResult(identity: files[index].identity, status: .failed(.server(throttle.status)), path: nil, size: files[index].size)
             }
         }
         return manifestSaved
@@ -387,6 +396,8 @@ public actor MaterialExporter {
 
     private static func status(for error: any Error) -> MaterialExportStatus {
         if error is CancellationError { return .cancelled }
+        // The export's refusal, stopping a request that was about to start.
+        if case .throttled(let throttle) = error as? WeBeepAPIError { return .failed(.server(throttle.status)) }
         guard let error = error as? RemoteDownloadError else { return .failed(.disk) }
         switch error {
         case .missingURL: return .failed(.missingURL)

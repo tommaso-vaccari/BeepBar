@@ -46,4 +46,13 @@ struct LoginNavigationTests {
             }
         }
     }
+
+    /// Which universities behave differently at sign-in is data of `MoodleSite`, shared with Windows: the app
+    /// must not test for Padova by itself again (#825, #921).
+    @Test func theAppDoesNotRepeatThePadovaSignInRule() throws {
+        for file in try appSwiftSources() {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            #expect(source.range(of: #"university\s*[!=]=\s*\.unipd\b"#, options: .regularExpression) == nil, "\(file.lastPathComponent)")
+        }
+    }
 }

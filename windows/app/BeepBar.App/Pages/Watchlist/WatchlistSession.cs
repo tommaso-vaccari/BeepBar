@@ -22,6 +22,7 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     private string? _problem;
     /// <summary>The lesson that was ticked here last, and whether the engine has saved it.</summary>
     private (WatchlistRow Row, bool IsSaved)? _ticked;
+    private readonly LessonLists _lessons = new();
 
     /// <summary>Asks before a lesson that is only here is deleted. The answer is <see cref="Delete"/>.</summary>
     public Action<WatchlistRow> AskDelete { get; set; } = _ => { };
@@ -36,7 +37,9 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     public void Open(Action<WatchlistPage> draw)
     {
         _draw = draw;
+        _lessons.Forget();
         ReadAll();
+        AskForLessons();
         Refresh();
     }
 
@@ -44,6 +47,7 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     {
         links?.Quiet();
         (_draw, Shown, _source, _problem, _ticked) = (null, null, Nothing, null, null);
+        _lessons.Forget();
     }
 
     /// <summary>The engine started after the page opened.</summary>
@@ -62,11 +66,31 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     {
         if (_draw is null || kind is not (EngineEventKind.Recordings or EngineEventKind.Courses or EngineEventKind.Account or EngineEventKind.Settings)) return;
         ReadAll();
+        AskForLessons();
         if (_ticked is { IsSaved: false } ticked && _source.Watchlist?.Lessons.FirstOrDefault(entry => entry.Lesson.Id == ticked.Row.Id)?.Lesson.IsDone != false) _ticked = ticked with { IsSaved = true };
         Refresh();
     }
 
     private void ReadAll() => _source = new(Read<WatchlistModel>(), Read<CoursesModel>());
+
+    /// <summary>
+    /// As the Mac's Watchlist (#933): the synced courses, and the courses of the saved lessons, also the ones that are not
+    /// synced, which a request for «0» leaves out. A lesson added from a link needs no list.
+    /// </summary>
+    private void AskForLessons()
+    {
+        if (_source.Watchlist is not { Access: WatchlistAccess.Ready } watchlist) { _lessons.Forget(); return; }
+        var synced = (_source.Courses?.Courses ?? []).Where(course => course.IsEnabled).Select(course => course.Id).ToHashSet();
+        var saved = watchlist.Lessons.Where(entry => entry.Group != WatchlistWatchlistLessonGroup.Added).Select(entry => entry.CourseId).OfType<long>().ToHashSet();
+        _lessons.Ask(Read<AccountModel>()?.UserId, synced.Union(saved), () =>
+        {
+            // «0» alone says whether the engine takes requests now. The answer to one course does not: making everything
+            // again for it, at each event that the accepted requests publish, would never end (#933).
+            if (engine() is not { } live || live.RefreshRecordings(0, force: false) != Status.Ok) return false;
+            foreach (long course in saved.Except(synced)) live.RefreshRecordings(course, force: false);
+            return true;
+        });
+    }
 
     public void Fold(WatchlistRow group)
     {
@@ -109,12 +133,12 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
         Refresh();
     }
 
-    /// <summary>The lesson that was ticked last is to do again, and back on the list.</summary>
+    /// <summary>The lesson that was ticked last is as before the tick, and back on the list if that took it off: the engine's undo does both (#933).</summary>
     public void Undo()
     {
         if (_ticked is not { IsSaved: true, Row: { Id: { } id } row }) return;
-        _ticked = null;
-        if (Ask(live => live.SetLessonDone(id, false, false)) && row.CanLeave) Ask(live => live.SetLessonWatchlisted(id, row.CourseId, true));
+        if (Ask(live => live.UndoLessonDone(id))) _ticked = null;
+        else _problem = builder["couldn_t_undo_the_lesson_stays_marked_as_done_e4d7b8"]; // the Mac's words; still on offer
         Refresh();
     }
 

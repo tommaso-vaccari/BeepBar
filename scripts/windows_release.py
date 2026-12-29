@@ -197,13 +197,14 @@ def stage_runtime(app: Path, build: Path, search: list[Path], system: Path, redi
 
 
 def stage(args: argparse.Namespace) -> None:
+    core = Path(args.app_dir) / "BeepbarCore.dll"
+    core.unlink(missing_ok=True)  # stripped by an earlier run into the same folder: no longer equal to the build's
     added = stage_runtime(Path(args.app_dir), Path(args.build_dir), list(map(Path, args.search)),
                           Path(args.system_dir), Path(args.vc_redist), args.arch)
     # Swift links its debug data into the DLL: 37 of 45 MB in 4.1.1 (#972). The code and the exports stay the same.
     # llvm-strip comes with the Swift toolchain that built it. The copy in the build folder keeps the data.
     if not (strip := shutil.which("llvm-strip")):
         raise SystemExit("llvm-strip not found on PATH; it is part of the Swift toolchain")
-    core = Path(args.app_dir) / "BeepbarCore.dll"
     before = core.stat().st_size
     subprocess.run([strip, "--strip-all", str(core)], check=True)
     print(f"{args.app_dir}: added {', '.join(added)}; {core.name} from {before:,} to {core.stat().st_size:,} bytes")

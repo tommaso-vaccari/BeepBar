@@ -2231,7 +2231,7 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--shell-preview",
     "--page=home",
-    "--tour=1",
+    "--tour=3",
     "--language=it"
    ],
    "refCrop": [
@@ -2249,7 +2249,7 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--shell-preview",
     "--page=home",
-    "--tour=2",
+    "--tour=4",
     "--language=it"
    ],
    "refCrop": [
@@ -2268,7 +2268,7 @@
     "--page=course",
     "--sync-state=ok",
     "--course=101",
-    "--tour=3",
+    "--tour=5",
     "--language=it"
    ],
    "refCrop": [
@@ -2288,7 +2288,7 @@
     "--sync-state=ok",
     "--course=101",
     "--materials-state=context",
-    "--tour=4",
+    "--tour=6",
     "--language=it"
    ],
    "refCrop": [
@@ -2306,7 +2306,7 @@
     "--shell-preview",
     "--page=lecture",
     "--lecture-state=pause",
-    "--tour=5",
+    "--tour=7",
     "--language=it"
    ],
    "refCrop": [
@@ -2323,7 +2323,7 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--shell-preview",
     "--page=news",
-    "--tour=6",
+    "--tour=8",
     "--language=it"
    ],
    "refCrop": [
@@ -2340,7 +2340,7 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--shell-preview",
     "--page=home",
-    "--tour=7",
+    "--tour=1",
     "--language=it"
    ],
    "refCrop": [
@@ -2358,7 +2358,7 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--shell-preview",
     "--page=home",
-    "--tour=8",
+    "--tour=9",
     "--language=it"
    ],
    "refCrop": [
@@ -2376,7 +2376,7 @@
     "--sample-now=2026-12-02T10:43:00+01:00",
     "--shell-preview",
     "--page=home",
-    "--tour=7",
+    "--tour=1",
     "--appearance=dark",
     "--palette=aurora",
     "--language=it"

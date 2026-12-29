@@ -18,7 +18,7 @@ Owner decision (3 Dec 2026): **every feature of today that the mockup does not s
 | Language, appearance, open at login, folder | Settings · General | 3h |
 | WeBeep account, Polimi sign-in, email | Settings · Account | 3h |
 | Updates (Sparkle) | Settings · Advanced | 3h |
-| Terminal command | Settings · Advanced «Terminale» | 3h |
+| Terminal command | Settings · AI agents (#985) | 3h |
 | Onboarding | 3-step onboarding | 3i |
 | Menu bar menu (compact) | SwiftUI panel | 4 |
 
@@ -29,7 +29,7 @@ Owner decision (3 Dec 2026): **every feature of today that the mockup does not s
 | 1 | Background activity · «Apri Impostazioni di Sistema…» | Settings | Keep it (where)? | **Keep** in Settings · General, when macOS requires approval for opening at login. |
 | 2 | «Contatta per la privacy», «Dati salvati e collegamenti esterni…» | Settings | Under Advanced · Privacy next to «Informativa»? | **Remove.** Keep only the bundled notice link at the bottom of Advanced and on the final onboarding step. |
 | 3 | «Riprova la cancellazione della cronologia» | Settings | Appears only after an error: keep in Account · Dati di studio? | **Keep** in Settings · Account · Study data, when deleting the history failed. |
-| 4 | «Copia il comando» and «Documentazione della CLI» | Settings | The mockup says «Installa il comando»: replace or add? | **Keep** the Copy command and CLI documentation in Settings · Advanced · Terminal, alongside Install command where available. |
+| 4 | «Copia il comando» and «Documentazione della CLI» | Settings | The mockup says «Installa il comando»: replace or add? | **Keep** the Copy command and CLI documentation in Settings · AI agents (#985; first in Advanced · Terminal), alongside Install command where available. |
 | 5 | Version / Development section | Settings | The mockup shows only «BeepBar 2.4» in Advanced: enough? | **Keep** the version and build in Settings · Advanced · Updates. A development build without a bundle version shows Development. |
 | 6 | «Controlla automaticamente gli aggiornamenti» | Settings | The mockup says «Installa gli aggiornamenti da solo», a different Sparkle setting. Which one? | **Keep both** controls in Settings · Advanced · Updates. Turning on automatic installation enables automatic checks as well. |
 | 7 | Remove the Politecnico email | Settings | Keep as a field action? | **Keep** Remove beside the Polimi email in Settings · Account, when there is an address to remove. |

@@ -4,6 +4,13 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 ## Unreleased
 
+### Added
+
+- Settings has a new “AI agents” tab. One click allows assistants and gets the `beepbar` command ready, and you can copy instructions to paste into your assistant. Agents stay off until you turn them on.
+- `beepbar help`, `--help` and `COMMAND --help` explain every command, its options and examples, also with BeepBar closed or agents off. `beepbar` with no arguments shows the same help.
+- The guided tour now starts with the look of the app and shows AI agents second. If you had already seen the tour, Home tells you once that an AI assistant can help with your course material.
+- The BeepBar repository includes a skill (`skills/beepbar`) that teaches AI assistants how to use BeepBar.
+
 ## 2026-12-29 (4.1.1)
 
 ### In short

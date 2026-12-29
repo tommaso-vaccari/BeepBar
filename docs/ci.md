@@ -39,14 +39,13 @@ Then what the change can break:
 
 ## Full gate of `dev`
 
-<<<<<<< HEAD
 `gate.yml` is the only full run (#945): `scripts/verify.sh --release` (every test pass, executor checks, Release build, packaging checks; split over two machines, `--part tests` and `--part app`), Windows Core and app tests on x64 and arm64, the Windows screen capture, and `scripts/checks/script-tests.sh`. When all pass, it records the git tree as the artifact `gate-<tree hash>` (kept 90 days). `scripts/tested_tree.py` accepts it only from a green `Full gate` run on `dev` of this repository; no record, a red, cancelled or unfinished run, a fork, or an API error stops the `dev` → `main` PR and the release. A newer push to `dev` cancels the older run. Its last job re-runs the check of an open `dev` → `main` PR that started before the gate ended. To run it again (cancelled or expired): **Actions → Full gate → Run workflow** on `dev`, or re-run the failed jobs.
 
 Times, estimated from recent runs: macOS about 13 min per half, Windows Core about 20 (x64, the longest) and 15 (arm64), Windows app about 12, all in parallel: about 20 to 25 minutes. The release PR takes about 20 more (the Windows builds), and merge to published about 3.
 
 The required check of `main` is **`Test`**: never rename it, and it runs with `always()`, because a skipped required check counts as passed. `dev` has no required check.
 
-**Windows app (`windows-app.yml`, #468).** Builds the Core DLL, builds `windows/app/BeepBar.sln`, runs `dotnet test` (with `BEEPBAR_CORE_DIR` pointing at the DLL, the Swift runtime and `sqlite3.dll`, so `RealCoreAbiVersionMatches` runs) and reports the published folder size (B7) in the job summary. **`Windows App x64`** and **`Windows App arm64`** run in the full gate and by hand. Locally: `dotnet build windows/app/BeepBar.sln -p:Platform=x64` and `dotnet test windows/app/BeepBar.sln -p:Platform=x64` (set `BEEPBAR_CORE_DIR` to run the real-DLL test; without it that test is skipped). 
+**Windows app (`windows-app.yml`, #468).** Builds the Core DLL, builds `windows/app/BeepBar.sln`, runs `dotnet test` (with `BEEPBAR_CORE_DIR` pointing at the DLL, the Swift runtime and `sqlite3.dll`, so `RealCoreAbiVersionMatches` runs) and reports the published folder size (B7) in the job summary. **`Windows App x64`** and **`Windows App arm64`** run in the full gate and by hand. Locally: `dotnet build windows/app/BeepBar.sln -p:Platform=x64` and `dotnet test windows/app/BeepBar.sln -p:Platform=x64` (set `BEEPBAR_CORE_DIR` to run the real-DLL test; without it that test is skipped).
 
 **Windows theme and strings (`scripts/checks/windows-strings.sh`).** Part of the local and gate checks: it fails when the read models, `Theme/*.xaml` or the `.resw` files are not what `gen-read-models.py`, `gen-tokens.py` and `string-parity.py` write, when the app asks for a string key that does not exist, or when XAML or C# holds a colour, font size, weight or radius that is not a theme resource (`lint-visual-values.py`). After a new or changed Mac text run `python3 scripts/windows/string-parity.py` from the repository root (`gen-tokens.py` for the theme) and commit the result.
 

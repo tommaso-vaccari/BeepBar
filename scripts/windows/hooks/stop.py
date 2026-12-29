@@ -46,7 +46,7 @@ def main() -> int:
         event = {}
     if event.get("stop_hook_active"):
         return 0
-    base = os.environ.get("BEEPBAR_AFFECTED_BASE", "origin/windows")
+    base = os.environ.get("BEEPBAR_AFFECTED_BASE", "origin/dev")
     try:
         files = affected.changed_files(base, committed_only=False)
     except subprocess.CalledProcessError:

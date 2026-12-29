@@ -1,19 +1,14 @@
 name: Windows measurements
 
 # The budgets of #440 (B1 to B8) and the Core benchmarks, alone on a runner: nothing else builds or tests while they run.
-# Informational, never a required check, so `on.paths` is safe here. It takes about 30 minutes: only a PR that changes the
-# script or this file starts it, at every push, or a person does (Actions > Windows measurements > Run workflow, once it is on the
-# default branch; before that `gh workflow run` has nothing to find).
+# Informational, by hand only (Actions > Windows measurements > Run workflow). It takes about 30 minutes.
 # A missed budget is a warning and a row of the report; the job fails when something could not be measured, or failed otherwise.
 # A runner is slower and noisier than a PC: read its numbers next to earlier ones of the same runner.
 on:
-  pull_request:
-    branches: [windows]
-    paths: ['scripts/windows/measure.ps1', '.github/workflows/windows-measure.yml']
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

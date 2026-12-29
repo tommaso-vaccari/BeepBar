@@ -1,5 +1,6 @@
 using BeepBar.App;
 using BeepBar.Core.Interop.Contract;
+using Microsoft.Extensions.Time.Testing;
 
 namespace BeepBar.Tests;
 
@@ -184,6 +185,18 @@ public sealed class SignInFlowTests
         var cookies = flow.CookiesAsync(() => new TaskCompletionSource<IEnumerable<PageCookie>>().Task, closed.Task);
         Assert.False(cookies.IsCompleted);
         closed.SetResult();
+        Assert.Null(await cookies);
+    }
+
+    /// <summary>The window is still open, and the browser says nothing at all (#910).</summary>
+    [Fact]
+    public async Task A_browser_that_does_not_answer_holds_the_sign_in_for_a_moment_only()
+    {
+        var time = new FakeTimeProvider();
+        var cookies = new SignInFlow(Polimi, time).CookiesAsync(() => new TaskCompletionSource<IEnumerable<PageCookie>>().Task, Open.Task);
+        time.Advance(SignInFlow.CookieLimit - TimeSpan.FromMilliseconds(1));
+        Assert.False(cookies.IsCompleted);
+        time.Advance(TimeSpan.FromMilliseconds(1));
         Assert.Null(await cookies);
     }
 

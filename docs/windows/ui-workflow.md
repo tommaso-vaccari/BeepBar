@@ -125,10 +125,10 @@ done when that report is attached and the owner has tried a build.
 
 | Changed paths | Before commit (agent) | Before PR | CI |
 |---|---|---|---|
-| `windows/app/**` view/XAML only | build (hook) + `parity.py --boards <issue's boards>` | `dotnet test --filter <Area>` + parity report attached | `windows-app.yml` |
-| `windows/app/**` interop / view state | build + `dotnet test --filter <Area>` | full `dotnet test` (fast) | `windows-app.yml` |
-| `Sources/BeepbarEngine/**`, contract fixtures | `swift test --filter <touched suite>` | `ci-local.ps1 -Fast` + macOS `Test (dev)` on the PR | both |
-| Core data-safety paths (sync, FileStore, recovery, trash, journal) | targeted suite + new fault-injection test | `ci-local.ps1` full + independent review (AGENTS.md) | both, arm64 dispatched |
+| `windows/app/**` view/XAML only | build (hook) + `parity.py --boards <issue's boards>` | `dotnet test --filter <Area>` + parity report attached | full gate on `dev` |
+| `windows/app/**` interop / view state | build + `dotnet test --filter <Area>` | full `dotnet test` (fast) | full gate on `dev` |
+| `Sources/BeepbarEngine/**`, contract fixtures | `swift test --filter <touched suite>` | `ci-local.ps1 -Fast` + macOS `ci-local.sh full` | full gate on `dev` |
+| Core data-safety paths (sync, FileStore, recovery, trash, journal) | targeted suite + new fault-injection test | `ci-local.ps1` full + independent review (AGENTS.md) | full gate on `dev`, `Windows Core` by hand for arm64 |
 | docs, scripts only | nothing | nothing | filtered out |
 
 - Implementing agents run **targeted** tests only; the lead runs the wider set **once** before the push.
@@ -138,15 +138,15 @@ done when that report is attached and the owner has tried a build.
 
 ## Things not to do
 
-- No full Core suite for a UI-only change (CI skips it too). No arm64 locally.
+- No full Core suite for a UI-only change. No arm64 locally.
 - No hand edits of `Theme/`, `Strings/`, `Assets/` or the references: change the source, regenerate.
 - No visual value "by eye": if a token is missing, ask for it on #476.
-- Shared code (`Sources/`, `Package.swift`, `Tests/`) goes to `dev` first, never straight to `windows` (ADR-5).
+- Shared code (`Sources/`, `Package.swift`, `Tests/`) goes through a PR into `dev`, like all work (ADR-5).
 - Core data-safety paths (sync, file store, recovery, persistence) never take the UI shortcuts: targeted tests,
   a fault-injection test when needed, the full suite and an independent review.
 
 ## When the design changes
 
 The Mac side imports the new export, re-renders the references and boxes (`render-reference.sh --boxes`),
-regenerates `parity-boards.json`, tokens, strings and icons, and opens one PR into `windows`. Your next parity run
+regenerates `parity-boards.json`, tokens, strings and icons, and opens one PR into `dev`. Your next parity run
 shows what moved.

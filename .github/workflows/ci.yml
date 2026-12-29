@@ -70,25 +70,3 @@ jobs:
     uses: ./.github/workflows/release.yml
     secrets:
       SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-
-  # TEMPORARY: one run to verify the type-check fixes (#954). Removed before the merge.
-  type-check-timing:
-    name: Type-check timing
-    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref != 'refs/heads/main'
-    runs-on: xcode-27
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
-      - run: |
-          sysctl -n machdep.cpu.brand_string hw.ncpu hw.perflevel0.physicalcpu hw.memsize vm.loadavg
-          SECONDS=0
-          status=0
-          swift build --build-tests --disable-index-store -v \
-            -Xswiftc -Xfrontend -Xswiftc -debug-time-function-bodies \
-            -Xswiftc -Xfrontend -Xswiftc -debug-time-expression-type-checking > build.log 2>&1 || status=$?
-          echo "build: $SECONDS s, exit $status"
-          sysctl -n vm.loadavg
-          grep -c ': warning:' build.log || true
-          grep -E '^[0-9]+\.[0-9]+ms' build.log | grep -E 'recentSelectionMatchesFullSort|HomeModelTests\.swift|TourOverlay|rejectsBeforeWork|BenchmarkKitTests\.swift' | sed "s|$PWD/||" | cut -c1-200 | sort -rn | head -15
-          [ "$status" = 0 ] || { grep -B3 -A6 ': error:' build.log | head -60; exit "$status"; }
-          swift test --skip-build --disable-index-store --filter 'HomeModelTests|BenchmarkOptionsTests' 2>&1 | tail -30

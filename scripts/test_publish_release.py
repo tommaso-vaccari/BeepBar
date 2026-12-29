@@ -443,7 +443,7 @@ class Package(unittest.TestCase):
         pr.package(self.built, "4.1.1", "abc", "aaaa")
         self.assertEqual(self.check()["commit"], "abc")
         # Signatures are made on main, never on the pull request.
-        self.assertEqual(set(pr.ASSETS) - set(pr.BUILT), {pr.DMG_ALIAS, "appcast.xml", wr.FEED_ASSET})
+        self.assertEqual(set(pr.ASSETS) - set(pr.BUILT), {"appcast.xml", wr.FEED_ASSET})
 
     def test_refuses_another_version_tree_or_commit(self):
         pr.package(self.built, "4.1.1", "abc", "aaaa")
@@ -499,9 +499,6 @@ class Signing(unittest.TestCase):
         for name in pr.BUILT:
             self.assertEqual((self.assets / name).read_bytes(), name.encode())
         mac = (self.assets / "appcast.xml").read_text(encoding="utf-8")
-        # Links published before 4.1.1 ask for the old name.
-        self.assertEqual((self.assets / "00-Beepbar.dmg").read_bytes(), (self.assets / "BeepBar.dmg").read_bytes())
-        self.assertNotIn("00-Beepbar", mac)
         self.assertIn(f"https://github.com/{REPO}/releases/download/v4.1.1/BeepBar.dmg", mac)
         self.assertIn(f'length="{len("BeepBar.dmg")}"', mac)
         self.assertNotIn("releaseNotesLink", mac)

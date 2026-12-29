@@ -39,19 +39,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Fixed names, so `releases/latest/download/<name>` works for good: installed apps read `appcast.xml` and
 # `appcast-windows.xml` there, and public pages link the installers. The DMG was `00-Beepbar.dmg` up to 4.1.0;
-# installed Macs take its URL from the appcast, not from its name. `appcast-windows.xml` is also here so that
+# installed Macs take its URL from the appcast, not from its name, so no copy under the old name is published.
+# `appcast-windows.xml` is also here so that
 # a re-run can prove that the public release holds exactly the files this run signed (#823).
 DMG = "BeepBar.dmg"
-# A copy of the DMG under its old name: the notes of the releases up to 4.1.0, the website and links written by
-# others point at `latest/download/00-Beepbar.dmg`. The feed, the README and new notes name only `DMG`; a later
-# version may drop it.
-DMG_ALIAS = "00-Beepbar.dmg"
-MAC_ASSETS = (DMG, DMG_ALIAS, "appcast.xml", "ffmpeg-source.tar.gz")
+MAC_ASSETS = (DMG, "appcast.xml", "ffmpeg-source.tar.gz")
 WINDOWS_ASSETS = (*wr.STABLE_INSTALLERS.values(), wr.STABLE_FFMPEG_SOURCE, wr.FEED_ASSET)
 ASSETS = (*MAC_ASSETS, *WINDOWS_ASSETS)
-# What the pull request builds: every asset but the DMG's copy and the two appcasts, which hold signatures made
-# on `main`.
-BUILT = tuple(name for name in ASSETS if name not in (DMG_ALIAS, "appcast.xml", wr.FEED_ASSET))
+# What the pull request builds: every asset but the two appcasts, which hold signatures made on `main`.
+BUILT = tuple(name for name in ASSETS if name not in ("appcast.xml", wr.FEED_ASSET))
 MANIFEST = "manifest.json"
 # What the WinSparkle update test can catch: the paths of this file, plus where the package versions
 # (WinSparkle's) and this step live.
@@ -324,7 +320,6 @@ def sign(built: Path, assets: Path, repository: str, version: str, key_env: str 
     assets.mkdir(parents=True)
     for name in BUILT:
         shutil.copyfile(built / name, assets / name)
-    shutil.copyfile(built / DMG, assets / DMG_ALIAS)
     if key_env:
         encoded = os.environ.get(key_env, "")
         if not encoded.strip():

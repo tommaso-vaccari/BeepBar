@@ -75,7 +75,9 @@ jobs:
       # only, so CSQLite, Core and Engine were also built for x86_64, which is never shipped.
       - name: Build arm64 Release app
         run: |
+          bash scripts/release/resolve-packages.sh build/SourcePackages
           xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build \
+            -clonedSourcePackagesDirPath build/SourcePackages \
             CODE_SIGNING_ALLOWED=NO ARCHS=arm64 "MARKETING_VERSION=$FULL_VERSION" "CURRENT_PROJECT_VERSION=$FULL_VERSION" \
             "BEEPBAR_COMMIT=$(git rev-parse --short=8 HEAD)"
       - name: Verify app

@@ -1,8 +1,14 @@
 # Changelog
 
-A dated section starts with `### In short` and one sentence of at most 200 characters.
+A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sentence of at most 200 characters.
 
 ## Unreleased
+
+## 2026-12-29 (4.1.1)
+
+### In short
+
+Signing out no longer deletes what you watched, and a sync that could not finish stays marked as incomplete, also after a restart.
 
 ### Fixed
 

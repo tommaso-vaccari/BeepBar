@@ -3,17 +3,11 @@ name: Windows FFmpeg
 # Builds the minimal LGPL ffmpeg.exe for lecture-audio enhancement (#491) and runs it on a
 # fixture segment. Not a required check, so `on.paths` is safe here (unlike windows-core.yml).
 # arm64 is cross-compiled on the x64 runner and tested on an arm64 one.
+# No push trigger: the cache PRs read is saved by the test build of dev (windows-release.yml calls this
+# workflow and its push paths include every path below).
 on:
   pull_request:
-    branches: [dev, windows]
-    paths:
-      - '.github/workflows/windows-ffmpeg.yml'
-      - 'scripts/build-ffmpeg.ps1'
-      - 'scripts/build-ffmpeg.sh'
-      - 'windows/ffmpeg/**'
-      - 'Sources/BeepbarCore/Recordings/AudioEnhancement.swift'
-  push:
-    branches: [windows]
+    branches: [dev]
     paths:
       - '.github/workflows/windows-ffmpeg.yml'
       - 'scripts/build-ffmpeg.ps1'

@@ -10,16 +10,11 @@ on:
       - 'scripts/windows/*parity*'
       - '.github/workflows/windows-parity.yml'
       - '!**/*.md'
+  # Only to save the pip cache that PRs read (a PR's own cache is visible to that PR alone).
   push:
-    branches: [windows]
+    branches: [dev]
     paths:
-      - 'windows/app/BeepBar.App/**'
-      - 'windows/app/BeepBar.Core.Interop/**'
-      - 'windows/app/Directory.*.props'
-      - 'docs/windows/contract/home/**'
-      - 'scripts/windows/*parity*'
-      - '.github/workflows/windows-parity.yml'
-      - '!**/*.md'
+      - 'scripts/windows/requirements-parity.txt'
   workflow_dispatch:
 
 concurrency:

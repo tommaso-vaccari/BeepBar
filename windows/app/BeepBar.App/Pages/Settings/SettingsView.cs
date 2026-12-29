@@ -416,16 +416,17 @@ internal sealed partial class SettingsView : UserControl
 
     // ----- Advanced -----
 
-    // One switch, not the Mac's two: WinSparkle has no silent install, and an update has to close BeepBar.
     private void Advanced(SettingsUpdates updates)
     {
         Title("updates_e1b48e");
         var check = Button("check_for_updates_190a52", "settings.updates.check", _session.CheckForUpdates);
         Card(null, updates.Detail, check, $"BeepBar {updates.Version}", live: page => page.Updates!.Detail);
         var automatic = Toggle("check_for_updates_automatically_6f92b5", "settings.updates.automatic", "", page => page.Updates?.IsAutomatic == true, _session.SetAutomaticUpdates);
-        check.IsEnabled = automatic.IsEnabled = updates.CanCheck;
-        _follow += page => check.IsEnabled = automatic.IsEnabled = page.Updates!.CanCheck;
+        var installs = Toggle("install_updates_automatically_211197", "settings.updates.install", "", page => page.Updates?.Installs == true, _session.SetInstallsUpdates);
+        check.IsEnabled = automatic.IsEnabled = installs.IsEnabled = updates.CanCheck;
+        _follow += page => check.IsEnabled = automatic.IsEnabled = installs.IsEnabled = page.Updates!.CanCheck;
         Card("check_for_updates_automatically_6f92b5", null, automatic);
+        Card("install_updates_automatically_211197", null, installs);
 
         // The board's button installs a command: here beepbar-cli.exe comes with BeepBar, and the choice is who may use it.
         Title("SettingsCommandLine");

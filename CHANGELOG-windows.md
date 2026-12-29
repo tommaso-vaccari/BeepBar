@@ -13,6 +13,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - The menu of a lesson in Home adds it to the Watchlist or removes it, and the menu of a file copies its path.
 - “Undo” after marking a lesson as done puts it back exactly as it was, so watching it to the end can still mark it. Before, it counted as unticked by you.
 - The new-file counts in the sidebar, on a course and on What's New, clear once you open them, as on the Mac.
+- BeepBar can install updates by itself, as on the Mac: turn on “Install updates automatically” in Settings, Advanced. It does so only while you are not using it: no window open, no lecture, no sync. If an update does not install, BeepBar asks you as before.
 
 ## 2026-12-29
 

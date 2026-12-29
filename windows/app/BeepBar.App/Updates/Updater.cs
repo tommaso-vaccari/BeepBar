@@ -18,6 +18,9 @@ internal static class Updater
     private static volatile bool s_isReady;
     /// <summary>One wake-up at a time, none while the automatic check is off. WinSparkle has a schedule too, but it ends for good at the first check without a network.</summary>
     private static Timer? s_next;
+    /// <summary>What to do with the version that the feed offers; null while updates wait for the user.</summary>
+    private static volatile Func<Version?, Task<UpdateStep>>? s_decide;
+    private static readonly CancellationTokenSource s_stop = new();
     private static readonly Lock s_lock = new();
 
     /// <param name="downloaded">Gets the verified MSI, on a WinSparkle thread.</param>
@@ -38,6 +41,9 @@ internal static class Updater
     public static void Check() => Then(WinSparkle.Check);
 
     public static void SetAutomatic(bool isAutomatic) => Then(() => Plan(isAutomatic));
+
+    /// <param name="decide">Asked, off the UI thread, before an automatic check. Null: WinSparkle asks the user.</param>
+    public static void InstallAlone(Func<Version?, Task<UpdateStep>>? decide) => s_decide = decide;
 
     private static void Plan(bool isAutomatic)
     {
@@ -60,13 +66,32 @@ internal static class Updater
         {
             if (s_next is null) return; // turned off meanwhile
             var wait = UpdateSchedule.Wait(LastCheck, DateTimeOffset.UtcNow);
-            if (wait == TimeSpan.Zero)
+            if (wait > TimeSpan.Zero)
             {
-                WinSparkle.CheckQuietly();
-                wait = UpdateSchedule.Again;
+                s_next.Change(wait, Timeout.InfiniteTimeSpan);
+                return;
             }
-            s_next.Change(wait, Timeout.InfiniteTimeSpan);
         }
+        var step = Decide(); // not under the lock: it reads the feed
+        lock (s_lock)
+        {
+            if (s_next is null) return;
+            if (step == UpdateStep.Install) WinSparkle.CheckAndInstall();
+            else if (step == UpdateStep.Ask) WinSparkle.CheckQuietly(); // it keeps the time of the check
+            s_next.Change(UpdateSchedule.Again, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private static UpdateStep Decide()
+    {
+        if (s_decide is not { } decide) return UpdateStep.Ask;
+        try
+        {
+            var answer = decide(UpdateFeed.Read(Setting("BeepBarUpdateFeed"), s_stop.Token));
+            answer.Wait(s_stop.Token); // the UI thread answers, and at the end it waits for this one
+            return answer.Result;
+        }
+        catch (OperationCanceledException) { return UpdateStep.Later; }
     }
 
     /// <summary>After what is already being done, and off the UI thread.</summary>
@@ -79,6 +104,7 @@ internal static class Updater
     public static void Stop()
     {
         Task? started;
+        s_stop.Cancel();
         lock (s_lock)
         {
             (started, s_started, s_downloaded) = (s_started, null, null);

@@ -16,7 +16,9 @@ internal enum Palette { Politecnico, Classica, Carta, Nebbia, Nitido, Aurora, Cu
 /// <param name="Custom">The user's own palette, also while another one is used.</param>
 /// <param name="TourSeen">The guided tour opened once: from then on only when it is asked for.</param>
 /// <param name="ChecksForUpdates">As on the Mac, until the user says otherwise.</param>
-internal sealed record ShellPreferences(ShellTheme Theme = ShellTheme.System, HomeLayout Home = HomeLayout.Column, Palette Palette = Palette.Politecnico, bool IsSetUp = false, bool ChecksForUpdates = true, string? Language = null, [property: JsonConverter(typeof(CustomPalette.Reader))] CustomPalette? Custom = null, PlayerPreferences? Player = null, bool TourSeen = false, CourseFileLayout Materials = CourseFileLayout.List)
+/// <param name="InstallsUpdates">Without asking, as on the Mac: only once the user says so.</param>
+/// <param name="TriedUpdate">The last version that was installed without asking.</param>
+internal sealed record ShellPreferences(ShellTheme Theme = ShellTheme.System, HomeLayout Home = HomeLayout.Column, Palette Palette = Palette.Politecnico, bool IsSetUp = false, bool ChecksForUpdates = true, string? Language = null, [property: JsonConverter(typeof(CustomPalette.Reader))] CustomPalette? Custom = null, PlayerPreferences? Player = null, bool TourSeen = false, CourseFileLayout Materials = CourseFileLayout.List, bool InstallsUpdates = false, string? TriedUpdate = null)
 {
     /// <summary>A value that this version does not know falls back alone, and the others stay.</summary>
     public static ShellPreferences Load(string path)
@@ -24,7 +26,7 @@ internal sealed record ShellPreferences(ShellTheme Theme = ShellTheme.System, Ho
         if (PreferenceFile.Load<ShellPreferences>(path) is not { } saved) return new();
         var custom = CustomPalette.Known(saved.Custom);
         var palette = saved.Palette == Palette.Custom && custom is null ? default : Known(saved.Palette);
-        return new(Known(saved.Theme), Known(saved.Home), palette, saved.IsSetUp, saved.ChecksForUpdates, saved.Language is "it" or "en" ? saved.Language : null, custom, saved.Player is { } player ? PlayerPreferences.Known(player) : null, saved.TourSeen, Known(saved.Materials));
+        return new(Known(saved.Theme), Known(saved.Home), palette, saved.IsSetUp, saved.ChecksForUpdates, saved.Language is "it" or "en" ? saved.Language : null, custom, saved.Player is { } player ? PlayerPreferences.Known(player) : null, saved.TourSeen, Known(saved.Materials), saved.InstallsUpdates, saved.TriedUpdate);
     }
 
     private static T Known<T>(T value) where T : struct, Enum => Enum.IsDefined(value) ? value : default;

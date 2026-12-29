@@ -13,6 +13,7 @@
   <data name="1_course_not_accessible_f3e158" xml:space="preserve"><value>1 course not accessible.</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncCopy.swift</comment></data>
   <data name="1_dec_abd735" xml:space="preserve"><value>1 Dec</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
   <data name="1_excluded_46086b" xml:space="preserve"><value>1 excluded</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsModel.swift</comment></data>
+  <data name="1_file_listed_but_not_available_on_the_site_0e6fb2" xml:space="preserve"><value> 1 file listed but not available on the site.</value><comment>Mac: Sources/BeepbarEngine/Runs/Summary.swift</comment></data>
   <data name="1_file_moved_to_its_new_folder_48a555" xml:space="preserve"><value> 1 file moved to its new folder.</value><comment>Mac: Sources/BeepbarEngine/Runs/Summary.swift</comment></data>
   <data name="1_lesson_da350c" xml:space="preserve"><value>1 lesson</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayoutViews.swift, Sources/BeepbarApp/Watchlist/WatchlistModel.swift</comment></data>
   <data name="1_lesson_further_behind_h_2ef9e1" xml:space="preserve"><value>1 lesson further behind · ~{0} h</value><comment>{0=roundedHours} Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
@@ -586,6 +587,7 @@
   <data name="files_already_downloaded_stay_in_the_folder_no_n_97b602" xml:space="preserve"><value>Files already downloaded stay in the folder; no new ones will arrive.</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
   <data name="files_b9bd97" xml:space="preserve"><value>Files</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Debug/StyleGallery.swift, Sources/BeepbarApp/News/NewsModel.swift +1</comment></data>
   <data name="files_edab2b" xml:space="preserve"><value>{0} files</value><comment>{0=course.files} Mac: Sources/BeepbarApp/Home/HomeLayoutViews.swift</comment></data>
+  <data name="files_listed_but_not_available_on_the_site_d648cf" xml:space="preserve"><value> {0} files listed but not available on the site.</value><comment>{0=refused} Mac: Sources/BeepbarEngine/Runs/Summary.swift</comment></data>
   <data name="files_moved_to_their_new_folder_4eceea" xml:space="preserve"><value> {0} files moved to their new folder.</value><comment>{0=moved} Mac: Sources/BeepbarEngine/Runs/Summary.swift</comment></data>
   <data name="files_stay_in_documents_polimi_naml_but_no_more_60040a" xml:space="preserve"><value>Files stay in ~/Documents/Polimi/NAML but no more updates arrive. Its lessons disappear from BeepBar, except those in Watchlist. You can turn it back on from the sidebar.</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
   <data name="files_you_moved_to_the_trash_are_no_longer_downl_2ea9a6" xml:space="preserve"><value>Files you moved to the Trash are no longer downloaded.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
@@ -1384,6 +1386,7 @@
   <data name="the_sections_of_the_course_page_797108" xml:space="preserve"><value>The sections of the course page</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="the_semester_39ce9f" xml:space="preserve"><value>The semester</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
   <data name="the_site_doesn_t_offer_or_isn_t_serving_this_75316b" xml:space="preserve"><value>The site doesn't offer or isn't serving this.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
+  <data name="the_site_lists_it_but_does_not_give_it_error_bee_bcf2a3" xml:space="preserve"><value>The site lists it but does not give it (error {0}). BeepBar tries again at every sync.</value><comment>{0=status} Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="the_site_s_page_couldn_t_be_opened_71014a" xml:space="preserve"><value>The site's page couldn't be opened.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="the_trash_cant_take_this_file_it_stayed_where_it_b66952" xml:space="preserve"><value>The Trash can’t take this file: it stayed where it was.</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>
   <data name="the_watchlist_can_t_be_changed_right_now_sign_in_d0806b" xml:space="preserve"><value>The watchlist can't be changed right now. Sign in with your WeBeep account and try again.</value><comment>Mac: Sources/BeepbarApp/Recordings/RecordingsControllerRules.swift</comment></data>

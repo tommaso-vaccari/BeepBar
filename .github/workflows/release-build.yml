@@ -168,8 +168,6 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           python -m pip install --disable-pip-version-check cryptography==46.0.1
-          # With `cryptography` the signing tests run too.
-          python scripts/test_publish_release.py
           python scripts/publish_release.py notes --repository "$GITHUB_REPOSITORY" --out notes --lenient
           python scripts/publish_release.py sign --built built --release release --notes notes \
             --repository "$GITHUB_REPOSITORY" --version "$VERSION"

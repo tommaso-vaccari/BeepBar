@@ -262,7 +262,7 @@ internal sealed partial class HomePreview
         void DrawSiteChoices(StackPanel choices)
         {
             choices.Children.Add(SiteChoice(0, S("politecnico_di_milano_dc14ad"), S("webeep_plus_recorded_lectures_e304f9"), state.IsPolimi, "polimi"));
-            choices.Children.Add(SiteChoice(1, S("another_university_with_moodle_698081"), S("universita_di_padova_choose_your_moodle_area_433bdd"),
+            choices.Children.Add(SiteChoice(1, S("another_university_with_moodle_698081"), S("choose_your_university_from_the_list_9b54db"),
                 !state.IsPolimi, PadovaAreas[0].Id));
             if (state.IsPolimi) return;
             var areas = new ComboBox { Header = S("moodle_area_ecd1cf"), HorizontalAlignment = HorizontalAlignment.Stretch };

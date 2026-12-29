@@ -41,6 +41,7 @@ beepbar_module_folders_close
 beepbar_module_folders_delete_rule
 beepbar_module_folders_open
 beepbar_module_folders_preview
+beepbar_news_mark_seen
 beepbar_organize_apply
 beepbar_organize_back
 beepbar_organize_close
@@ -65,6 +66,7 @@ beepbar_recordings_set_enabled
 beepbar_recordings_set_watchlisted
 beepbar_recordings_show_account
 beepbar_recordings_sign_in
+beepbar_recordings_undo_done
 beepbar_recovery_abandon_moves
 beepbar_recovery_retry
 beepbar_root_confirm

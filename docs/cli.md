@@ -83,7 +83,7 @@ Downloads go to `~/Downloads/BeepBar` unless another folder is chosen in Setting
 | `settings` | The settings an agent may see: `key`, `value`, and the `values` it may set. |
 | `settings set KEY VALUE [--dry-run]` | `auto-sync` `on\|off`; `sync-interval` `30\|60\|120\|240\|480` (minutes); `data-saver` `on\|off`; `notifications` `on` only. |
 
-A run's `outcome` is `completed`, `completed_with_issues`, `cancelled`, `failed`, `paused` or `blocked`, with `reason` where there is one; `sync --wait` answers `superseded` when the folder changed under the run. Interrupting the command leaves the sync running.
+A run's `outcome` is `completed`, `completed_with_issues`, `cancelled`, `failed`, `paused` or `blocked`, with `reason` where there is one; `sync --wait` answers `superseded` when the folder changed under the run. Interrupting the command leaves the sync running. **[Unreleased]** A file the site lists but refuses (404 or 410) is a `failed` row of `changes`, and the run is still `completed`.
 
 Only the user can settle pending choices, confirm the folder, act on files removed or moved on the site, sign in or out, and change the university, the download folder or "Allow agents". `status` reports that something is pending; the app settles it.
 
@@ -115,6 +115,7 @@ Enrolment is visible to teachers and other participants, and BeepBar cannot undo
 - Requests to the site go one at a time, at most 60 a minute and 600 an hour; over that, `rate_limited` with `retryAfter` (seconds). Answers are kept in memory for 5 minutes: after waiting, repeat the command without `--refresh`.
 - `materials` returns 50 rows by default, 200 at most.
 - One download operation runs at a time: at most 200 files or 1 GiB each, and 5 GiB a day.
+- When the site asks for fewer requests (429, or 503 with `Retry-After`), the download stops asking: the files not downloaded fail with `service_unavailable` (**[unreleased, #942]**).
 - One enrolment waits for confirmation at a time, for up to 10 minutes. Confirmation dialogs and pages opened by `courses leave` are at most 10 an hour together.
 - `conflicts resolve` closes at most 20 conflicts in any hour.
 - `recordings play` knows the lectures BeepBar has in memory: the lists it has read, your Watchlist and the lessons you added. It answers `not_found` for any other.

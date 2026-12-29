@@ -1,29 +1,12 @@
 name: Windows screen parity
 
+# Called by the full gate of dev (gate.yml), or by hand.
 on:
-  pull_request:
-    paths:
-      - 'windows/app/BeepBar.App/**'
-      - 'windows/app/BeepBar.Core.Interop/**'
-      - 'windows/app/Directory.*.props'
-      - 'docs/windows/contract/home/**'
-      - 'scripts/windows/*parity*'
-      - '.github/workflows/windows-parity.yml'
-      - '!**/*.md'
-  push:
-    branches: [windows]
-    paths:
-      - 'windows/app/BeepBar.App/**'
-      - 'windows/app/BeepBar.Core.Interop/**'
-      - 'windows/app/Directory.*.props'
-      - 'docs/windows/contract/home/**'
-      - 'scripts/windows/*parity*'
-      - '.github/workflows/windows-parity.yml'
-      - '!**/*.md'
+  workflow_call:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: windows-parity-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

@@ -23,7 +23,13 @@ internal sealed record NewsCard(string Id, string Name, string Path, string Plac
 internal abstract record NewsLine;
 internal sealed record NewsDay(string Title, int Count) : NewsLine;
 internal sealed record NewsRow(string Id, long CourseId, string Title, string Detail, bool IsLesson, string? Course, string? CourseName, long Hue,
-    NewsTone Tone, string Status, string Time, bool Opens) : NewsLine;
+    NewsTone Tone, string Status, string Time, bool Opens) : NewsLine
+{
+    /// <summary>What a click plays; null for a file or a notice.</summary>
+    public string? LessonId { get; init; }
+    /// <summary>What a click opens; null for a lesson or a notice.</summary>
+    public string? FileId { get; init; }
+}
 
 /// <summary>What stands in for the list when it has no rows.</summary>
 internal sealed record NewsEmpty(string Title, string Text, bool ShowsAll);
@@ -90,10 +96,19 @@ internal sealed class NewsBuilder(EngineText text)
             NewsItemsItemKind.Removed => (NewsTone.Neutral, "NewsRemoved"),
             _ => (NewsTone.Warning, "not_updated_ba2c4e"),
         };
+        // «<courseId>/<file|moved|failed|failure|lesson>/<file or lesson id>»; the id can have slashes of its own.
+        string[] parts = item.Id.Split('/', 3);
+        string? target = parts.Length == 3 && parts[2].Length > 0 ? parts[2] : null;
+        string? file = item.Kind is NewsItemsItemKind.Added or NewsItemsItemKind.Updated or NewsItemsItemKind.Moved ? target : null;
         // «Lezione 24» is the detail of a lesson; the boards have it in front of the title.
         return new NewsRow(item.Id, item.CourseId, lesson ? EngineText.Join(item.Detail, item.Title) : item.Title,
             lesson ? text.Weekday(item.Date) : item.Folder == item.Detail ? item.Detail : EngineText.Join(item.Folder, item.Detail),
-            lesson, course?.ShortName, course?.DisplayName, course?.HueIndex ?? 0, tone, text[status], lesson && !text.IsToday(item.Date) ? text.Day(item.Date, inside: true) : text.When(item.Date), course?.IsEnabled == true);
+            lesson, course?.ShortName, course?.DisplayName, course?.HueIndex ?? 0, tone, text[status], lesson && !text.IsToday(item.Date) ? text.Day(item.Date, inside: true) : text.When(item.Date),
+            // A notice only leads to the page of its course, which the window has only for a synced one.
+            lesson && target is not null || file is not null ? course is not null : course?.IsEnabled == true)
+        {
+            LessonId = lesson ? target : null, FileId = file,
+        };
     }
 
     private NewsCard Card(PendingChoicesItemsItem item, Dictionary<long, CoursesCourseCard> courses, string platform)

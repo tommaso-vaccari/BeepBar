@@ -168,13 +168,13 @@ internal sealed class OnboardingCheck(ParityContext context, AppText strings)
             var names = (string[])List().ItemsSource;
             string Site() => session.Universities.With((string?)JsonNode.Parse(context.Documents[(Model.Settings, 0)])!["moodleSite"])!.Id;
             string Said() => AutomationProperties.GetHelpText(Find<RadioButton>("onboarding.university[1]"));
-            string padova = Said();
+            string detail = Said(); // the same whichever university is chosen (#921)
             Expect(names.Length == session.Universities.Count - 1 && !names.Contains("Politecnico di Milano") && (string)List().SelectedItem == "Università di Padova", "the list has every university but the one above it");
             Expect(FrameworkElementAutomationPeer.CreatePeerForElement(List()).GetName() is { Length: > 0 } university && FrameworkElementAutomationPeer.CreatePeerForElement(Areas()).GetName() is { Length: > 0 } area && university != area, "both lists have a name");
             Expect(List().Focus(FocusState.Keyboard), "the list takes the keyboard");
             List().SelectedIndex = Array.IndexOf(names, "Università di Torino");
             await Later();
-            Expect(Site().StartsWith("unito-", StringComparison.Ordinal) && Areas() is { Visibility: Visibility.Visible, SelectedIndex: 0 } && Said() != padova, $"another university starts from its first area, not {Site()}");
+            Expect(Site().StartsWith("unito-", StringComparison.Ordinal) && Areas() is { Visibility: Visibility.Visible, SelectedIndex: 0 } && Said() == detail, $"another university starts from its first area, not {Site()}");
             Expect(ReferenceEquals(Focused(), List()), $"the keyboard stays on the list, not on {Focused()}");
             string turin = Site();
             await Keyboard.PressAsync(view, Windows.System.VirtualKey.Down);

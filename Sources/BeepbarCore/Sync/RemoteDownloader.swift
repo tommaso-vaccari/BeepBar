@@ -136,7 +136,9 @@ public final class RemoteDownloader: @unchecked Sendable {
         try await download(file, token: token, access: access, into: store, onBytes: { _ in })
     }
 
-    func download(_ file: RemoteFileCandidate, token: String, access: NetworkAccess, into store: FileStore, onBytes: @escaping @Sendable (Int64) -> Void) async throws -> StagedArtifact {
+    /// `refusal` is the run's: the request does not start once it holds a throttle, and a throttled response
+    /// is recorded in it.
+    func download(_ file: RemoteFileCandidate, token: String, access: NetworkAccess, into store: FileStore, refusal: ServerRefusal? = nil, onBytes: @escaping @Sendable (Int64) -> Void) async throws -> StagedArtifact {
         guard file.isSupported else { throw RemoteDownloadError.unsupportedFile }
         guard let url = file.downloadURL else { throw RemoteDownloadError.missingURL }
         guard file.size >= 0 else { throw RemoteDownloadError.invalidSize }
@@ -149,7 +151,11 @@ public final class RemoteDownloader: @unchecked Sendable {
         let (stage, fd) = try await store.openDownloadStage()
         let transfer = CappedDownload(limit: file.size, fd: fd, writeStage: writeStage, onBytes: onBytes) { http in
             guard http.statusCode == 200 else {
-                return ServerThrottle(http).map(RemoteDownloadError.throttled) ?? .transport(http.statusCode)
+                guard let throttle = ServerThrottle(http) else { return .transport(http.statusCode) }
+                // Here, as the response is read, and not after the stage is discarded: the other workers
+                // must not start a request meanwhile (#907).
+                refusal?.record(.throttled(throttle))
+                return .throttled(throttle)
             }
             guard let finalURL = http.url, Self.matchesAuthorizedURL(finalURL, requestURL: requestURL) else { return .unexpectedRedirect }
             let length = http.expectedContentLength
@@ -161,6 +167,8 @@ public final class RemoteDownloader: @unchecked Sendable {
             do {
                 await afterStageOpened?()
                 try Task.checkCancellation()
+                // Opening the stage suspends: another worker may have been refused meanwhile (#907).
+                try refusal?.check()
                 hash = try await transfer.run(request, using: transport)
                 guard syncDownloadStage(fd) == 0 else { throw FileStoreError.ioFailure }
             } catch {
@@ -174,6 +182,7 @@ public final class RemoteDownloader: @unchecked Sendable {
             return artifact
         } catch {
             try? await store.discard(stage)
+            if let error = error as? WeBeepAPIError { throw error }  // the refusal that stopped the request
             if let error = error as? RemoteDownloadError { throw error }
             if let error = error as? FileStoreError { throw error }
             if let error = error as? CocoaError { throw error }

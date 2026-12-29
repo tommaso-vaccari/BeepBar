@@ -184,7 +184,8 @@ private struct NewsContent: View {
                     }, selection: $tab)
                     Spacer(minLength: 0)
                     if let summary {
-                        Text(tr("Ultima sincronizzazione: \(Self.lastSyncText(summary.completedAt))", "Last sync: \(Self.lastSyncText(summary.completedAt))"))
+                        let at = authentication.lastSyncAt ?? summary.completedAt
+                        Text(tr("Ultima sincronizzazione: \(Self.lastSyncText(at))", "Last sync: \(Self.lastSyncText(at))"))
                             .font(.system(size: NewsMetrics.metaFont)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     }
                     // Filter and refresh used to sit in a separate page-actions row that pushed the tabs

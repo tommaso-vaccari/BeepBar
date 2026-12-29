@@ -11,4 +11,4 @@
 | `fidelity/` | macOS mockup renderer and app capture (options in each script's header or `--help`) |
 | `windows/` | Windows build, test, packaging and parity |
 
-Left at the root: `build-ffmpeg.*` and `windows_release.py` (Windows release pipeline).
+Left at the root: `build-ffmpeg.*`, `windows_release.py` (Windows release pipeline) and `publish_release.py` (the release of both platforms), with their tests.

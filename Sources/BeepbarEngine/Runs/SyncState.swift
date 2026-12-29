@@ -183,6 +183,14 @@ public struct SyncStatusSnapshot: Sendable, Equatable {
     public internal(set) var phase: EngineSyncState = .starting
     /// The running run's progress as the throttle let it through; nil when nothing runs.
     public internal(set) var progress: SyncProgress?
+    /// When the folder's last complete sync ended, kept while the status shows a later incomplete or failed
+    /// one (#896).
+    public internal(set) var lastCompleteSyncAt: Date?
+    /// When the incomplete sync saved after it ended; nil once a sync is complete.
+    public internal(set) var lastIncompleteSyncAt: Date?
+    /// What every surface of both apps says BeepBar last synced: the last complete sync; with none ever, the
+    /// incomplete one. Kept through a failure, which has no summary of its own.
+    public var lastSyncAt: Date? { lastCompleteSyncAt ?? lastIncompleteSyncAt }
     /// When the next automatic run is expected, as an estimate with 4.0.x `panelNextAttempt` semantics:
     /// a whole interval after the schedule was built or an automatic run ended, nil while one runs,
     /// after a deferral (the retry is the host's to time, #347) and when no schedule is wanted. The

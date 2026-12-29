@@ -8,6 +8,7 @@
 - When a site asks for fewer requests more than once during the same sync, BeepBar now waits for the longest time asked before the next automatic sync.
 - A sync that could not complete is remembered: after a restart BeepBar shows it as incomplete instead of saying it never synced, and the time of the last complete sync stays visible.
 - Lecture recordings: if Polimi refuses your only sign-in while a lesson is playing, the video goes on and the recordings pages now ask you to sign in again.
+- A file with a very long name keeps its extension when BeepBar shortens the name, so it opens with a double click. This is for new downloads: files already in your folder keep the name they have.
 
 ### Improved
 

@@ -839,6 +839,29 @@ private let courseFiles = 5
         #expect(FileManager.default.fileExists(atPath: fixture.root.appending(path: destination.value).path))
     }
 
+    /// Up to 4.1.0 a name over 100 bytes was saved without its extension (#883): the file already on disk is neither moved nor downloaded again.
+    @Test func aLongNameSavedWithoutItsExtensionStaysWhereItIs() async throws {
+        let fixture = try await Fixture(filesPerCourse: 0)
+        defer { fixture.remove() }
+        let filename = String(repeating: "a", count: 120) + ".pdf"
+        fixture.upstream.addFile(course: 1, file: 0, filename: filename, value: "slides", revision: "1")
+        let remoteID = fixture.remoteID(course: 1, file: 0, filename: filename)
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+        let new = try #require(await fixture.database.baseline(rootID: fixture.rootID, remoteID: remoteID))
+        #expect(new.relativePath.value.hasSuffix(".pdf"))
+        let old = try RelativePath("Course 1/Lezioni/" + String(repeating: "a", count: 87) + "-0123456789ab")
+        try FileManager.default.moveItem(at: fixture.root.appending(path: new.relativePath.value), to: fixture.root.appending(path: old.value))
+        try await fixture.database.upsertBaseline(rootID: fixture.rootID, baseline: Baseline(
+            remoteID: remoteID, relativePath: old, sha256: new.sha256, remoteRevision: new.remoteRevision, courseID: new.courseID, moduleID: new.moduleID))
+        let downloads = fixture.upstream.downloadCount
+
+        _ = try await fixture.synchronize(targets: [fixture.targets[0]])
+
+        #expect(fixture.upstream.downloadCount == downloads)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: remoteID)?.relativePath == old)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.root.appending(path: "Course 1/Lezioni").path) == [old.components[2]])
+    }
+
     @Test func ghostBaselineWithNoLocalFileDoesNotStealAFreshFilesName() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }

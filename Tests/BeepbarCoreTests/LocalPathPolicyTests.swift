@@ -130,6 +130,26 @@ struct LocalPathPolicyTests {
         #expect(try LocalPathPolicy.destination(courseFolder: "ALGEBRA", file: file).value == "ALGEBRA/LECTURES/part_one_draft.pdf")
     }
 
+    @Test func aLongFilenameKeepsItsExtensionWithinTheLimit() throws {
+        func name(_ filename: String) throws -> String {
+            let file = RemoteFileCandidate(id: "9:4:/pluginfile.php/a", courseID: 9, sectionID: 1, moduleID: 4, sectionName: "", moduleName: "LECTURES", filename: filename, remoteFilePath: "/", canonicalPluginPath: "/pluginfile.php/a", downloadURL: nil, size: 4, modifiedAt: nil, observedRevision: "1:4", isSupported: true)
+            return try #require(LocalPathPolicy.destination(courseFolder: "ALGEBRA", file: file).components.last)
+        }
+        let long = String(repeating: "è lunga ", count: 20)
+        for (ending, kept) in [(".pdf", ".pdf"), (".tar.gz", ".gz"), (".PPTX", ".PPTX")] {
+            let short = try name(long + "1" + ending)
+            #expect(short.hasSuffix(kept) && short.utf8.count <= 100, "\(short)")
+            #expect(try short != name(long + "2" + ending))
+        }
+        // 100 bytes still fit as they are.
+        let fits = String(repeating: "a", count: 96) + ".pdf"
+        #expect(try name(fits) == fits)
+        #expect(try name("a" + fits).hasSuffix(".pdf"))
+        // A dot in the title starts no extension.
+        let title = try name("Cap. " + String(repeating: "senza estensione", count: 10))
+        #expect(!title.contains("..") && title.utf8.count <= 100 && title.wholeMatch(of: /Cap\. .*-[0-9a-f]{12}/) != nil, "\(title)")
+    }
+
     @Test func sanitizesSpecialCharacters() throws {
         let file = RemoteFileCandidate(id: "9:4:/pluginfile.php/a.pdf", courseID: 9, sectionID: 1, moduleID: 4, sectionName: "Exam:\t2026", moduleName: "Rules?*", filename: "draft\n\"one\"<>|.pdf", remoteFilePath: "/", canonicalPluginPath: "/pluginfile.php/a.pdf", downloadURL: nil, size: 4, modifiedAt: nil, observedRevision: "1:4", isSupported: true)
         #expect(try LocalPathPolicy.destination(courseFolder: "ALGEBRA", file: file).value == "ALGEBRA/Exam_ 2026/Rules__/draft _one____.pdf")

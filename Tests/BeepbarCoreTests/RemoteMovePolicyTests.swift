@@ -49,6 +49,17 @@ struct RemoteMovePolicyTests {
         #expect(decision == .move(to: try RelativePath("Corso/Lab 0/Esercizi/es1.pdf")))
     }
 
+    @Test func aLongNameSavedWithoutItsExtensionKeepsIt() throws {
+        // Up to 4.1.0 a name over 100 bytes lost its extension (#883): what is on disk stays as it is.
+        let long = file(filename: String(repeating: "a", count: 120) + ".pdf")
+        let saved = String(repeating: "a", count: 87) + "-0123456789ab"
+        func decide(from section: String) throws -> RemoteMovePolicy.Decision {
+            try RemoteMovePolicy.decide(baselinePath: RelativePath("Corso/\(section)/Esercizi/\(saved)"), recorded: placement(section: section), file: long, courseFolder: "Corso", moduleFolderOverride: nil)
+        }
+        #expect(try decide(from: "Lab 0") == .unchanged)
+        #expect(try decide(from: "Lab 1") == .move(to: RelativePath("Corso/Lab 0/Esercizi/\(saved)")))
+    }
+
     @Test func aFileOutsideItsCourseFolderIsNeverMoved() throws {
         let decision = try RemoteMovePolicy.decide(baselinePath: RelativePath("Altro corso/Esercizi/es1.pdf"), recorded: placement(section: "Lab 1"), file: file(section: "Lab 0"), courseFolder: "Corso", moduleFolderOverride: nil)
         #expect(decision == .record)

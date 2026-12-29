@@ -136,7 +136,7 @@ Responses are JSON, with meaningful exit codes. See the [terminal API reference]
 
 ### Skill
 
-[`skills/beepbar`](skills/beepbar/SKILL.md) is an agent skill that teaches an assistant how to use the command, so it gets to your files with fewer attempts. To install it for Claude Code, copy the `skills/beepbar` folder of this repository into `~/.claude/skills/`; another agent that supports skills has its own skills folder.
+[`skills/beepbar`](skills/beepbar/SKILL.md) is an agent skill that teaches an assistant how to use the command and what to leave to you. To install it for Claude Code, copy the `skills/beepbar` folder of this repository into `~/.claude/skills/`; another agent that supports skills has its own skills folder.
 
 ## FAQ
 

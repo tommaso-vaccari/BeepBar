@@ -11,6 +11,9 @@
 #Requires -Version 7.4
 $ErrorActionPreference = 'Stop'
 $flags = $args
+# CI builds in its own step, to save the build cache before the tests (#958).
+$skipBuild = $env:BEEPBAR_SKIP_BUILD -eq '1'
+
 Set-Location (Join-Path $PSScriptRoot '../..')
 
 # The parallel pass runs one test target at a time: the engine suites have time limits, and next to the
@@ -38,7 +41,7 @@ function Invoke-Pass([string] $Name, [string[]] $Arguments) {
     $count
 }
 
-Invoke-Swift build --build-tests
+if (-not $skipBuild) { Invoke-Swift build --build-tests }
 $names = @(Invoke-Swift test list --skip-build | Where-Object { $_ -match '^Beepbar\w+Tests\.' })
 $listed = $names.Count
 $targets = @($names | ForEach-Object { $_.Split('.')[0] } | Sort-Object -Unique)

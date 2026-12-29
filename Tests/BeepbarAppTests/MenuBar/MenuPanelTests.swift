@@ -390,6 +390,23 @@ struct MenuPanelTests {
         #expect(controller.menuPanelInputs(now: now).presentation.subtitle.contains("riprovo alle"), "the schedule is still known outside offline")
     }
 
+    /// With no complete sync ever, the menu says the incomplete one's time, as the tray read model Windows
+    /// draws does, also after a failure (#896).
+    @Test(.timeLimit(.minutes(1))) func aSyncNeverCompleteKeepsItsTimeAfterAFailure() async throws {
+        let fixture = try await ScriptedRunFixture.make()
+        defer { fixture.remove() }
+        let controller = fixture.controller
+        #expect(await controller.syncForTesting(fixture.runner, result: ScriptedSyncRunner.progress(failures: 1)))
+        let at = try #require(controller.lastSyncAt)
+
+        let run = try #require(await controller.startRunForTesting(fixture.runner))
+        await controller.failRunForTesting(run, with: WeBeepAPIError.transport(500))
+
+        let now = at.addingTimeInterval(60)
+        let time = AccountPresentation.syncTimeText(at, now: now, calendar: .current, locale: BeepbarStyle.locale)
+        #expect(controller.menuPanelInputs(now: now).presentation.subtitle.contains("ultimo aggiornamento: \(time)"))
+    }
+
     /// A manual run cannot postpone an already registered automatic attempt; turning automatic
     /// sync off removes its estimate. Guards against deriving it from the last run (#347).
     @Test func manualRunDoesNotRescheduleThePanelEstimate() async throws {

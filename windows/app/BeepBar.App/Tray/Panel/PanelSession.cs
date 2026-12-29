@@ -26,6 +26,7 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
     private long? _expanded;
     private PanelAction? _undo;
     private bool _open;
+    private readonly LessonLists _lessons = new();
 
     /// <summary>The panel has something new to draw.</summary>
     public event Action<PanelContent>? Changed;
@@ -37,13 +38,15 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
         _look ??= load();
         _courses.Clear();
         _settings = Read<SettingsModel>();
-        Refresh();
+        _lessons.Forget();
+        AskForLessons(Refresh());
     }
 
     /// <summary>As on the Mac, «Annulla» goes with the panel.</summary>
     public void Close()
     {
         (_open, _undo, _expanded, _settings) = (false, null, null, null);
+        _lessons.Forget();
         _courses.Clear();
     }
 
@@ -53,8 +56,10 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
         if (!_open) return;
         // The progress of a sync arrives ten times a second and changes neither.
         if (kind != EngineEventKind.SyncStatus) _courses.Clear();
-        if (kind == EngineEventKind.Settings) _settings = Read<SettingsModel>();
-        Refresh();
+        // The access to the lessons is in the settings and changes with the recordings too.
+        if (kind is EngineEventKind.Settings or EngineEventKind.Recordings) _settings = Read<SettingsModel>();
+        var home = Refresh();
+        if (kind != EngineEventKind.SyncStatus) AskForLessons(home);
     }
 
     /// <summary>How the panel draws the courses, for the settings too.</summary>
@@ -86,7 +91,12 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
                 perform(action);
                 break;
             case PanelCommand.MarkDone or PanelCommand.Undo:
-                if (!perform(action)) { hide(); return; }
+                if (!perform(action))
+                {
+                    // A refused «Annulla» opens nothing: the panel and its offer stay, as on the Mac.
+                    if (action.Command == PanelCommand.MarkDone) hide();
+                    return;
+                }
                 _undo = action.Command == PanelCommand.MarkDone ? new(PanelCommand.Undo, action.CourseId, action.LessonId) : null;
                 _courses.Clear();
                 Refresh();
@@ -98,13 +108,27 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
         }
     }
 
-    private void Refresh()
+    /// <summary>
+    /// The next lesson of a course can be played from here only once its list is there (#933). Unlike a page, the panel
+    /// asks only while a course has no list and none has failed: it opens many times a day, and asking the engine for
+    /// lists it has would fetch them again every five minutes.
+    /// </summary>
+    private void AskForLessons(HomeModel? home)
+    {
+        if (_settings?.Recordings.Access != SettingsRecordingsAccess.Ready) { _lessons.Forget(); return; }
+        var loading = (home?.Cards ?? []).Where(card => card.LessonsState == HomeCardsItemLessonsState.Loading).Select(card => card.CourseId).ToArray();
+        if (loading.Length == 0) return;
+        _lessons.Ask(Read<AccountModel>()?.UserId, loading, () => engine()?.RefreshRecordings(0, force: false) == Status.Ok);
+    }
+
+    private HomeModel? Refresh()
     {
         var source = new PanelModel.Source(Read<TrayModel>(), Read<HomeModel>(), Read<SyncStatusModel>(), _settings, Course, folder?.Invoke());
         var model = builder.Build(source, _undo);
         // A course that has nothing left to do here opens its page instead.
         if (_expanded is { } id && !model.Courses.Any(course => course.Id == id && !course.OpensPage)) _expanded = null;
         Changed?.Invoke(new PanelContent(model, _expanded is { } open ? builder.Detail(source, open, _undo) : null, _expanded, _look!));
+        return source.Home;
     }
 
     /// <summary>COURSE has every lesson and file of a course: read once, and only for a course the panel shows more of.</summary>

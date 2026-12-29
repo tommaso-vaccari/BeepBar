@@ -478,7 +478,7 @@ struct SettingsScreen: View {
     }
 
     private var lastSyncLine: String {
-        SyncLineModel.lastSync(authentication.lastSyncSummary?.completedAt, now: PreviewClock.now, calendar: PreviewClock.calendar, locale: authentication.language.locale)
+        SyncLineModel.lastSync(authentication.lastSyncAt, now: PreviewClock.now, calendar: PreviewClock.calendar, locale: authentication.language.locale)
     }
 
     private var notificationsDetail: String {

@@ -1,9 +1,25 @@
 # BeepBar for Windows changelog
 
-Kept apart from CHANGELOG.md, which the macOS release reads and which starts a macOS release when it changes on `main`.
+Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from each. A release without a new dated section here says it has no Windows changes.
 
 ## Unreleased
 
+- On the first launch, the choice for universities other than Politecnico di Milano has the same description for Padua as for the others.
+- Signing out no longer deletes what you watched: when you sign in again with the same account, watched marks, progress, resume points, Watchlist and added lessons are back. Another account never sees them. “Forget study data” still erases them.
+- Ctrl+Z after moving a file to the Recycle Bin also works from another course and after the window was closed and opened again: the next sync downloads the file again. If you had edited it, or it was your own file, BeepBar says to restore it from the Recycle Bin.
+- The Watchlist, the tray panel and the page of a course ask for the lists of the lessons they show, as on the Mac: opened before Home, they have the lesson numbers, the next lesson to play and the lessons of courses that are not synced.
+- In News, a click on a new lesson plays it and a click on a file opens it, also for a course that is not synced. Before, it only opened the page of the course.
+- Home, as on the Mac: a course list that could not be read has “Retry”, a saved list says from when it is and has “Refresh”, and what the sign-in answered is shown with a way to the account.
+- The menu of a lesson in Home adds it to the Watchlist or removes it, and the menu of a file copies its path.
+- “Undo” after marking a lesson as done puts it back exactly as it was, so watching it to the end can still mark it. Before, it counted as unticked by you.
+- The new-file counts in the sidebar, on a course and on What's New, clear once you open them, as on the Mac.
+- Rows no longer flash light grey when the pointer enters or leaves them.
+- The search fits the title bar of a narrow window: it gets shorter, and the commands of the page make room for it while it is open.
+- The tiles of the courses that are not synced are sharp also when BeepBar starts in the background or its window goes to another screen.
+- With a contrast theme of Windows on, a new palette reaches the pictures of the courses at once.
+- “From Webex link” is in Home exactly while a lesson can be added.
+- The sign-in goes on after five seconds when its browser does not answer.
+- A file that the university lists but no longer serves does not make a sync incomplete any more.
 - A click on the account at the bottom of the sidebar opens Settings › Account.
 
 ## 2026-12-29

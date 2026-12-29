@@ -205,10 +205,10 @@ struct RecordingsMenuBarTests {
 
     /// After a relaunch the menu shows the account's saved numbers as soon as WeBeep names the
     /// account, without creating the Recordings controller (no WebKit, no request); another
-    /// account's saved numbers are deleted, never shown. Guards the lazy guarantee and account
+    /// account's saved numbers are kept on disk (#916), never shown. Guards the lazy guarantee and account
     /// isolation of the menu bar.
-    /// Mutations: drop `forgetWatchSummary(in:notOwnedBy:)` from `siteInfo.didSet` (owner 9's
-    /// copy stays in the settings); drop the seeding from `storedWatchSummaries` (owner 7 sees
+    /// Mutations: drop the owner check from `RecordingsAccountSlot.data` (owner 7 sees
+    /// owner 9's numbers); drop the seeding from `storedWatchSummaries` (owner 7 sees
     /// nothing); seed through `recordings` instead of the static helper (a controller exists).
     @Test(arguments: [9, 7])
     func theSavedSummaryIsShownOnlyToItsAccountWithoutAController(storedOwner: Int) async throws {
@@ -225,7 +225,7 @@ struct RecordingsMenuBarTests {
         } else {
             #expect(lines(controller).isEmpty)
             #expect(controller.watchSummaries.isEmpty)
-            #expect(defaults.data(forKey: RecordingsController.watchSummaryKey) == nil, "another account's numbers are deleted")
+            #expect(defaults.data(forKey: RecordingsController.watchSummaryKey) != nil, "another account's numbers wait for it")
         }
         #expect(controller.recordingsIfCreated == nil, "the owner becoming known creates no Recordings controller")
     }
@@ -410,7 +410,7 @@ struct RecordingsMenuBarTests {
     }
 
     /// Another account signing in directly (7 → 9, without a sign-out in between) never shows
-    /// 7's numbers, with or without a Recordings controller, and 7's saved copy goes.
+    /// 7's numbers, with or without a Recordings controller, and 7's saved copy stays for it (#916).
     /// Mutation: seed with `stored ?? watchSummaries` (9 keeps 7's lines).
     @Test(arguments: [false, true])
     func aDirectAccountSwitchNeverShowsThePreviousAccountsLines(withController: Bool) async throws {
@@ -426,7 +426,7 @@ struct RecordingsMenuBarTests {
         select([11], on: controller)
         #expect(lines(controller).isEmpty)
         #expect(controller.watchSummaries.isEmpty)
-        #expect(defaults.data(forKey: RecordingsController.watchSummaryKey) == nil)
+        #expect(defaults.data(forKey: RecordingsController.watchSummaryKey) != nil)
         if withController { await controller.recordings.engine.settleRecordings() }
     }
 
@@ -450,17 +450,17 @@ struct RecordingsMenuBarTests {
     }
 
     /// A controller that exists but never had a Polimi session (`sessionOwner` nil, so its own
-    /// `webBeepAccountChanged` forgets nothing) still lets the previous account's saved numbers
-    /// go when another account signs in. Guards retention of another account's data on disk.
-    /// Mutation: call `forgetWatchSummary(in:notOwnedBy:)` only when no controller exists.
-    @Test func anotherAccountsSavedNumbersGoEvenWithAControllerWithoutSession() async throws {
+    /// `webBeepAccountChanged` forgets nothing) keeps the previous account's saved numbers for it
+    /// and shows none of them to the next one (#916).
+    /// Mutation: drop the owner check from `RecordingsAccountSlot.data` (9 sees 7's line).
+    @Test func anotherAccountsSavedNumbersStayHiddenWithAControllerWithoutSession() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let defaults = MemoryCountingDefaults.isolated()
         try storeSummaries([analisi: analisiSummary], owner: 7, in: defaults)
         let controller = try await makeController(defaults: defaults)
         let recordings = controller.recordings
         await signIn(controller, as: 9)
-        #expect(defaults.data(forKey: RecordingsController.watchSummaryKey) == nil)
+        #expect(defaults.data(forKey: RecordingsController.watchSummaryKey) != nil)
         #expect(lines(controller).isEmpty)
         await recordings.engine.settleRecordings()
     }

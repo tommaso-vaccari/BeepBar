@@ -146,6 +146,11 @@ public sealed unsafe class Engine : IDisposable
     /// <summary>0: all the synced courses. Without <paramref name="force"/> a list younger than five minutes stays.</summary>
     public int RefreshRecordings(long courseId, bool force) => _disposed ? Status.State : _native.RecordingsRefresh(_handle.DangerousGetHandle(), courseId, force);
     public int MarkRecordingsSeen(long courseId) => _disposed ? Status.State : _native.RecordingsMarkSeen(_handle.DangerousGetHandle(), courseId);
+    /// <summary>What an «Annulla» does: the engine's own undo (#933). <c>SetLessonDone(false)</c> is the student's
+    /// untick, after which playback does not complete the lesson again.</summary>
+    public int UndoLessonDone(string lessonId) => _disposed ? Status.State : _native.RecordingsUndoDone(_handle.DangerousGetHandle(), lessonId);
+    /// <summary>A course, or with 0 What's New, was opened: the last sync's file news there are read (#933).</summary>
+    public int MarkFileNewsSeen(long courseId) => _disposed ? Status.State : _native.NewsMarkSeen(_handle.DangerousGetHandle(), courseId);
     /// <summary><paramref name="leavesWatchlist"/>: a tick given in the Watchlist also takes the lesson off it.</summary>
     public int SetLessonDone(string lessonId, bool done, bool leavesWatchlist) => _disposed ? Status.State : _native.RecordingsSetDone(_handle.DangerousGetHandle(), lessonId, done, leavesWatchlist);
     public int SetAllLessonsDone(long courseId, bool done) => _disposed ? Status.State : _native.RecordingsSetAllDone(_handle.DangerousGetHandle(), courseId, done);

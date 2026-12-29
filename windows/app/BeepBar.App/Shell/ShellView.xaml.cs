@@ -30,6 +30,7 @@ internal sealed partial class ShellView : UserControl
     private readonly HomeSession _homePage;
     private readonly NewsSession _news;
     private readonly WatchlistSession _watched;
+    private XamlRoot? _root;
     private readonly CourseSession _course;
     private readonly SettingsSession _settings;
     private readonly OrganizeSession _organize;
@@ -119,11 +120,16 @@ internal sealed partial class ShellView : UserControl
             folder.Changed += DrawSheets; // they outlive this view
             enrolment.Changed += DrawSheets;
             DrawSheets();
+            _root = XamlRoot;
+            _root.Changed += OnScale;
+            OnScale(_root, null);
         };
         Unloaded += (_, _) =>
         {
             folder.Changed -= DrawSheets;
             enrolment.Changed -= DrawSheets;
+            if (_root is not null) _root.Changed -= OnScale;
+            _root = null;
         };
 
         AddShortcuts();
@@ -325,13 +331,22 @@ internal sealed partial class ShellView : UserControl
         DrawSheets(); // one may wait for a dialog from elsewhere
         // As a chosen row of the navigation, whose place the settings do not have.
         bool settings = content.Page.Kind == ShellPageKind.Settings;
-        SettingsButton.Background = settings ? look.Brush("RowSelected") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        SettingsButton.Foreground = look.Brush(settings && !look.IsContrast ? "Accent" : "Label");
+        SettingsButton.Background = settings ? look.Brush("RowSelected") : new SolidColorBrush(Look.Fade(look.Brush("RowSelected").Color, 0)); // clear, but not white: it fades between the two
+        var ink = look.Brush(settings && !look.IsContrast ? "Accent" : "Label");
+        SettingsButton.Foreground = ink;
+        var touched = look.IsContrast ? look.Brush("Accent") : ink; // a contrast theme has one ground for every state
+        foreach (var (key, color) in new[]
+        {
+            ("BackgroundPointerOver", look.Brush(settings ? "RowSelected" : "ControlHover")), ("BackgroundPressed", look.Brush(settings ? "RowSelected" : "ControlPressed")),
+            ("ForegroundPointerOver", touched), ("ForegroundPressed", touched),
+        })
+            ((SolidColorBrush)SettingsButton.Resources[$"Button{key}"]).Color = color.Color;
         (SettingsButton.BorderBrush, SettingsButton.BorderThickness) = (look.Brush("Accent"), new Thickness(settings && look.IsContrast ? 1 : 0));
         SettingsGround.Visibility = settings && !look.IsContrast ? Visibility.Visible : Visibility.Collapsed;
         if (_page == content.Page)
         {
             NamePage(content);
+            if (PageHost.Content is HomeView shownHome) shownHome.CanAdd = model.CanAddLesson;
             return;
         }
         if (_page?.Kind == ShellPageKind.Watchlist) _watched.Close();
@@ -359,7 +374,8 @@ internal sealed partial class ShellView : UserControl
     private void DrawPageCommands(ShellPageKind page)
     {
         bool course = page == ShellPageKind.Course, lesson = page == ShellPageKind.Lesson;
-        Commands.Visibility = course || lesson ? Visibility.Visible : Visibility.Collapsed;
+        _hasCommands = course || lesson;
+        Commands.Visibility = _hasCommands ? Visibility.Visible : Visibility.Collapsed;
         BrowserButton.Visibility = LinkButton.Visibility = PlaybackButton.Visibility = lesson ? Visibility.Visible : Visibility.Collapsed;
         OrganizeButton.Visibility = FolderButton.Visibility = CourseButton.Visibility = course ? Visibility.Visible : Visibility.Collapsed;
         var buttons = course ? new[] { (OrganizeButton, 0), (FolderButton, 1), (CourseButton, 3) } : lesson ? [(BrowserButton, 0), (LinkButton, 1), (PlaybackButton, 2)] : [];
@@ -372,6 +388,24 @@ internal sealed partial class ShellView : UserControl
     }
 
     private IReadOnlyList<ShellCourse> _courses = [], _unsynced = [];
+
+    /// <summary>The tiles of the courses that are not synced, which share one picture, and the scale it was painted for.</summary>
+    private readonly List<ImageIcon> _offTiles = [];
+    private double _offTileScale;
+
+    private void PaintOffTiles(Look look)
+    {
+        _offTileScale = XamlRoot?.RasterizationScale ?? 1;
+        if (_offTiles.Count == 0) return;
+        var picture = ShellIcons.OffTile(look, _offTileScale);
+        foreach (var tile in _offTiles) tile.Source = picture;
+    }
+
+    /// <summary>The rows can be there before the window is, and the window can go to another screen (#912).</summary>
+    private void OnScale(XamlRoot root, XamlRootChangedEventArgs? args)
+    {
+        if (!_isClosed && root.RasterizationScale != _offTileScale) PaintOffTiles(Look.Of(this)); // the root also changes with every size of the window
+    }
 
     private void DrawNavigation(ShellModel model, Look look, bool redraw)
     {
@@ -464,20 +498,19 @@ internal sealed partial class ShellView : UserControl
             (item.InfoBadge.Background, item.InfoBadge.Foreground) = (look.Brush("New"), look.OnNew);
             Add(ShellPage.Course(course.Id), item);
         }
-        ImageSource? offTile = null;
-        if (model.Unsynced.Count > 0)
-        {
-            Navigation.MenuItems.Add(_unsyncedTitle);
-            offTile = ShellIcons.OffTile(look, XamlRoot?.RasterizationScale ?? 1);
-        }
+        _offTiles.Clear();
+        if (model.Unsynced.Count > 0) Navigation.MenuItems.Add(_unsyncedTitle);
         foreach (var course in model.Unsynced)
         {
-            var item = CourseRow(course, isSynced: false, ShellIcons.Tile(offTile!), course.Label);
+            var tile = ShellIcons.Tile();
+            _offTiles.Add(tile);
+            var item = CourseRow(course, isSynced: false, tile, course.Label);
             ToolTipService.SetToolTip(item, course.Name);
             item.Foreground = look.Brush("Secondary");
             Number(item);
             Navigation.MenuItems.Add(item);
         }
+        PaintOffTiles(look);
         foreach (var item in _items.Values) Mark(item);
         DrawUnsynced();
         FollowPane(Navigation.IsPaneOpen);
@@ -612,7 +645,7 @@ internal sealed partial class ShellView : UserControl
     /// <summary>The pages are their own issues (#481 to #486); each replaces its line here.</summary>
     private FrameworkElement Page(ShellPage page) => page.Kind switch
     {
-        ShellPageKind.Home => new HomeView(_homePage, _text, _layout, ShowLayout, () => _content?.Model.HasWatchlist == true && _watched.CanAdd, AddLesson),
+        ShellPageKind.Home => new HomeView(_homePage, _text, _layout, ShowLayout, AddLesson) { CanAdd = _content?.Model.CanAddLesson == true },
         ShellPageKind.Watchlist => new WatchlistView(_watched, _text, AddLesson),
         ShellPageKind.News => new NewsView(_news, _text),
         ShellPageKind.Settings => new SettingsView(_settings, _text, StartTour),
@@ -635,7 +668,7 @@ internal sealed partial class ShellView : UserControl
         FollowPane(room.Opens);
     }
 
-    private bool _fitsBar;
+    private bool _fitsBar, _hasCommands;
 
     private void FitBar()
     {
@@ -651,15 +684,20 @@ internal sealed partial class ShellView : UserControl
     /// <summary>
     /// The commands have the bar over the page, less a place to take the window by. Where that is not enough, first those of the
     /// page lose their words, then the line about the last sync goes, which is over the settings too, then «Sincronizza» loses its word.
+    /// The open search then gets shorter, and where it would hold too little the commands of the page go until it closes (#913).
     /// </summary>
     private void FitCommands()
     {
         if (_window?.AppWindow.TitleBar.RightInset < 0) return; // minimised: FitSystemButtons calls again when the window comes back
         const double grip = 48, name = 144; // where «BeepBar» ends
+        const double field = 320, shorter = 200, shortest = 120;
+        bool searches = SearchBox.Visibility == Visibility.Visible;
         double inset = _window is { } window && AppWindowTitleBar.IsCustomizationSupported() ? window.AppWindow.TitleBar.RightInset / XamlRoot.RasterizationScale : 0;
         double room = Bar.ActualWidth - inset - (Navigation.IsPaneOpen ? Navigation.OpenPaneLength : name) - grip;
-        for (int step = 0; step <= 3; step++)
+        for (int step = 0; step <= (searches ? 4 : 3); step++)
         {
+            SearchBox.Width = field;
+            Commands.Visibility = _hasCommands && step < 4 ? Visibility.Visible : Visibility.Collapsed;
             foreach (var button in new[] { OrganizeButton, FolderButton, PlaybackButton })
             {
                 button.LabelPosition = step < 1 ? CommandBarLabelPosition.Default : CommandBarLabelPosition.Collapsed;
@@ -668,7 +706,11 @@ internal sealed partial class ShellView : UserControl
             Status.Visibility = step < 2 ? Visibility.Visible : Visibility.Collapsed;
             SyncLabel.Visibility = step < 3 ? Visibility.Visible : Visibility.Collapsed;
             BarCommands.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
-            if (BarCommands.DesiredSize.Width <= room) break;
+            double over = BarCommands.DesiredSize.Width - room;
+            if (over <= 0) break;
+            if (!searches || step < 3) continue;
+            SearchBox.Width = Math.Max(field - over, shortest);
+            if (SearchBox.Width >= shorter) break;
         }
     }
 

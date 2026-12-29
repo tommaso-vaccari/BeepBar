@@ -76,6 +76,9 @@ public unsafe interface IBeepbarNative
     int RecordingsMarkSeen(nint engine, long courseId);
     /// <summary><paramref name="leavesWatchlist"/>: a tick given in the Watchlist also takes the lesson off it.</summary>
     int RecordingsSetDone(nint engine, string lessonId, bool done, bool leavesWatchlist);
+    int RecordingsUndoDone(nint engine, string lessonId);
+    /// <summary>0: What's New.</summary>
+    int NewsMarkSeen(nint engine, long courseId);
     int RecordingsSetAllDone(nint engine, long courseId, bool done);
     int RecordingsSetWatchlisted(nint engine, string lessonId, long courseId, bool on);
     /// <summary>0: without a course, in the Watchlist only. Busy: the link is already there.</summary>

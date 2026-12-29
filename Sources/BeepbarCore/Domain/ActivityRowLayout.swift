@@ -61,6 +61,9 @@ public enum ActivityRowLayout {
     /// kind (a file reported twice in one run), the repeat gets a `#2`, `#3`… suffix so SwiftUI
     /// never sees two rows with one id; counting repeats over the prefix keeps the suffix the same
     /// whatever the visible count.
+    ///
+    /// The format is a contract: NEWS exports these ids and the Windows app splits them to open the file (#932,
+    /// `docs/windows-c-api.md`, test `anIdIsCourseKindAndTheIdOfTheThingItNames`).
     public nonisolated static func page(for course: CourseSyncCount, visible: Int) -> ActivityRowPage {
         let total = rowCount(for: course)
         let shown = min(max(visible, 0), total)

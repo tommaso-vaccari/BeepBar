@@ -178,4 +178,119 @@ struct EngineSavedResultPortTests {
         #expect(h.phase == .failed(.local(SyncCopy.pendingChoicesUnreadable)))
         #expect(h.install.fakes.settings.value(h.timeKey) == nil && h.install.fakes.settings.value(h.summaryKey) == nil)
     }
+
+    // MARK: #896: the last incomplete sync, saved apart from the last complete one
+
+    private static func run(_ h: RunHarness, ends count: Int, failing: Bool) async {
+        h.install.fakes.clock.advance(by: 100)
+        let failed = FailedSyncItem(id: "r", name: "README.txt", reason: "404")
+        h.runner.script { _, _ in
+            failing ? FakeSyncRunner.progress(failures: 1, perCourse: [courseCount(1, folder: "Analisi I", failed: [failed])]) : FakeSyncRunner.progress(unchanged: 1)
+        }
+        await h.runToEnd(ends: count)
+    }
+
+    private static func lastSyncAtShown(_ h: RunHarness) -> String? {
+        ReadModels.build(.tray, snapshot: h.snapshot).flatMap { document -> String? in
+            guard let object = try? JSONSerialization.jsonObject(with: Data(document.compact().utf8)) as? [String: Any] else { return nil }
+            return object["lastSyncAt"].map { "\($0)" }
+        }
+    }
+
+    /// Restarts on a second install that holds what the first one saved.
+    private static func relaunched(_ h: RunHarness) async throws -> RunHarness {
+        let prefixes = [EngineSettings.Key.lastSuccessfulSummaryPrefix, EngineSettings.Key.lastSuccessfulReconciliationPrefix,
+                        EngineSettings.Key.lastIncompleteSummaryPrefix, EngineSettings.Key.lastIncompleteReconciliationPrefix]
+        let saved = prefixes.map { h.install.fakes.settings.value($0 + h.install.rootID.uuidString) }
+        let next = try await RunHarness.make { install in
+            for (prefix, value) in zip(prefixes, saved) where value != nil { install.fakes.settings.set(value, for: prefix + install.rootID.uuidString) }
+        }
+        await next.engine.restoreSyncResult()  // not waited for on the launch: without a result it publishes nothing
+        return next
+    }
+
+    @Test func anIncompleteRunLeavesTheLastCompleteSyncAsItWas() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await Self.run(h, ends: 1, failing: false)
+        let complete = try #require(h.savedSummary)
+        let bytes = h.install.fakes.settings.value(h.summaryKey), time = h.install.fakes.settings.value(h.timeKey)
+        let shown = Self.lastSyncAtShown(h)
+
+        await Self.run(h, ends: 2, failing: true)
+
+        #expect(h.install.fakes.settings.value(h.summaryKey) == bytes && h.install.fakes.settings.value(h.timeKey) == time)
+        #expect(h.snapshot.sync.lastCompleteSyncAt == complete.completedAt)
+        #expect(Self.lastSyncAtShown(h) == shown)
+
+        let next = try await Self.relaunched(h)
+        defer { next.remove() }
+        guard case .partial(let restored) = next.phase else {
+            Issue.record("the incomplete sync was not restored: \(next.phase)")
+            return
+        }
+        #expect(restored.failures == 1)
+        #expect(next.snapshot.sync.lastCompleteSyncAt == complete.completedAt)
+        #expect(Self.lastSyncAtShown(next) == shown)
+    }
+
+    /// The reported case (#441): one file fails in every run, so no sync was ever complete.
+    @Test func aSyncThatWasNeverCompleteIsStillShownAfterARestart() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await Self.run(h, ends: 1, failing: true)
+        let shown = try #require(Self.lastSyncAtShown(h))
+
+        let next = try await Self.relaunched(h)
+        defer { next.remove() }
+
+        #expect(next.phase == h.phase)
+        #expect(next.snapshot.sync.lastCompleteSyncAt == nil)
+        #expect(Self.lastSyncAtShown(next) == shown)
+
+        // A failure has no summary: the Mac menu keeps the time it had, and so must the read model.
+        next.runner.script { _, _ in throw WeBeepAPIError.transport(500) }
+        await next.runToEnd(ends: 1)
+        #expect(next.phase == .failed(.serviceUnavailable))
+        #expect(Self.lastSyncAtShown(next) == shown)
+    }
+
+    @Test func theNextIncompleteRunWithTheSameOutcomeWritesOnlyItsTime() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await Self.run(h, ends: 1, failing: true)
+        let written = h.install.fakes.settings.writes.count
+        await Self.run(h, ends: 2, failing: true)
+        let added = h.install.fakes.settings.writes.dropFirst(written).filter { $0.contains("last-successful") }
+        #expect(added == [EngineSettings.Key.lastIncompleteReconciliationPrefix + h.install.rootID.uuidString])
+    }
+
+    @Test(arguments: ["complete", "signout"]) func theIncompleteResultDoesNotOutliveWhatReplacesIt(_ end: String) async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await Self.run(h, ends: 1, failing: true)
+        if end == "complete" {
+            await Self.run(h, ends: 2, failing: false)
+        } else {
+            #expect(h.engine.submit(.signOut) == .ok)
+            await h.until { $0.account.state == .notConnected }
+            #expect(h.snapshot.sync.lastCompleteSyncAt == nil)
+        }
+        #expect(EngineSettings.lastIncompleteSummary(in: h.install.fakes.settings, root: h.install.rootID) == nil)
+        #expect(EngineSettings.lastIncompleteReconciliation(in: h.install.fakes.settings, root: h.install.rootID) == nil)
+    }
+
+    /// 4.1.0 saves a later complete sync without clearing the incomplete one.
+    @Test func anIncompleteResultOlderThanTheLastCompleteSyncIsIgnored() async throws {
+        let stale = SyncCompletionSummary(completedAt: Self.at.addingTimeInterval(-100), added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 1)
+        let h = try await RunHarness.make { install in
+            EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(Self.previous), in: install.fakes.settings, root: install.rootID)
+            EngineSettings.setLastSuccessfulReconciliation(Self.at, in: install.fakes.settings, root: install.rootID)
+            EngineSettings.setLastIncompleteSummary(try JSONEncoder().encode(stale), in: install.fakes.settings, root: install.rootID)
+        }
+        defer { h.remove() }
+        await h.engine.restoreSyncResult()
+        #expect(h.phase == .synced(Self.previous))
+    }
+
 }

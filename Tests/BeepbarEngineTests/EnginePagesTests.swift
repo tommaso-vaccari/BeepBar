@@ -354,8 +354,8 @@ extension EngineRecordingsTests {
         }
     }
 
-    /// The places belong to the account, not to the switch: somebody else's go also with the recordings off.
-    @Test func anotherAccountForgetsThePlacesAlsoWithTheRecordingsOff() async throws {
+    /// The places belong to the account: somebody else signing in leaves them for it (#916), also with the recordings off.
+    @Test func anotherAccountLeavesThePlacesAlsoWithTheRecordingsOff() async throws {
         try await with { setup in
             let (engine, recorder) = await signedIn(setup)
             let shown = try await playing("a", setup, engine, recorder)
@@ -369,7 +369,7 @@ extension EngineRecordingsTests {
             #expect(engine.submit(.completeLogin(callbackURL: EngineCoursesTests().loginCallback("B"), cookies: [])) == .ok)
             await untilSnapshot(engine, recorder) { $0.account.userID == 22 }
             await engine.settleRecordings()
-            #expect(setup.install.fakes.settings.value(RecordingsKey.resume) == nil)
+            #expect(setup.install.fakes.settings.value(RecordingsKey.resume) != nil)
         }
     }
 

@@ -662,12 +662,12 @@ internal sealed partial class AppHost
 
     private bool IsSeen => Current?.AppWindow.IsVisible == true || _recordings?.Window?.IsVisible == true || _tray.IsPanelOpen;
 
-    /// <summary>Nobody is using BeepBar: no window, no lecture, no sync. A paused lecture is one somebody means to go on with.</summary>
+    /// <summary>Nobody is using BeepBar: no window, no lecture, no sync, no command of an agent. A paused lecture is one somebody means to go on with.</summary>
     private bool IsIdle
     {
         get
         {
-            if (IsSeen || _isWindowDue || _signIn is not null || LiveEngine is not { } engine) return false;
+            if (IsSeen || _isWindowDue || _signIn is not null || _commands?.IsBusy == true || LiveEngine is not { } engine) return false;
             try
             {
                 return engine.Read<SyncStatusModel>(0, out var sync) == Status.Ok && sync!.Phase is not (SyncStatusPhase.Starting or SyncStatusPhase.Checking or SyncStatusPhase.Syncing or SyncStatusPhase.Cancelling)
@@ -682,6 +682,7 @@ internal sealed partial class AppHost
     {
         if (isAlone && !(_look.InstallsUpdates && IsIdle))
         {
+            _ = Task.Run(() => UpdateSchedule.Discard(installer));
             if (UpdateSchedule.TriesAgain(_look.UpdateWaitingSince, DateTimeOffset.UtcNow)) Tried(null);
             return;
         }

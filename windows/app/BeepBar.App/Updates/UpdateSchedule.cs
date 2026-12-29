@@ -56,6 +56,16 @@ internal static class UpdateSchedule
     public static bool TriesAgain(DateTimeOffset? since, DateTimeOffset now) => since is null || !IsOverdue(since, now);
 
     /// <summary>
+    /// A downloaded installer that will not be installed: WinSparkle has handed it over and forgets it at the next download,
+    /// so it would stay in the temporary folder, 90 MB each time. Its folder stays: WinSparkle removes the last one itself.
+    /// </summary>
+    public static void Discard(string installer)
+    {
+        try { File.Delete(installer); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { System.Diagnostics.Debug.WriteLine(error); }
+    }
+
+    /// <summary>
     /// A decision that fails means the user is asked: nothing installs without asking, and one that fails every time does
     /// not put the update off for ever. Its thread waits for an answer, and an exception there would leave none (#865).
     /// </summary>

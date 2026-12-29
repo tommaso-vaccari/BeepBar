@@ -1,4 +1,4 @@
-# Shared by smoke-msi.ps1 and smoke-update.ps1: paths, waits on real conditions, msiexec and what Windows reports.
+# Shared by smoke-msi.ps1, smoke-update.ps1 and smoke-upgrade.ps1: paths, waits on real conditions, msiexec and what Windows reports.
 $install = Join-Path $env:LOCALAPPDATA 'Programs\BeepBar'
 $exe = Join-Path $install 'BeepBar.exe'
 $data = Join-Path $env:LOCALAPPDATA 'BeepBar'
@@ -73,6 +73,14 @@ function Get-Context([string]$ProductCode) {
     $status = [Smoke.Win32]::MsiEnumProductsEx($ProductCode, [NullString]::Value, 7, 0, $code, [ref]$context, [IntPtr]::Zero, [IntPtr]::Zero)
     if ($status -ne 0) { throw "FAILED: MsiEnumProductsEx($ProductCode) returned $status" }
     $context
+}
+
+# Every staged file of the caller's $Payload is installed, byte for byte, and nothing else is.
+function Check-Files {
+    $hashes = { param($root) Get-ChildItem $root -Recurse -File | ForEach-Object { "$([IO.Path]::GetRelativePath($root, $_.FullName)) $((Get-FileHash $_.FullName).Hash)" } | Sort-Object }
+    $difference = @(Compare-Object (& $hashes $Payload) (& $hashes $install))
+    $difference | ForEach-Object { Write-Host "  $($_.SideIndicator) $($_.InputObject)" }
+    Check ($difference.Count -eq 0) 'installed files match the staged folder'
 }
 
 function Check-Version([string]$Expected) {

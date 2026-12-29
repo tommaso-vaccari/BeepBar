@@ -177,6 +177,37 @@ public sealed class CliTests
         Assert.Equal((4, "cancelled"), (answers[1].ExitCode, Code(answers[1])));
     }
 
+    /// <summary>An update must not install itself under an agent's download (#865).</summary>
+    [Fact]
+    public void BeepBarIsInUseUntilEveryCommandIsAnswered()
+    {
+        var native = new FakeBeepbarNative();
+        var ui = new FakeDispatcher();
+        using var engine = Engine.Create(native, ui, TimeProvider.System, "{}", out _)!;
+        var adapter = new CliEngine(engine, ui);
+        void Take(int exitCode, string json) { }
+
+        Assert.False(adapter.IsBusy);
+        adapter.Execute("[]", Take);
+        adapter.Execute("[]", Take);
+        ui.Pump();
+        native.AnswerCli(0, Courses);
+        Assert.True(adapter.IsBusy);
+        native.AnswerCli(0, Courses);
+        Assert.False(adapter.IsBusy);
+
+        native.CliStatus = Status.State; // the Core took nothing
+        adapter.Execute("[]", Take);
+        ui.Pump();
+        Assert.False(adapter.IsBusy);
+
+        adapter.Execute("[]", Take);
+        adapter.Close();
+        Assert.False(adapter.IsBusy);
+        adapter.Execute("[]", Take);
+        Assert.False(adapter.IsBusy);
+    }
+
     /// <summary>The end of the Windows session holds the UI thread, so a command that waits for it would never be answered.</summary>
     [Fact]
     public void ACommandThatWaitsIsAnsweredWhenTheSessionEnds()

@@ -9,7 +9,7 @@
 | Source | a commit on `main` | `dev` |
 | Starts | a push to `main` that changes what either app ships (#945); fallback: by hand | by hand only |
 | Version | the release's, the same on both platforms | `0.<1 + run // 65536>.<run % 65536>`, from the workflow run number |
-| Tag | `v<version>`, with the macOS DMG (`windows-v*` up to 4.1.0) | `windows-dev-v<version>` |
+| Tag | `v<version>`, with the macOS DMG (no `windows-v*`: 4.1.0 holds both too) | `windows-dev-v<version>` |
 | Feed release | `windows-feed` | `windows-dev-feed` |
 | Architectures | x64, arm64 | x64; arm64 only by hand with `arm64` ticked |
 | Kept | all | the newest 5 (`windows_release.py prune`, which matches `windows-dev-v0.*` tags only) |

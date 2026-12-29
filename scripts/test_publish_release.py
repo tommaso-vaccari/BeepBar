@@ -197,34 +197,50 @@ class Publication(unittest.TestCase):
 
 
 class Notes(unittest.TestCase):
-    OLD = "# Windows\n\n## Unreleased\n\n## 2026-12-29\n\n- Old.\n"
+    OLD = "# Changelog\n\n## Unreleased\n\n## 2026-12-29\n\n- Old.\n"
 
-    def notes(self, changelog):
-        return pr.windows_notes(changelog, self.OLD, REPO)
+    def dated(self, section):
+        return self.OLD.replace("## 2026-12-29", f"## 2027-01-10\n\n{section}\n\n## 2026-12-29")
 
-    def test_a_new_section_is_the_notes(self):
-        notes = self.notes(self.OLD.replace("## 2026-12-29", "## 2027-01-10\n\n- New.\n\n## 2026-12-29"))
-        self.assertTrue(notes.startswith("- New.\n\n[Read the full changelog]"))
-        self.assertIn("CHANGELOG-windows.md#2027-01-10", notes)
-        self.assertNotIn("Old.", notes)
+    def test_the_notes_are_one_sentence_and_the_link(self):
+        changelog = self.dated("### In short\n\nSign out keeps what\nyou watched.\n\n### Fixed\n\n- A detail.")
+        for name, notes in (("CHANGELOG.md", pr.mac_notes), ("CHANGELOG-windows.md", pr.windows_notes)):
+            self.assertEqual(notes(changelog, self.OLD, REPO), "Sign out keeps what you watched. "
+                             f"[Full changelog](https://github.com/{REPO}/blob/main/{name}#2027-01-10).\n")
 
-    def test_a_version_may_have_no_windows_changes(self):
-        self.assertEqual(self.notes(self.OLD), pr.NO_WINDOWS_CHANGES + "\n")
+    def test_refuses_a_missing_long_or_listed_sentence(self):
+        # Over the limit by one; the limit itself passes.
+        pr.mac_notes(self.dated("### In short\n" + "a" * 200), self.OLD, REPO)
+        for section in ("- A change.", "### In short\n\n### Fixed\n- A change.", "### In short\n- A change.",
+                        "### In short\n" + "a" * 201):
+            for notes in (pr.mac_notes, pr.windows_notes):
+                with self.subTest(section=section[:40], notes=notes.__name__):
+                    self.assertRaises(SystemExit, notes, self.dated(section), self.OLD, REPO)
 
-    def test_refuses_entries_left_unreleased_or_an_empty_section(self):
-        for changelog in (self.OLD.replace("## Unreleased\n", "## Unreleased\n\n- Pending.\n"),
-                          self.OLD.replace("## 2026-12-29", "## 2027-01-10\n\n## 2026-12-29")):
-            self.assertRaises(SystemExit, self.notes, changelog)
+    # #210: a release PR merged with its entries under Unreleased, or without a new section, would
+    # publish the last release's notes.
+    def test_refuses_entries_left_unreleased(self):
+        changelog = self.dated("### In short\nNew.").replace("## Unreleased\n", "## Unreleased\n\n- Pending.\n")
+        for notes in (pr.mac_notes, pr.windows_notes):
+            self.assertRaises(SystemExit, notes, changelog, self.OLD, REPO)
 
-    def test_the_body_has_both_platforms_and_both_sources(self):
-        body = pr.release_body(REPO, "4.1.1", "abc", "- Mac fix.", "- Windows fix.")
-        self.assertLess(body.index("- Mac fix."), body.index("- Windows fix."))
+    def test_the_mac_needs_a_new_section_and_windows_may_have_no_changes(self):
+        for changelog in (self.OLD, "# Changelog\n\n## Unreleased\n"):
+            self.assertRaises(SystemExit, pr.mac_notes, changelog, self.OLD, REPO)
+            self.assertEqual(pr.windows_notes(changelog, self.OLD, REPO), pr.NO_WINDOWS_CHANGES + "\n")
+
+    def test_the_body_is_downloads_first_then_one_line_for_each_platform(self):
+        body = pr.release_body(REPO, "4.1.1", "abcdef0123", "Mac news.\n", "Windows news.\n")
+        self.assertTrue(body.startswith("## Download\n"))
+        self.assertIn("\n**macOS:** Mac news.\n\n**Windows:** Windows news.\n", body)
         for name in ("00-Beepbar.dmg", *wr.STABLE_INSTALLERS.values()):
             self.assertIn(f"releases/latest/download/{name}", body)
         for name in ("ffmpeg-source.tar.gz", wr.STABLE_FFMPEG_SOURCE):
             self.assertIn(f"releases/download/v4.1.1/{name}", body)
-        # Tom wants every release to close with it, as 4.1.0 did.
-        self.assertTrue(body.endswith(f"\nFound a problem? [Issues](https://github.com/{REPO}/issues) and pull requests are welcome.\n"))
+        self.assertIn(f"/{REPO}#install)", body)
+        self.assertIn("\n## Install\n", (ROOT / "README.md").read_text(encoding="utf-8"))
+        # Tom wants every release to say it, as 4.1.0 did.
+        self.assertIn(f"Found a problem? [Issues](https://github.com/{REPO}/issues) and pull requests are welcome.", body)
 
 
 def workflow(name):

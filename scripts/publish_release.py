@@ -51,10 +51,11 @@ MANIFEST = "manifest.json"
 UPDATE_TEST_PATHS = ".github/update-test-paths.yml"
 UPDATE_TEST_EXTRA = ("windows/app/Directory.Packages.props", "windows/app/BeepBar.App/BeepBar.App.csproj",
                      ".github/workflows/windows-build.yml")
-# `windows-v*` are the stable Windows releases up to 4.1.0, `v*` the macOS ones and, since 4.1.1, both.
+# `v*` releases hold both apps since 4.1.0. `windows-v*` also counts: an earlier stable Windows tag may be left.
 # `windows-dev-v*`, the feeds and the frozen `latest` release match neither.
 RELEASE_TAG = re.compile(r"(?:windows-)?v(\d+\.\d+\.\d+)")
 NO_WINDOWS_CHANGES = "No changes specific to Windows in this version."
+IN_SHORT_LIMIT = 200
 
 
 def released_versions(tags: list[str]) -> list[str]:
@@ -74,44 +75,65 @@ def newest_section(changelog: str) -> tuple[str, str] | None:
     return (match[1], match[2].strip()) if match else None
 
 
-def windows_notes(changelog: str, previous: str, repository: str) -> str:
-    """The gate of CHANGELOG-windows.md, as `release-notes.sh` is the gate of CHANGELOG.md, except that a
-    version may have no Windows changes: then the newest section is the previous release's, or none."""
+def in_short(name: str, section: tuple[str, str]) -> str:
+    """The one sentence of a section's `### In short`: all the release notes say about a platform (Tom,
+    2026-12-29: the notes stay short and link the changelog, never the list of changes)."""
+    date, body = section
+    match = re.match(r"### In short\n(.*?)(?=^#|\n\s*\n|\Z)", body, re.M | re.S)
+    sentence = " ".join(match[1].split()) if match else ""
+    if not sentence or sentence.startswith("-"):
+        raise SystemExit(f'{name}: the section {date} must start with "### In short" and one sentence, not a list')
+    if len(sentence) > IN_SHORT_LIMIT:
+        raise SystemExit(f'{name}: "### In short" of {date} is {len(sentence)} characters, over {IN_SHORT_LIMIT}')
+    return sentence
+
+
+def platform_notes(name: str, changelog: str, previous: str, repository: str) -> str | None:
+    """The gate of a changelog (issue #210): the notes of its newest dated section, or None when that section
+    is the last release's, so nothing new was dated since."""
     unreleased = re.search(r"^## Unreleased\n(.*?)(?=^## |\Z)", changelog, re.M | re.S)
     if unreleased and unreleased[1].strip():
-        raise SystemExit('CHANGELOG-windows.md: "## Unreleased" still has entries; move them under a dated heading')
+        raise SystemExit(f'{name}: "## Unreleased" still has entries; move them under a dated heading')
     section = newest_section(changelog)
     if not section or section == newest_section(previous):
-        return NO_WINDOWS_CHANGES + "\n"
-    date, body = section
-    if not body:
-        raise SystemExit(f"CHANGELOG-windows.md: the section {date} is empty")
-    return f"{body}\n\n[Read the full changelog](https://github.com/{repository}/blob/main/CHANGELOG-windows.md#{date}).\n"
+        return None
+    return f"{in_short(name, section)} [Full changelog](https://github.com/{repository}/blob/main/{name}#{section[0]})."
+
+
+def mac_notes(changelog: str, previous: str, repository: str) -> str:
+    # Every release needs its own dated section: otherwise it would publish the last release's notes (#210).
+    notes = platform_notes("CHANGELOG.md", changelog, previous, repository)
+    if notes is None:
+        raise SystemExit("CHANGELOG.md has no dated section newer than the last release's; add one")
+    return notes + "\n"
+
+
+def windows_notes(changelog: str, previous: str, repository: str) -> str:
+    """As `mac_notes`, except that a version may have no Windows changes."""
+    return (platform_notes("CHANGELOG-windows.md", changelog, previous, repository) or NO_WINDOWS_CHANGES) + "\n"
 
 
 def release_body(repository: str, version: str, sha: str, mac: str, windows: str) -> str:
     latest = f"https://github.com/{repository}/releases/latest/download"
     assets = f"https://github.com/{repository}/releases/download/v{version}"
     installers = wr.STABLE_INSTALLERS
-    return f"""[**Download BeepBar for macOS**]({latest}/00-Beepbar.dmg) · [**Windows x64**]({latest}/{installers['x64']}) (most PCs) · [**Windows Arm64**]({latest}/{installers['arm64']})
+    return f"""## Download
 
-Built from commit [`{sha}`](https://github.com/{repository}/commit/{sha}). The links above always give the newest release. The Mac app is ad-hoc signed, not notarized, and the Windows installer is not code-signed: see the [README](https://github.com/{repository}#tldr--install) for the first launch.
+- [**BeepBar for macOS**]({latest}/00-Beepbar.dmg)
+- [**BeepBar for Windows x64**]({latest}/{installers['x64']}) (most PCs)
+- [**BeepBar for Windows Arm64**]({latest}/{installers['arm64']})
 
-## macOS: what’s new in BeepBar {version}
+## What’s new in {version}
 
-{mac.strip()}
+**macOS:** {mac.strip()}
 
-## Windows: what’s new in BeepBar {version}
+**Windows:** {windows.strip()}
 
-{windows.strip()}
-
-Uninstalling on Windows removes your sign-in from the PC and keeps your settings and your files.
-
----
-
-Includes [FFmpeg](https://ffmpeg.org/) under the LGPL 2.1 or later. Corresponding source and build scripts: [macOS]({assets}/ffmpeg-source.tar.gz), [Windows]({assets}/{wr.STABLE_FFMPEG_SOURCE}).
+The apps are not code-signed: see [how to install](https://github.com/{repository}#install) for the first launch.
 
 Found a problem? [Issues](https://github.com/{repository}/issues) and pull requests are welcome.
+
+<sub>Built from commit [`{sha[:7]}`](https://github.com/{repository}/commit/{sha}). Includes [FFmpeg](https://ffmpeg.org/) under the LGPL 2.1 or later; corresponding source and build scripts: [macOS]({assets}/ffmpeg-source.tar.gz), [Windows]({assets}/{wr.STABLE_FFMPEG_SOURCE}).</sub>
 """
 
 
@@ -165,18 +187,10 @@ def previous_file(name: str) -> str:
 
 
 def changelog_notes(repository: str) -> tuple[str, str]:
-    """The notes of macOS and Windows; both changelog gates (issue #210). `release-notes.sh` refuses a
-    non-empty `## Unreleased`, a newest dated section without highlights, and notes identical to those of the
-    last release: every release needs its own dated section in CHANGELOG.md."""
-    with tempfile.TemporaryDirectory() as tmp:
-        previous = Path(tmp, "previous.md")
-        previous.write_text(previous_file("CHANGELOG.md"), encoding="utf-8")
-        mac = subprocess.run(["bash", str(ROOT / "scripts/release/release-notes.sh"), str(ROOT / "CHANGELOG.md"), str(previous)],
-                             stdout=subprocess.PIPE, text=True, env={**os.environ, "GITHUB_REPOSITORY": repository})
-    if mac.returncode:
-        raise SystemExit(mac.returncode)
-    windows = windows_notes(read(str(ROOT / "CHANGELOG-windows.md")), previous_file("CHANGELOG-windows.md"), repository)
-    return mac.stdout, windows
+    """The notes of macOS and Windows; both changelog gates."""
+    mac, windows = (notes(read(str(ROOT / name)), previous_file(name), repository)
+                    for name, notes in (("CHANGELOG.md", mac_notes), ("CHANGELOG-windows.md", windows_notes)))
+    return mac, windows
 
 
 def path_pattern(glob: str) -> re.Pattern:

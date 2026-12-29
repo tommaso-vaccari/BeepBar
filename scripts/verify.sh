@@ -115,7 +115,6 @@ fi
 [[ "$part" == app ]] || run_tests
 [[ "$mode" == --release && "$part" != tests ]] || exit 0
 bash scripts/probes/check-probes.sh
-bash scripts/release/test-release-notes.sh
 bash scripts/release/test-build-version.sh
 commit=$(git rev-parse --short=8 HEAD)
 # ARCHS on the command line reaches the package targets too; the project sets arm64 on the app target only,

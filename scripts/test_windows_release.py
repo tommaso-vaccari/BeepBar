@@ -441,6 +441,14 @@ class StableFiles(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in folder.iterdir()),
                              ["BeepBar-windows-arm64.msi", "BeepBar-windows-x64.msi", "ffmpeg-source-windows.tar.gz"])
 
+    def test_arm64_is_left_to_the_dry_run_only_for_files_that_start_it(self):
+        """#962: a file that skips the arm64 build here must run release-build.yml on the PR."""
+        workflows = ROOT / ".github/workflows"
+        skip = re.search(r"grep -qxE '([^']+)' <<<\"\$CHANGED\"", (workflows / "windows-release.yml").read_text(encoding="utf-8"))
+        dry_run = (workflows / "release-build.yml").read_text(encoding="utf-8")
+        for path in skip.group(1).replace("\\", "").split("|"):
+            self.assertIn(f"      - '{path}'\n", dry_run, path)
+
     def test_the_matrix_of_a_release_and_of_a_test_build(self):
         release = json.loads(wr.build_matrix("stable", "stable"))["include"]
         self.assertEqual([(m["arch"], m["channel"], m["runner"]) for m in release],

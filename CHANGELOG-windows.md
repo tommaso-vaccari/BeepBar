@@ -20,6 +20,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 - “From Webex link” is in Home exactly while a lesson can be added.
 - The sign-in goes on after five seconds when its browser does not answer.
 - A file that the university lists but no longer serves does not make a sync incomplete any more.
+- With a recording paused, a click on the timeline shows the picture of the new place. Before, the old one could stay until you pressed play.
 
 ## 2026-12-29
 

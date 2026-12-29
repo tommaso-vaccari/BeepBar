@@ -254,7 +254,11 @@ enum SyncSummaryLine {
         if failedFiles > 0 {
             parts.append(SyncSummaryPart(count: nil, text: tr(italianCount(failedFiles, "non aggiornato", "non aggiornati"), "\(failedFiles) not updated"), isProblem: true))
         }
-        if parts.isEmpty { parts.append(SyncSummaryPart(count: nil, text: tr("Nessuna novità", "Nothing new"), isProblem: false)) }
+        if parts.isEmpty {
+            // Refused files are in no count above, and the student still lacks them.
+            let refused = summary.refusedNote
+            parts.append(SyncSummaryPart(count: nil, text: refused ?? tr("Nessuna novità", "Nothing new"), isProblem: refused != nil))
+        }
         return parts
     }
 }

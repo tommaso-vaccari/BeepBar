@@ -116,6 +116,7 @@ struct EngineSummaryTests {
         let summary = SyncCompletionSummary(completedAt: Self.earlier, added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0,
                                             perCourse: [Self.count(1, folder: "A", added: 0, failedItems: refused)])
         #expect(summary.detail == "Nessun nuovo materiale. " + said)
+        #expect(summary.refusedNote == String(said.dropLast()))
     }
 
     /// 4.1.0 wrote no `refused`, and reads what is written now.

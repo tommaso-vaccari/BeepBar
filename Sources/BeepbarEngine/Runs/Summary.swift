@@ -113,6 +113,12 @@ public struct SyncCompletionSummary: Codable, Equatable, Sendable {
         guard moved > 0 else { return "" }
         return moved == 1 ? tr(" 1 file spostato nella sua nuova cartella.", " 1 file moved to its new folder.") : tr(" \(moved) file spostati nella loro nuova cartella.", " \(moved) files moved to their new folder.")
     }
+    /// The sentence about refused files as one part of a line, for a result with nothing else to report: they are no
+    /// failure (#894), so a line built from the counts alone would say «Nessuna novità» while files are missing (#441).
+    /// Cut out of the suffix, so that there is one wording and no new string. `nil` with none refused.
+    public var refusedNote: String? {
+        refusedSuffix.isEmpty ? nil : refusedSuffix.trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+    }
     private var refusedSuffix: String {
         let refused = perCourse.reduce(0) { $0 + $1.failedItems.count { $0.refused == true } }
         guard refused > 0 else { return "" }

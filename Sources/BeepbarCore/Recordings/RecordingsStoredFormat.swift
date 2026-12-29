@@ -15,6 +15,9 @@ public enum RecordingsKey {
     public static let historyNamespace = prefix + "recordings-history-namespace.v2"
     /// The files of a forgotten history are still to delete (the Mac's `studyDeletionPendingKey`).
     public static let historyDeletionPending = prefix + "study-deletion-pending.v1"
+    /// Accounts whose rows in the history are still to erase ("Erase study data", #916). Nothing of theirs is
+    /// read or written before they are gone.
+    public static let accountErasurePending = prefix + "recordings-account-erasure-pending.v1"
     /// Where the student stopped in each lecture.
     public static let resume = prefix + "recordings-resume.v1"
     public static let summaries = prefix + "recordings-watch-summary.v1"
@@ -26,6 +29,44 @@ public enum RecordingsKey {
     public static func study(_ owner: Int) -> String { prefix + "recordings-study.v1.\(owner)" }
     public static let addedPrefix = prefix + "recordings-manual.v1."
     public static func added(_ owner: Int) -> String { addedPrefix + String(owner) }
+    /// Where the value of `key` waits while another account's is in it (`RecordingsAccountSlot`).
+    public static func parkedPrefix(_ key: String) -> String { key + ".account." }
+}
+
+/// `resume` and `summaries` hold one account's value each, with its `owner` inside, and 4.0.x and 4.1.0 read them
+/// there. Sign-out keeps them (#916), so another account that writes moves the value aside instead of over it.
+/// The account that used the key last is therefore where an older version looks for it: no migration.
+public enum RecordingsAccountSlot {
+    private struct Owned: Decodable { let owner: Int }
+
+    /// `nil` for a value nobody can be told to own (damaged, or none).
+    private static func owner(of data: Data?) -> Int? {
+        data.flatMap { try? PropertyListDecoder().decode(Owned.self, from: $0) }?.owner
+    }
+
+    /// The value of `owner`, wherever it is. Another account's is never returned.
+    public static func data(_ key: String, owner: Int, read: (String) -> Data?) -> Data? {
+        let current = read(key)
+        if self.owner(of: current) == owner { return current }
+        let parked = read(RecordingsKey.parkedPrefix(key) + String(owner))
+        return self.owner(of: parked) == owner ? parked : nil
+    }
+
+    /// `value` is `owner`'s. The other account's is moved aside first: a process that ends in between loses neither.
+    public static func store(_ value: Data, in key: String, owner: Int, read: (String) -> Data?, write: (String, Data?) -> Void) {
+        let current = read(key)
+        if let other = self.owner(of: current), other != owner { write(RecordingsKey.parkedPrefix(key) + String(other), current) }
+        write(key, value)
+        let parked = RecordingsKey.parkedPrefix(key) + String(owner)
+        if read(parked) != nil { write(parked, nil) }
+    }
+
+    /// Removes what is `owner`'s, and a value that cannot be told to be anybody's.
+    public static func remove(_ key: String, owner: Int, read: (String) -> Data?, write: (String, Data?) -> Void) {
+        if let current = read(key), self.owner(of: current) ?? owner == owner { write(key, nil) }
+        let parked = RecordingsKey.parkedPrefix(key) + String(owner)
+        if read(parked) != nil { write(parked, nil) }
+    }
 }
 
 /// What `RecordingsKey.summaries` holds: one account's counts and minimal next-lecture targets,

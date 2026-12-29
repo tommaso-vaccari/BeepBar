@@ -44,6 +44,8 @@ jobs:
                        scripts/perf/test_profile_{app,trace}.py; do
             python3 "$suite"
           done
+          # Only this class: the rest of the file runs with the Windows release tooling and in `Test`.
+          python3 scripts/test_windows_release.py ReleaseChain
       - uses: dorny/paths-filter@v4
         id: filter
         with:
@@ -294,6 +296,9 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.production == 'true'
     permissions:
       contents: write
+    outputs:
+      # Read by `windows-release` below, which releases Windows under the same number (#945).
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -320,6 +325,7 @@ jobs:
       # same one moves the patch up by one. It fails closed rather than publish a version twice:
       # no previous tag (tags not fetched), this commit already released, or the tag already taken.
       - name: Compute build version
+        id: version
         run: |
           BASE_VERSION=$(xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -showBuildSettings | awk '/ MARKETING_VERSION =/ { print $3 }')
           PREVIOUS_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
@@ -329,6 +335,7 @@ jobs:
           if git rev-parse -q --verify "refs/tags/v$FULL_VERSION" >/dev/null; then echo "Tag v$FULL_VERSION already exists" >&2; exit 1; fi
           echo "Releasing $FULL_VERSION (previous: $PREVIOUS_TAG)"
           echo "FULL_VERSION=$FULL_VERSION" >> "$GITHUB_ENV"
+          echo "version=$FULL_VERSION" >> "$GITHUB_OUTPUT"
       - name: Build arm64 Release app
         run: |
           xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build \
@@ -416,3 +423,37 @@ jobs:
       # here. They update to v2.2.35, whose SUFeedURL points to
       # `releases/latest/download/appcast.xml`, and from there they follow the versioned
       # releases above. Deleting either release would leave them without updates.
+
+  # Stable Windows follows the Mac release, with the same version (#945). It starts only after the Mac
+  # release is public: the Windows publish job fails if "latest" changes while it runs.
+  # A dispatch, not a pushed `windows-v*` tag: events made by GITHUB_TOKEN start no workflow, except
+  # `workflow_dispatch`. The ref is the Mac tag, not `main`: both platforms build the same commit even
+  # if `main` has moved. A Windows run that fails is retried from its own page (windows/release/README.md).
+  windows-release:
+    name: Start Windows release
+    runs-on: ubuntu-latest
+    needs: [release-artifact]
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch the stable Windows release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release-artifact.outputs.version }}
+        run: |
+          TAG=windows-v$VERSION
+          # So that a re-run of this job is harmless. `matching-refs` answers an empty list for a missing
+          # tag, so an API error fails the step instead of looking like "no tag".
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          if grep -qxF "refs/tags/$TAG" <<< "$refs"; then
+            echo "::notice::$TAG already exists: no Windows release to start"; exit 0
+          fi
+          # A run started earlier, by this job or by hand, has no tag until it publishes.
+          running=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/windows-release.yml/runs?event=workflow_dispatch&head_sha=$GITHUB_SHA&per_page=100" \
+            --jq '[.workflow_runs[] | select(.status != "completed")][0].html_url // empty')
+          if [ -n "$running" ]; then
+            echo "::warning::a Windows release run of this commit is not finished, nothing started: check that it publishes $TAG ($running)"; exit 0
+          fi
+          gh workflow run windows-release.yml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION" \
+            -f channel=stable -f "version=$VERSION" -f publish=true

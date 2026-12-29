@@ -11,9 +11,9 @@ Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows
 | PR into `windows` | none | `Windows Core x64` (**required** by the `windows` ruleset), arm64 informational |
 | push to `windows` / `feature/new-ui` | none | x64 and arm64 (arm64 is informational). Other branches run on their PR, not on push |
 | PR `dev` → `main` | **`Test`**: the full release gate (`scripts/verify.sh --release`: every test pass, Release build, packaging checks). Never filtered | x64 + arm64 |
-| push to `main` | For production changes, `Test` runs the full release gate on the pushed commit. `Release DMG` requires it to pass. | none |
+| push to `main` | For production changes, `Test` runs the full release gate on the pushed commit. `Release DMG` requires it to pass, and `Start Windows release` then dispatches the stable Windows release with the same version (#945). | none |
 | push to `dev` that changes the Windows package | none | `windows-release.yml` publishes a test build (x64, about 20 min; #475) |
-| tag `windows-v*` / manual | none | `windows-release.yml` |
+| tag `windows-v*` / manual / dispatch after a macOS release | none | `windows-release.yml` |
 
 Path filters are **job-level** (`changes` jobs), never `on.paths`: a workflow skipped by `on.paths` reports no checks, so a required check would stay pending forever, while a job skipped by `if` counts as passed. Never rename a check that a ruleset requires (`Windows Core x64`, `Test`, `Test (dev)`). Markdown alone starts no macOS or Windows job (`!**/*.md`), even under `Sources/` or `windows/`; the `Detect changes` job of `ci.yml` runs `scripts/checks/check-docs.py` on every PR into `dev` and `main` instead (links, the documentation index, the privacy notice rules). A text-only push to `dev` builds nothing on macOS.
 

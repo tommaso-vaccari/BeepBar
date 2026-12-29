@@ -306,10 +306,10 @@ internal sealed partial class NewsView : UserControl
             Look.Row(Gap, Look.Line(Gap, row.IsLesson ? FileIcon.Recording(_look, row.Hue) : FileIcon.Of(_look, row.Title), course),
                 new StackPanel { Children = { _look.Text(row.Title, "Body"), _look.Text(row.Detail, "Caption", "Secondary") } },
                 Look.Line(Gap, _look.Pill(row.Status, _look.Brush(fill), _look.Brush(ink)), _look.Text(row.Time, "Caption", "Secondary"))),
-            string.Join(", ", new[] { row.CourseName, row.Title, row.Detail, row.Time }.Where(part => !string.IsNullOrEmpty(part))), $"news.list.row[{index}]", () => _session.OpenCourse(row));
+            string.Join(", ", new[] { row.CourseName, row.Title, row.Detail, row.Time }.Where(part => !string.IsNullOrEmpty(part))), $"news.list.row[{index}]", () => _session.Open(row));
         button.Tag = row;
         AutomationProperties.SetItemStatus(button, row.Status);
-        AutomationProperties.SetHelpText(button, row.Opens ? _text("show_in_course_bb8231") : "");
+        AutomationProperties.SetHelpText(button, !row.Opens ? "" : _text(row.LessonId is not null ? "play_15ccab" : row.FileId is not null ? "open_50fe3c" : "show_in_course_bb8231"));
         ToolTipService.SetToolTip(button, row.Detail.Length > 0 ? $"{row.Title}\n{row.Detail}" : row.Title);
         (button.MinHeight, button.Padding, button.IsEnabled) = (48, new Thickness(10, 0, 10, 0), row.Opens);
         (button.HorizontalAlignment, button.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Stretch);

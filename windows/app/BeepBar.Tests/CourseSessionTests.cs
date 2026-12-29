@@ -744,4 +744,41 @@ public sealed class CourseSessionTests : IDisposable
         session.Delete(added);
         Assert.Equal("Non è stato possibile salvare la lezione. Riprova.", Shown.LessonsProblem);
     }
+
+    // ----- The list of the lessons (#933) -----
+
+    [Fact]
+    public void The_list_is_asked_for_once_the_archive_can_answer_with_the_page_open()
+    {
+        Change(Model.Course, course => course["recordings"]!["access"] = "signingIn");
+        var session = Session();
+        Assert.Empty(_asked);
+        Change(Model.Course, course => course["recordings"]!["access"] = "ready");
+        session.Published(EngineEventKind.Recordings);
+        session.Published(EngineEventKind.Recordings);
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal("RecordingsRefresh 101 False", Assert.Single(_asked));
+    }
+
+    [Fact]
+    public void The_list_is_asked_for_when_the_course_gets_an_archive()
+    {
+        Change(Model.Course, course => course["recordings"]!["hasArchive"] = false);
+        var session = Session();
+        _asked.Clear();
+        session.Published(EngineEventKind.Courses);
+        Assert.Empty(_asked);
+        Change(Model.Course, course => course["recordings"]!["hasArchive"] = true);
+        session.Published(EngineEventKind.Courses);
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal("RecordingsRefresh 101 False", Assert.Single(_asked));
+    }
+
+    [Fact]
+    public void Nothing_is_asked_with_the_lessons_off()
+    {
+        Change(Model.Course, course => course["recordings"]!["access"] = "off");
+        Session().Published(EngineEventKind.Recordings);
+        Assert.Empty(_asked);
+    }
 }

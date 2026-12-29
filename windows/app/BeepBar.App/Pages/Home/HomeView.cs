@@ -281,7 +281,8 @@ internal sealed partial class HomeView : UserControl
         AutomationProperties.SetHelpText(button, _text("play_15ccab"));
         var tick = Item("mark_as_done_fa58b8", () => _session.Tick(lesson, null));
         tick.IsEnabled = lesson.CanCheck;
-        button.ContextFlyout = new MenuFlyout { Items = { Item("play_15ccab", () => _session.Play(lesson)), tick, Item("open_the_course_in_beepbar_37023a", () => _session.OpenCourse(lesson.CourseId)) } };
+        var watch = Item(lesson.InWatchlist ? "remove_from_watchlist_5cc2b2" : "add_to_watchlist_1611e5", () => _session.Watch(lesson));
+        button.ContextFlyout = new MenuFlyout { Items = { Item("play_15ccab", () => _session.Play(lesson)), tick, watch, Item("open_the_course_in_beepbar_37023a", () => _session.OpenCourse(lesson.CourseId)) } };
         return new Grid { Children = { button, check } };
     }
 
@@ -329,6 +330,7 @@ internal sealed partial class HomeView : UserControl
             {
                 Item("open_50fe3c", () => _session.OpenFile(file)),
                 Item("ShellShowInExplorer", () => _session.Reveal(file)),
+                Item("copy_path_9fac60", () => { if (_session.PathOf(file) is { } path) ClipboardText.Copy(path); }),
                 Item("open_the_course_in_beepbar_37023a", () => _session.OpenCourse(file.CourseId)),
             },
         };

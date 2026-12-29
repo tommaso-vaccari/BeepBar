@@ -692,6 +692,95 @@ private let courseFiles = 5
         if downloading { #expect(fixture.contents("Course 1/Lezioni/0.txt") == "x", "what was installed stays") }
     }
 
+    /// The files of course 1, as the download phase gets them.
+    private func preparedItems(_ fixture: Fixture) async throws -> [PreparedSyncItem] {
+        let contents = try await fixture.client.fetchContents(courseID: 1, token: "test-token")
+        return try contents.sections.flatMap(\.modules).flatMap(\.files).map {
+            PreparedSyncItem(remote: $0, destination: try RelativePath("Course 1/\($0.filename)"))
+        }
+    }
+
+    /// #906: a refusal belongs to the run that received it, not to the actor that ran it.
+    @Test func aReusedRunAsksTheServerAgainAfterAThrottle() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.populate(courses: 1, filesPerCourse: 1)
+        let items = try await preparedItems(fixture)
+        let run = ManualSyncRun(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate, downloader: fixture.downloader, networkAccess: .unrestricted)
+        fixture.upstream.setStatus(course: 1, file: 0, status: 429)
+        await #expect(throws: WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: nil))) {
+            _ = try await run.start(items: items, token: "test-token") { _ in }
+        }
+
+        fixture.upstream.setStatus(course: 1, file: 0, status: 200)
+        let again = try await run.start(items: items, token: "test-token") { _ in }
+
+        #expect(again.added == 1)
+        #expect(fixture.upstream.downloadCount == 2, "one request for each start")
+    }
+
+    /// #907: another worker is refused while this one is opening its stage.
+    @Test func noRequestStartsAfterARefusalReceivedWhileTheStageWasBeingOpened() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.populate(courses: 1, filesPerCourse: 1)
+        let item = try #require(try await preparedItems(fixture).first)
+        let refusal = ServerRefusal()
+        let throttle = WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: 120))
+        let downloader = RemoteDownloader(transport: FixtureHTTPTransport(SyncFixtureProtocol.self), policy: fixture.policy, afterStageOpened: { refusal.record(throttle) })
+        let engine = ManualSyncEngine(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, downloader: downloader, networkAccess: .unrestricted)
+
+        await #expect(throws: throttle) {
+            _ = try await engine.sync(file: item.remote, destination: item.destination, token: "test-token", transferProgress: nil, refusal: refusal)
+        }
+
+        #expect(fixture.upstream.downloadCount == 0)
+        #expect(fixture.stagingFiles().isEmpty)
+    }
+
+    /// #907: the other workers must know before the refused one has finished discarding its stage.
+    @Test func aRefusalIsRecordedBeforeTheRefusedStageIsDiscarded() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.populate(courses: 1, filesPerCourse: 1)
+        let items = try await preparedItems(fixture)
+        fixture.upstream.setStatus(course: 1, file: 0, status: 429)
+        let stagedAtRecord = OSAllocatedUnfairLock(initialState: [Int]())
+        let refusal = ServerRefusal(probe: { stopped in
+            guard !stopped else { return }
+            let count = fixture.stagingFiles().count
+            stagedAtRecord.withLock { $0.append(count) }
+        })
+        let run = ManualSyncRun(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate, downloader: fixture.downloader, networkAccess: .unrestricted, maximumConcurrentDownloads: 1, refusal: refusal)
+
+        await #expect(throws: WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: nil))) {
+            _ = try await run.start(items: items, token: "test-token") { _ in }
+        }
+
+        #expect(stagedAtRecord.withLock { $0 } == [1])
+        #expect(fixture.stagingFiles().isEmpty)
+    }
+
+    /// #907: a file that was not asked for because of the refusal is not a file that "could not be saved".
+    @Test func aRequestStoppedByARefusalEndsTheRunInsteadOfCountingAsAFailedFile() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.populate(courses: 1, filesPerCourse: 2)
+        let items = try await preparedItems(fixture)
+        let refusal = ServerRefusal()
+        let throttle = WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: 60))
+        refusal.record(throttle)
+        let run = ManualSyncRun(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate, downloader: fixture.downloader, networkAccess: .unrestricted, maximumConcurrentDownloads: 1, refusal: refusal)
+        let reported = ProgressRecorder()
+
+        await #expect(throws: throttle) {
+            _ = try await run.start(items: items, token: "test-token") { reported.append($0) }
+        }
+
+        #expect(reported.values.allSatisfy { $0.failures == 0 })
+        #expect(fixture.upstream.downloadCount == 0)
+    }
+
     @Test(arguments: [401, 403])
     func validatesTokenOnceBeforeClassifyingDownloadAuthorizationFailure(_ status: Int) async throws {
         let fixture = try await Fixture()

@@ -224,7 +224,7 @@ struct OnboardingPresentation<Recordings: View>: View {
                             subtitle: tr("WeBeep, più le registrazioni delle lezioni", "WeBeep, plus recorded lectures"),
                             selected: model.site.university == .polimi) { chooseUniversity(.polimi) }
             ComponentChoice(title: tr("Un altro ateneo con Moodle", "Another university with Moodle"),
-                            subtitle: otherUniversitySubtitle,
+                            subtitle: tr("Scegli la tua università dall'elenco", "Choose your university from the list"),
                             selected: model.site.university != .polimi) {
                 if model.site.university == .polimi, let first = OnboardingModel.otherUniversities.first { chooseUniversity(first) }
             }
@@ -240,14 +240,6 @@ struct OnboardingPresentation<Recordings: View>: View {
                 }
             }
         }.disabled(!model.canChooseSite)
-    }
-
-    /// The Padova text is also the Windows app's, which takes its strings from this pair and offers
-    /// only Padova so far: keep it until Windows lists the other universities.
-    private var otherUniversitySubtitle: String {
-        model.site.university == .unipd
-            ? tr("Università di Padova · scegli la tua area Moodle", "Università di Padova · choose your Moodle area")
-            : tr("Scegli la tua università dall'elenco", "Choose your university from the list")
     }
 
     private var folderChoice: some View {

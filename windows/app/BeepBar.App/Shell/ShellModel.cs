@@ -41,7 +41,8 @@ internal sealed class ShellModelBuilder(EngineText text)
         return new ShellModel(Sync(tray), [.. (courses?.Courses ?? []).Where(card => card.IsEnabled).Select(Course)],
             [.. (courses?.Courses ?? []).Where(card => !card.IsEnabled).Select(Course)],
             settings?.MoodleSite is null or "polimi" && settings?.Recordings.IsEnabled != false, // the only university with recordings
-            news?.Counts.All ?? 0, tray?.PendingChoices ?? 0, name ?? text["not_signed_in_240613"], Initials(name), watchlist?.Lessons.Length ?? 0);
+            // Once What's New was opened only its lessons count: the rest of the same list are file rows (#933).
+            (tray?.FileNewsSeen == true ? news?.Counts.Lessons : news?.Counts.All) ?? 0, tray?.PendingChoices ?? 0, name ?? text["not_signed_in_240613"], Initials(name), watchlist?.Lessons.Length ?? 0);
     }
 
     /// <summary>What a screen reader calls the page: nothing writes it in the window.</summary>

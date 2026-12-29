@@ -574,8 +574,9 @@ struct EngineCoursesTests {
         await recorder.waitForGeneration(2)
         install.api.release("A")
         await until(engine, recorder) { $0.courses.freshness == .current }
-        await recorder.waitForGeneration(engine.snapshot().generation)
         // The answer also says which account the token is: announced with the list, in one publish.
+        // `.account` is the last event of that publish and shares its generation with `.courses`: wait for it by name.
+        await recorder.wait(for: .account, generation: engine.snapshot().generation)
         #expect(recorder.recorded.map(\.event) == [.courses, .status, .courses, .account])
         #expect(recorder.recorded.map(\.generation) == [1, 2, 3, 3])
     }

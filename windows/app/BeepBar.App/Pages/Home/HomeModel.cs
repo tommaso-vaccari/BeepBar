@@ -43,7 +43,7 @@ internal sealed record HomeLessonRow(string Id, long CourseId, string Course, st
 internal sealed record HomeFileRow(string Id, long CourseId, string Name, string Extension, string Place, long Hue, bool IsNew, string Time, string Path);
 
 /// <param name="Action">The button, null when BeepBar goes on by itself.</param>
-internal sealed record HomeNotice(string Title, string Detail, string? Action);
+internal sealed record HomeNotice(string Title, string Detail, string? Action, PanelCommand Command = default);
 
 /// <summary>What has just been done to a lesson, or that it could not be saved.</summary>
 internal sealed record HomeToast(string Text, bool CanUndo);
@@ -228,10 +228,10 @@ internal sealed class HomeBuilder(EngineText text)
         if (courses?.LoadError is { Length: > 0 } error) yield return new(text["course_list_not_refreshed_8ccf88"], error, null);
         switch (tray?.ShellState)
         {
-            case TrayShellState.Webeep: yield return new(text["sign_in_again_3f7896"], text["materials_are_on_hold_90ceda"], text["sign_in_30c4f4"]); break;
-            case TrayShellState.Polimi: yield return new(text["polimi_sign_in_expired_4d909a"], text["your_lessons_stay_here_aa1b3b"], text["sign_in_30c4f4"]); break;
+            case TrayShellState.Webeep: yield return new(text["sign_in_again_3f7896"], text["materials_are_on_hold_90ceda"], text["sign_in_30c4f4"], PanelCommand.SignInWeBeep); break;
+            case TrayShellState.Polimi: yield return new(text["polimi_sign_in_expired_4d909a"], text["your_lessons_stay_here_aa1b3b"], text["sign_in_30c4f4"], PanelCommand.SignInPolimi); break;
             case TrayShellState.Nofolder:
-                yield return new(text.Format("can_t_find_c34382", PanelModelBuilder.FolderName(settings?.RootPath) ?? text["the_courses_folder_22fee8"]), text["TrayFolderMoved"], text["choose_21091c"]);
+                yield return new(text.Format("can_t_find_c34382", PanelModelBuilder.FolderName(settings?.RootPath) ?? text["the_courses_folder_22fee8"]), text["TrayFolderMoved"], text["choose_21091c"], PanelCommand.ChooseFolder);
                 break;
         }
     }

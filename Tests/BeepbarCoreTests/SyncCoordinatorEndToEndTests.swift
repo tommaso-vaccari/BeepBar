@@ -668,6 +668,48 @@ private let courseFiles = 5
         #expect(fixture.upstream.downloadCount == 0)
     }
 
+    /// #866: A succeeds, B is refused while the run is still busy with A. C must not be asked for, although
+    /// the task group has not handed B's error to its parent yet.
+    @Test(arguments: [false, true])
+    func noRequestStartsAfterARefusalTheParentHasNotSeenYet(_ downloading: Bool) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        fixture.upstream.populate(courses: downloading ? 1 : 3, filesPerCourse: downloading ? 3 : 1)
+        let refused = downloading ? "file 1/1" : "contents 2"
+        let third = downloading ? "file 1/2" : "contents 3"
+        if downloading { fixture.upstream.setStatus(course: 1, file: 1, status: 429) } else { fixture.upstream.failContents(course: 2, status: 429) }
+        fixture.upstream.setRetryAfter("120")
+        // B answers only once the parent is about to queue C.
+        fixture.upstream.holdAnswer(refused)
+        let (recorded, record) = AsyncStream<Void>.makeStream()
+        // C either reached the server or was stopped before it.
+        let (settled, settle) = AsyncStream<Void>.makeStream()
+        fixture.upstream.observeRequests { if $0 == third { settle.yield() } }
+        let atC = OSAllocatedUnfairLock(initialState: false)
+        let upstream = fixture.upstream
+        await fixture.coordinator.probeServerRefusal({ stopped in
+            if stopped { settle.yield() } else { record.yield() }
+        }, aroundNextRequest: { queued in
+            // While downloading, the metadata phase passes here first: only the download phase waits.
+            guard !downloading || upstream.requestLog.contains(where: { $0.hasPrefix("file") }) else { return }
+            if !queued {
+                guard atC.withLock({ let first = !$0; $0 = true; return first }) else { return }
+                upstream.releaseAnswer()
+                for await _ in recorded { return }
+            } else {
+                for await _ in settled { return }
+            }
+        })
+
+        await #expect(throws: WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: 120))) {
+            _ = try await fixture.synchronize(targets: Array(fixture.targets.prefix(downloading ? 1 : 3)), mode: .automatic)
+        }
+        let asked = fixture.upstream.requestLog
+        let expected = downloading ? ["contents 1", "file 1/0", "file 1/1"] : ["contents 1", "contents 2"]
+        #expect(asked.sorted() == expected, "\(asked)")
+        if downloading { #expect(fixture.contents("Course 1/Lezioni/0.txt") == "x", "what was installed stays") }
+    }
+
     @Test(arguments: [401, 403])
     func validatesTokenOnceBeforeClassifyingDownloadAuthorizationFailure(_ status: Int) async throws {
         let fixture = try await Fixture()
@@ -2529,6 +2571,43 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     private var extraModules: [Int64: [Int64: (section: String, name: String, modname: String)]] = [:]
     private var malformedEntries: Set<Int64> = []
     private var omittedListingFields: [Int64: String] = [:]
+    /// Every contents and download request, in the order it reached the server.
+    private var log: [String] = []
+    var requestLog: [String] { lock.withLock { log } }
+    private var observer: (@Sendable (String) -> Void)?
+    func observeRequests(_ observe: @escaping @Sendable (String) -> Void) { lock.withLock { observer = observe } }
+    /// Called with the lock held.
+    private func note(_ request: String) { log.append(request); observer?(request) }
+    /// The one answer kept back until `releaseAnswer`; a release with nothing waiting opens it for good.
+    private var heldRequest: String?
+    private var heldAnswer: (() -> Void)?
+    func holdAnswer(_ request: String) { lock.withLock { heldRequest = request } }
+    func deferAnswer(to request: URLRequest, _ answer: @escaping () -> Void) {
+        let deferred = lock.withLock { () -> Bool in
+            guard let heldRequest, name(of: request) == heldRequest else { return false }
+            heldAnswer = answer
+            return true
+        }
+        if !deferred { answer() }
+    }
+    func releaseAnswer() {
+        let answer = lock.withLock { () -> (() -> Void)? in
+            defer { heldRequest = nil; heldAnswer = nil }
+            return heldAnswer
+        }
+        answer?()
+    }
+    /// "contents 2" or "file 1/0"; nil for any other request.
+    private func name(of request: URLRequest) -> String? {
+        if request.httpMethod == "POST" {
+            let body = String(data: request.httpBody ?? bodyData(from: request.httpBodyStream), encoding: .utf8) ?? ""
+            guard formValue("wsfunction", body: body) == "core_course_get_contents" else { return nil }
+            return "contents \(formValue("courseid", body: body) ?? "")"
+        }
+        let parts = request.url!.path.split(separator: "/")
+        guard parts.count >= 4 else { return nil }
+        return "file \(parts[2])/\(parts[3].split(separator: ".")[0])"
+    }
     var shouldHold: Bool { lock.withLock { holdDownloads } }
     var holdDownloads = false
     private var held: [() -> Void] = []
@@ -2640,6 +2719,7 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
                 let course = Int64(formValue("courseid", body: body) ?? "") ?? 0
                 if formValue("wsfunction", body: body) == "core_course_get_contents" {
                     contentsRequests += 1
+                    note("contents \(course)")
                     contentsAccess.insert(RecordedNetworkAccess(expensive: request.allowsExpensiveNetworkAccess, constrained: request.allowsConstrainedNetworkAccess))
                 }
                 if let status = failedContents[course] {
@@ -2654,6 +2734,7 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
                 return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: ["Content-Length": "0"])!, Data(), true)
             }
             downloads += 1
+            note("file \(course)/\(index)")
             networkAccess.insert(RecordedNetworkAccess(expensive: request.allowsExpensiveNetworkAccess, constrained: request.allowsConstrainedNetworkAccess))
             activeDownloads += 1
             peakDownloads = max(peakDownloads, activeDownloads)
@@ -2766,7 +2847,7 @@ private final class SyncFixtureProtocol: FixtureHTTPProtocol, @unchecked Sendabl
             self.finishDownloadIfNeeded()
         }
         workItem = item
-        item.perform()
+        Self.upstream.deferAnswer(to: request) { item.perform() }
     }
 
     override func stopLoading() {

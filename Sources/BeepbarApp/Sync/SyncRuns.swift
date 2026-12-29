@@ -219,7 +219,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     func configureBackgroundScheduler() {
         let schedule = engineHost.engine.snapshot().sync.schedule
-        backgroundScheduler.configure(intervalSeconds: schedule.isWanted && !isTerminating ? schedule.intervalSeconds : nil)
+        backgroundScheduler.configure(
+            intervalSeconds: schedule.isWanted && !isTerminating ? schedule.intervalSeconds : nil, notBefore: schedule.heldUntil)
     }
 
     /// How long a scheduler callback's system activity also covers the recordings lists (#187).

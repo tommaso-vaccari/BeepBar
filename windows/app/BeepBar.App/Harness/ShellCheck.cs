@@ -159,7 +159,7 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
     }
 
     /// <summary>The last thing that was checked: an error of WinUI that closes the app does not say where it was.</summary>
-    internal static string? Last { get; private set; }
+    internal static string? Last { get; set; }
 
     private void Expect(bool holds, string what)
     {

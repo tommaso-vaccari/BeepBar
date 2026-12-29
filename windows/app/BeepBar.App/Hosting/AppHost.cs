@@ -246,7 +246,7 @@ internal sealed partial class AppHost
         _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
         var doubleClick = TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime);
         var clicks = new LessonClicks(TimeProvider.System, doubleClick);
-        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile, clicks);
+        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile, command => Perform(new PanelAction(command)), clicks);
         if (_main is { Visible: false }) _home.Visible(false); // made again while minimised, which raises no event
         _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, doubleClick);
         _links = new LessonLinks(() => LiveEngine, _texts, Browse, ClipboardText.Copy);
@@ -439,7 +439,7 @@ internal sealed partial class AppHost
             case PanelCommand.AnswerFolder: OpenWindow(null, _folder.Ask); return true;
             case PanelCommand.SignInPolimi:
                 if (LiveEngine?.SignInToRecordings() == Status.Ok) return true; // in its own window
-                OpenWindow(new(ShellPageKind.Settings));
+                OpenWindow(new(ShellPageKind.Settings), () => _settings?.Show(SettingsTab.Account));
                 return false;
             default: OpenWindow(); return false;
         }

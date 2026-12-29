@@ -11,6 +11,8 @@ namespace BeepBar.Tests;
 /// <summary>Home: what each part says, with the Mac's words, and where a click goes.</summary>
 public sealed class HomeSessionTests : IDisposable
 {
+    private static readonly PointerSpot Spot = new(100, 200, 4);
+
     private static Dictionary<string, string> Texts(string language) =>
         XDocument.Load(Path.Combine(AppContext.BaseDirectory, $"Resources.{language}.resw")).Root!.Elements("data")
             .ToDictionary(data => (string)data.Attribute("name")!, data => data.Element("value")!.Value);
@@ -18,12 +20,15 @@ public sealed class HomeSessionTests : IDisposable
     private readonly Dictionary<(int Model, long Argument), string> _documents = Documents("WinHome");
     private readonly List<HomePage> _drawn = [];
     private readonly List<ShellPage> _went = [];
+    private readonly List<PanelCommand> _did = [];
     private readonly List<(string Path, bool Open)> _files = [];
     private static readonly TimeSpan DoubleClick = TimeSpan.FromMilliseconds(500);
     private readonly FakeTimeProvider _time = new();
     private readonly Engine _engine;
     private readonly List<string> _asked = [];
     private readonly List<bool> _told = [];
+    /// <summary>The lists of lessons asked for, apart from what the clicks ask.</summary>
+    private readonly List<string> _lookups = [];
     private int _answer = Status.Ok;
     private int _reads;
     private bool _running = true;
@@ -32,7 +37,12 @@ public sealed class HomeSessionTests : IDisposable
 
     public HomeSessionTests() => _engine = Engine.Create(new FixtureNative(_documents)
     {
-        Folders = (name, arguments) => { if (name == "HomeShow") _told.Add((bool)arguments[0]!); else _asked.Add($"{name} {string.Join(' ', arguments)}".TrimEnd()); return _answer; },
+        Folders = (name, arguments) =>
+        {
+            if (name == "HomeShow") _told.Add((bool)arguments[0]!);
+            else (name == "RecordingsRefresh" ? _lookups : _asked).Add($"{name} {string.Join(' ', arguments)}".TrimEnd());
+            return _answer;
+        },
     }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
     public void Dispose() => _engine.Dispose();
 
@@ -46,7 +56,7 @@ public sealed class HomeSessionTests : IDisposable
     {
         var texts = Texts(language);
         var builder = new HomeBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), time ?? new ParityClock()));
-        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), new LessonClicks(_time, DoubleClick), make => _make(make));
+        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), _did.Add, new LessonClicks(_time, DoubleClick), make => _make(make));
         session.Open(_drawn.Add);
         return session;
     }
@@ -478,6 +488,120 @@ public sealed class HomeSessionTests : IDisposable
         Assert.Equal([true, false], _told); // another page is there now
     }
 
+    // ----- The lists of the lessons -----
+
+    private const string Lookup = "RecordingsRefresh 0 False";
+
+    private void Loading(int card) => Card(card, item => item["lessonsState"] = "loading");
+
+    private void Access(string access) => Change(Model.Settings, settings => settings["recordings"]!["access"] = access);
+
+    [Fact]
+    public void Opening_Home_asks_for_the_lessons_once()
+    {
+        Loading(0);
+        Session();
+        Assert.Equal([Lookup], _lookups);
+    }
+
+    [Fact]
+    public void A_course_that_starts_loading_is_asked_for_and_only_once()
+    {
+        var session = Session();
+        Loading(0);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal([Lookup, Lookup], _lookups);
+
+        // Every answer of the engine is an event: asking on each would never end.
+        foreach (int kind in (int[])[EngineEventKind.Recordings, EngineEventKind.Courses, EngineEventKind.Settings, EngineEventKind.SyncStatus])
+            session.Published(kind);
+        Card(0, item => item["lessonsState"] = "failed");
+        session.Published(EngineEventKind.Recordings);
+        Loading(0);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal(2, _lookups.Count);
+    }
+
+    [Fact]
+    public void An_engine_that_starts_after_Home_opened_is_asked()
+    {
+        _running = false;
+        var session = Session();
+        Assert.Empty(_lookups);
+        _running = true;
+        session.EngineStarted();
+        Assert.Equal([Lookup], _lookups);
+    }
+
+    [Fact]
+    public void Home_opened_again_asks_again()
+    {
+        var session = Session();
+        session.Close();
+        session.Open(_drawn.Add);
+        Assert.Equal([Lookup, Lookup], _lookups);
+    }
+
+    [Fact]
+    public void A_minimised_Home_asks_only_once_it_is_on_screen()
+    {
+        _running = false;
+        var session = Session();
+        session.Visible(false);
+        _running = true;
+        session.EngineStarted();
+        Loading(0);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Empty(_lookups);
+        session.Visible(true);
+        session.Visible(false);
+        session.Visible(true);
+        Assert.Equal([Lookup], _lookups);
+    }
+
+    [Fact]
+    public void Nothing_is_asked_while_the_archive_cannot_answer_and_everything_once_it_can()
+    {
+        Loading(0);
+        Access("needsSignIn");
+        var session = Session();
+        Assert.Empty(_lookups);
+        foreach (string access in (string[])["signingIn", "off"])
+        {
+            Access(access);
+            session.Published(EngineEventKind.Recordings);
+        }
+        Assert.Empty(_lookups);
+
+        Access("ready");
+        session.Published(EngineEventKind.Recordings);
+        Access("needsSignIn");
+        session.Published(EngineEventKind.Recordings);
+        Access("ready");
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal([Lookup, Lookup], _lookups);
+    }
+
+    [Fact]
+    public void Another_account_asks_again()
+    {
+        var session = Session();
+        Change(Model.Account, account => account["userId"] = 2);
+        session.Published(EngineEventKind.Account);
+        Assert.Equal([Lookup, Lookup], _lookups);
+    }
+
+    [Fact]
+    public void A_request_the_engine_refused_is_made_again()
+    {
+        _answer = Status.State;
+        var session = Session();
+        _answer = Status.Ok;
+        session.Published(EngineEventKind.Recordings);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal([Lookup, Lookup], _lookups);
+    }
+
     // ----- Notices above the courses -----
 
     [Fact]
@@ -496,7 +620,20 @@ public sealed class HomeSessionTests : IDisposable
         Assert.Equal([("Elenco corsi non aggiornato", "WeBeep non risponde.", null), ("Accedi di nuovo", "i materiali sono fermi", "Accedi")],
             Shown.Notices.Select(notice => (notice.Title, notice.Detail, notice.Action)));
         session.Act(Shown.Notices[1]);
-        Assert.Equal([new ShellPage(ShellPageKind.Settings)], _went);
+        Assert.Equal([PanelCommand.SignInWeBeep], _did);
+    }
+
+    [Theory]
+    [InlineData("webeep", PanelCommand.SignInWeBeep)]
+    [InlineData("polimi", PanelCommand.SignInPolimi)]
+    [InlineData("nofolder", PanelCommand.ChooseFolder)]
+    public void A_notice_does_what_the_one_of_the_tray_panel_does(string state, object command)
+    {
+        Change(Model.Tray, tray => tray["shellState"] = state);
+        var session = Session();
+        session.Act(Assert.Single(Shown.Notices));
+        Assert.Equal([(PanelCommand)command], _did);
+        Assert.Empty(_went); // the settings opened on the tab they were left on, and nothing else happened
     }
 
     // ----- Clicks and events -----
@@ -529,7 +666,7 @@ public sealed class HomeSessionTests : IDisposable
     {
         var session = Session();
         var lesson = Shown.Lessons[0];
-        session.Tick(lesson);
+        session.Tick(lesson, Spot);
         Assert.Equal(($"{lesson.Title} segnata come fatta", true), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
         session.Undo();
         Assert.Null(Shown.Toast);
@@ -541,7 +678,7 @@ public sealed class HomeSessionTests : IDisposable
     public void Attended_in_class_marks_the_latest_lesson_of_the_course()
     {
         var session = Session();
-        session.Mark(Shown.Cards[0]);
+        session.Mark(Shown.Cards[0], Spot);
         Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
         Assert.Equal("Lezione 24 segnata come fatta", Shown.Toast?.Text);
         session.HideToast();
@@ -552,23 +689,34 @@ public sealed class HomeSessionTests : IDisposable
     public void The_second_click_of_a_double_click_does_not_mark_the_lesson_that_comes_after()
     {
         var session = Session();
-        session.Mark(Shown.Cards[0]);
+        session.Mark(Shown.Cards[0], Spot);
         string after = "";
         Card(0, card => card["markTargetLessonId"] = after = (string)card["lessons"]!.AsArray().First(lesson => (string)lesson!["id"]! != "l101-24")!["id"]!);
         session.Published(EngineEventKind.Recordings);
-        session.Mark(Shown.Cards[0]);
+        session.Mark(Shown.Cards[0], Spot);
         Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
         Assert.Equal("Lezione 24 segnata come fatta", Shown.Toast?.Text);
         _time.Advance(DoubleClick);
-        session.Mark(Shown.Cards[0]);
+        session.Mark(Shown.Cards[0], Spot);
         Assert.Equal($"RecordingsSetDone {after} True False", _asked[^1]);
 
         var rows = Shown.Lessons.Where(row => row.Id != after).ToArray();
         _time.Advance(DoubleClick);
-        session.Tick(rows[0]);
-        session.Tick(rows[1]);
+        session.Tick(rows[0], Spot);
+        session.Tick(rows[1], Spot);
         Assert.Equal(3, _asked.Count);
         Assert.Equal($"RecordingsSetDone {rows[0].Id} True False", _asked[^1]);
+    }
+
+    [Fact]
+    public void Quick_ticks_on_boxes_in_different_places_or_by_key_and_menu_all_count()
+    {
+        var session = Session();
+        var rows = Shown.Lessons.ToArray();
+        session.Tick(rows[0], Spot);
+        session.Tick(rows[1], Spot with { Y = Spot.Y + 40 }); // another box, aimed at
+        session.Tick(rows[2], null); // Space, or a command of the menu
+        Assert.Equal(3, _asked.Count);
     }
 
     [Fact]
@@ -576,7 +724,7 @@ public sealed class HomeSessionTests : IDisposable
     {
         var session = Session();
         _answer = Status.State;
-        session.Tick(Shown.Lessons[0]);
+        session.Tick(Shown.Lessons[0], Spot);
         Assert.Equal(("Impossibile salvare lo stato della lezione. Riprova.", false), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
     }
 
@@ -713,7 +861,7 @@ public sealed class HomeSessionTests : IDisposable
         var session = Session();
         Change(Model.Home, home => home["toResolve"] = 9);
         session.Published(EngineEventKind.News);
-        session.Mark(Shown.Cards[0]);
+        session.Mark(Shown.Cards[0], Spot);
         Assert.True(Shown.Toast!.CanUndo);
         Assert.Single(waiting);
         waiting.Dequeue()();

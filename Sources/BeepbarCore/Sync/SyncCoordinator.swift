@@ -42,6 +42,14 @@ public actor SyncCoordinator {
     /// once they are delivered (#410): a run cancelled or discarded before that leaves the revision
     /// pending, so the next run reports it again.
     private let acknowledgesExcludedUpdates: Bool
+    /// Tests only (#866): see `ServerRefusal`, and the parent's two points around queueing a request.
+    private var refusalProbe: (@Sendable (_ stopped: Bool) -> Void)?
+    private var aroundNextRequest: (@Sendable (_ queued: Bool) async -> Void)?
+
+    func probeServerRefusal(_ probe: @escaping @Sendable (_ stopped: Bool) -> Void, aroundNextRequest: @escaping @Sendable (_ queued: Bool) async -> Void) {
+        refusalProbe = probe
+        self.aroundNextRequest = aroundNextRequest
+    }
 
     /// `platformName` is how the user knows the site ("WeBeep", "Moodle"); it only appears in the
     /// reason shown for a course whose contents could not be read.
@@ -91,11 +99,19 @@ public actor SyncCoordinator {
         // A change of layout interrupted by a crash is completed (or given up) before planning.
         try await LayoutMoveRecovery.recoverAll(rootID: rootID, database: database, fileStore: fileStore)
         try await ensureManagedDirectories(targets)
+        // One per run: no request starts after a throttle, in either phase (#866).
+        let refusal = ServerRefusal(probe: refusalProbe)
         let prepared: PreparedRun
         do {
             let trace = PerformanceTrace.shared.begin("sync.metadata", category: .sync)
             defer { PerformanceTrace.shared.end("sync.metadata", category: .sync, state: trace) }
-            prepared = try await prepareItems(targets: targets, token: token, concurrency: mode.metadataConcurrency)
+            do {
+                prepared = try await prepareItems(targets: targets, token: token, concurrency: mode.metadataConcurrency, refusal: refusal)
+            } catch {
+                // As in `ManualSyncRun`: another request's failure does not replace the refusal (#866).
+                if !Task.isCancelled, let refused = refusal.error { throw refused }
+                throw error
+            }
         }
         // Legacy/older-version baselines may lack a week. Repair only the missing set,
         // even on the no-work branch; steady-state runs perform no writes or per-file queries.
@@ -117,7 +133,7 @@ public actor SyncCoordinator {
                 .addingMovedItems(moved, folders: courseFolders)
                 .addingExcludedUpdates(reportExcludedUpdates(prepared))
         }
-        let runner = ManualSyncRun(rootID: rootID, database: database, fileStore: fileStore, gate: gate, downloader: downloader, networkAccess: networkAccess, maximumConcurrentDownloads: mode.downloadConcurrency)
+        let runner = ManualSyncRun(rootID: rootID, database: database, fileStore: fileStore, gate: gate, downloader: downloader, networkAccess: networkAccess, maximumConcurrentDownloads: mode.downloadConcurrency, refusal: refusal, aroundNextRequest: aroundNextRequest)
         do {
             let result = try await runner.startWithinLease(items: work, token: token, progress: progress)
             // Files first downloaded by this run get the placement they were downloaded with, so a
@@ -331,7 +347,7 @@ public actor SyncCoordinator {
         return changes
     }
 
-    private func prepareItems(targets: [SyncTarget], token: String, concurrency: Int) async throws -> PreparedRun {
+    private func prepareItems(targets: [SyncTarget], token: String, concurrency: Int, refusal: ServerRefusal) async throws -> PreparedRun {
         try await withThrowingTaskGroup(of: (Int, Result<RemoteCourseContents, WeBeepAPIError>).self) { group in
             var next = 0
             var fetched: [(Int, [RemoteFileCandidate])] = []
@@ -342,11 +358,15 @@ public actor SyncCoordinator {
                 let target = targets[index]
                 group.addTask { [apiClient] in
                     try Task.checkCancellation()
+                    try refusal.check()
                     let contents: RemoteCourseContents
                     do {
                         contents = try await apiClient.fetchContents(courseID: target.courseID, token: token)
                     } catch let error as WeBeepAPIError where Self.isCourseScoped(error) {
                         return (index, .failure(error))
+                    } catch WeBeepAPIError.throttled(let throttle) {
+                        refusal.record(.throttled(throttle))
+                        throw WeBeepAPIError.throttled(throttle)
                     }
                     try Task.checkCancellation()
                     return (index, .success(contents))
@@ -365,7 +385,11 @@ public actor SyncCoordinator {
                     listings[targets[index].courseID] = CourseListing(remoteIDs: Set(files.map(\.id)), modulesWithDroppedEntries: contents.modulesWithDroppedEntries, isComplete: contents.isComplete)
                 case .failure(let error): failedIndices.append((index, error))
                 }
-                if next < targets.count { enqueue(next); next += 1 }
+                if next < targets.count {
+                    await aroundNextRequest?(false)
+                    enqueue(next); next += 1
+                    await aroundNextRequest?(true)
+                }
             }
             if !linkedByCourse.isEmpty, let linkedContent { await linkedContent(linkedByCourse) }
             failedIndices.sort { $0.0 < $1.0 }

@@ -341,6 +341,7 @@ extension BeepbarEngine {
             do {
                 let link = try await browser.playbackURL(for: recording)
                 guard epoch == recordingsRuntime.epoch else { return }
+                recordingsRuntime.browserHasCandidate = false // only an archive lecture gets here
                 recordingsRuntime.links.store(link, owner: owner, identity: identity, now: platform.clock.now())
                 found.url = link
                 seen(recording)
@@ -348,6 +349,7 @@ extension BeepbarEngine {
                 guard epoch == recordingsRuntime.epoch else { return }
             } catch {
                 guard epoch == recordingsRuntime.epoch else { return }
+                if dropRefusedCandidate(error) { return await lookUpLink(of: recording, identity: identity, owner: owner, epoch: epoch) }
                 isOver = error as? RecmanBrowserError == .needsSignIn
                 found.problem = isOver ? Self.signInToPlay : RecordingsProblem(error).message
             }
@@ -418,17 +420,39 @@ extension BeepbarEngine {
             if let player = stream.player { recordingsRuntime.links.store(player, owner: owner, identity: identity, now: platform.clock.now()) }
             recordingsRuntime.warm.ticketConfirmedAt = platform.clock.now()
             show(stream, startAt: position ?? playback.requestedStart ?? resumeStart(identity, owner: owner))
+            // Asked for without a known player, an archive lecture's stream comes through the archive.
+            if prepared == nil, known == nil, !isManual { recordingsRuntime.browserHasCandidate = false }
+            await checkCandidate(browser, epoch: epoch)
+            guard epoch == recordingsRuntime.epoch else { return }
             if state.recordings.access == .ready, recordingsRuntime.browserHasSession { await saveRecordingsSession(browser, epoch: epoch) }
         } catch {
             guard epoch == recordingsRuntime.epoch else { return }
             let failure = error as? RecmanStreamFailure
-            // A sign-in's cookies Polimi does not honour must not cost a file that still works. Once: the candidate is used up.
-            if recordingsRuntime.browserHasCandidate, (failure?.underlying ?? error) as? RecmanBrowserError == .needsSignIn {
-                closeRecordingsBrowser()
-                return await lookUpStream(at: position, epoch: epoch)
-            }
+            if dropRefusedCandidate(failure?.underlying ?? error) { return await lookUpStream(at: position, epoch: epoch) }
             await streamNotFound(failure?.underlying ?? error, player: failure?.player, at: position, browser: browser, epoch: epoch)
         }
+    }
+
+    /// A sign-in's cookies Polimi does not honour must not cost a file that still works: closes their browser, so that
+    /// the next opening reads the file. True once per candidate, which the opening used up.
+    private func dropRefusedCandidate(_ error: any Error) -> Bool {
+        guard recordingsRuntime.browserHasCandidate, error as? RecmanBrowserError == .needsSignIn else { return false }
+        closeRecordingsBrowser()
+        return true
+    }
+
+    /// A stream that did not need the archive (added lesson, known player, prepared) leaves the sign-in's cookies
+    /// untried, and they are used up with this browser: the archive is asked now, hidden, with the video already on.
+    /// Refused, they go; unanswered, they stay unsaved until a list or a link proves them.
+    private func checkCandidate(_ browser: any RecordingsBrowser, epoch: UInt64) async {
+        guard recordingsRuntime.browserHasCandidate else { return }
+        do { try await browser.warmArchive() } catch {
+            guard epoch == recordingsRuntime.epoch else { return }
+            _ = dropRefusedCandidate(error)
+            return
+        }
+        guard epoch == recordingsRuntime.epoch else { return }
+        recordingsRuntime.browserHasCandidate = false
     }
 
     /// The address Webex wants is asked of WeBeep only when Webex wants it.

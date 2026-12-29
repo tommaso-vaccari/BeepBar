@@ -609,6 +609,7 @@ internal static partial class ParityHarness
         if (content is ShellView && Environment.GetCommandLineArgs().Contains("--check-preview")) CheckClosed(window, CourseArtwork.Photos);
         HomePreview.CaptureOnLoad(window, content, snapshot, includeBounds: true, async () =>
         {
+            CheckHover(content, board); // on every board: the dark ones are where it shows
             if (Environment.GetCommandLineArgs().Contains("--check-preview"))
             {
                 if (board is "WinHome" or "WinHomeDark" && content is ShellView shell) await CheckCaptionAsync(window, shell, page.Dark);
@@ -616,7 +617,11 @@ internal static partial class ParityHarness
                 if (board is "WinShortcuts" or "WinOnboarding1") await CheckMinimisedAsync(window, content);
             }
             if (content is ShellView moving) await StillAsync(moving);
-            if (context.Ready is { } ready) await ready();
+            if (context.Ready is { } ready)
+            {
+                await ready();
+                CheckHover(content, board); // what it drew too
+            }
             await ImagesAsync(content);
             if (content is ShellView still) await StillAsync(still);
             await Task.Yield();  // Let each loaded tile queue its background draw before awaiting the cache.
@@ -671,6 +676,25 @@ internal static partial class ParityHarness
             catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
             finally { Application.Current.Exit(); }
         };
+    }
+
+    /// <summary>
+    /// WinUI fades a button from its resting colour to the one under the pointer and to the pressed one, and mixes the colours as well as their opacity: from the
+    /// usual transparent, which is a white one, every row flashes light grey on the way to a dark colour.
+    /// </summary>
+    private static void CheckHover(FrameworkElement view, string board)
+    {
+        var buttons = Look.Below(view).OfType<Button>().Where(button => Look.Below(button).OfType<ContentPresenter>().Any(part => part.BackgroundTransition is not null)
+            && button.Resources.ContainsKey("ButtonBackgroundPointerOver")).ToList();
+        if (board == "WinHome" && buttons.All(button => button.Name == "SettingsButton")) throw new InvalidOperationException("Home has no button that fades under the pointer, so this checks nothing.");
+        // From nearly clear to nearly solid, or back, the tint of the clear one shows on the way.
+        var flash = Contrast.IsOn ? [] : buttons.Where(button => Flashes(button.Background, Of(button, "PointerOver")) || Flashes(Of(button, "PointerOver"), Of(button, "Pressed")))
+            .Select(AutomationProperties.GetAutomationId).ToList();
+        if (flash.Count > 0) throw new InvalidOperationException($"{board}: {flash.Count} buttons flash under the pointer or when pressed: {string.Join(", ", flash.Take(5))}");
+
+        static object? Of(Button button, string state) => button.Resources.TryGetValue($"ButtonBackground{state}", out object? brush) ? brush : null;
+        static bool Flashes(object? from, object? to) => from is SolidColorBrush { Color: var a } && to is SolidColorBrush { Color: var b }
+            && a.A < 128 != b.A < 128 && new[] { a.R - b.R, a.G - b.G, a.B - b.B }.Max(Math.Abs) > 40;
     }
 
     /// <summary>A minimised window has no room for its system buttons, and Windows says so with a number below zero.</summary>

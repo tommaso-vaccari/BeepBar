@@ -227,6 +227,9 @@ internal sealed class Look
     private static T Shared<T>(string name) => (T)Application.Current.Resources["Bb" + name];
     private static string CourseName(long hue) => $"Course{(hue % 10 + 10) % 10 + 1:00}";
 
+    /// <summary>One step beyond Fill2, for a button held down: Classica has the same colour for Fill2 and SelectionStrong.</summary>
+    public SolidColorBrush Held => new(Brush("Fill2").Color with { A = (byte)Math.Min(255, Brush("Fill2").Color.A * 3 / 2) });
+
     /// <summary>The colour with this much of it left, from 0 to 1.</summary>
     public static Color Fade(Color color, double strength) => color with { A = (byte)Math.Round(255 * strength) };
 
@@ -496,6 +499,8 @@ internal sealed class Look
             (button.BorderBrush, button.BorderThickness) = (Clear, new Thickness(1));
             button.Resources["ButtonBorderBrushPointerOver"] = button.Resources["ButtonBorderBrushPressed"] = edge;
         }
+        // WinUI fades between the two and mixes their colours too: the usual transparent is a white one, and the button would flash.
+        if (fill is SolidColorBrush { Color.A: 0 } && over is SolidColorBrush { Color: { A: > 0 } hover }) button.Background = fill = new SolidColorBrush(Fade(hover, 0));
         button.Resources["ButtonBackgroundPointerOver"] = over ?? Fade(fill, .88);
         button.Resources["ButtonBackgroundPressed"] = pressed ?? Fade(fill, .76);
         button.Resources["ButtonBackgroundDisabled"] = fill;

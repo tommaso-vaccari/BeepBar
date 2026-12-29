@@ -323,8 +323,16 @@ internal sealed partial class ShellView : UserControl
         DrawSheets(); // one may wait for a dialog from elsewhere
         // As a chosen row of the navigation, whose place the settings do not have.
         bool settings = content.Page.Kind == ShellPageKind.Settings;
-        SettingsButton.Background = settings ? look.Brush("RowSelected") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        SettingsButton.Foreground = look.Brush(settings && !look.IsContrast ? "Accent" : "Label");
+        SettingsButton.Background = settings ? look.Brush("RowSelected") : new SolidColorBrush(Look.Fade(look.Brush("RowSelected").Color, 0)); // clear, but not white: it fades between the two
+        var ink = look.Brush(settings && !look.IsContrast ? "Accent" : "Label");
+        SettingsButton.Foreground = ink;
+        var touched = look.IsContrast ? look.Brush("Accent") : ink; // a contrast theme has one ground for every state
+        foreach (var (key, color) in new[]
+        {
+            ("BackgroundPointerOver", look.Brush(settings ? "RowSelected" : "ControlHover")), ("BackgroundPressed", look.Brush(settings ? "RowSelected" : "ControlPressed")),
+            ("ForegroundPointerOver", touched), ("ForegroundPressed", touched),
+        })
+            ((SolidColorBrush)SettingsButton.Resources[$"Button{key}"]).Color = color.Color;
         (SettingsButton.BorderBrush, SettingsButton.BorderThickness) = (look.Brush("Accent"), new Thickness(settings && look.IsContrast ? 1 : 0));
         SettingsGround.Visibility = settings && !look.IsContrast ? Visibility.Visible : Visibility.Collapsed;
         if (_page == content.Page)

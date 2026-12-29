@@ -230,14 +230,13 @@ enum LocalMoveDetector {
             guard let remote = item.missing.remote, item.missing.baseline.userPlacement == nil else { return nil }
             let course = item.entry.path.components[0]
             // The part of the path the rules derive from the file itself, below the module folder.
-            guard let probe = try? LocalPathPolicy.destination(courseFolder: course, file: remote, moduleFolderOverride: "_"),
-                  probe.components.count >= 3 else { return nil }
-            let tail = Array(probe.components.dropFirst(2))
+            guard let probes = try? LocalPathPolicy.destinations(courseFolder: course, file: remote, moduleFolderOverride: "_"),
+                  probes[0].components.count >= 3 else { return nil }
             let found = item.entry.path.components
-            guard found.count > tail.count + 1, Array(found.suffix(tail.count)) == tail else { return nil }
+            guard let tail = probes.map({ Array($0.components.dropFirst(2)) }).first(where: { found.count > $0.count + 1 && Array(found.suffix($0.count)) == $0 }) else { return nil }
             let candidate = found.dropFirst().dropLast(tail.count).joined(separator: "/")
             guard let valid = try? LocalPathPolicy.moduleFolder(candidate).value, valid == candidate,
-                  (try? LocalPathPolicy.destination(courseFolder: course, file: remote, moduleFolderOverride: candidate)) == item.entry.path else { return nil }
+                  (try? LocalPathPolicy.destinations(courseFolder: course, file: remote, moduleFolderOverride: candidate))?.contains(item.entry.path) == true else { return nil }
             if let folder, folder != candidate { return nil }
             folder = candidate
             let oldFolder = item.missing.baseline.relativePath.components.dropLast().joined(separator: "/")

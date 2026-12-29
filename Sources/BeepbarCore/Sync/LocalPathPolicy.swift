@@ -93,7 +93,19 @@ public enum LocalPathPolicy {
     /// folder (sync-behavior §5.1). Its folder then depends on nothing Moodle can move: a single-file
     /// resource goes directly in the week, the files of a Moodle folder in a subfolder with the
     /// module's name. Module folders of «Organizza cartelle» are ignored.
+    /// Every place where some version put this file when it was new, the current one first. Up to 4.1.0 a name over
+    /// 100 bytes lost its extension (#883): whoever recognizes a file by its place must accept that one too.
+    static func destinations(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String? = nil, weekFolder: String? = nil) throws -> [RelativePath] {
+        let current = try destination(courseFolder: courseFolder, file: file, moduleFolderOverride: moduleFolderOverride, weekFolder: weekFolder)
+        let earlier = try destination(courseFolder: courseFolder, file: file, moduleFolderOverride: moduleFolderOverride, weekFolder: weekFolder, keepingExtension: false)
+        return current == earlier ? [current] : [current, earlier]
+    }
+
     public static func destination(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String? = nil, weekFolder: String? = nil) throws -> RelativePath {
+        try destination(courseFolder: courseFolder, file: file, moduleFolderOverride: moduleFolderOverride, weekFolder: weekFolder, keepingExtension: true)
+    }
+
+    private static func destination(courseFolder: String, file: RemoteFileCandidate, moduleFolderOverride: String?, weekFolder: String?, keepingExtension: Bool) throws -> RelativePath {
         let course = try courseDirectoryComponent(courseFolder)
         if let weekFolder {
             let week = component(weekFolder)
@@ -104,7 +116,7 @@ public enum LocalPathPolicy {
                 return try RelativePath(([course, week] + remotePath + [ext.isEmpty ? module : "\(module).\(component(ext))"]).joined(separator: "/"))
             }
             let modulePrefix = file.moduleName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [component(file.moduleName)]
-            return try RelativePath(([course, week] + modulePrefix + remotePath + [fileComponent(file.filename)]).joined(separator: "/"))
+            return try RelativePath(([course, week] + modulePrefix + remotePath + [fileComponent(file.filename, keepingExtension: keepingExtension)]).joined(separator: "/"))
         }
         let module = component(file.moduleName)
         let remotePath = try file.remoteFilePath.split(separator: "/", omittingEmptySubsequences: true)
@@ -124,7 +136,7 @@ public enum LocalPathPolicy {
             return try RelativePath((prefix + remotePath + [resourceName]).joined(separator: "/"))
         }
         let modulePrefix = moduleFolderOverride == nil && !file.moduleName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [module] : []
-        return try RelativePath((prefix + modulePrefix + remotePath + [fileComponent(file.filename)]).joined(separator: "/"))
+        return try RelativePath((prefix + modulePrefix + remotePath + [fileComponent(file.filename, keepingExtension: keepingExtension)]).joined(separator: "/"))
     }
 
     /// A persisted course directory is an explicit selection on Windows.
@@ -190,8 +202,8 @@ public enum LocalPathPolicy {
         return component(input)
     }
 
-    private static func fileComponent(_ input: String) -> String {
-        component(input.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_"), keepingExtension: true)
+    private static func fileComponent(_ input: String, keepingExtension: Bool) -> String {
+        component(input.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_"), keepingExtension: keepingExtension)
     }
 
     private static func equivalent(_ lhs: String, _ rhs: String) -> Bool {

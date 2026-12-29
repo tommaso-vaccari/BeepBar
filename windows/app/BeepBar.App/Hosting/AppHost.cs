@@ -65,6 +65,8 @@ internal sealed partial class AppHost
     private bool _isWindowDue;
     /// <summary>An update was already put off since BeepBar started: see <see cref="UpdateSchedule.Next"/>.</summary>
     private bool _putOffUpdate;
+    /// <summary>The engine refused to start: see <see cref="GiveUp"/>.</summary>
+    private bool _isBroken;
     private bool _finished;
     private string? _installer;
 
@@ -157,6 +159,7 @@ internal sealed partial class AppHost
         Program.Launches.Handled();
         // The user started BeepBar while it was quitting: start it again once the engine has let go of its files.
         if (_quitting) { _relaunch = true; return; }
+        if (_isBroken) return; // there is nothing to show
         if (_setup is not null) { Front(_setup); return; } // whatever was asked for comes after it
         if (_main is null && !_look.IsSetUp)
         {
@@ -641,10 +644,10 @@ internal sealed partial class AppHost
         var decided = new TaskCompletionSource<UpdateStep>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!_queue.TryEnqueue(() => decided.SetResult(UpdateSchedule.OrAsk(() =>
             {
-                if (_quitting) return UpdateStep.Later;
+                if (_quitting || _isBroken) return UpdateStep.Later;
                 var current = System.Version.Parse(Version);
                 var (now, last) = (DateTimeOffset.UtcNow, Updater.LastCheck);
-                var step = UpdateSchedule.Next(offered, current, _look.TriedUpdate, IsIdle, IsSeen, _putOffUpdate, UpdateSchedule.IsOverdue(_look.UpdateWaitingSince ?? last, now));
+                var step = UpdateSchedule.Next(offered, current, _look.TriedUpdate, IsIdle, IsSeen, UpdateSchedule.WasPutOff(_putOffUpdate, _look.UpdateWaitingSince), UpdateSchedule.IsOverdue(_look.UpdateWaitingSince ?? last, now));
                 _putOffUpdate |= step == UpdateStep.Later;
                 var look = _look with { UpdateWaitingSince = UpdateSchedule.Since(step, offered, _look.UpdateWaitingSince, last, now) };
                 if (step != UpdateStep.Later && offered > current) look = look with { TriedUpdate = offered.ToString() };
@@ -873,8 +876,9 @@ internal sealed partial class AppHost
             // Unsupported is a Core without this part of the contract (#463): the shell runs without an engine.
             if (status != Status.Unsupported && !_quitting)
             {
-                NativeDialog.Error(string.Format(CultureInfo.CurrentCulture, _strings.GetString("EngineStartFailed"), status));
-                Quit();
+                _isBroken = true;
+                // Once this method has returned: the quit at the end waits for it.
+                _queue.TryEnqueue(() => GiveUp(status));
             }
             return null;
         }
@@ -931,6 +935,27 @@ internal sealed partial class AppHost
             OfferTour(); // the window may have opened before
         });
         return host;
+    }
+
+    /// <summary>
+    /// The engine refused to start. A later release may be the only cure, and no other check would ever run: this process
+    /// ends before the first one is due, and closing the error would close the window of one under way (#865). So the error
+    /// first, then a check that asks, whatever the settings say about installing; without the automatic check, only if the
+    /// user wants it.
+    /// </summary>
+    private async void GiveUp(int status)
+    {
+        if (_quitting) return;
+        string error = string.Format(CultureInfo.CurrentCulture, _strings.GetString("EngineStartFailed"), status);
+        bool looks = Updater.IsRunning;
+        if (looks && !_look.ChecksForUpdates) looks = NativeDialog.Ask($"{error}\n\n{_strings.GetString("check_for_updates_190a52").TrimEnd('…')}?");
+        else NativeDialog.Error(error);
+        if (looks && !_quitting)
+        {
+            var (answered, found) = Updater.Offer();
+            await UpdateSchedule.Answered(answered, found, Task.Delay(UpdateSchedule.OfferLimit));
+        }
+        Quit(); // nothing to do if the answer was to install: Downloaded has quit already
     }
 
     private async void OfferCrashReport(object sender, RoutedEventArgs e)

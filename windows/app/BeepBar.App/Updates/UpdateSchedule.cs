@@ -27,11 +27,33 @@ internal static class UpdateSchedule
     /// <summary>True after <see cref="Patience"/>, and when the time is unknown or ahead of the clock.</summary>
     public static bool IsOverdue(DateTimeOffset? since, DateTimeOffset now) => !(since is { } then && then <= now && now - then < Patience);
 
+    /// <summary>
+    /// How long a BeepBar that cannot run waits for the feed before it ends: without a network the check says nothing that
+    /// would end the wait (#865).
+    /// </summary>
+    public static readonly TimeSpan OfferLimit = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// The wait of a BeepBar that looked for the release that may cure it. Until a new version is found the check has
+    /// <paramref name="limit"/>; from then on the user has a window in front of them and takes the time they want (#865).
+    /// </summary>
+    public static async Task Answered(Task answered, Task found, Task limit)
+    {
+        await Task.WhenAny(answered, found, limit);
+        if (found.IsCompleted) await answered;
+    }
+
+    /// <summary>
+    /// An update was put off, now or by an earlier process: a waiting time is saved until one goes in or the user is asked.
+    /// Without the saved one, sessions that always end before the second try would put it off for ever (#865).
+    /// </summary>
+    public static bool WasPutOff(bool inThisProcess, DateTimeOffset? since) => inThisProcess || since is not null;
+
     /// <summary>What to do with the version of the feed when updates install themselves.</summary>
     /// <param name="offered">Null when the feed was not read: WinSparkle checks, and says nothing if it cannot read it either.</param>
     /// <param name="tried">The last one that was installed without asking, or asked about. Still offered, it did not work or the user said no: from then on they are asked.</param>
     /// <param name="isSeen">A window or the panel is open: somebody is there to ask.</param>
-    /// <param name="wasPutOff">An earlier try of this process answered Later.</param>
+    /// <param name="wasPutOff">See <see cref="WasPutOff"/>.</param>
     /// <param name="isOverdue">It waited long enough.</param>
     /// <remarks>
     /// Overdue, it asks also with nothing open (#865): BeepBar can stay busy for ever without anything to see (no engine,

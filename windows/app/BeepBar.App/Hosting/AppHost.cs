@@ -156,10 +156,11 @@ internal sealed partial class AppHost
     private void OpenWindow(ShellPage? page, Action? then = null)
     {
         if (_finished) return;
+        // There is nothing to show, but the request stays: BeepBar starts again when it ends, and says what is wrong.
+        if (_isBroken) return;
         Program.Launches.Handled();
         // The user started BeepBar while it was quitting: start it again once the engine has let go of its files.
         if (_quitting) { _relaunch = true; return; }
-        if (_isBroken) return; // there is nothing to show
         if (_setup is not null) { Front(_setup); return; } // whatever was asked for comes after it
         if (_main is null && !_look.IsSetUp)
         {

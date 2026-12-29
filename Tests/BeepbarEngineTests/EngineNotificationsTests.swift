@@ -19,7 +19,9 @@ extension RunHarness {
         await runToEnd(ends: count)
     }
 
+    /// A refused run holds the next tick back until it is due (#866): the tick here is later than that.
     func automaticRun(ends count: Int) async {
+        if let held = schedule.heldUntil { install.fakes.clock.advance(by: max(0, held.timeIntervalSince(install.fakes.clock.now()))) }
         await tick()
         await untilRuns(count)
     }
@@ -127,8 +129,6 @@ struct EngineNotificationsTests {
         #expect(await h.showAll() == [.serviceUnavailable])
         await h.automaticRun(ends: 2)
         #expect(await h.showAll() == [], "the same condition inside the cooldown is not repeated")
-        // Two refusals in a row hold the next tick back (#866).
-        h.fakes.clock.advance(by: 28_800)
         h.runner.script { _, _ in FakeSyncRunner.progress() }
         await h.automaticRun(ends: 3)
         h.runner.script { _, _ in throw WeBeepAPIError.transport(503) }
@@ -528,11 +528,18 @@ struct EngineNotificationsTests {
         await h.manualRun(added: 1, ends: 1)
         #expect(h.items.count == 1)
         try h.fakes.credentials.delete()
+        // Both engines share the settings: the first one must have stopped writing before the count.
+        h.engine.requestShutdown()
+        await h.until { $0.isShutDown }
         let writes = h.fakes.settings.writes.count
         let again = BeepbarEngine(config: EngineConfig(), platform: h.install.platform())
         #expect(again.snapshot().account.state == .notConnected)
         #expect(again.snapshot().notifications == NotificationsSnapshot(items: [], lastID: 1))
-        #expect(h.fakes.settings.writes.count == writes, "no extra I/O at launch")
+        // The second engine's launch task writes on its own: counted before it ends, the result depends on
+        // how far it got (#923). The account is gone, so it removes its saved result and queued items, once.
+        await again.settleLaunch()
+        let retired = [h.summaryKey, h.timeKey, EngineSettings.Key.savedResultRoots, EngineSettings.Key.notificationQueue]
+        #expect(h.fakes.settings.writes.dropFirst(writes).sorted() == retired.sorted(), "no extra I/O at launch")
         again.requestShutdown()
     }
 

@@ -20,7 +20,7 @@ internal sealed partial class TrayHost : IDisposable
 {
     private readonly DispatcherQueue _queue = DispatcherQueue.GetForCurrentThread();
     private readonly NativeTrayIcon _icon;
-    private readonly DispatcherQueueTimer _retry, _frames;
+    private readonly DispatcherQueueTimer _retry, _frames, _doubleClick;
     private readonly TrayIconMotion _motion = new(TimeProvider.System);
     private readonly Func<string, string> _text;
     private readonly Func<TrayHost, FrameworkElement> _content;
@@ -65,6 +65,10 @@ internal sealed partial class TrayHost : IDisposable
         _frames = _queue.CreateTimer(); // runs only while the icon moves
         _frames.Interval = TimeSpan.FromMilliseconds(33);
         _frames.Tick += (_, _) => { _motion.Step(); DrawIcon(); };
+        _doubleClick = _queue.CreateTimer();
+        _doubleClick.Interval = TimeSpan.FromMilliseconds(GetDoubleClickTime());
+        _doubleClick.IsRepeating = false;
+        _doubleClick.Tick += (_, _) => { if (!_disposed && _panel is { } shown) shown.Content.IsHitTestVisible = true; };
         _registration = new(() => _disposed || _icon.Listen(), _retry.Start);
         _retry.Tick += (_, _) => _registration.Try();
         _registration.Try();
@@ -133,6 +137,11 @@ internal sealed partial class TrayHost : IDisposable
         if (!_icon.TryGetBounds(out _iconBounds)) _iconBounds = new RectInt32(anchor.X, anchor.Y, 0, 0);
         _taskbar = NativeTrayIcon.Edge();
         Place(panel);
+        // The panel covers the overflow area: the second click of a double click would press what is there, even Quit.
+        bool covers = IsInOverflow(_iconBounds, _taskbar);
+        _doubleClick.Stop();
+        panel.Content.IsHitTestVisible = !covers;
+        if (covers) _doubleClick.Start();
         Animate((FrameworkElement)panel.Content, opening: true);
         panel.Activate();
         SetForegroundWindow(WindowNative.GetWindowHandle(panel));
@@ -277,14 +286,24 @@ internal sealed partial class TrayHost : IDisposable
         _disposed = true;
         _retry.Stop();
         _frames.Stop();
+        _doubleClick.Stop();
         _icon.Dispose();
         _panel?.Close();
+    }
+
+    private static bool IsInOverflow(RectInt32 bounds, TaskbarEdge edge)
+    {
+        var icon = Pixels(bounds);
+        var display = DisplayArea.GetFromPoint(new PointInt32(icon.CenterX, icon.CenterY), DisplayAreaFallback.Primary);
+        return FlyoutPlacement.IsInOverflow(icon, Pixels(display.WorkArea), Pixels(display.OuterBounds), edge);
     }
 
     private static PixelRect Pixels(RectInt32 r) => new(r.X, r.Y, r.Width, r.Height);
 
     [LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(nint window);
+    [LibraryImport("user32.dll")]
+    private static partial uint GetDoubleClickTime();
     [LibraryImport("user32.dll")]
     private static partial int SetForegroundWindow(nint window);
     [LibraryImport("dwmapi.dll")]

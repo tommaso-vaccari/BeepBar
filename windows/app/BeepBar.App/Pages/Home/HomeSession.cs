@@ -8,8 +8,9 @@ namespace BeepBar.App;
 /// <summary>Home without its controls: reads the engine while the page is open and passes the clicks on. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
+/// <param name="perform">Does what the button of a notice says, as in the tray panel.</param>
 /// <param name="make">Makes a page away from the UI thread (#858).</param>
-internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null)
+internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, Action<PanelCommand> perform, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null)
 {
     private static readonly HomePage.Source Nothing = new(null, null, null, null, null);
 
@@ -24,6 +25,8 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     private bool _isVisible = true;
     /// <summary>What the engine knows.</summary>
     private bool _told;
+    /// <summary>For whom the lessons were asked, and every course that was loading then; null until they were.</summary>
+    private (long? Account, HashSet<long> Loading)? _lessonsAsked;
 
     /// <summary>What is on screen.</summary>
     public HomePage? Page => _shown;
@@ -42,9 +45,10 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     /// <param name="draw">Gets the page now and whenever it changes, until <see cref="Close"/>.</param>
     public void Open(Action<HomePage> draw)
     {
-        (_draw, _shown) = (draw, null);
+        (_draw, _shown, _lessonsAsked) = (draw, null, null);
         Tell(_isVisible);
         ReadAll();
+        AskForLessons();
         _isStale = true;
         Draw(builder.Build(_source, Layout)); // here: there is nothing else to show meanwhile
     }
@@ -54,6 +58,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     {
         _isVisible = visible;
         Tell(visible && _draw is not null);
+        AskForLessons(); // what came up while nobody was looking
     }
 
     private void Tell(bool shown)
@@ -64,7 +69,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     public void Close()
     {
         Tell(false);
-        (_draw, _source, _shown, _toast, _marked) = (null, Nothing, null, null, null);
+        (_draw, _source, _shown, _toast, _marked, _lessonsAsked) = (null, Nothing, null, null, null, null);
     }
 
     /// <summary>The engine started after the page opened.</summary>
@@ -96,7 +101,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
                 _source = _source with { Tray = tray };
                 break;
             // Signing out forgets the courses and publishes the account alone.
-            case EngineEventKind.Account or EngineEventKind.Courses or EngineEventKind.News or EngineEventKind.PendingChoices or EngineEventKind.RunEnded or EngineEventKind.Settings or EngineEventKind.Recordings: ReadAll(); break;
+            case EngineEventKind.Account or EngineEventKind.Courses or EngineEventKind.News or EngineEventKind.PendingChoices or EngineEventKind.RunEnded or EngineEventKind.Settings or EngineEventKind.Recordings: ReadAll(); AskForLessons(); break;
             default: return;
         }
         Refresh();
@@ -123,14 +128,14 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     }
 
     /// <summary>«In aula»: the latest lesson of the course was seen there.</summary>
-    public void Mark(HomeCard card)
+    public void Mark(HomeCard card, PointerSpot? at)
     {
-        if (card.MarkTarget is { } id && _source.Home?.Cards.FirstOrDefault(item => item.CourseId == card.Id)?.Lessons.FirstOrDefault(lesson => lesson.Id == id) is { } lesson && clicks?.Counts(id) != false) Mark(id, builder.Marked(lesson));
+        if (card.MarkTarget is { } id && _source.Home?.Cards.FirstOrDefault(item => item.CourseId == card.Id)?.Lessons.FirstOrDefault(lesson => lesson.Id == id) is { } lesson && clicks?.Counts(id, at) != false) Mark(id, builder.Marked(lesson));
     }
 
-    public void Tick(HomeLessonRow lesson)
+    public void Tick(HomeLessonRow lesson, PointerSpot? at)
     {
-        if (lesson.CanCheck && clicks?.Counts(lesson.Id) != false) Mark(lesson.Id, builder.Marked(lesson));
+        if (lesson.CanCheck && clicks?.Counts(lesson.Id, at) != false) Mark(lesson.Id, builder.Marked(lesson));
     }
 
     /// <summary>The box of a lesson that stays where it is when it is done.</summary>
@@ -168,7 +173,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
 
     public void Act(HomeNotice notice)
     {
-        if (notice.Action is not null) go(new(ShellPageKind.Settings));
+        if (notice.Action is not null) perform(notice.Command);
     }
 
     public void OpenFile(HomeFileRow file) => Show(file, CourseFiles.Opens(file.Path));
@@ -177,6 +182,27 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     private void Show(HomeFileRow file, bool open)
     {
         if (CourseFiles.Find(_source.Settings?.RootPath, _source.Courses?.Courses.FirstOrDefault(course => course.Id == file.CourseId)?.Folder, file.Path) is { } path) show(path, open);
+    }
+
+    /// <summary>
+    /// The engine reads the lists of the lessons only when a page asks, also the ones it has saved: without this a course
+    /// says «loading» until the next sync (#925). As the Mac's Home: when the page opens, then only for a course that
+    /// starts loading, another account, or the archive being reachable again. Never on every event: asking again queues
+    /// the lists that have not arrived. The engine skips the fresh ones and opens no window.
+    /// </summary>
+    private void AskForLessons()
+    {
+        // Off, signing in or waiting for the sign-in: nothing to ask, and all of it again once that is over.
+        if (_source.Settings?.Recordings.Access != SettingsRecordingsAccess.Ready) { _lessonsAsked = null; return; }
+        if (_draw is null || !_isVisible) return;
+        long? account = _source.Account?.UserId;
+        var loading = (_source.Home?.Cards ?? []).Where(card => card.LessonsState == HomeCardsItemLessonsState.Loading).Select(card => card.CourseId).ToHashSet();
+        if (_lessonsAsked is { } asked && asked.Account == account)
+        {
+            if (loading.IsSubsetOf(asked.Loading)) return;
+            loading.UnionWith(asked.Loading);
+        }
+        if (engine()?.RefreshRecordings(0, force: false) == Status.Ok) _lessonsAsked = (account, loading);
     }
 
     private void ReadAll() => _source = new(Read<HomeModel>(), Read<TrayModel>(), Read<CoursesModel>(), Read<SettingsModel>(), Read<AccountModel>());

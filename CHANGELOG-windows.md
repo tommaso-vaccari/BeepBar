@@ -19,6 +19,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - With a contrast theme of Windows on, a new palette reaches the pictures of the courses at once.
 - “From Webex link” is in Home exactly while a lesson can be added.
 - The sign-in goes on after five seconds when its browser does not answer.
+- A file that the university lists but no longer serves does not make a sync incomplete any more.
 
 ## 2026-12-29
 

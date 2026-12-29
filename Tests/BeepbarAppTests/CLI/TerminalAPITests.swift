@@ -378,6 +378,20 @@ struct TerminalAPITests {
         #expect((json["counts"] as? [String: Int])?["conflicts"] == 0)
     }
 
+    /// A refused file leaves the run `completed` (#894), and `changes` still lists it as `failed` (docs/cli.md).
+    @Test func aRefusedFileIsAFailedRowOfACompletedRun() throws {
+        let course = CourseSyncCount(courseID: 1, courseFolder: "A", added: 0, updated: 0,
+            failedItems: [FailedSyncItem(id: "r", name: "x.pdf", reason: "refused", refused: true)])
+        let summary = SyncCompletionSummary(completedAt: Date(), added: 0, updated: 0,
+            unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: [course])
+        let run = TerminalRun(id: UUID(), end: .completed(conflicts: 0, failures: 0), summary: summary)
+        #expect(run.exitCode == 0)
+        #expect(run.fields["outcome"] as? String == "completed")
+        let command = try TerminalCommand(["changes", "--since", run.id.uuidString])
+        let items = try #require(try payload(TerminalRun.changes([run], command: command))["items"] as? [[String: Any]])
+        #expect(items.compactMap { $0["kind"] as? String } == ["failed"])
+    }
+
     /// File names are cleaned like the agent commands'; the id and the folder a caller uses are not (#823).
     @Test func changesCleanFileNamesAndKeepIdsAndFolders() throws {
         let course = CourseSyncCount(

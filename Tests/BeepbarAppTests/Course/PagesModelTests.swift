@@ -267,6 +267,13 @@ struct PagesModelTests {
         #expect(SyncSummaryLine.parts(one).map(\.text) == ["1 non aggiornato"])
     }
 
+    /// A refused file is no failure (#894): the News line must still not say that nothing happened.
+    @Test func onlyRefusedFilesAreNeverNothingNew() {
+        let refused = FailedSyncItem(id: "r", name: "x.pdf", reason: "r", refused: true)
+        let summary = SyncCompletionSummary(completedAt: Date(), added: 0, updated: 0, unchanged: 1, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: [count(1, failed: [refused])])
+        #expect(SyncSummaryLine.parts(summary) == [SyncSummaryPart(count: nil, text: "1 file elencato ma non disponibile sul sito", isProblem: true)])
+    }
+
     // MARK: Row actions
 
     private func availability(_ id: Int64, renaming: Int64?, sync: Bool = false, loading: Bool = false, saved: Bool = false, blocked: Bool = false, connected: Bool = true, root: Bool = true) -> CoursesTableModel.RowAvailability {

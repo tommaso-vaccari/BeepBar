@@ -58,7 +58,7 @@ internal static class CliClient
             "The link to BeepBar was lost after sending: the outcome is unknown. Check in BeepBar before running the command again.");
     }
 
-    private static bool IsText(string argument)
+    internal static bool IsText(string argument)
     {
         try { _ = Strict.GetByteCount(argument); return true; }
         catch (EncoderFallbackException) { return false; }

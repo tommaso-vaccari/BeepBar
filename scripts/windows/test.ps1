@@ -11,7 +11,7 @@
 #Requires -Version 7.4
 $ErrorActionPreference = 'Stop'
 $flags = $args
-# CI builds in its own step, to save the build cache before the tests (#958).
+# CI builds in its own step, to save the build cache before the tests (#960).
 $skipBuild = $env:BEEPBAR_SKIP_BUILD -eq '1'
 
 Set-Location (Join-Path $PSScriptRoot '../..')

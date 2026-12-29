@@ -8,6 +8,7 @@
 - When a site asks for fewer requests more than once during the same sync, BeepBar now waits for the longest time asked before the next automatic sync.
 - A sync that could not complete is remembered: after a restart BeepBar shows it as incomplete instead of saying it never synced, and the time of the last complete sync stays visible.
 - Lecture recordings: if Polimi refuses your only sign-in while a lesson is playing, the video goes on and the recordings pages now ask you to sign in again.
+- A file that the university lists but no longer serves does not make a sync incomplete any more.
 
 ### Improved
 

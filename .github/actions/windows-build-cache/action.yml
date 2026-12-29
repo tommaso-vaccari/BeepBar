@@ -8,9 +8,6 @@ inputs:
     required: true
   swift-version:
     required: true
-  incremental:
-    description: Give unchanged inputs their old mtime. `false` recompiles all our code and reuses only the pinned dependencies.
-    required: true
 
 outputs:
   key:
@@ -27,8 +24,8 @@ runs:
     #   Foundation and WinSDK from scratch (~25 s). Clang rebuilds a module whose headers changed.
     # The image version stands for MSVC, the Windows SDK and vcpkg. Of the scripts and the workflows,
     # only those that set compiler flags or the environment are hashed: keep anything that changes
-    # how .build is compiled in them or in the prefix. Every other source change is left to
-    # SwiftPM's incremental build (see the next step).
+    # how .build is compiled in them or in the prefix. Every other source change is covered by
+    # the next step.
     - name: Build cache key
       id: cache-key
       shell: pwsh
@@ -46,22 +43,12 @@ runs:
           ~/AppData/Local/clang/ModuleCache
         key: ${{ steps.cache-key.outputs.key }}
         restore-keys: ${{ steps.cache-key.outputs.prefix }}
-    # SwiftPM compares mtimes, and a checkout makes every file new. Only a tracked input with the
-    # content and mode it had in the cached build gets its old mtime back; any other keeps the
-    # checkout's, so it is recompiled. Added Swift files are allowed (they are compiled like any
-    # new input); after a removed or renamed input, or another kind of added one, nothing is
-    # restored. With `incremental: false` none is, so every file of ours is compiled again and only
-    # the dependencies Package.resolved pins (BoringSSL above all) come from the cache: the full
-    # gate's proof does not rest on what an earlier build left of our code (#960).
-    # Nothing restored (a miss, or a download or extraction that failed, which only warns) means a
-    # clean build, with nothing half-extracted left in the way.
-    - name: Restore and save Swift input timestamps
+    # No mtime is restored: SwiftPM compares them and a checkout makes every file new, so all our code is
+    # compiled again and only the dependencies Package.resolved pins (BoringSSL above all) are reused (#960).
+    # Nothing restored (a miss, or a download or extraction that failed, which only warns) means a clean
+    # build, with nothing half-extracted left in the way.
+    - name: Clear a partial restore
+      if: steps.restore.outputs.cache-matched-key == ''
       shell: pwsh
       run: |
-        $PSNativeCommandUseErrorActionPreference = $true
-        if (-not '${{ steps.restore.outputs.cache-matched-key }}') {
-          '.build', 'C:/vcpkg/installed', "$env:LOCALAPPDATA/clang/ModuleCache" | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force
-        }
-        python scripts/checks/test_ci_swift_inputs.py
-        if ('${{ inputs.incremental }}' -eq 'true') { python scripts/checks/ci-swift-inputs.py restore --allow-added-swift }
-        python scripts/checks/ci-swift-inputs.py save
+        '.build', 'C:/vcpkg/installed', "$env:LOCALAPPDATA/clang/ModuleCache" | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force

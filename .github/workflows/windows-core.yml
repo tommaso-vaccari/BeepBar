@@ -1,77 +1,21 @@
 name: Windows Core
 
-# Job-level path filter (`changes`), not `on.paths`: a workflow skipped by `on.paths` never reports
-# its checks, so the required `Windows Core x64` check of the `windows` ruleset would stay pending
-# on a PR that touches no Windows path; a job skipped by `if` counts as passed.
-# Push runs only on the integration branches; a branch with a PR runs on the PR. A push to dev runs
-# no tests: it compiles everything and saves the build cache that PRs into dev start from.
+# Called by the full gate of dev (gate.yml), or by hand: a pull request into dev builds and tests nothing.
 # The steps live in scripts/ci-local.ps1 (run it on a Windows machine to replicate this job).
 on:
-  pull_request:
-    branches: [dev, main, feature/new-ui, windows]
-  push:
-    branches: [dev, windows, feature/new-ui]
   workflow_call:
-    inputs:
-      # From gate.yml: run everything, whatever changed.
-      gate:
-        type: boolean
-        default: false
   workflow_dispatch:
-    inputs:
-      gate:
-        description: 'Run as the full gate does: all jobs, our code compiled from nothing'
-        type: boolean
-        default: false
 
 concurrency:
-  group: windows-core-${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  # A cache build on dev is not cancelled by the next merge: with merges closer together than one
-  # build, no cache would ever be saved (GitHub still replaces the queued run with the newest).
-  cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
+  group: windows-core-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  changes:
-    name: Detect Windows changes
-    runs-on: ubuntu-latest
-    outputs:
-      windows: ${{ steps.filter.outputs.windows }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
-        id: filter
-        with:
-          predicate-quantifier: some-with-excludes # a pattern with `!` excludes
-          filters: |
-            windows:
-              - 'Sources/BeepbarCore/**'
-              - 'Sources/CSQLite/**'
-              - 'Sources/CWinHTTP/**'
-              - 'Sources/CWinFilesystem/**'
-              - 'Sources/BeepbarHeadless/**'
-              - 'Sources/BeepbarHeadlessSwift/**'
-              - 'Sources/BeepbarEngine/**'
-              - 'Tests/BeepbarEngineTests/**'
-              - 'scripts/checks/check-engine-imports.sh'
-              - 'Tests/BeepbarCoreTests/**'
-              - 'Tests/SyncOracle/**'
-              - 'windows/**'
-              - 'scripts/windows/**'
-              - 'scripts/ci-local.ps1'
-              - '.github/actions/windows-build-cache/**'
-              - 'Package.swift'
-              - 'Package.resolved'
-              - '.github/workflows/windows-core.yml'
-              - '!**/*.md'
-
   windows-core:
-    # A push to dev takes another name, so a build without tests never reports the required check.
-    name: ${{ !inputs.gate && github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'Windows build cache' || 'Windows Core x64' }}
-    needs: [changes]
-    if: inputs.gate || ((github.event_name != 'pull_request' || github.base_ref == 'dev' || github.base_ref == 'feature/new-ui' || github.base_ref == 'windows') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true'))
+    name: Windows Core x64
     timeout-minutes: 45
     # Swift 6.2.1's Clang predates the minimum required by the VS 2026 STL.
     runs-on: windows-2022
@@ -84,23 +28,20 @@ jobs:
         with:
           swift-version: swift-${{ env.SWIFT_VERSION }}-release
           swift-build: ${{ env.SWIFT_VERSION }}-RELEASE
-      # The full gate compiles all our code again and reuses only the pinned dependencies; see the action.
+      # The dependencies compiled by an earlier run; all our code is compiled again (#960).
       - name: Restore the build cache
         id: cache
         uses: ./.github/actions/windows-build-cache
         with:
           arch: x64
           swift-version: ${{ env.SWIFT_VERSION }}
-          incremental: ${{ !inputs.gate }}
       - name: Windows Core x64 build (scripts/ci-local.ps1)
         id: build
         shell: pwsh
         run: ./scripts/ci-local.ps1 -Arch x64 -BuildOnly
-      # Before the tests, so that a merge that cancels the gate still leaves the cache (#960). Pull requests
-      # only read: their caches would be visible to that PR alone and would push the shared ones out of the
-      # repository's 10 GB.
+      # Before the tests: a newer push cancels the gate, and the next one still finds the dependencies.
       - name: Save the build products
-        if: always() && steps.build.outcome == 'success' && github.event_name != 'pull_request' && steps.cache.outputs.hit != 'true'
+        if: always() && steps.build.outcome == 'success' && steps.cache.outputs.hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |
@@ -109,16 +50,12 @@ jobs:
             ~/AppData/Local/clang/ModuleCache
           key: ${{ steps.cache.outputs.key }}
       - name: Windows Core x64 tests (scripts/ci-local.ps1)
-        if: github.event_name != 'push' || github.ref != 'refs/heads/dev' || inputs.gate
         shell: pwsh
         run: ./scripts/ci-local.ps1 -Arch x64 -SkipBuild
 
-  # arm64 is on the slower arm64 runner: not on PRs. It runs on push to windows / feature/new-ui (after the merge), in the full gate of dev
-  # (gate.yml), and by hand (workflow_dispatch). x64 is the PR gate.
+  # arm64 is on the slower arm64 runner.
   windows-core-arm64:
     name: Windows Core arm64
-    needs: [changes]
-    if: inputs.gate || (github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/dev') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true'))
     timeout-minutes: 45
     # The only run of the arm64 Core tests that gates a release, through gate.yml (#945).
     runs-on: windows-11-arm
@@ -135,13 +72,13 @@ jobs:
         with:
           arch: arm64
           swift-version: '6.2.1'
-          incremental: false
       - name: Windows Core arm64 build (scripts/ci-local.ps1)
         id: build
         shell: pwsh
         run: ./scripts/ci-local.ps1 -Arch arm64 -BuildOnly
+      # Before the tests: a newer push cancels the gate, and the next one still finds the dependencies.
       - name: Save the build products
-        if: always() && steps.build.outcome == 'success' && github.event_name != 'pull_request' && steps.cache.outputs.hit != 'true'
+        if: always() && steps.build.outcome == 'success' && steps.cache.outputs.hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |

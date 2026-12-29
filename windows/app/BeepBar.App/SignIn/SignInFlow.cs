@@ -6,9 +6,11 @@ namespace BeepBar.App;
 internal enum SignInStep { Allow, Cancel, Launch, Done }
 
 /// <summary>The sign-in without its window. An address can carry the token: nothing here keeps or logs one.</summary>
-internal sealed class SignInFlow(MoodleSite site)
+internal sealed class SignInFlow(MoodleSite site, TimeProvider? time = null)
 {
     private const int Retries = 2;
+    /// <summary>How long the browser has to hand its cookies over, which takes it a moment, before the sign-in goes on without.</summary>
+    internal static readonly TimeSpan CookieLimit = TimeSpan.FromSeconds(5);
     private enum Phase { SigningIn, Launching, Finished }
     private Phase _phase;
     private int _retries = Retries;
@@ -47,7 +49,7 @@ internal sealed class SignInFlow(MoodleSite site)
         try
         {
             var reading = read();
-            if (await Task.WhenAny(reading, closed) != reading) return null;
+            if (await Task.WhenAny(reading, closed).WaitAsync(CookieLimit, time ?? TimeProvider.System) != reading) return null;
             // Which of them count is the engine's to say; those of other sites do not even leave the browser.
             return PageCookie.Write((await reading).Where(cookie => ("." + cookie.Domain.TrimStart('.')).EndsWith(".polimi.it", StringComparison.OrdinalIgnoreCase)));
         }

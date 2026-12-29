@@ -417,12 +417,11 @@ class DevChannel(unittest.TestCase):
                      for step in re.split(r"\n(?=      - )", job) if "actions/download-artifact@" in step]
         self.assertEqual(downloads, [[("pattern", "windows-{x64,arm64}")], [("name", "ffmpeg-windows-x64")]])
 
-    def test_a_push_to_dev_publishes_for_everything_the_installer_packages(self):
-        def push_paths(workflow):
-            text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
-            block = text[text.index("\n  push:"):text.index("\n  workflow_dispatch:")]
-            return set(re.findall(r"^      - '([^']+)'$", block, re.M))
-        self.assertLessEqual(push_paths("windows-installer.yml"), push_paths("windows-release.yml"))
+    def test_test_builds_are_started_by_hand_only(self):
+        # A push trigger compiled the Core again after the gate, for builds nobody was offered (#954).
+        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
+        triggers = text.split("\non:\n", 1)[1].split("\npermissions:\n", 1)[0]
+        self.assertEqual(re.findall(r"^  (\w+):", triggers, re.M), ["workflow_dispatch"])
 
 
 class StableFiles(unittest.TestCase):

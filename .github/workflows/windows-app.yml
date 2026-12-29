@@ -1,85 +1,22 @@
 name: Windows App
 
-# Job-level path filter (`changes`), not `on.paths`, for the same reason as windows-core.yml: a job skipped by
-# `if` counts as passed, a workflow skipped by `on.paths` leaves a required check pending.
-# Runs on PRs into dev and windows, on push to windows (a win/** branch runs on its PR, never on push) and in the
-# full gate of dev (gate.yml). Same rule as windows-core.yml: x64 is the PR gate (PRs into dev and windows);
-# arm64 runs on push to windows, in the full gate and by hand, not on PRs.
+# Called by the full gate of dev (gate.yml), or by hand: a pull request into dev builds nothing. The generated
+# read models, theme and strings are checked by the gate's `Checks` job (scripts/checks/script-tests.sh).
 # The Core DLL steps mirror windows-core.yml (check.ps1 + env.ps1 + swift build); tests and Core tests stay there.
 on:
-  pull_request:
-    branches: [dev, windows, main]
-  push:
-    branches: [windows]
   workflow_call:
-    inputs:
-      # From gate.yml: run everything, whatever changed.
-      gate:
-        type: boolean
-        default: false
   workflow_dispatch:
-    inputs:
-      gate:
-        description: 'Run as the full gate does: all jobs, our code compiled from nothing'
-        type: boolean
-        default: false
 
 concurrency:
-  group: windows-app-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: windows-app-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  changes:
-    name: Detect Windows app changes
-    runs-on: ubuntu-latest
-    outputs:
-      app: ${{ steps.filter.outputs.app }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
-        id: filter
-        with:
-          predicate-quantifier: some-with-excludes # a pattern with `!` excludes
-          filters: |
-            app:
-              - 'windows/app/**'
-              - 'Sources/BeepbarHeadless/**'
-              - 'Sources/BeepbarHeadlessSwift/**'
-              - 'docs/windows/contract/**'
-              - 'Tests/BeepbarCoreTests/ActivityFilePolicyTests.swift'
-              - 'scripts/windows/gen-read-models.py'
-              - 'scripts/windows/measure-cli.ps1'
-              - '.github/workflows/windows-app.yml'
-              - '.github/actions/windows-build-cache/**'
-              - '!**/*.md'
-      - name: Check that the generated read models are current
-        if: steps.filter.outputs.app == 'true' || github.event_name == 'workflow_dispatch' || inputs.gate
-        run: python3 scripts/windows/gen-read-models.py --check
-
-  # Its own job, so a stale string does not hide the result of the app build. On `windows` only: a new Mac text must not
-  # fail a PR into dev, it shows up in the merge of dev into windows. No path filter: any Swift source can hold a text.
-  windows-theme-strings:
-    name: Windows theme and strings
-    if: ${{ !inputs.gate && (github.event_name != 'pull_request' || github.base_ref == 'windows') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - name: Check that the generated theme and strings are current, and used
-        run: |
-          status=0
-          python3 scripts/windows/gen-tokens.py --check || status=1
-          python3 scripts/windows/string-parity.py --check || status=1
-          python3 scripts/windows/lint-visual-values.py || status=1
-          exit $status
-
   windows-app:
     name: Windows App x64
-    needs: [changes]
-    if: inputs.gate || ((github.event_name != 'pull_request' || github.base_ref == 'dev' || github.base_ref == 'windows') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.app == 'true'))
     timeout-minutes: 30
     # Same image as Windows Core x64: Swift 6.2.1's Clang predates the VS 2026 STL.
     runs-on: windows-2022
@@ -92,13 +29,12 @@ jobs:
         with:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE
-      # The Core job's cache, read only: the DLL below then compiles our code and not the dependencies (#961).
-      - name: Restore the Core build cache
+      # The Core job's cache, read only, so the DLL below does not compile the dependencies too (#961).
+      - name: Restore the build cache
         uses: ./.github/actions/windows-build-cache
         with:
           arch: x64
           swift-version: '6.2.1'
-          incremental: ${{ !inputs.gate }}
       - name: Build the Core DLL and prepare the Core folder
         shell: pwsh
         # The folder holds BeepbarCore.dll, the Swift runtime DLLs and sqlite3.dll: the shipped app cannot rely on PATH, so the
@@ -140,10 +76,7 @@ jobs:
 
   windows-app-arm64:
     name: Windows App arm64
-    needs: [changes]
-    if: inputs.gate || (github.event_name != 'pull_request' && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.app == 'true'))
     timeout-minutes: 30
-    # As in windows-core.yml: not on PRs.
     runs-on: windows-11-arm
     steps:
       - uses: actions/checkout@v7
@@ -155,13 +88,12 @@ jobs:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE
           build_arch: arm64
-      # The Core job's cache, read only: the DLL below then compiles our code and not the dependencies (#961).
-      - name: Restore the Core build cache
+      # The Core job's cache, read only, so the DLL below does not compile the dependencies too (#961).
+      - name: Restore the build cache
         uses: ./.github/actions/windows-build-cache
         with:
           arch: arm64
           swift-version: '6.2.1'
-          incremental: ${{ !inputs.gate }}
       - name: Build the Core DLL and prepare the Core folder
         shell: pwsh
         # The folder holds BeepbarCore.dll, the Swift runtime DLLs and sqlite3.dll: the shipped app cannot rely on PATH, so the

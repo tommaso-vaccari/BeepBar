@@ -169,15 +169,36 @@ class Publication(unittest.TestCase):
     def test_a_public_release_of_other_files_is_never_written_to(self):
         # The same number from another commit: its appcasts would sign other bytes.
         self.publish()
-        (self.assets / "00-Beepbar.dmg").write_bytes(b"rebuilt")
+        (self.assets / "BeepBar.dmg").write_bytes(b"rebuilt")
         self.gh.log = []
-        self.assertRaisesRegex(SystemExit, "00-Beepbar.dmg", self.publish)
+        self.assertRaisesRegex(SystemExit, "BeepBar.dmg", self.publish)
         self.assertEqual(self.gh.log, [])
 
     def test_refuses_a_version_that_is_not_above_the_old_and_new_tag_names(self):
         self.gh.add("windows-v4.2.0")
         self.assertRaisesRegex(SystemExit, "not above the released 4.2.0", self.publish)
         self.assertEqual(self.gh.log, [])
+
+    def test_the_test_builds_feed_gets_one_last_stable_version(self):
+        self.publish()
+        self.gh.log = []
+        (self.assets / wr.FEED_ASSET).write_bytes(feed("4.1.2"))
+        self.publish("4.1.2")
+        self.assertEqual((self.offered("windows-feed"), self.offered("windows-dev-feed")), ("4.1.2", "4.1.1"))
+        self.assertNotIn("release upload windows-dev-feed", self.writes())
+
+    def test_a_retired_feed_is_never_created_again(self):
+        # #976: deleting a feed release ends it, for this run, its re-runs and every later release.
+        for name in ("windows-feed", "windows-dev-feed"):
+            del self.gh.releases[next(i for i, r in self.gh.releases.items() if r["tag_name"] == name)]
+        self.publish()
+        self.publish()
+        self.assertEqual(self.writes(), ["release create v4.1.1", "release edit v4.1.1"])
+
+    def test_a_feed_left_empty_by_an_interrupted_upload_is_filled(self):
+        self.gh.find("windows-dev-feed")["assets"].clear()
+        self.publish()
+        self.assertEqual(self.offered("windows-dev-feed"), "4.1.1")
 
     def test_no_feed_moves_down(self):
         self.gh.find("windows-feed")["assets"][wr.FEED_ASSET] = feed("5.0.0")
@@ -233,7 +254,7 @@ class Notes(unittest.TestCase):
         body = pr.release_body(REPO, "4.1.1", "abcdef0123", "Mac news.\n", "Windows news.\n")
         self.assertTrue(body.startswith("## Download\n"))
         self.assertIn("\n**macOS:** Mac news.\n\n**Windows:** Windows news.\n", body)
-        for name in ("00-Beepbar.dmg", *wr.STABLE_INSTALLERS.values()):
+        for name in ("BeepBar.dmg", *wr.STABLE_INSTALLERS.values()):
             self.assertIn(f"releases/latest/download/{name}", body)
         for name in ("ffmpeg-source.tar.gz", wr.STABLE_FFMPEG_SOURCE):
             self.assertIn(f"releases/download/v4.1.1/{name}", body)
@@ -403,13 +424,13 @@ class Package(unittest.TestCase):
 
     def test_refuses_other_bytes_a_missing_or_an_extra_file(self):
         pr.package(self.built, "4.1.1", "abc", "aaaa")
-        dmg = self.built / "00-Beepbar.dmg"
+        dmg = self.built / "BeepBar.dmg"
         dmg.write_bytes(dmg.read_bytes().upper())  # same length
-        self.assertRaisesRegex(SystemExit, "not the bytes the build recorded: 00-Beepbar.dmg", self.check)
+        self.assertRaisesRegex(SystemExit, "not the bytes the build recorded: BeepBar.dmg", self.check)
         dmg.unlink()
-        self.assertRaisesRegex(SystemExit, "missing \\['00-Beepbar.dmg'\\]", self.check)
+        self.assertRaisesRegex(SystemExit, "missing \\['BeepBar.dmg'\\]", self.check)
         self.assertRaisesRegex(SystemExit, "missing", pr.package, self.built, "4.1.1", "abc", "aaaa")
-        dmg.write_bytes(b"00-Beepbar.dmg")
+        dmg.write_bytes(b"BeepBar.dmg")
         (self.built / "extra").write_bytes(b"x")
         self.assertRaisesRegex(SystemExit, "unexpected \\['extra'\\]", self.check)
 
@@ -449,8 +470,8 @@ class Signing(unittest.TestCase):
         for name in pr.BUILT:
             self.assertEqual((self.assets / name).read_bytes(), name.encode())
         mac = (self.assets / "appcast.xml").read_text(encoding="utf-8")
-        self.assertIn(f"https://github.com/{REPO}/releases/download/v4.1.1/00-Beepbar.dmg", mac)
-        self.assertIn(f'length="{len("00-Beepbar.dmg")}"', mac)
+        self.assertIn(f"https://github.com/{REPO}/releases/download/v4.1.1/BeepBar.dmg", mac)
+        self.assertIn(f'length="{len("BeepBar.dmg")}"', mac)
         self.assertNotIn("releaseNotesLink", mac)
         self.assertEqual(wr.feed_version(self.assets / wr.FEED_ASSET), "4.1.1")
 

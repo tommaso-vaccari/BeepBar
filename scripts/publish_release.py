@@ -37,10 +37,12 @@ import windows_release as wr  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Fixed names, so `releases/latest/download/<name>` works for good. `00-Beepbar.dmg` and `appcast.xml` are
-# read by installed Macs and must never change. `appcast-windows.xml` is here so that a re-run can prove
-# that the public release holds what the feeds are about to offer.
-MAC_ASSETS = ("00-Beepbar.dmg", "appcast.xml", "ffmpeg-source.tar.gz")
+# Fixed names, so `releases/latest/download/<name>` works for good: installed apps read `appcast.xml` and
+# `appcast-windows.xml` there, and public pages link the installers. The DMG was `00-Beepbar.dmg` up to 4.1.0;
+# installed Macs take its URL from the appcast, not from its name. `appcast-windows.xml` is also here so that
+# a re-run can prove that the public release holds exactly the files this run signed (#823).
+DMG = "BeepBar.dmg"
+MAC_ASSETS = (DMG, "appcast.xml", "ffmpeg-source.tar.gz")
 WINDOWS_ASSETS = (*wr.STABLE_INSTALLERS.values(), wr.STABLE_FFMPEG_SOURCE, wr.FEED_ASSET)
 ASSETS = (*MAC_ASSETS, *WINDOWS_ASSETS)
 # What the pull request builds: every asset but the two appcasts, which hold signatures made on `main`.
@@ -119,7 +121,7 @@ def release_body(repository: str, version: str, sha: str, mac: str, windows: str
     installers = wr.STABLE_INSTALLERS
     return f"""## Download
 
-- [**BeepBar for macOS**]({latest}/00-Beepbar.dmg)
+- [**BeepBar for macOS**]({latest}/{DMG})
 - [**BeepBar for Windows x64**]({latest}/{installers['x64']}) (most PCs)
 - [**BeepBar for Windows Arm64**]({latest}/{installers['arm64']})
 
@@ -271,7 +273,7 @@ def check_package(directory: Path, version: str, tree: str, known_commit) -> dic
 def mac_appcast(repository: str, version: str, signature: str, length: int, pubdate: str) -> str:
     """The Sparkle feed installed Macs read. Never add `sparkle:releaseNotesLink`: the description links the
     changelog, which Sparkle renders as Markdown."""
-    url = f"https://github.com/{repository}/releases/download/v{version}/00-Beepbar.dmg"
+    url = f"https://github.com/{repository}/releases/download/v{version}/{DMG}"
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
@@ -308,7 +310,7 @@ def sign(built: Path, assets: Path, repository: str, version: str, key_env: str 
     public = wr.public_base64(key)
     if key_env and public != wr.published_public_key(ROOT / "App/Info.plist"):
         raise SystemExit(f"{key_env} does not match SUPublicEDKey in App/Info.plist")
-    dmg = assets / "00-Beepbar.dmg"
+    dmg = assets / DMG
     signature = base64.b64encode(key.sign(dmg.read_bytes())).decode()
     wr.verify(public, dmg, signature)
     pubdate = email.utils.formatdate(usegmt=True).replace("GMT", "+0000")
@@ -349,7 +351,7 @@ def github(*arguments: str) -> str:
 
 def publish(gh, repository: str, version: str, sha: str, directory: Path, notes: Path) -> None:
     """Safe to run again at any point. Nothing is public until the one edit that also marks the release
-    latest; a public release is never written to again; the feeds only move up."""
+    latest; a public release is never written to again; the old feeds only move up."""
     check_assets(directory)
     tag = f"v{version}"
     repo = ("--repo", repository)
@@ -366,9 +368,9 @@ def publish(gh, repository: str, version: str, sha: str, directory: Path, notes:
 
     listed = releases()
     if any(r["tag_name"] == tag and not r["draft"] for r in listed):
-        # A re-run after a failure past publication: only the feeds are left, and only if the public
+        # A re-run after a failure past publication: only the old feeds are left, and only if the public
         # release holds exactly the files this run's appcasts sign (#823).
-        print(f"::notice::{tag} is already public: only the feeds are updated")
+        print(f"::notice::{tag} is already public: only the old feeds are updated")
         with tempfile.TemporaryDirectory() as downloaded:
             gh("release", "download", tag, *repo, "--dir", downloaded)
             if differences := wr.published_differences(Path(downloaded), directory):
@@ -387,23 +389,21 @@ def publish(gh, repository: str, version: str, sha: str, directory: Path, notes:
         gh("release", "edit", tag, *repo, "--draft=false", "--prerelease=false", "--latest")
         expected_latest = tag
 
-    # Installed Windows apps read the feeds (4.1.0 too): they move only now that the files are public.
+    # Windows apps from 4.1.1 read the feed of the latest release (#976). 4.1.0 and the test builds installed
+    # before then read a feed release of their own: those move only now that the files are public, and are
+    # never created, so deleting one retires it for good.
     exists = {r["tag_name"] for r in releases()}
     with tempfile.TemporaryDirectory() as tmp:
-        current = {}
-        for feed in wr.FEEDS.values():
-            if feed in exists and wr.FEED_ASSET in asset_names(feed):
+        current: dict[str, str | None] = {}
+        for feed in (wr.OLD_FEED, wr.OLD_TEST_FEED):
+            if feed not in exists:
+                continue
+            current[feed] = None
+            if wr.FEED_ASSET in asset_names(feed):
                 path = Path(tmp, f"{feed}.xml")
                 gh("release", "download", feed, *repo, "--pattern", wr.FEED_ASSET, "--output", str(path))
                 current[feed] = wr.feed_version(path)
-        targets = wr.feed_targets("stable", version, current)
-    if not targets:
-        print(f"::warning::the feeds already offer {version} or newer: left as they are")
-    for feed in targets:
-        if feed not in exists:
-            gh("release", "create", feed, *repo, "--target", sha, "--prerelease", "--latest=false",
-               "--title", f"Windows update feed ({feed})", "--notes",
-               "Read by BeepBar for Windows to find updates. Download the app from the newest release.")
+    for feed in wr.feed_targets(version, current):
         gh("release", "upload", feed, *repo, "--clobber", str(directory / wr.FEED_ASSET))
     # Every Mac reads `releases/latest/download/appcast.xml`.
     if (now := latest()) != expected_latest:

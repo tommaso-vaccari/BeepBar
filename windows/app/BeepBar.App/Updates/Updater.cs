@@ -23,12 +23,13 @@ internal static class Updater
     /// <param name="downloaded">Gets the verified MSI, on a WinSparkle thread.</param>
     public static void Start(string version, string language, bool isAutomatic, Action<string> downloaded)
     {
+        if (Setting("BeepBarUpdateFeed") == "none") return; // a test build: it is replaced by hand (#976)
         s_downloaded = downloaded;
         // Off the UI thread: loading the DLL is not part of the start (B1).
         s_started = Task.Run(() => Init(version, language, isAutomatic));
     }
 
-    /// <summary>False in a development build, and if WinSparkle could not be loaded.</summary>
+    /// <summary>False in a development or test build, and if WinSparkle could not be loaded.</summary>
     public static bool IsRunning => s_started is { IsFaulted: false, IsCanceled: false };
 
     /// <summary>When the feed was last read, null when it never was.</summary>

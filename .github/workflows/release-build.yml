@@ -86,11 +86,11 @@ jobs:
           bash scripts/build-ffmpeg.sh --output build/FFmpeg
           bash scripts/release/package-release-app.sh build/Release/Beepbar.app build/FFmpeg
       - name: Create DMG
-        run: scripts/release/create-dmg.sh build/Release/Beepbar.app build/00-Beepbar.dmg
+        run: scripts/release/create-dmg.sh build/Release/Beepbar.app build/BeepBar.dmg
       - name: Collect the Mac files
         run: |
           mkdir release-mac
-          cp build/00-Beepbar.dmg build/FFmpeg/ffmpeg-source.tar.gz release-mac/
+          cp build/BeepBar.dmg build/FFmpeg/ffmpeg-source.tar.gz release-mac/
       - uses: actions/upload-artifact@v7
         with:
           name: release-mac
@@ -107,7 +107,6 @@ jobs:
     with:
       channel: stable
       version: ${{ needs.version.outputs.version }}
-      tag: v${{ needs.version.outputs.version }}
       matrix: ${{ needs.version.outputs.matrix }}
       ref: ${{ inputs.ref }}
       update_test: ${{ needs.version.outputs.update_test == 'true' }}
@@ -134,8 +133,6 @@ jobs:
           COMMIT: ${{ needs.version.outputs.commit }}
           TREE: ${{ needs.version.outputs.tree }}
         run: |
-          # Signed with a throwaway key by the build: the real feed is written on main.
-          rm built/appcast-windows.xml
           python3 scripts/publish_release.py package --directory built --version "$VERSION" --commit "$COMMIT" --tree "$TREE"
           { echo "## Files of v$VERSION"; echo; echo '```'; cat built/manifest.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7

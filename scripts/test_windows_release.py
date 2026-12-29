@@ -319,18 +319,15 @@ class DevChannel(unittest.TestCase):
         with self.assertRaises(SystemExit):
             wr.dev_version(255 * 65536)
 
-    def test_a_dev_publication_only_touches_the_dev_feed(self):
-        self.assertEqual(wr.feed_targets("dev", "0.1.5", {}), ["windows-dev-feed"])
-        self.assertEqual(wr.feed_targets("dev", "0.1.10", {"windows-dev-feed": "0.1.9", "windows-feed": "4.1.0"}), ["windows-dev-feed"])
-
-    def test_a_stable_publication_also_reaches_the_testers(self):
-        self.assertEqual(wr.feed_targets("stable", "4.1.0", {"windows-dev-feed": "0.1.90"}), ["windows-feed", "windows-dev-feed"])
-
-    def test_no_feed_moves_down(self):
-        # A dev build must not take the testers back off a stable release, nor a re-run of an old run.
-        self.assertEqual(wr.feed_targets("dev", "0.1.91", {"windows-dev-feed": "4.1.0"}), [])
-        self.assertEqual(wr.feed_targets("dev", "0.1.8", {"windows-dev-feed": "0.1.9"}), [])
-        self.assertEqual(wr.feed_targets("stable", "4.1.0", {"windows-feed": "4.2.0", "windows-dev-feed": "4.1.0"}), [])
+    def test_old_feeds_only_move_up_and_the_test_one_once(self):
+        both = lambda stable, test: {"windows-feed": stable, "windows-dev-feed": test}
+        self.assertEqual(wr.feed_targets("4.1.1", both("4.1.0", "4.1.0")), ["windows-feed", "windows-dev-feed"])
+        self.assertEqual(wr.feed_targets("4.1.2", both("4.1.1", "4.1.1")), ["windows-feed"])
+        # A first release above 4.1.1 still moves the test builds.
+        self.assertEqual(wr.feed_targets("4.2.0", both("4.1.0", "0.1.200")), ["windows-feed", "windows-dev-feed"])
+        # A re-run of an old release changes nothing, and a feed that does not exist is not a target.
+        self.assertEqual(wr.feed_targets("4.1.1", both("4.2.0", "4.2.0")), [])
+        self.assertEqual(wr.feed_targets("4.1.1", {}), [])
 
     def test_reads_the_version_a_feed_offers(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -340,41 +337,30 @@ class DevChannel(unittest.TestCase):
             self.assertEqual(wr.feed_version(feed), "0.1.12")
             self.assertIn("<sparkle:releaseNotesLink>https://example.test/n<", feed.read_text(encoding="utf-8"))
 
-    def test_pruning_deletes_only_old_dev_releases(self):
-        tags = ["v4.0.2", "windows-v4.1.0", "windows-feed", "windows-dev-feed", "latest", "windows-dev-v4.1.0",
-                "windows-dev-v0.1.1-keep", *[f"windows-dev-v0.1.{n}" for n in (2, 3, 9, 10, 11, 12, 13)]]
-        releases = [{"id": i, "tag_name": tag, "draft": False} for i, tag in enumerate(tags)]
-        releases += [{"id": 100, "tag_name": "windows-dev-v0.1.4", "draft": True},
-                     {"id": 101, "tag_name": "windows-dev-v0.1.14", "draft": True},
-                     {"id": 102, "tag_name": "windows-v4.0.0", "draft": True}]
-        self.assertEqual(sorted(r["tag_name"] for r in wr.prunable(releases, "0.1.13")),
-                         ["windows-dev-v0.1.2", "windows-dev-v0.1.3", "windows-dev-v0.1.4"])
-
-    def test_the_app_and_the_release_check_agree_on_the_feeds(self):
-        repository = "tommaso-vaccari/BeepBar"
+    def test_the_app_and_the_release_check_read_the_feed_the_release_holds(self):
+        url = f"https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/{wr.FEED_ASSET}"
         project = (ROOT / "windows/app/BeepBar.App/BeepBar.App.csproj").read_text(encoding="utf-8")
-        self.assertIn(f">{wr.feed_url(repository, 'stable')}<", project)
-        check = (ROOT / "scripts/windows/check-release-app.ps1").read_text(encoding="utf-8")
-        for name in wr.FEEDS.values():
-            self.assertIn(f"'{name}'", check)
+        self.assertIn(f">{url}<", project)
+        self.assertIn(f"'{url}'", (ROOT / "scripts/windows/check-release-app.ps1").read_text(encoding="utf-8"))
+        self.assertIn(wr.FEED_ASSET, pr.ASSETS)
+
+    def test_a_test_build_never_updates_itself(self):
+        # #976: test builds have no feed, so the app must not start WinSparkle on the placeholder.
+        build = (ROOT / ".github/workflows/windows-build.yml").read_text(encoding="utf-8")
+        self.assertIn("$property = @('BeepBarUpdateFeed=none')", build)
+        self.assertIn("$Channel -eq 'dev' ? 'none'", (ROOT / "scripts/windows/check-release-app.ps1").read_text(encoding="utf-8"))
+        updater = (ROOT / "windows/app/BeepBar.App/Updates/Updater.cs").read_text(encoding="utf-8")
+        self.assertIn('if (Setting("BeepBarUpdateFeed") == "none") return;', updater)
 
     def test_dev_tags_stay_out_of_the_release_lookups(self):
         self.assertIsNone(pr.RELEASE_TAG.fullmatch("windows-dev-v0.1.5"))
         self.assertIsNone(pr.RELEASE_TAG.fullmatch("windows-feed"))
 
-    def test_dev_releases_are_never_tagged_on_the_dev_commit(self):
-        # GITHUB_TOKEN may not tag a commit whose workflows differ from the default branch's (#475).
+    def test_a_test_build_publishes_nothing(self):
+        # #976: artifacts only. No release, tag or feed, and so no write token or key.
         text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
-        self.assertIn("          TARGET=main\n", text)
-        self.assertEqual(re.findall(r'--target "\$(\w+)"', text), ["TARGET", "TARGET"])
-        self.assertEqual(text.count("--target "), 2)
-
-    def test_no_test_release_becomes_latest(self):
-        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
-        writes = re.findall(r"gh release (?:create|edit) (?:.*\\\n)*.*", text)
-        self.assertEqual(len(writes), 3)
-        for write in writes:
-            self.assertIn("--latest=false", write)
+        for write in ("contents: write", "gh release", "gh api", "secrets"):
+            self.assertNotIn(write, text)
 
     def test_a_public_release_must_hold_exactly_the_built_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -383,22 +369,12 @@ class DevChannel(unittest.TestCase):
                 folder.mkdir()
                 (folder / "BeepBar.msi").write_bytes(b"installer")
                 (folder / "appcast-windows.xml").write_bytes(b"feed")
-            arguments = ["check-published", "--published", str(published), "--built", str(built)]
-            wr.main(arguments)
+            self.assertEqual(wr.published_differences(published, built), [])
             # Same length, other bytes: a rebuilt installer the appcast would sign differently.
             (published / "BeepBar.msi").write_bytes(b"INSTALLER")
             self.assertEqual(wr.published_differences(published, built), ["BeepBar.msi"])
-            with self.assertRaises(SystemExit):
-                wr.main(arguments)
             (published / "BeepBar.msi").unlink()
             self.assertEqual(wr.published_differences(published, built), ["BeepBar.msi"])
-
-    def test_a_re_run_never_writes_to_a_public_release(self):
-        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
-        public = text.split("already public: only the feeds", 1)[1].split("\n          else\n", 1)[0]
-        self.assertIn("check-published", public)
-        for write in ("gh release create", "gh release upload", "gh release edit", "gh api -X"):
-            self.assertNotIn(write, public)
 
     def test_every_release_artifact_can_be_uploaded_again(self):
         # Artifacts are immutable within a run: without `overwrite` a re-run stops at the upload (#823).

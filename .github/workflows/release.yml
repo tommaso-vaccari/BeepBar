@@ -9,15 +9,10 @@ name: Release
 # manual run builds, when those files are missing or expired.
 #
 # `publish_release.py` creates a draft, attaches every file, makes it public and latest in one edit, then
-# moves the Windows feeds. "Re-run failed jobs" is safe at any point.
+# moves the feeds installed Windows apps up to 4.1.0 still read (#976). "Re-run failed jobs" is safe at any point.
 #
-# The `latest` tag and its "Legacy update feed" release are frozen at v2.2.35 and must stay
-# published, together with the `v2.2.35` release and its `00-Beepbar.dmg`: the frozen
-# appcast's enclosure points to that DMG. Builds 2.0.31–2.0.42 (before v2.0.44) still look
-# for `T-vaccari/Beepbar/releases/download/latest/appcast.xml`, which GitHub redirects
-# here. They update to v2.2.35, whose SUFeedURL points to
-# `releases/latest/download/appcast.xml`, and from there they follow the versioned
-# releases published here. Deleting either release would leave them without updates.
+# No numbered release is ever deleted (#976). The frozen "Legacy update feed" release of the `latest` tag is
+# gone: Macs on 2.0.31–2.0.42, which only read it, are updated by hand (README).
 
 on:
   workflow_call:
@@ -116,7 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    # Shared with the test builds of dev (windows-release.yml): both write the dev feed.
+    # Releases publish one at a time.
     concurrency:
       group: windows-release-publish
       cancel-in-progress: false

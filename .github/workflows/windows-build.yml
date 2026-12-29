@@ -15,21 +15,10 @@ on:
       version:
         type: string
         required: true
-      tag:
-        type: string
-        required: true
-        description: 'The release the installers will be assets of: the appcast points there'
       matrix:
         type: string
         required: true
         description: '`windows_release.py matrix`'
-      dev_feed:
-        type: string
-        default: ''
-        description: 'The feed of dev builds; a stable build keeps the one of the project'
-      real_key:
-        type: boolean
-        default: false
       ref:
         type: string
         default: ''
@@ -38,9 +27,6 @@ on:
         type: boolean
         default: false
         description: 'Also update one test build to the next through WinSparkle'
-    secrets:
-      SPARKLE_PRIVATE_KEY:
-        required: false
 
 permissions:
   contents: read
@@ -108,7 +94,7 @@ jobs:
         # 0.0.1 is the same payload under a lower version, only for the upgrade check below.
         run: |
           $property = @()
-          if ('${{ matrix.channel }}' -eq 'dev') { $property = @('BeepBarUpdateFeed=${{ inputs.dev_feed }}') }
+          if ('${{ matrix.channel }}' -eq 'dev') { $property = @('BeepBarUpdateFeed=none') }
           ./scripts/windows/build-msi.ps1 -Arch ${{ matrix.arch }} -Version "${{ inputs.version }}",0.0.1 -FFmpeg out/ffmpeg -OutputDir "$env:RUNNER_TEMP\msi" -Property $property
       # Only dev saves: the repository's 10 GB of cache are shared.
       - name: Save the release build products
@@ -146,7 +132,7 @@ jobs:
           retention-days: 14
 
   appcast:
-    name: Sign and appcast
+    name: Collect
     needs: [build]
     runs-on: ubuntu-latest
     steps:
@@ -179,26 +165,6 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: python scripts/windows_release.py stable-names --dir dist --version "$VERSION"
-      - name: Sign and write the appcast
-        env:
-          SPARKLE_PRIVATE_KEY: ${{ inputs.real_key && github.event_name != 'pull_request' && secrets.SPARKLE_PRIVATE_KEY || '' }}
-          REAL_KEY: ${{ inputs.real_key }}
-          CHANNEL: ${{ inputs.channel }}
-          VERSION: ${{ inputs.version }}
-          TAG: ${{ inputs.tag }}
-        run: |
-          EXTRA=()
-          if [ "$REAL_KEY" = true ]; then EXTRA=(--key-env SPARKLE_PRIVATE_KEY); fi
-          # CHANGELOG-windows.md on main may not have a test build's changes: link its release instead.
-          if [ "$CHANNEL" = dev ]; then EXTRA+=(--notes-url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"); fi
-          for msi in dist/BeepBar-*.msi; do
-            arch=${msi##*-windows-}
-            EXTRA+=(--archive "${arch%.msi}=$msi")
-          done
-          python scripts/windows_release.py appcast --version "$VERSION" --tag "$TAG" \
-            --repository "$GITHUB_REPOSITORY" --output dist/appcast-windows.xml \
-            --installer-arguments /passive "${EXTRA[@]}"
-          cat dist/appcast-windows.xml
       - uses: actions/upload-artifact@v7
         with:
           name: windows-release

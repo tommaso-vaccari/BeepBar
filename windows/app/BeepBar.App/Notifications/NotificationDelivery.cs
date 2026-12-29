@@ -45,7 +45,8 @@ internal sealed class NotificationDelivery(Engine engine, Func<NotificationsItem
     /// <summary>
     /// After a sign-out, or when somebody else signs in over an expired account, the notification centre must not keep
     /// naming the courses and files of the one before. The engine has already dropped the pending ones, so at most the
-    /// item at hand is still on its way: it goes too. The engine names the user only once it has checked a sign-in.
+    /// item at hand is still on its way: it goes too. The engine names the user also after a relaunch, so the same one
+    /// signing in again takes nothing away (#909).
     /// The clearing takes the next turn, so whatever is shown after it is the new account's.
     /// </summary>
     public Task AccountChangedAsync()

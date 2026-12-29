@@ -13,6 +13,7 @@ Kept apart from CHANGELOG.md, which the macOS release reads and which starts a m
 - The menu of a lesson in Home adds it to the Watchlist or removes it, and the menu of a file copies its path.
 - “Undo” after marking a lesson as done puts it back exactly as it was, so watching it to the end can still mark it. Before, it counted as unticked by you.
 - The new-file counts in the sidebar, on a course and on What's New, clear once you open them, as on the Mac.
+- Signing in again with the same account after a restart no longer removes BeepBar's notifications from the notification centre. Those of another account still go.
 
 ## 2026-12-29
 

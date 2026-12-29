@@ -629,14 +629,18 @@ internal sealed partial class AppHost
         if (installs && !_look.ChecksForUpdates) SetAutomaticUpdates(true);
     }
 
-    /// <summary>From the thread of the updater. Remembers the version before it is tried: the attempt ends this process.</summary>
+    /// <summary>
+    /// From the thread of the updater. Remembers a new version before it is tried, since the attempt ends this process, and
+    /// before the user is asked: installing without asking ignores what they answer, also «skip this version».
+    /// </summary>
     private Task<UpdateStep> DecideUpdate(Version? offered)
     {
         var decided = new TaskCompletionSource<UpdateStep>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!_queue.TryEnqueue(() =>
             {
-                var step = _quitting ? UpdateStep.Later : UpdateSchedule.Next(offered, System.Version.Parse(Version), _look.TriedUpdate, IsIdle, UpdateSchedule.IsOverdue(Updater.LastCheck, DateTimeOffset.UtcNow));
-                if (step == UpdateStep.Install) Tried(offered!.ToString());
+                var current = System.Version.Parse(Version);
+                var step = _quitting ? UpdateStep.Later : UpdateSchedule.Next(offered, current, _look.TriedUpdate, IsIdle, IsSeen && UpdateSchedule.IsOverdue(Updater.LastCheck, DateTimeOffset.UtcNow));
+                if (step != UpdateStep.Later && offered > current && offered.ToString() != _look.TriedUpdate) Tried(offered.ToString());
                 decided.SetResult(step);
             })) decided.SetResult(UpdateStep.Later);
         return decided.Task;
@@ -648,12 +652,14 @@ internal sealed partial class AppHost
         _look.Save(LookFile);
     }
 
+    private bool IsSeen => Current?.AppWindow.IsVisible == true || _recordings?.Window?.IsVisible == true || _tray.IsPanelOpen;
+
     /// <summary>Nobody is using BeepBar: no window, no lecture, no sync. A paused lecture is one somebody means to go on with.</summary>
     private bool IsIdle
     {
         get
         {
-            if (_isWindowDue || Current?.AppWindow.IsVisible == true || _signIn is not null || _recordings?.Window?.IsVisible == true || _tray.IsPanelOpen || LiveEngine is not { } engine) return false;
+            if (IsSeen || _isWindowDue || _signIn is not null || LiveEngine is not { } engine) return false;
             try
             {
                 return engine.Read<SyncStatusModel>(0, out var sync) == Status.Ok && sync!.Phase is not (SyncStatusPhase.Starting or SyncStatusPhase.Checking or SyncStatusPhase.Syncing or SyncStatusPhase.Cancelling)

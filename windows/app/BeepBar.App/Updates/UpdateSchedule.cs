@@ -29,7 +29,8 @@ internal static class UpdateSchedule
 
     /// <summary>What to do with the version of the feed when updates install themselves.</summary>
     /// <param name="offered">Null when the feed was not read: WinSparkle checks, and says nothing if it cannot read it either.</param>
-    /// <param name="tried">The last one that was installed without asking. Still offered, it did not work: once is enough, and the user is asked.</param>
+    /// <param name="tried">The last one that was installed without asking, or asked about. Still offered, it did not work or the user said no: from then on they are asked.</param>
+    /// <param name="isOverdue">It waited long enough, and there is somebody to ask.</param>
     public static UpdateStep Next(Version? offered, Version current, string? tried, bool isIdle, bool isOverdue) =>
         offered is null || offered <= current || offered.ToString() == tried ? UpdateStep.Ask : isIdle ? UpdateStep.Install : isOverdue ? UpdateStep.Ask : UpdateStep.Later;
 }

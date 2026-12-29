@@ -55,7 +55,7 @@ on:
         type: boolean
         default: false
   pull_request:
-    branches: [dev, windows, main]
+    branches: [dev, windows]
     paths:
       - '.github/workflows/windows-release.yml'
       - '.github/workflows/windows-build.yml'
@@ -78,7 +78,7 @@ jobs:
   prepare:
     name: Version
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.base_ref == 'dev' || github.base_ref == 'windows' || github.head_ref == 'dev'
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev' || github.base_ref == 'windows'
     outputs:
       run: ${{ steps.version.outputs.run }}
       version: ${{ steps.version.outputs.version }}

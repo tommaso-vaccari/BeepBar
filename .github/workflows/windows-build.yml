@@ -60,16 +60,6 @@ jobs:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE
           build_arch: ${{ matrix.swift_arch }}
-      # windows-core.yml runs the Core suite on x64 only. On arm64 the STL gate is lifted (no VS 2022
-      # image), so the suite runs here with the same flags: code that compiles against the newer STL
-      # but misbehaves must fail before it is packaged.
-      - name: Run the Core tests (arm64)
-        if: matrix.arch == 'arm64'
-        shell: pwsh
-        run: |
-          ./scripts/windows/env.ps1 -Arch arm64
-          ./scripts/windows/test.ps1 -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/download-artifact@v8
         with:
           name: ffmpeg-windows-${{ matrix.arch }}

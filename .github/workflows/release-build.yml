@@ -22,7 +22,7 @@ on:
       SPARKLE_PRIVATE_KEY:
         required: false
   pull_request:
-    branches: [dev, main]
+    branches: [dev]
     paths:
       - '.github/workflows/release.yml'
       - '.github/workflows/release-build.yml'

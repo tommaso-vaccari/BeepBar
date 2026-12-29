@@ -1,0 +1,86 @@
+name: Full gate
+
+# Every test, once, on `dev` (#945). A green run records the tree it passed (artifact `gate-<tree>`); the
+# dev -> main PR and the release on `main` only look for it (scripts/tested_tree.py) and run no test. It holds
+# what only the PR into main used to run: the macOS release gate (tests, Release build, packaging checks) and
+# the Windows Core and app tests on both architectures.
+#
+# A newer push cancels the run of the older one: only the head of `dev` pays for it. A text-only push runs it
+# too, since its tree has no other proof.
+
+on:
+  push:
+    branches: [dev]
+  # By hand on dev: when its run was cancelled, or its record expired.
+  workflow_dispatch:
+
+concurrency:
+  group: full-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: Full gate macOS
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify toolchain
+        id: toolchain
+        run: |
+          bash scripts/checks/check-toolchain.sh
+          echo "fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Cache package dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            .build/artifacts
+            .build/checkouts
+            .build/repositories
+            build/SourcePackages
+          key: packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Beepbar.xcodeproj/project.pbxproj', 'Beepbar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - name: Verify tests and Release app
+        run: bash scripts/ci-local.sh release
+
+  windows-core:
+    name: Windows Core
+    uses: ./.github/workflows/windows-core.yml
+    with:
+      gate: true
+
+  windows-app:
+    name: Windows App
+    uses: ./.github/workflows/windows-app.yml
+    with:
+      gate: true
+
+  scripts:
+    name: Script tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/checks/script-tests.sh
+
+  # The only writer of the record, after everything passed: with plain `needs`, a failed or cancelled job
+  # leaves no record.
+  record:
+    name: Record the tree that passed
+    needs: [mac, windows-core, windows-app, scripts]
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: tree
+        run: |
+          python3 scripts/tested_tree.py marker
+          git rev-parse "HEAD^{tree}" > tested-tree.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.tree.outputs.marker }}
+          path: tested-tree.txt
+          # The longest GitHub keeps one: a release older than that needs the gate again.
+          retention-days: 90
+          overwrite: true

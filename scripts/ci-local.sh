@@ -6,7 +6,7 @@
 #   scripts/ci-local.sh full         everything `Test (dev)` runs: build + parallel + serial passes
 #   scripts/ci-local.sh build        toolchain check + `swift build --build-tests` + warnings check (job `Build tests`)
 #   scripts/ci-local.sh test parallel|serial [--skip-build]   one shard of `Test (dev)`
-#   scripts/ci-local.sh release      the dev -> main gate (`Test`): scripts/verify.sh --release
+#   scripts/ci-local.sh release      the macOS part of the full gate of dev (gate.yml): scripts/verify.sh --release
 #
 # See docs/ci.md. Do not add new checks here only: put them in verify.sh or the workflow calls it.
 set -euo pipefail

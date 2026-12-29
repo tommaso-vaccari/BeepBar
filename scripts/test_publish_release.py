@@ -14,6 +14,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import publish_release as pr  # noqa: E402
+import tested_tree as tt  # noqa: E402
 import windows_release as wr  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -242,6 +243,66 @@ def job(name, key):
     return re.split(r"\n  [\w-]+:\n", text, maxsplit=1)[0]
 
 
+class TestedTree(unittest.TestCase):
+    """A release needs a green full gate on dev of the same files; anything else stops it."""
+
+    TREE = "gate-aaaa"
+
+    def api(self, marker=TREE, expired=False, fork=False, **run):
+        run = {"id": 7, "conclusion": "success", "event": "push", "head_branch": "dev", "path": tt.GATE,
+               "head_repository": {"full_name": "O/BeepBar"}, **run}
+        artifact = {"name": marker, "expired": expired,
+                    "workflow_run": {"id": 7, "repository_id": 1, "head_repository_id": 2 if fork else 1}}
+
+        def answer(path):
+            if "/artifacts?name=" in path:
+                return {"artifacts": [artifact] if path.split("name=")[1].split("&")[0] == marker else []}
+            return run
+        return answer
+
+    def test_the_same_tree_passed_green_releases(self):
+        self.assertEqual(tt.require(self.api(), REPO, self.TREE), "7")
+        self.assertEqual(tt.require(self.api(event="workflow_dispatch"), REPO, self.TREE), "7")
+
+    def test_anything_else_stops(self):
+        def broken(path):
+            raise subprocess.CalledProcessError(1, "gh")
+        cases = {"another tree": self.api(marker="gate-bbbb"), "red": self.api(conclusion="failure"),
+                 "cancelled": self.api(conclusion="cancelled"), "running": self.api(conclusion=None),
+                 "expired": self.api(expired=True), "fork": self.api(fork=True),
+                 "fork run": self.api(head_repository={"full_name": "x/BeepBar"}),
+                 "another branch": self.api(head_branch="feature/x"), "a pull request": self.api(event="pull_request"),
+                 "another workflow": self.api(path=".github/workflows/other.yml"), "API error": broken,
+                 "odd answer": lambda path: {}}
+        for name, api in cases.items():
+            with self.subTest(name):
+                self.assertRaisesRegex(SystemExit, "Re-run this job|re-run this job", tt.require, api, REPO, self.TREE)
+
+    def test_only_a_gate_that_passed_every_job_records_the_tree(self):
+        record = job("gate.yml", "record")
+        self.assertIn("needs: [mac, windows-core, windows-app, scripts]", record)
+        self.assertNotIn("always()", workflow("gate.yml"))
+        self.assertNotIn("continue-on-error", workflow("gate.yml"))
+        self.assertIn("if: github.ref == 'refs/heads/dev'", record)
+        self.assertIn("bash scripts/ci-local.sh release", job("gate.yml", "mac"))
+        # Called by the gate, every test job runs whatever changed: a skipped job would still be green.
+        for name, jobs in (("windows-core.yml", ("windows-core", "windows-core-arm64")),
+                           ("windows-app.yml", ("windows-app", "windows-app-arm64"))):
+            for key in jobs:
+                self.assertRegex(job(name, key), r"\n    if: inputs\.gate \|\| ")
+        self.assertIn("-BuildOnly:$${{ !inputs.gate && ", workflow("windows-core.yml"))
+
+    def test_the_pr_and_the_release_ask_for_the_gate_and_test_nothing(self):
+        for name, key in (("ci.yml", "test"), ("release.yml", "gate")):
+            self.assertIn("tested_tree.py require", job(name, key))
+            self.assertIn("actions: read", job(name, key))
+        self.assertIn("name: Test\n", job("ci.yml", "test"))
+        self.assertIn("needs: [gate]", job("release.yml", "build"))
+        for name in ("release.yml", "release-build.yml", "windows-build.yml"):
+            for tests in ("ci-local.", "swift test", "test.ps1", "verify.sh", "dotnet test"):
+                self.assertNotIn(tests, workflow(name), name)
+
+
 class Workflows(unittest.TestCase):
     def test_publishing_needs_both_builds(self):
         self.assertIn("needs: [version, mac, windows]", job("release-build.yml", "assemble"))
@@ -252,7 +313,7 @@ class Workflows(unittest.TestCase):
 
     def test_only_main_releases_after_the_gate_one_at_a_time(self):
         release = job("ci.yml", "release")
-        self.assertIn("needs: [changes, test]", release)
+        self.assertIn("needs: [changes]", release)
         self.assertNotIn("always()", release)
         self.assertIn("github.ref == 'refs/heads/main' && (", release)
         # Without `inputs.release` the manual run releases nothing.

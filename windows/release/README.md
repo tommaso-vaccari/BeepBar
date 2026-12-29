@@ -64,9 +64,11 @@ Two checks run before anything is published:
 
 Releasing a stable version is the user's decision alone, and that decision is the merge into `main`. Test builds need no action: they publish on their own from `dev`.
 
+First the full gate must be green on the `dev` head ([what it runs](../../docs/ci.md#full-gate-of-dev)). The release runs no test and stops when the files of `main` did not pass it.
+
 A push to `main` that changes what either app ships (`production` in `ci.yml`) runs one chain (#945):
 
-1. `Test`, the release gate.
+1. `scripts/tested_tree.py require`: these files passed the gate, or nothing else runs.
 2. `release-build.yml`: the version, computed once, then the DMG and the two MSIs from the same commit, then the assembled files and notes (artifact `release`).
 3. `release.yml`: `scripts/publish_release.py` creates `v<version>` as a draft, attaches every file, makes it public and "latest" in one edit, then updates `windows-feed` and `windows-dev-feed`.
 
@@ -76,7 +78,7 @@ Nothing is public until all of it is built. Releases run one at a time (`concurr
 
 **If the run fails**, use **Re-run failed jobs**: it keeps the version and the files already built, deletes a half-made draft, and after publication only finishes the feeds (after checking that the release holds exactly the files of the run). **Re-run all jobs** stops at a release that is already public. If `main` has since gained changes to the workflows, GitHub can refuse the tag (403/404 on "create release"): the next push releases, or use the fallback.
 
-**By hand (fallback)**, when no run of the head of `main` can be re-run: **Actions → CI → Run workflow** on `main` with `release` ticked. It runs the gate and the same chain, and refuses a commit that is already released. Without `release` it publishes nothing.
+**By hand (fallback)**, when no run of the head of `main` can be re-run: **Actions → CI → Run workflow** on `main` with `release` ticked. It runs the same chain with the same gate check, and refuses a commit that is already released. Without `release` it publishes nothing.
 
 **Dry run:** a pull request that touches the release tooling runs `release-build.yml`, with throwaway keys and no write access. The run's summary lists the files and shows the notes.
 

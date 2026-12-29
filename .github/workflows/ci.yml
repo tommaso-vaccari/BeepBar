@@ -4,9 +4,8 @@ on:
   pull_request:
     branches: [main, dev]
   push:
-    # Pushes to main publish releases. A push to dev only builds (`build`): the PR into dev
-    # already ran the macOS tests (`Test (dev)`) on the same tree. The full gate (`Test`) runs on
-    # dev → main PRs and production pushes to main.
+    # Pushes to main publish releases, without tests. A push to dev only builds here (`build`); the full
+    # gate of dev is gate.yml, and `Test` on dev → main PRs only asks for its result.
     branches: [main, dev]
   workflow_dispatch:
     inputs:
@@ -37,22 +36,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 2 || 1 }}
-      # Every pull request, text-only ones included: links, the index, and the privacy notice rules
-      # that the skipped Swift tests would have checked.
-      - name: Check documentation
-        run: |
-          python3 scripts/checks/test_check_docs.py
-          python3 scripts/checks/check-docs.py
-      # No other job runs these. They need only the standard library and take seconds.
-      - name: Script tests
-        run: |
-          for suite in scripts/windows/test_{affected,gen_tokens,string_parity,lint_visual_values,gen_parity_boards}.py \
-                       scripts/perf/test_profile_{app,trace}.py; do
-            python3 "$suite"
-          done
-          python3 scripts/test_publish_release.py
-          # Only these classes: the rest of the file runs with the Windows release tooling and in `Test`.
-          python3 scripts/test_windows_release.py DevChannel StableFiles
+      # Every pull request into dev, text-only ones included: links, the index, the privacy notice rules and
+      # the script tests. Into main nothing is tested again: the full gate on dev ran the same (gate.yml).
+      - name: Check documentation and scripts
+        if: github.base_ref != 'main' && github.ref != 'refs/heads/main'
+        run: bash scripts/checks/script-tests.sh
       - uses: dorny/paths-filter@v4
         id: filter
         with:
@@ -100,7 +88,7 @@ jobs:
               - '.github/workflows/{release,release-build,windows-build,windows-ffmpeg}.yml'
       # The release gate (issue #210) otherwise runs only on the push to `main`, after the merge: a
       # broken changelog would merge and publish nothing (#823). No previous-release comparison here,
-      # which needs the tags; `release-artifact` does that one.
+      # which needs the tags; release-build.yml does that one.
       - name: Check release notes
         if: github.event_name == 'pull_request' && github.base_ref == 'main' && steps.filter.outputs.production == 'true'
         run: |
@@ -114,39 +102,24 @@ jobs:
           bash scripts/checks/test-check-test-waits.sh
           bash scripts/checks/check-test-waits.sh --base "$(git rev-parse HEAD^1)"
 
-  # Always test dev -> main PRs. Verify the pushed commit before publishing.
+  # The required check of dev -> main PRs. It tests nothing: in seconds it verifies that the merge tree of the
+  # PR passed the full gate on dev (gate.yml), and fails saying what to run when it did not.
   test:
     name: Test
-    runs-on: xcode-27
-    timeout-minutes: 40
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: [changes]
     if: >-
-      !cancelled() && (
-        (github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev') ||
-        (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.production == 'true') ||
-        (github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main')
-      )
-    concurrency:
-      group: ${{ github.workflow }}-test-${{ github.head_ref || github.ref }}
-      cancel-in-progress: true
+      !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev'
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
-      - name: Verify toolchain
-        id: toolchain
-        run: |
-          bash scripts/checks/check-toolchain.sh
-          echo "fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-      - name: Cache package dependencies
-        uses: actions/cache@v6
-        with:
-          path: |
-            .build/artifacts
-            .build/checkouts
-            .build/repositories
-            build/SourcePackages
-          key: packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Beepbar.xcodeproj/project.pbxproj', 'Beepbar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-      - name: Verify tests and Release app
-        run: bash scripts/ci-local.sh release
+      - name: Require the full gate of dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/tested_tree.py require
 
   # Compiles every target and test target once. On a PR into dev it hands `.build` to the two test
   # shards below as a one-day artifact, which the PR's next run also starts from (else dev's cache); on the push that merges into dev it is the whole job (no
@@ -304,7 +277,7 @@ jobs:
   # dropped by a later one.
   release:
     name: Release
-    needs: [changes, test]
+    needs: [changes]
     if: >-
       github.ref == 'refs/heads/main' && (
         (github.event_name == 'push' && needs.changes.outputs.production == 'true') ||
@@ -316,6 +289,7 @@ jobs:
       queue: max
     permissions:
       contents: write
+      actions: read
     uses: ./.github/workflows/release.yml
     secrets:
       SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}

@@ -1,7 +1,7 @@
 name: Release
 
 # Publishes the one release `v<version>` of macOS and Windows (#945), after release-build.yml has built all of
-# it. Called only by ci.yml: on a push to `main`, or its manual fallback. The merge into `main` is the user's
+# it. It runs no test: it stops unless these files passed the full gate on `dev` (gate.yml). Called only by ci.yml: on a push to `main`, or its manual fallback. The merge into `main` is the user's
 # decision to release.
 #
 # `publish_release.py` creates a draft, attaches every file, makes it public and latest in one edit, then
@@ -23,10 +23,25 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  gate:
+    name: Gate of dev
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Require the full gate of these files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/tested_tree.py require
+
   build:
     name: Build
+    needs: [gate]
     uses: ./.github/workflows/release-build.yml
     with:
       release: true

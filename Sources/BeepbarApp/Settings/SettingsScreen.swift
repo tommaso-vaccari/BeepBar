@@ -5,7 +5,7 @@ import BeepbarCore
 import BeepbarEngine
 
 // Slice 3h (#345): Settings in its own window, opened with ⌘, from the app menu, the sidebar gear,
-// the account menu and the menu bar. Five tabs as in the mockup (`SettingsTab`); every control binds
+// the account menu and the menu bar. The mockup's tabs plus «AI agents» (`SettingsTab`); every control binds
 // to the store that already owned the setting (see `SettingsTabs.swift`), nothing new is persisted.
 
 /// Owns the Settings window. An AppKit window and not SwiftUI's `Settings` scene: BeepBar is an
@@ -190,7 +190,6 @@ struct SettingsScreen: View {
     /// Sparkle's setting isn't observable; mirror it so the switch reflects changes immediately.
     @State private var checksForUpdates = UpdaterController.shared.automaticallyChecksForUpdates
     @State private var installsUpdates = UpdaterController.shared.automaticallyInstallsUpdates
-    @State private var terminalFeedback: BilingualText?
     @ObservedObject private var launchAtLogin = LaunchAtLoginController.shared
     @State private var windowSize = ShellWindowSizeModel()
     @ObservedObject private var palette = PaletteController.shared
@@ -260,7 +259,8 @@ struct SettingsScreen: View {
             ComponentTabs(items: SettingsTab.allCases.map { .init(id: $0.rawValue, title: $0.title, symbol: $0.symbol) },
                           selection: Binding(get: { model.tab.rawValue }, set: { model.tab = SettingsTab(rawValue: $0) ?? .general }))
         }
-        .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+        // 8 pt at the sides, not the mockup's 12: seven 92 pt tabs need 662 of the 680 pt (#985).
+        .padding(EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8))
         .frame(maxWidth: .infinity)
         .overlay(alignment: .bottom) { Rectangle().fill(BeepbarStyle.Tokens.hair.color).frame(height: BeepbarStyle.hairline) }
     }
@@ -283,6 +283,7 @@ struct SettingsScreen: View {
             case .sync: sync
             case .lessons: lessons
             case .account: account
+            case .agents: SettingsAgentsView(host: authentication.engineHost)
             case .advanced: advanced
             }
             }
@@ -597,10 +598,6 @@ struct SettingsScreen: View {
                                 }))
             }
         }
-        ComponentSettingsGroup(title: tr("Terminale", "Terminal")) {
-            terminalRows
-            AgentSettingsRows(host: authentication.engineHost)
-        }
         // The bundled notice remains reachable without retaining a separate Privacy section.
         HStack {
             ComponentLink(title: tr("Informativa privacy", "Privacy notice")) { showPrivacy = true }
@@ -608,36 +605,6 @@ struct SettingsScreen: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 4)
-    }
-
-    @ViewBuilder private var terminalRows: some View {
-        if let command = TerminalSettingsSection.offeredCommand(bundlePath: TerminalSettingsSection.effectiveBundlePath,
-                                                                isOnReadOnlyVolume: TerminalSettingsSection.runningFromReadOnlyVolume()) {
-            ComponentFormRow(title: tr("Comando «beepbar»", "“beepbar” command"),
-                             subtitle: tr("Sincronizza e controlla lo stato dal Terminale: beepbar sync, beepbar status.",
-                                          "Sync and check the status from Terminal: beepbar sync, beepbar status."), first: true) {
-                button(tr("Installa il comando", "Install command")) {
-                    terminalFeedback = TerminalSettingsSection.installCommand(bundlePath: TerminalSettingsSection.effectiveBundlePath)
-                }
-            }.accessibilityIdentifier(SettingsFeature.terminalCommand.rawValue)
-            // The manual route (copy the command) shows only once the install reported something.
-            if let terminalFeedback {
-                ComponentFormRow(title: terminalFeedback.text) {
-                    button(tr("Copia il comando", "Copy command")) {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(command, forType: .string)
-                    }.accessibilityIdentifier(SettingsFeature.copyCommand.rawValue)
-                }
-                ComponentFormRow(title: command) { EmptyView() }
-                    .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-            }
-        } else {
-            ComponentFormRow(title: tr("Comando «beepbar»", "“beepbar” command"),
-                             subtitle: tr("BeepBar sta girando da una posizione temporanea (immagine disco, Download o app non ancora spostata). Sposta BeepBar nella cartella Applicazioni, riaprilo e torna qui per il comando.",
-                                          "BeepBar is running from a temporary location (a disk image, Downloads, or an app not moved yet). Move BeepBar to the Applications folder, reopen it and come back here for the command."),
-                             first: true) { EmptyView() }
-                .accessibilityIdentifier(SettingsFeature.terminalCommand.rawValue)
-        }
     }
 
     /// «Ultimo controllo oggi alle 9:00.» from Sparkle's own record; nothing until it has checked.
@@ -653,59 +620,6 @@ struct SettingsScreen: View {
         let info = Bundle.main.infoDictionary
         guard let version = info?["CFBundleShortVersionString"] as? String else { return tr("Sviluppo", "Development") }
         return version
-    }
-}
-
-/// "Allow agents" and the folder agents download into (#601). Both are changed here only, so the
-/// rows keep their own copy instead of observing the engine.
-struct AgentSettingsRows: View {
-    let host: EngineHost
-    @State private var allowed: Bool
-    @State private var folder: URL
-
-    init(host: EngineHost) {
-        self.host = host
-        _allowed = State(initialValue: host.engine.snapshot().settings.agentAccess)
-        _folder = State(initialValue: host.agentDownloadFolder)
-    }
-
-    var body: some View {
-        ComponentFormRow(title: tr("Consenti agli agenti", "Allow agents"),
-                         subtitle: tr("Un assistente AI può usare il comando «beepbar» per cercare corsi, scaricare materiali e avviare la sincronizzazione.",
-                                      "An AI assistant can use the “beepbar” command to search courses, download material and start a sync.")) {
-            ComponentToggle(label: tr("Consenti agli agenti", "Allow agents"),
-                            isOn: Binding(get: { allowed }, set: { value in
-                                if host.submit(.updateSettings([.agentAccess(value)])) == .ok { allowed = value }
-                            }))
-        }.accessibilityIdentifier(SettingsFeature.agentAccess.rawValue)
-        ComponentFormRow(title: tr("Cartella dei download degli agenti", "Agent download folder"),
-                         subtitle: (folder.path as NSString).abbreviatingWithTildeInPath) {
-            ComponentButton(title: tr("Cambia…", "Change…"), kind: .regular, action: chooseFolder)
-        }.accessibilityIdentifier(SettingsFeature.agentDownloads.rawValue)
-    }
-
-    /// A sheet on the Settings window, so the panel has the keyboard. A folder inside the materials
-    /// folder is refused by the download itself.
-    private func chooseFolder() {
-        guard let window = NSApp.keyWindow else { return }
-        let panel = NSOpenPanel()
-        panel.message = tr("Scegli dove salvare i file scaricati dagli agenti.", "Choose where files downloaded by agents are saved.")
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.beginSheetModal(for: window, completionHandler: Self.makeSheetHandler { response in
-            guard response == .OK, let url = panel.url else { return }
-            host.agentDownloadFolder = url.standardizedFileURL
-            folder = host.agentDownloadFolder
-        })
-    }
-
-    /// Built outside the main actor: a closure written in a method of this view gets the runtime
-    /// executor check, which crashed AppKit callbacks after the Mac woke from sleep (#30, #241, #793).
-    nonisolated static func makeSheetHandler(
-        _ handle: @escaping @MainActor @Sendable (NSApplication.ModalResponse) -> Void
-    ) -> @Sendable (NSApplication.ModalResponse) -> Void {
-        { response in Task { @MainActor in handle(response) } }
     }
 }
 

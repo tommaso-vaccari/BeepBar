@@ -21,14 +21,16 @@ import Testing
         }
         #expect(SettingsFeature.allCases.count == Set(SettingsFeature.allCases.map(\.rawValue)).count)
         #expect(SettingsFeature.audioEnhancement.tab == .lessons && SettingsFeature.forgetStudyData.tab == .account)
-        #expect(SettingsFeature.dataSaver.tab == .sync && SettingsFeature.copyCommand.tab == .advanced)
+        #expect(SettingsFeature.dataSaver.tab == .sync && SettingsFeature.copyCommand.tab == .agents)
+        for feature in [SettingsFeature.agentSetup, .agentAccess, .terminalCommand, .agentInstructions, .agentDownloads] { #expect(feature.tab == .agents) }
+        #expect(SettingsFeature.privacyNotice.tab == .advanced)
     }
 
     /// The app menus, privacy item and sidebar still ask for today's sections: each must land on
     /// the tab that now holds it.
     @Test func everyOldSectionOpensItsNewTab() {
         let expected: [SettingsSection: SettingsTab] = [.general: .general, .appearance: .look, .sync: .sync, .notifications: .sync,
-                                                        .recordings: .lessons, .account: .account, .privacy: .advanced, .terminal: .advanced]
+                                                        .recordings: .lessons, .account: .account, .privacy: .advanced, .terminal: .agents]
         #expect(Set(SettingsSection.allCases) == Set(expected.keys))
         for (section, tab) in expected { #expect(SettingsTab(section: section) == tab) }
     }
@@ -36,7 +38,7 @@ import Testing
     /// The sixth tab sits between Generali and Sincronizzazione (15 Dec revision), and the View menu's
     /// «Palette e colori…» opens it through `SettingsSection.appearance`.
     @Test func aspettoIsTheSecondTab() {
-        #expect(SettingsTab.allCases == [.general, .look, .sync, .lessons, .account, .advanced])
+        #expect(SettingsTab.allCases == [.general, .look, .sync, .lessons, .account, .agents, .advanced])
         #expect(SettingsTab(section: .appearance) == .look)
         #expect(SettingsFeature.theme.tab == .look && SettingsFeature.palette.tab == .look && SettingsFeature.courseColors.tab == .look)
     }
@@ -121,7 +123,7 @@ import Testing
     @Test func settingsViewsUseNoLiteralColours() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/BeepbarApp")
-        for name in ["Settings/SettingsScreen.swift", "Settings/SettingsTabs.swift", "Settings/SettingsLookTab.swift"] {
+        for name in ["Settings/SettingsScreen.swift", "Settings/SettingsTabs.swift", "Settings/SettingsLookTab.swift", "Settings/SettingsAgentsTab.swift"] {
             let text = try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
             // Aspetto draws OTHER palettes' colours (previews, swatches, wallpapers) from data, and the
             // colour well converts hex: those need `Color(red` / `NSColor(` / `Color(hex`. Every
@@ -168,7 +170,7 @@ import Testing
     /// Connects the view to the model: every feature the model assigns to a tab is tagged in the
     /// view source, so a control dropped from the view (not only from the enum) fails here.
     @Test func everyFeatureIsInItsTabsView() throws {
-        let text = try settingsSource() + settingsSource("Settings/SettingsLookTab.swift")
+        let text = try settingsSource() + settingsSource("Settings/SettingsLookTab.swift") + settingsSource("Settings/SettingsAgentsTab.swift")
         for feature in SettingsFeature.allCases {
             #expect(text.contains("SettingsFeature.\(feature.rawValue)") || text.contains("(.\(feature.rawValue),"),
                     "\(feature.rawValue) is no longer in the Settings view")

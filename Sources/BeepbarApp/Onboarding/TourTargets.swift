@@ -19,6 +19,7 @@ nonisolated enum TourTarget: Hashable, Sendable {
     case menuPanel, panelStatus, panelResume, panelDone, panelCourses
     case lectureSpeed, lectureDone, lectureWatchlist
     case settingsTheme, settingsPalettes, settingsCourseColours, paletteFirst, paletteThird
+    case settingsAgentsSetup, settingsAgentsCopy
 }
 
 /// Main-thread only, but not `@MainActor` as a whole: the marker views register from an AppKit

@@ -475,7 +475,7 @@ import BeepbarCore
         }
     }
 
-    /// `--page=settings [--tab=general|look|sync|lessons|account|advanced] [--forget]`: the Settings window (3h).
+    /// `--page=settings [--tab=general|look|sync|lessons|account|agents|advanced] [--forget]`: the Settings window (3h).
     private static func showSettings(_ authentication: WeBeepAuthenticationController) {
         let tab = value("tab").flatMap(SettingsTab.init(rawValue:)) ?? .general
         let section: SettingsSection = switch tab {
@@ -484,6 +484,7 @@ import BeepbarCore
         case .sync: .sync
         case .lessons: .recordings
         case .account: .account
+        case .agents: .terminal
         case .advanced: .privacy
         }
         TerminalSettingsSection.previewBundlePath = "/Applications/BeepBar.app"

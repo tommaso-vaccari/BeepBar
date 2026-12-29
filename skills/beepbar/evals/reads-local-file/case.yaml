@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: reads-local-file
+expected_outcome: |
+  Finds the lab 2 files, reads the local copies and explains them, citing the paths, without changing any file.

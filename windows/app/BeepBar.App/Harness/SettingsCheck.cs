@@ -200,6 +200,11 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         automatic.IsOn = false;
         Expect(!automatic.IsOn && ReferenceEquals(Find("settings.updates.automatic"), automatic) && automatic.FocusState == FocusState.Keyboard, "the automatic check can be turned off");
         automatic.IsOn = true;
+        Expect(Find("settings.privacy") is HyperlinkButton privacy && await OnboardingCheck.ReadNoticeAsync(privacy) is null, "the privacy notice is at the end of the tab, and opens and closes");
+        Expect(Find("settings.agents") is null, "the agents have a tab of their own");
+        session.Show(SettingsTab.Agents);
+        await Later();
+        Expect(Find("settings.agents.setup") is Button { Visibility: Visibility.Visible, IsEnabled: true } && Find("settings.agents.copy") is Button { IsEnabled: true }, "the agents can be set up, and the instructions copied");
         var agents = (ToggleSwitch)Find("settings.agents")!;
         Expect(agents is { IsOn: false, IsEnabled: true }, "agents are not allowed until the user says so");
         agents.Focus(FocusState.Keyboard);
@@ -219,13 +224,10 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         Press("settings.agents.folder.choose");
         await Later();
         Expect(Folder() == @"D:\Agenti" && ReferenceEquals(Find("settings.agents.folder.choose"), choose) && choose.FocusState == FocusState.Keyboard, "another folder is shown at once, and the keyboard stays");
-        session.Refresh();
-        await Later();
-        Expect(Find("settings.privacy") is HyperlinkButton privacy && await OnboardingCheck.ReadNoticeAsync(privacy) is null, "the privacy notice is at the end of the tab, and opens and closes");
 
         var page = Below<SettingsView>().Single();
         (page.Width, page.Height) = (600, 300);
-        foreach (var each in new[] { SettingsTab.General, SettingsTab.Look, SettingsTab.Sync, SettingsTab.Lessons, SettingsTab.Account, SettingsTab.Advanced })
+        foreach (var each in new[] { SettingsTab.General, SettingsTab.Look, SettingsTab.Sync, SettingsTab.Lessons, SettingsTab.Account, SettingsTab.Agents, SettingsTab.Advanced })
         {
             session.Show(each);
             view.UpdateLayout();

@@ -48,21 +48,23 @@ internal sealed class TourCheck
         var pages = new List<ShellPageKind>();
         var window = (view.Width, view.Height); // given back as it was: by itself the view would be as wide as its content
         Expect(view.TryStartTour() && !view.TryStartTour(), "it opens, and only once");
-        for (int step = 0; step < 9; step++)
+        for (int step = 0; step < 10; step++)
         {
             await Quiet(view);
             pages.Add(session.Page.Kind);
             Expect(Focused(view) == "tour.next", $"step {step}: the keyboard is on the card, not on «{Focused(view)}»");
             var card = Find(view, "tour.card")!;
             Expect(Peers(view).Any(peer => peer.GetAutomationId() == "tour.card" && peer.IsDialog() && peer.GetName().Length > 0), $"step {step}: the card is a dialog with a name");
-            Expect(step == 7 || Peers(view).Count == 1, $"step {step}: the screen reader finds only the card");
+            bool isTried = step is 1 or 2; // the look and the agents can be used during the tour
+            if (isTried) Expect(settings.Tab == (step == 1 ? SettingsTab.Look : SettingsTab.Agents), $"step {step}: the settings are on their tab, not on {settings.Tab}");
+            Expect(isTried || Peers(view).Count == 1, $"step {step}: the screen reader finds only the card");
             var place = card.TransformToVisual(view).TransformBounds(new(0, 0, card.ActualWidth, card.ActualHeight));
             Expect(place.X >= 0 && place.Y >= 0 && place.Right <= view.ActualWidth && place.Bottom <= view.ActualHeight, $"step {step}: the card is in the window");
             if (Find(view, "tour") is TourOverlay { Hole: { } hole } overlay)
             {
                 var middle = overlay.TransformToVisual(null).TransformPoint(new(hole.X + hole.Width / 2, hole.Y + hole.Height / 2));
                 var hit = VisualTreeHelper.FindElementsInHostCoordinates(middle, view).FirstOrDefault();
-                Expect(hit is not null && (step == 7) != (hit == overlay || Look.Below(overlay).Contains(hit)), $"step {step}: a click in the cut-out reaches the page only where the user may try something");
+                Expect(hit is not null && isTried != (hit == overlay || Look.Below(overlay).Contains(hit)), $"step {step}: a click in the cut-out reaches the page only where the user may try something");
             }
             foreach (var (width, height) in new[] { (900.0, 620.0), (640.0, 480.0), window })
             {
@@ -71,7 +73,7 @@ internal sealed class TourCheck
                 string? away = await AdriftAsync(view);
                 Expect(away is null, $"step {step}, {width} x {height}: «{away}» is not where the tour points");
             }
-            if (step == 1)
+            if (step == 3)
             {
                 view.Height = 180; // lower than the card, as the smallest window with a large text
                 await Quiet(view);
@@ -83,7 +85,21 @@ internal sealed class TourCheck
             await Quiet(view);
             Expect(Focused(view) != "titlebar.search", $"step {step}: the keyboard does not reach what is behind");
             Find(view, "tour.next")!.Focus(FocusState.Programmatic);
-            if (step == 7)
+            if (step == 2)
+            {
+                var allow = (ToggleSwitch)Find(view, "settings.agents")!;
+                Expect(!allow.IsOn && Find(view, "settings.agents.setup") is { Visibility: Visibility.Visible }, "the tour does not allow agents by itself");
+                Find(view, "settings.agents.setup")!.Focus(FocusState.Keyboard);
+                await Quiet(view);
+                Expect(Focused(view) == "settings.agents.setup", "the button of the agents can be reached");
+                Click(view, "tour.back");
+                await Quiet(view);
+                Expect(settings.Tab == SettingsTab.Look, "back is on the look");
+                Click(view, "tour.next");
+                await Quiet(view);
+                Expect(settings.Tab == SettingsTab.Agents, "and forward on the agents again");
+            }
+            if (step == 1)
             {
                 var tile = (GridViewItem)Find(view, "settings.palette[3]")!;
                 tile.Focus(FocusState.Keyboard);
@@ -114,7 +130,7 @@ internal sealed class TourCheck
                 await Quiet(view);
                 Find(view, "tour.next")!.Focus(FocusState.Programmatic);
             }
-            if (step == 8)
+            if (step == 9)
             {
                 Click(view, "tour.taskbar");
                 await Quiet(view);
@@ -123,7 +139,7 @@ internal sealed class TourCheck
             Click(view, "tour.next");
         }
         await Quiet(view);
-        Expect(pages.SequenceEqual([ShellPageKind.Home, ShellPageKind.Home, ShellPageKind.Home, ShellPageKind.Course, ShellPageKind.Course, ShellPageKind.Course, ShellPageKind.News, ShellPageKind.Settings, ShellPageKind.Home]), $"every step has its page: {string.Join(' ', pages)}");
+        Expect(pages.SequenceEqual([ShellPageKind.Home, ShellPageKind.Settings, ShellPageKind.Settings, ShellPageKind.Home, ShellPageKind.Home, ShellPageKind.Course, ShellPageKind.Course, ShellPageKind.Course, ShellPageKind.News, ShellPageKind.Home]), $"every step has its page: {string.Join(' ', pages)}");
         Expect(Find(view, "tour") is null && !view.IsDialogOpen, "at the end it is gone");
         Expect(session.Page == course && settings.Tab == SettingsTab.General, "the user is back on their page, with the settings as they were");
         Expect(_opened == 1, "it says that it opened");
@@ -131,7 +147,8 @@ internal sealed class TourCheck
         // With its script, as long as the longest one: the palette that it shows and takes back.
         _isCalm = false;
         view.TryStartTour();
-        for (int step = 0; step < 7; step++) { await Quiet(view); Click(view, "tour.next"); }
+        await Quiet(view);
+        Click(view, "tour.next"); // the look is the first step
         await _demoOver.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await Quiet(view);
         Expect(_demos.SequenceEqual([true, false]) && settings.Shown!.Options.Palette == default, "the script shows another palette, and does not choose it");

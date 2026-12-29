@@ -35,7 +35,7 @@ build_app() {
   local version="$1"
   cd "$ROOT"
   rm -rf build
-  xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build \
+  xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build ARCHS=arm64 \
     CODE_SIGNING_ALLOWED=NO "CURRENT_PROJECT_VERSION=$version" | tail -5
   codesign --force --deep --sign - --identifier "$IDENTIFIER" build/Release/Beepbar.app
   codesign --verify --deep --strict build/Release/Beepbar.app

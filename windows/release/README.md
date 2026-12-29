@@ -30,9 +30,9 @@
 | `BeepBar-windows-arm64.msi` | `BeepBar-<version>-windows-arm64.msi` (not in most) | The same for ARM64 |
 | `appcast-windows.xml` | | WinSparkle feed: one item per architecture (`sparkle:os="windows-x64"` / `"windows-arm64"`), each with `sparkle:edSignature` and `length` |
 | `ffmpeg-source-windows.tar.gz` | `ffmpeg-source.tar.gz` | FFmpeg source and build script (LGPL) |
-| `BeepBar.dmg` (and its copy `00-Beepbar.dmg`), `appcast.xml`, `ffmpeg-source.tar.gz` | | The macOS app, its Sparkle feed and FFmpeg source |
+| `BeepBar.dmg`, `appcast.xml`, `ffmpeg-source.tar.gz` | | The macOS app, its Sparkle feed and FFmpeg source |
 
-Stable names have no version, so `releases/latest/download/<name>` always serves the newest release. The appcasts point to `releases/download/v<version>/`, never to `latest`. Never rename `appcast.xml` or `appcast-windows.xml`: installed apps read them. The DMG was `00-Beepbar.dmg` up to 4.1.0; installed Macs take its URL from the appcast. From 4.1.1 the release also holds a copy under that old name, for links already published; a later version may drop it.
+Stable names have no version, so `releases/latest/download/<name>` always serves the newest release. The appcasts point to `releases/download/v<version>/`, never to `latest`. Never rename `appcast.xml` or `appcast-windows.xml`: installed apps read them. The DMG was `00-Beepbar.dmg` up to 4.1.0; installed Macs take its URL from the appcast.
 
 ## Feeds (#976)
 

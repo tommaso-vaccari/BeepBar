@@ -4,6 +4,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 
 ## Unreleased
 
+- If you close the first launch after choosing the folder, automatic sync stays off, as on the Mac: courses are not downloaded on their own.
 - On the first launch, the choice for universities other than Politecnico di Milano has the same description for Padua as for the others.
 - Signing out no longer deletes what you watched: when you sign in again with the same account, watched marks, progress, resume points, Watchlist and added lessons are back. Another account never sees them. “Forget study data” still erases them.
 - Ctrl+Z after moving a file to the Recycle Bin also works from another course and after the window was closed and opened again: the next sync downloads the file again. If you had edited it, or it was your own file, BeepBar says to restore it from the Recycle Bin.

@@ -132,12 +132,16 @@ public sealed class OnboardingSessionTests : IDisposable
         Assert.Equal(needed, OnboardingSession.IsNeeded(_engine));
     }
 
-    [Fact]
-    public void Someone_who_already_had_a_folder_is_marked_as_done()
+    [Theory]
+    [InlineData(false, Status.Ok, new[] { "AutoSync 0", "OnboardingCompleted 1" })] // closed after the folder step (#877)
+    [InlineData(true, Status.Ok, new[] { "OnboardingCompleted 1" })] // a choice that was made stays
+    [InlineData(false, Status.Busy, new[] { "AutoSync 0" })] // completed now, it would turn automatic sync on
+    public void Someone_who_already_had_a_folder_is_marked_as_done_and_nothing_syncs_unasked(bool autoSync, int status, string[] sent)
     {
-        Settings(settings => settings["rootPath"] = @"D:\Corsi");
+        Settings(settings => (settings["rootPath"], settings["autoSync"]!["enabled"]) = (@"D:\Corsi", autoSync));
+        _status = status;
         Assert.False(OnboardingSession.IsNeeded(_engine));
-        Assert.Equal(["OnboardingCompleted 1"], _sent);
+        Assert.Equal(sent, _sent);
     }
 
     [Fact]

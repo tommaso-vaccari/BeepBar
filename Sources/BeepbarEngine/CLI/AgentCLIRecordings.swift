@@ -34,7 +34,9 @@ extension AgentCLI {
             coverage.append(row)
             lectures += recordings.map { ($0, id, freshness, listing.updatedAt) }
         }
-        let linked = known.added.lessons.filter { !known.added.hiddenIDs.contains($0.id) && (courseID == nil || $0.courseID == courseID) }
+        // The pages' rule, before counting and paging: `added` itself hides nothing (#918 A06-F01).
+        let visible = known.visibleLessons
+        let linked = visible.lessons.filter { !visible.hiddenIDs.contains($0.id) && (courseID == nil || $0.courseID == courseID) }
 
         var items: [[String: Any]] = lectures.dropFirst(paging.offset).prefix(paging.limit).map { lecture in
             var row = Self.fields(lecture.recording, watched: known.progress[RecordingsStudyState.identity(lecture.recording)])

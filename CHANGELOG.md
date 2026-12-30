@@ -4,6 +4,10 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 ## Unreleased
 
+### Fixed
+
+- Lecture recordings: a recording linked on two course pages now shows in both courses, and the terminal no longer lists linked lessons that the app hides.
+
 ## 2026-12-29 (4.1.1)
 
 ### In short

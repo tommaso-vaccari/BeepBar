@@ -160,7 +160,7 @@ extension RecordingsPlatform {
     fileprivate func leased(by lease: EngineSlotLease) -> RecordingsPlatform {
         var platform = self
         let (session, listings, directory) = (session, listings, historyDirectory)
-        platform.session.save = { data in try withExtendedLifetime(lease) { try session.save(data) } }
+        platform.session.save = { data, newSignIn in try withExtendedLifetime(lease) { try session.save(data, newSignIn) } }
         platform.session.delete = { try withExtendedLifetime(lease) { try session.delete() } }
         platform.listings.save = { data in try withExtendedLifetime(lease) { try listings.save(data) } }
         platform.listings.delete = { try withExtendedLifetime(lease) { try listings.delete() } }

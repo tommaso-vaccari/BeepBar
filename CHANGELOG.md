@@ -7,6 +7,7 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 ### Fixed
 
 - A course keeps the same colour in the sidebar, the menu bar, News and the lecture page as in Settings.
+- Lecture recordings: signing in to Polimi again gives the new sign-in its full ten days, instead of ending when the previous one would have.
 
 ## 2026-12-29 (4.1.1)
 

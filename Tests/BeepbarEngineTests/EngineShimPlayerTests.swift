@@ -51,7 +51,7 @@ struct EngineShimPlayerTests {
         harness.api.answer("fake", .success(EngineRecordingsTests.courses))
         harness.recordings = RecordingsPlatform(
             makeBrowser: { EngineRecordingsTests.Browser(archive) },
-            session: .init(load: { session.value }, save: { session.value = $0 }, delete: {}, expirationDate: { nil }),
+            session: .init(load: { session.value }, save: { data, _ in session.value = data }, delete: {}, expirationDate: { nil }),
             listings: .init(load: { nil }, save: { _ in }, delete: {}),
             historyDirectory: {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -49,7 +49,7 @@ internal sealed partial class CourseView
         list.DragItemsStarting += (_, _) => _hideButtons?.Invoke();
     }
 
-    private bool IsUnderDialog => VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(popup => popup.Child is ContentDialog);
+    private bool IsUnderDialog => Look.IsUnderDialog(XamlRoot);
 
     private bool Press(object row, VirtualKey key, VirtualKeyModifiers modifiers)
     {

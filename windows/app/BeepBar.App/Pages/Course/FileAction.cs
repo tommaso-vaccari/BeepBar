@@ -20,6 +20,8 @@ internal sealed class FileAction
     private Doing? _doing;
     /// <summary>How many actions could be undone at the last look. More means that one has just succeeded.</summary>
     private long? _depth;
+    /// <summary>The engine had read the files of the course when it took the command.</summary>
+    private bool _wasLoaded;
 
     /// <summary>The engine has not said yet how it went.</summary>
     public bool IsRunning => _doing is not null;
@@ -28,7 +30,7 @@ internal sealed class FileAction
     public void Begin(CourseMaterialsStatus? now, Rename? rename = null, string? trashed = null)
     {
         _doing = new(rename, trashed, now?.Problem);
-        _depth = now?.Undo?.Depth ?? 0;
+        (_depth, _wasLoaded) = (now?.Undo?.Depth ?? 0, now?.IsLoaded == true);
     }
 
     public void Forget() => _doing = null;
@@ -45,8 +47,9 @@ internal sealed class FileAction
             _doing = null;
             return new(files.Undo!.Text, doing.Trashed);
         }
-        // Until the engine begins, it still says how the action before this one went.
-        if (files.IsBusy || files.Problem != doing.Before) _doing = doing = doing with { Before = null, HasBegun = true };
+        // Until the engine begins, it still says how the action before this one went. A name can be refused before the page hears
+        // that the engine was busy; but at the end of an action it drops the files of a course whose page is not open.
+        if (files.IsBusy || files.Problem != doing.Before || _wasLoaded && !files.IsLoaded) _doing = doing = doing with { Before = null, HasBegun = true };
         if (files.IsBusy) return null;
         if (files.Problem is not { } problem)
         {

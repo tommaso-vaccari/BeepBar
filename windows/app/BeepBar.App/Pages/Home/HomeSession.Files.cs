@@ -93,7 +93,7 @@ internal sealed partial class HomeSession
         // An Undo needs no list of files, which the engine may still be reading after the action it takes back.
         if (engine() is not { } running || Read<CourseModel>(course) is not { } now || !(isUndo ? !now.Materials.IsBusy : CanChange(now))) return false;
         int status = command(running);
-        _question = null;
+        (_question, _asks) = (null, false);
         if (status == Status.Ok) _action.Begin(now.Materials, rename, trashed);
         else _action.Forget();
         if (status == Status.Ok) (_acted, _heldRows) = (course, _source.Home);
@@ -139,10 +139,12 @@ internal sealed partial class HomeSession
             return;
         }
         // The engine drops the files of the course with the action and reads them again: for that moment Home keeps the
-        // rows it had, or they would all go and come back. Should the reading fail nothing says so, and the end of a run ends the wait.
-        if (!course.Materials.IsLoaded && !isRunOver)
+        // rows it had, or they would all go and come back. Should the reading fail nothing says so: the end of a run, which reads
+        // them again, or coming back to the window ends the wait.
+        if (!course.Materials.IsLoaded)
         {
-            if (_source.Home is { } home && _heldRows is { } held) _source = _source with { Home = home with { FileRows = held.FileRows, OtherFileRows = held.OtherFileRows, NewFilesTotal = held.NewFilesTotal } };
+            if (isRunOver) _heldRows = null;
+            else if (_source.Home is { } home && _heldRows is { } held) _source = _source with { Home = home with { FileRows = held.FileRows, OtherFileRows = held.OtherFileRows, NewFilesTotal = held.NewFilesTotal } };
             return;
         }
         // Only now it is known whether the file can be downloaded again: one of the user's own cannot.
@@ -150,15 +152,23 @@ internal sealed partial class HomeSession
         (_acted, _heldRows) = (null, null);
     }
 
+    /// <summary>The user looks again: no more rows of before.</summary>
+    private void ShowFilesAsTheyAre()
+    {
+        if (_heldRows is null || _action.IsRunning) return;
+        _heldRows = null;
+        _source = _source with { Home = Read<HomeModel>() };
+    }
+
     private void Reopen(FileAction.Rename rename)
     {
         if (_renamed is { } file && _renaming is null) (RenameText, _renaming) = (rename.Name, file);
     }
 
-    /// <summary>After <see cref="Refresh"/>: a dialog comes over a page that is up to date.</summary>
+    /// <summary>After <see cref="Refresh"/>: a dialog comes over a page that is up to date, and once the engine would take the answer.</summary>
     private void AskIfWanted()
     {
-        if (!_asks) return;
+        if (!_asks || !CanConfirmExtension) return;
         _asks = false;
         if (_question is not { } asked || AskExtension(asked.Name)) return;
         _question = null;

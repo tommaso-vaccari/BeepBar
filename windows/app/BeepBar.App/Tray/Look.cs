@@ -136,6 +136,9 @@ internal sealed class Look
 
     private static ResourceDictionary Load(Palette palette) => new() { Source = new Uri($"ms-appx:///Theme/Palette.{palette}.xaml") };
 
+    /// <summary>A question is open: the page behind it does nothing.</summary>
+    internal static bool IsUnderDialog(XamlRoot root) => VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.Child is ContentDialog);
+
     /// <summary>Everything drawn inside an element.</summary>
     internal static IEnumerable<DependencyObject> Below(DependencyObject parent)
     {

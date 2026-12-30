@@ -84,7 +84,9 @@ internal sealed partial class HomeSession(Func<Engine?> engine, HomeBuilder buil
     public void Activated(bool active)
     {
         IsActive = active;
-        if (active) Refresh();
+        if (!active) return;
+        ShowFilesAsTheyAre();
+        Refresh();
     }
 
     /// <summary>False while another window has the keyboard, which a redraw must not take.</summary>

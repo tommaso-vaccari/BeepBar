@@ -80,7 +80,15 @@ public sealed class HomeFileActionTests : IDisposable
     }
 
     private void Busy() => Publish(course => (course["materials"]!["isBusy"], course["materials"]!["problem"]) = (true, null));
-    private void Problem(string kind, string text) => Publish(course => (course["materials"]!["isBusy"], course["materials"]!["problem"]) = (false, new JsonObject { ["kind"] = kind, ["text"] = text }));
+    /// <summary>The engine drops the files of the course after a failure too, and reads them again.</summary>
+    private void Problem(string kind, string text)
+    {
+        Fail(kind, text);
+        Read();
+    }
+
+    private void Fail(string kind, string text) => Publish(course =>
+        (course["materials"]!["isBusy"], course["materials"]!["isLoaded"], course["materials"]!["problem"]) = (false, false, new JsonObject { ["kind"] = kind, ["text"] = text }));
 
     /// <summary>The action is over. The engine drops the files of the course, which leave Home too until it has read them again.</summary>
     private void Done(string? text, int depth)
@@ -206,6 +214,38 @@ public sealed class HomeFileActionTests : IDisposable
         Assert.Equal("FileRename(101, f1, PS9.txt, True)", _sent[^1]);
     }
 
+    /// <summary>A name is refused before the page hears that the engine was busy: the same words again are a new answer.</summary>
+    [Fact]
+    public void The_same_failure_twice_is_said_twice()
+    {
+        for (int time = 0; time < 2; time++)
+        {
+            Rename("PS9.txt");
+            Assert.Null(_page.Renaming);
+            Problem("confirmExtension", "Conferma prima il cambio di estensione.");
+            Assert.Equal(time + 1, _asked.Count);
+        }
+        for (int time = 0; time < 2; time++)
+        {
+            Rename("a:b.pdf");
+            Assert.Null(_page.Toast);
+            Problem("failed", "Nome non valido.");
+            Assert.Equal((new HomeToast("Nome non valido.", false), true), (_page.Toast, IsRenaming));
+        }
+    }
+
+    [Fact]
+    public void The_extension_is_asked_when_the_answer_can_be_given()
+    {
+        Rename("PS9.txt");
+        Fail("confirmExtension", "Conferma prima il cambio di estensione.");
+        Assert.Empty(_asked); // the engine reads the files again, and would refuse
+        Read();
+        Assert.Equal(["PS9.txt"], _asked);
+        Read();
+        Assert.Single(_asked);
+    }
+
     [Fact]
     public void A_question_that_cannot_be_shown_leaves_the_name_in_the_field()
     {
@@ -215,13 +255,31 @@ public sealed class HomeFileActionTests : IDisposable
         Assert.Equal((true, "PS9.txt", false), (IsRenaming, _session.RenameText, _session.IsAsking));
     }
 
-    [Fact]
-    public void Another_account_or_folder_ends_the_rename()
+    [Theory]
+    [InlineData(Model.Settings, "rootPath", @"D:\Altrove", EngineEventKind.Settings)]
+    [InlineData(Model.Account, "userId", "altro", EngineEventKind.Account)]
+    public void Another_account_or_folder_ends_the_rename_and_the_undo(int model, string what, string value, int kind)
     {
+        _session.Move(File(), "Esami");
+        Done("Spostato in Esami", 1);
+        Read();
         _session.StartRename(File());
-        Change(Model.Settings, 0, settings => settings["rootPath"] = @"D:\Altrove");
-        _session.Published(EngineEventKind.Settings);
-        Assert.Null(_page.Renaming);
+        Change(model, 0, document => document[what] = value);
+        _session.Published(kind);
+        Assert.Equal((null, null), (_page.Renaming, _page.Toast));
+        _session.Undo();
+        Assert.Equal(["FileMove(101, f1, Esami)"], _sent);
+    }
+
+    [Fact]
+    public void Another_page_ends_what_was_under_way()
+    {
+        Rename("PS9.txt");
+        _session.Close();
+        _session.Open(page => _page = page);
+        Problem("confirmExtension", "Conferma prima il cambio di estensione.");
+        Assert.Empty(_asked);
+        Assert.Equal((null, null), (_page.Renaming, _page.Toast));
     }
 
     // ----- Move and trash -----
@@ -303,6 +361,17 @@ public sealed class HomeFileActionTests : IDisposable
         _session.Trash(File());
         Done("nel Cestino", 1);
         _session.Published(EngineEventKind.RunEnded);
+        Assert.DoesNotContain(_page.Files, file => file.Name == ProblemSet);
+        Read(course => Of(course, "f1")["state"] = "excluded");
+        Assert.True(_page.Toast!.CanUndo); // the action is still followed
+    }
+
+    [Fact]
+    public void Coming_back_to_the_window_shows_the_files_that_there_are()
+    {
+        _session.Trash(File());
+        Done("nel Cestino", 1);
+        _session.Activated(true);
         Assert.DoesNotContain(_page.Files, file => file.Name == ProblemSet);
     }
 

@@ -73,7 +73,7 @@ internal sealed partial class HomeView
         preview.Closed += _ =>
         {
             (_preview, _session.FilesChanged) = (null, null);
-            if (IsLoaded && _session.IsActive) FocusFile(file);
+            if (IsLoaded && _session.IsActive && !Look.IsUnderDialog(XamlRoot)) FocusFile(file);
         };
         preview.Open();
     }

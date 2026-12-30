@@ -90,8 +90,8 @@ internal sealed partial class HomeView : UserControl
         var undo = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Z, Modifiers = Windows.System.VirtualKeyModifiers.Control };
         undo.Invoked += (_, e) =>
         {
-            // In a field it takes back what was typed; under a preview the page does nothing.
-            if (_preview is not null || FocusManager.GetFocusedElement(XamlRoot) is TextBox) return;
+            // In a field it takes back what was typed; under a preview or a dialog the page does nothing.
+            if (_preview is not null || Look.IsUnderDialog(XamlRoot) || FocusManager.GetFocusedElement(XamlRoot) is TextBox) return;
             e.Handled = true;
             session.Undo();
         };

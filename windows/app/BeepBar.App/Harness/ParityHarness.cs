@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using BeepBar.Core.Interop;
+using BeepBar.Core.Interop.Contract;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -221,6 +222,26 @@ internal static partial class ParityHarness
         ["WinOnboardingRefused"] = Onboarding(2, refused: true),
         ["WinShortcuts"] = Shell(shortcuts: true),
         ["WinShortcutsDark"] = Shell(dark: true, state: "WinShortcuts", page: ShellPage.Course(101), shortcuts: true),
+        // The study timer (#951): no mockup has it. The WinTray boards above show it folded.
+        ["WinTrayTimerChoice"] = Panel(state: "WinTray", timer: StudyTimerMode.Countdown),
+        ["WinTrayTimerChoiceDark"] = Panel(dark: true, state: "WinTray", timer: StudyTimerMode.Countdown),
+        ["WinTrayTimerStopwatchChoice"] = Panel(state: "WinTray", timer: StudyTimerMode.Stopwatch),
+        ["WinTrayTimerPomodoroChoice"] = Panel(state: "WinTray", timer: StudyTimerMode.Pomodoro),
+        ["WinTrayTimerPomodoroChoiceDark"] = Panel(dark: true, state: "WinTray", timer: StudyTimerMode.Pomodoro),
+        ["WinTrayTimerCountdown"] = Panel(state: "TimerCountdown"),
+        ["WinTrayTimerCountdownDark"] = Panel(dark: true, state: "TimerCountdown"),
+        ["WinTrayTimerStopwatch"] = Panel(state: "TimerStopwatch"),
+        ["WinTrayTimerStopwatchDark"] = Panel(dark: true, state: "TimerStopwatch"),
+        ["WinTrayTimerStudy"] = Panel(state: "TimerStudy"),
+        ["WinTrayTimerStudyDark"] = Panel(dark: true, state: "TimerStudy"),
+        ["WinTrayTimerBreak"] = Panel(state: "TimerBreak"),
+        ["WinTrayTimerBreakDark"] = Panel(dark: true, state: "TimerBreak"),
+        ["WinTrayTimerWaiting"] = Panel(state: "TimerWaiting"),
+        ["WinTrayTimerWaitingDark"] = Panel(dark: true, state: "TimerWaiting"),
+        ["HomeTimer"] = Shell(state: "TimerStudy"),
+        ["HomeTimerDark"] = Shell(dark: true, state: "TimerStudy"),
+        ["HomeTimerFlyout"] = Shell(state: "TimerStudy", files: (view, _, _) => ShowTimerAsync(view)),
+        ["HomeTimerFlyoutDark"] = Shell(dark: true, state: "TimerStudy", files: (view, _, _) => ShowTimerAsync(view)),
         ["WinTray"] = Panel(),
         ["WinTrayDark"] = Panel(dark: true, state: "WinTray"),
         ["WinTrayExpanded"] = Panel(state: "WinTray", expanded: 102),
@@ -270,6 +291,33 @@ internal static partial class ParityHarness
         ["CourseManyIcons"] = Shell(state: "WinCourse", page: ShellPage.Course(101), many: CourseFileLayout.Icons),
     };
 
+    private static TimerSession Timer(ParityContext context)
+    {
+        var session = new TimerSession(() => context.Engine, context.Text, _ => { }, context.Time, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()));
+        session.EngineStarted();
+        return session;
+    }
+
+    /// <summary>The flyout of Home's timer, laid over the page: a capture has no popups.</summary>
+    private static async Task ShowTimerAsync(ShellView view)
+    {
+        var button = Look.Below(view).OfType<Button>().First(button => AutomationProperties.GetAutomationId(button) == "home.timer");
+        var flyout = (Flyout)button.Flyout;
+        flyout.AreOpenCloseAnimationsEnabled = false;
+        var shown = new TaskCompletionSource();
+        flyout.Opened += (_, _) => shown.TrySetResult();
+        bool taken = false;
+        flyout.Closing += (_, e) => e.Cancel = !taken; // as for a menu, see ShowMenuAsync
+        flyout.ShowAt(button);
+        await shown.Task;
+        var presenter = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<FlyoutPresenter>().Single();
+        presenter.UpdateLayout();
+        var place = presenter.TransformToVisual(null).TransformPoint(new(0, 0));
+        await LayAsync(view, presenter, place.X, place.Y);
+        taken = true;
+        flyout.Hide();
+    }
+
     private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, LectureSize size = LectureSize.Page, (long Course, double X, double Y)? menu = null, string? root = null, EnrolmentRequest? enrol = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null, int? tour = null, CourseFileLayout? many = null, Action<Dictionary<(int Model, long Argument), string>>? fill = null) => new(context =>
     {
         if (fill is not null) fill(context.Documents);
@@ -293,6 +341,7 @@ internal static partial class ParityHarness
         var course = new CourseSession(() => context.Engine, new CourseBuilder(texts, @"C:\Users\studente"), session.Go, (file, open) => opened.Add((file, open)));
         // As the app does it, but nothing is written. The boards show the theme of Windows as chosen.
         ShellView? view = null;
+        var study = Timer(context);
         var options = new SettingsOptions(LoginItemStatus.Enabled, true, new(), ShellTheme.System, palette);
         var updates = new UpdateStatus("2.4.0", CanCheck: true, IsAutomatic: true, context.Time.GetUtcNow().AddHours(-1));
         var organize = new OrganizeSession(() => context.Engine, new OrganizeBuilder(texts), (_, _) => { });
@@ -315,7 +364,7 @@ internal static partial class ParityHarness
         var pause = new HeldTime();
         var enrolment = new EnrolmentSession(() => context.Engine, context.Text, () => { }, pause, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()));
         var tours = new TourCheck(context, on => { Look.Use(on ? Palette.Carta : options.Palette, options.Custom); view!.Recolour(); });
-        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, enrolment, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace, TourHost = tours.Host };
+        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, enrolment, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace, TourHost = tours.Host, HomeTimer = () => new TimerHomeButton(study, context.Text) };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>
@@ -525,13 +574,16 @@ internal static partial class ParityHarness
         return view;
     }, OnboardingView.Wide, OnboardingView.High, dark, "WinHome");
 
-    private static Page Panel(bool dark = false, string? state = null, bool grid = false, long? expanded = null, PanelProgress progress = PanelProgress.Histogram) => new(context =>
+    private static Page Panel(bool dark = false, string? state = null, bool grid = false, long? expanded = null, PanelProgress progress = PanelProgress.Histogram, StudyTimerMode? timer = null) => new(context =>
     {
         PanelContent? shown = null;
         var session = new PanelSession(() => context.Engine, new PanelModelBuilder(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time),
             () => new PanelPreferences(grid, progress), _ => { }, _ => true, () => { });
         session.Changed += content => shown = content;
-        var panel = new TrayPanel(session, context.Text);
+        var study = Timer(context);
+        var control = new TimerView(study, context.Text, folds: true);
+        if (timer is { } mode) control.Loaded += (_, _) => control.Unfold(mode, lengths: mode == StudyTimerMode.Pomodoro);
+        var panel = new TrayPanel(session, context.Text, timer: control);
         context.Check = () => new PanelCheck(panel, session, context.Documents).RunAsync();
         session.Open();
         if (expanded is { } id) session.Toggle(shown!.Model.Courses.Single(course => course.Id == id));

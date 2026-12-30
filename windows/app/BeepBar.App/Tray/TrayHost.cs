@@ -37,7 +37,7 @@ internal sealed partial class TrayHost : IDisposable
     private bool _closing;
     private bool _preparing;
     private bool _placing;
-    private bool _disposed;
+    private bool _disposed, _isTipDue;
 
     /// <summary>False while Windows has not accepted the icon, as early during sign-in.</summary>
     public bool IsVisible => _icon.IsRegistered;
@@ -50,6 +50,8 @@ internal sealed partial class TrayHost : IDisposable
     public event Action<bool>? PanelShown;
     /// <summary>Opens the page of Windows where the user keeps the icon next to the clock. No app can do it by itself.</summary>
     public required Action KeepInSight { get; init; }
+    /// <summary>The study timer's line while a session is there (#951), with the time of now.</summary>
+    public required Func<string?> Timer { get; init; }
 
     public TrayHost(nint window, Func<string, string> text, Func<TrayHost, FrameworkElement> content, Action open, Action sync, Action quit, Func<string?> notice, Action ask)
     {
@@ -57,7 +59,7 @@ internal sealed partial class TrayHost : IDisposable
         _icon = new NativeTrayIcon(window, "BeepBar", () => Queue(Clicked), () => _queue.TryEnqueue(ShowMenu))
         {
             Lost = () => _registration!.Lost(),
-            Hover = Prepare,
+            Hover = Hovered,
             Press = () => _queue.TryEnqueue(_clicks.Pressed),
             Key = () => Queue(started => { if (_clicks.Key()) Open(started); }),
         };
@@ -86,10 +88,44 @@ internal sealed partial class TrayHost : IDisposable
     {
         _model = model;
         var icon = model?.Icon ?? TrayIcon.Idle;
-        _tip = TrayState.Tooltip(model, _text);
+        _tip = Tip();
         _motion.Show(icon, model?.Progress, model?.LastSyncAt, _icon.IsRegistered && new Windows.UI.ViewManagement.UISettings().AnimationsEnabled);
         DrawIcon();
         _registration.Shows(icon.ToString(), _tip, _icon.IsRegistered);
+    }
+
+    /// <summary>The status line stays under the timer's when there is something to say about the sync.</summary>
+    private string Tip()
+    {
+        string status = TrayState.Tooltip(_model, _text);
+        if (Timer() is not { } timer) return status;
+        return _model?.Icon is null or TrayIcon.Idle ? timer : $"{timer}\n{status}";
+    }
+
+    /// <summary>The session changed.</summary>
+    public void UpdateTip()
+    {
+        if (_disposed) return;
+        string tip = Tip();
+        if (tip == _tip) return;
+        _tip = tip;
+        DrawIcon();
+    }
+
+    /// <summary>
+    /// The pointer is on the icon: the time in the tooltip is brought up to now, before Windows shows it. No clock runs
+    /// for it (B2): while nobody points at the icon nobody reads the time.
+    /// </summary>
+    private void Hovered()
+    {
+        Prepare();
+        // Queued: the Shell must not be asked from inside its own message.
+        if (_isTipDue || Timer() is null) return;
+        _isTipDue = _queue.TryEnqueue(() =>
+        {
+            _isTipDue = false;
+            UpdateTip();
+        });
     }
 
     private void DrawIcon()

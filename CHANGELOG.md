@@ -9,6 +9,8 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 - A course keeps the same colour in the sidebar, the menu bar, News and the lecture page as in Settings.
 - Lecture recordings: signing in to Polimi again gives the new sign-in its full ten days, instead of ending when the previous one would have.
 - Lecture recordings: a recording linked on two course pages now shows in both courses, and the terminal no longer lists linked lessons that the app hides.
+- Playing a lesson from News with an expired Polimi session asks you to sign in instead of doing nothing.
+- The lessons of Home's Semester chart can be reached with VoiceOver and the keyboard.
 
 ## 2026-12-29 (4.1.1)
 

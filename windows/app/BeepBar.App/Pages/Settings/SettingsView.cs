@@ -262,8 +262,8 @@ internal sealed partial class SettingsView : UserControl
         var buttons = Look.Line(12, busy, verify, signOut, signIn);
         foreach (var button in buttons.Children.OfType<Button>()) button.HorizontalAlignment = HorizontalAlignment.Stretch;
         var card = Card(null, account.Detail, buttons, account.Name, new Grid { Width = 40, Height = 40, Children = { ring, picture } }, dot);
-        // One under the other when a small window or large text leaves too little room for the words.
-        card.SizeChanged += (_, size) => buttons.Orientation = buttons.Children.Sum(part => part.DesiredSize.Width + buttons.Spacing) > size.NewSize.Width * .6 ? Orientation.Vertical : Orientation.Horizontal;
+        // One under the other when a small window or large text leaves too little room for the words. The ring is not counted: a check must not move them.
+        card.SizeChanged += (_, size) => buttons.Orientation = buttons.Children.OfType<Button>().Sum(part => part.DesiredSize.Width + buttons.Spacing) > size.NewSize.Width * .6 ? Orientation.Vertical : Orientation.Horizontal;
         if (lessons is not null && _shown!.Polimi is { } polimi) Polimi(lessons, polimi);
         if (_shown!.Leftovers is { } leftovers) Leftovers(leftovers);
     }

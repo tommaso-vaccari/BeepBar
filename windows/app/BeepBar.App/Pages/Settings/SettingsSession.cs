@@ -170,7 +170,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         if (kind == EngineEventKind.RunEnded)
         {
             _signOutHeld = false;
-            if (Read<SyncStatusModel>()?.Failure is null) _verified = false; // the site answered after all
+            if (Read<SyncStatusModel>()?.RecentRuns is [.., { Outcome: SyncStatusRecentRunsItemOutcome.Completed }]) _verified = false; // the site answered after all
         }
         if (kind is EngineEventKind.RunEnded or EngineEventKind.PendingChoices && _notTaken == FolderBusy) _notTaken = null;
         if (kind == EngineEventKind.Account) (_asking, _signInFailed, _siteRefused) = (false, false, Status.Ok);

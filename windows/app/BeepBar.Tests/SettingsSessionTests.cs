@@ -1013,7 +1013,7 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.Equal((true, "verifying_account_836698"), (Shown.Account.IsBusy, Shown.Account.Detail));
         session.Published(EngineEventKind.Account); // it failed at once: the start was never seen
         Assert.Equal((false, NotVerified), (Shown.Account.IsBusy, Shown.Account.Detail));
-        session.Published(EngineEventKind.RunEnded); // a sync that went well knows better
+        RunEnded(session, "completed"); // a sync that went well knows better
         Assert.Equal("connected_726f71", Shown.Account.Detail);
     }
 
@@ -1028,7 +1028,7 @@ public sealed class SettingsSessionTests : IDisposable
         session.Verify();
         Check("running");
         session.Published(EngineEventKind.Account);
-        if (sync) session.Published(EngineEventKind.RunEnded);
+        if (sync) RunEnded(session, "completed");
         else
         {
             session.Show(SettingsTab.General);
@@ -1040,16 +1040,23 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.Equal(NotVerified, Shown.Account.Detail);
     }
 
-    [Fact]
-    public void A_sync_that_failed_too_leaves_the_failed_check()
+    private void RunEnded(SettingsSession session, string outcome)
+    {
+        Change(Model.SyncStatus, "recentRuns", JsonNode.Parse($$"""[{"operationId":"1","trigger":"manual","outcome":"{{outcome}}"}]"""));
+        session.Published(EngineEventKind.RunEnded);
+    }
+
+    [Theory]
+    [InlineData("serviceFailure")]
+    [InlineData("cancelled")]
+    public void A_sync_that_did_not_get_through_leaves_the_failed_check(string outcome)
     {
         var session = Session();
         session.Show(SettingsTab.Account);
         session.Verify();
         Check("failed");
         session.Published(EngineEventKind.Account);
-        Change(Model.SyncStatus, "failure", JsonNode.Parse("""{"kind":"connectivity","message":null}"""));
-        session.Published(EngineEventKind.RunEnded);
+        RunEnded(session, outcome);
         Assert.Equal(NotVerified, Shown.Account!.Detail);
     }
 

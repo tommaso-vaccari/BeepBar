@@ -11,7 +11,7 @@ extension RecordingsPlatform {
                                profileEmail: @escaping @Sendable (Int, String) async -> String?) -> RecordingsPlatform {
         RecordingsPlatform(
             makeBrowser: makeBrowser,
-            session: .init(load: { try store.load() }, save: { try store.save($0) }, delete: { try store.delete() },
+            session: .init(load: { try store.load() }, save: { try store.save($0, newSignIn: $1) }, delete: { try store.delete() },
                            expirationDate: { try store.expirationDate() }),
             listings: RecordingsListingCache.fileStorage(directory: store.directory),
             historyDirectory: store.directory,

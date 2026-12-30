@@ -33,7 +33,7 @@ private final class MemoryDisk: Sendable {
                 try enter(.load)
                 return state.withLock { $0.data }
             },
-            save: { [self] data in
+            save: { [self] data, _ in
                 try enter(.save)
                 state.withLock { $0.data = data; $0.writes += 1 }
             },

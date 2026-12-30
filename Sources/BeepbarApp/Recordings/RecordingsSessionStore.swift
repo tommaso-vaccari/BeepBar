@@ -66,7 +66,8 @@ struct RecordingsSessionStore: Sendable {
         return created > now ? now : created.addingTimeInterval(Self.maximumAge)
     }
 
-    func save(_ data: Data, now: Date = Date()) throws {
+    /// The file's creation date is the sign-in's: a rewrite keeps it, unless `newSignIn` (#918 A10-F02).
+    func save(_ data: Data, newSignIn: Bool = false, now: Date = Date()) throws {
         let folder = try directory()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let permissions = try FileManager.default.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int ?? 0o700
@@ -75,7 +76,8 @@ struct RecordingsSessionStore: Sendable {
             try FileManager.default.removeItem(at: folder.appendingPathComponent(name))
         }
         let destination = folder.appendingPathComponent(Self.fileName)
-        let created = (try? FileManager.default.attributesOfItem(atPath: destination.path)[.creationDate] as? Date) ?? now
+        let previous = newSignIn ? nil : try? FileManager.default.attributesOfItem(atPath: destination.path)[.creationDate] as? Date
+        let created = previous ?? now
         // Created with 0600 rather than chmod'ed afterwards, then moved into place in one step:
         // the cookies are never on disk under the default permissions, nor half written.
         var temporary = folder.appendingPathComponent("\(Self.tempPrefix)\(UUID().uuidString)\(Self.tempSuffix)")

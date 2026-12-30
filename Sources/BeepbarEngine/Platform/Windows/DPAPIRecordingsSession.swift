@@ -34,8 +34,8 @@ public struct DPAPIRecordingsSession: Sendable {
         try read().flatMap(Self.open).map { Self.expiration($0.created, now: now) }
     }
 
-    public func save(_ data: Data, now: Date = Date()) throws {
-        let previous = (try? read()).flatMap { $0 }.flatMap(Self.open)?.created
+    public func save(_ data: Data, newSignIn: Bool = false, now: Date = Date()) throws {
+        let previous = newSignIn ? nil : (try? read()).flatMap { $0 }.flatMap(Self.open)?.created
         let created = previous.flatMap { Self.expiration($0, now: now) > now ? $0 : nil } ?? now
         var plain = withUnsafeBytes(of: created.timeIntervalSince1970.bitPattern.littleEndian) { Data($0) }
         plain.append(data)
@@ -54,7 +54,7 @@ public struct DPAPIRecordingsSession: Sendable {
     }
 
     public var storage: RecmanSessionVault.Storage {
-        .init(load: { try load() }, save: { try save($0) }, delete: { try delete() }, expirationDate: { try expirationDate() })
+        .init(load: { try load() }, save: { try save($0, newSignIn: $1) }, delete: { try delete() }, expirationDate: { try expirationDate() })
     }
 
     private func read() throws -> Data? {

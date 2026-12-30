@@ -222,6 +222,7 @@ extension BeepbarEngine {
         recordingsRuntime.browser = browser
         recordingsRuntime.browserHasSession = true
         recordingsRuntime.browserHasCandidate = false // the file's cookies
+        recordingsRuntime.browserSignedInAnew = false
         await browser.open(cookies: saved.cookies)
         return epoch == recordingsRuntime.warm.epoch ? browser : nil
     }

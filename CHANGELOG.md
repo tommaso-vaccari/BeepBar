@@ -4,6 +4,10 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 ## Unreleased
 
+### Fixed
+
+- A course keeps the same colour in the sidebar, the menu bar, News and the lecture page as in Settings.
+
 ## 2026-12-29 (4.1.1)
 
 ### In short

@@ -49,7 +49,7 @@ import BeepbarCore
         let base = authentication.shellGroupsCache.value(for: inputs) { _ in
             let names = courseNames(authentication)
             return ShellSidebarModel.groups(courses: names, enabledIDs: authentication.enabledCourseIDs,
-                newCounts: newCounts(authentication), chosen: authentication.chosenCourseHues(for: names.map(\.id)))
+                newCounts: newCounts(authentication), chosen: authentication.resolvedCourseHues(for: names.map(\.id)))
         }
         guard !query.isEmpty else { return base }
         return authentication.shellFilteredGroupsCache.value(for: .init(base: inputs, query: query)) { _ in

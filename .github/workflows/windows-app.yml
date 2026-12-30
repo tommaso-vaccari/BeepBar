@@ -7,7 +7,7 @@ on:
     inputs:
       arch:
         type: string
-      use-gate-core:
+      upload-app-tests:
         type: boolean
         default: false
   workflow_dispatch:
@@ -36,26 +36,20 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - name: Download the tested Core DLL and its runtime
-        if: inputs.use-gate-core
-        uses: actions/download-artifact@v8
-        with:
-          name: windows-ci-core-${{ matrix.arch }}-${{ github.sha }}
-          path: ${{ runner.temp }}/windows-ci-core
       - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
-        if: '!inputs.use-gate-core'
+        if: '!inputs.upload-app-tests'
         with:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE
           build_arch: ${{ matrix.arch == 'arm64' && 'arm64' || 'amd64' }}
       - name: Restore the build cache
-        if: '!inputs.use-gate-core'
+        if: '!inputs.upload-app-tests'
         uses: ./.github/actions/windows-build-cache
         with:
           arch: ${{ matrix.arch }}
           swift-version: '6.2.1'
       - name: Build a Core DLL for standalone verification
-        if: '!inputs.use-gate-core'
+        if: '!inputs.upload-app-tests'
         shell: pwsh
         run: |
           ./scripts/windows/check.ps1 -Scope Core -Arch $env:ARCH
@@ -67,43 +61,39 @@ jobs:
           swift build --product BeepbarCore @flags
           if ($LASTEXITCODE -ne 0) { throw "swift build failed" }
           ./scripts/windows/stage-ci-core.ps1 -Arch $env:ARCH -Bundle (Join-Path $env:RUNNER_TEMP 'windows-ci-core')
-      - name: Verify the Core DLL bundle
-        shell: pwsh
-        run: |
-          $bundle = Join-Path $env:RUNNER_TEMP 'windows-ci-core'
-          $manifest = Get-Content -Raw (Join-Path $bundle 'manifest.json') | ConvertFrom-Json -AsHashtable
-          if ($manifest.commit -cne (git rev-parse HEAD) -or $manifest.arch -cne $env:ARCH) {
-            throw 'The Core bundle must come from this checkout and architecture.'
-          }
-          $core = Join-Path $bundle 'dlls'
-          $files = @(Get-ChildItem -LiteralPath $core -File)
-          foreach ($required in 'BeepbarCore.dll', 'swiftCore.dll', 'sqlite3.dll') {
-            if ($required -notin $files.Name) { throw "Core bundle missing $required" }
-          }
-          if ($files.Count -ne $manifest.files.Count) { throw 'Unexpected Core bundle file count.' }
-          foreach ($file in $files) {
-            if ((Get-FileHash -LiteralPath $file.FullName).Hash -cne $manifest.files[$file.Name]) {
-              throw "Core bundle checksum mismatch: $($file.Name)"
-            }
-          }
-          "BEEPBAR_CORE_DIR=$core" >> $env:GITHUB_ENV
       - name: Build the app
         shell: pwsh
         run: dotnet build windows/app/BeepBar.sln "-p:Platform=$env:PLATFORM" -c Release
-      - name: Test
+      - name: Find the compiled app tests
+        id: app-tests
+        if: inputs.upload-app-tests
         shell: pwsh
         run: |
-          # Load dependencies from the Core folder only. This matters when dispatched by hand on a Swift runner.
-          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'swiftCore.dll')) -and -not (Test-Path (Join-Path $_ 'sqlite3.dll')) }) -join ';'
-          dotnet test windows/app/BeepBar.sln "-p:Platform=$env:PLATFORM" -c Release --no-build
+          $targetDir = dotnet msbuild windows/app/BeepBar.Tests/BeepBar.Tests.csproj -nologo -getProperty:TargetDir "-p:Platform=$env:PLATFORM" -p:Configuration=Release
+          if ($LASTEXITCODE -ne 0) { throw 'Could not find the BeepBar.Tests output directory.' }
+          if (-not (Test-Path -LiteralPath (Join-Path $targetDir 'BeepBar.Tests.dll') -PathType Leaf)) {
+            throw 'The output directory does not contain BeepBar.Tests.dll.'
+          }
+          "path=$targetDir" >> $env:GITHUB_OUTPUT
+      - name: Upload the test assembly, its dependencies and fixtures
+        if: inputs.upload-app-tests
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-ci-app-tests-${{ matrix.arch }}-${{ github.sha }}
+          path: ${{ steps.app-tests.outputs.path }}
+          if-no-files-found: error
+          overwrite: true
+      - name: Test the standalone build
+        if: '!inputs.upload-app-tests'
+        shell: pwsh
+        run: ./scripts/windows/test-ci-app.ps1 -Arch $env:ARCH
       - name: Publish and report the folder size (B7)
         shell: pwsh
         run: |
           $publish = "publish/$env:ARCH"
           dotnet publish windows/app/BeepBar.App "-p:Platform=$env:PLATFORM" -c Release -r "win-$env:ARCH" -o $publish
           $mb = [math]::Round((Get-ChildItem $publish -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
-          $core = [math]::Round((Get-ChildItem $env:BEEPBAR_CORE_DIR -File | Measure-Object Length -Sum).Sum / 1MB, 1)
-          "Published BeepBar.App win-${env:ARCH}: $mb MB (app only); Core folder (DLL, Swift runtime, sqlite3): $core MB" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          "Published BeepBar.App win-${env:ARCH}: $mb MB (app only)" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
       - name: Measure beepbar-cli (size and start time)
         shell: pwsh
         run: ./scripts/windows/measure-cli.ps1 -Arch $env:ARCH -AppDir "publish/$env:ARCH" -OutputDir "$env:RUNNER_TEMP\cli"

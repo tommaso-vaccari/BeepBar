@@ -375,8 +375,11 @@ class TestedTree(unittest.TestCase):
         self.assertIn("uses: ./.github/workflows/windows-gate.yml", windows)
         self.assertIn("upload-app-core: true", job("windows-gate.yml", "core"))
         app = job("windows-gate.yml", "app")
-        self.assertIn("needs: core", app)
-        self.assertIn("use-gate-core: true", app)
+        self.assertNotIn("needs:", app)
+        self.assertIn("upload-app-tests: true", app)
+        app_tests = job("windows-gate.yml", "app-tests")
+        self.assertIn("needs: [core, app]", app_tests)
+        self.assertIn("scripts/windows/test-ci-app.ps1", app_tests)
         self.assertIn("cryptography==", job("gate.yml", "scripts"))
 
     def test_the_gate_runs_every_check_that_pull_requests_no_longer_run(self):

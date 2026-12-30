@@ -21,6 +21,8 @@ enum EngineEventID {
     static let recordings: Int32 = 10
     static let playerAsked: Int32 = 11
     static let courseImages: Int32 = 12
+    static let studyTimer: Int32 = 13
+    static let studyTimerAlert: Int32 = 14
 }
 
 /// Owns the C observer and enforces "no callback inside a call, none after set/destroy returns".
@@ -124,6 +126,8 @@ package final class EngineObserverGate: @unchecked Sendable {
         case .choices: return EngineEventID.pendingChoices
         case .recordings: return EngineEventID.recordings
         case .courseImages: return EngineEventID.courseImages
+        case .studyTimer: return EngineEventID.studyTimer
+        case .studyTimerAlert: return EngineEventID.studyTimerAlert
         case .runEnded: return EngineEventID.runEnded
         case .shutdownReady: return EngineEventID.shutdownReady
         case .status: return nil

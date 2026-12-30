@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "STUDY_TIMER (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "generation",
+    "state",
+    "mode",
+    "phase",
+    "durationSeconds",
+    "endsAt",
+    "remainingSeconds",
+    "countsFrom",
+    "elapsedSeconds",
+    "completedStudies",
+    "alert",
+    "countdownMinutes",
+    "presetMinutes",
+    "pomodoro",
+    "limits"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "idle",
+        "running",
+        "paused",
+        "finished",
+        "awaitingStart"
+      ]
+    },
+    "mode": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "countdown",
+        "stopwatch",
+        "pomodoro",
+        null
+      ]
+    },
+    "phase": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "study",
+        "shortBreak",
+        "longBreak",
+        null
+      ]
+    },
+    "durationSeconds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "endsAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "remainingSeconds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "countsFrom": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "elapsedSeconds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "completedStudies": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "alert": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "nextPhase",
+        "title",
+        "body",
+        "at"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "countdownFinished",
+            "studyFinished",
+            "breakFinished"
+          ]
+        },
+        "nextPhase": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "study",
+            "shortBreak",
+            "longBreak",
+            null
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "countdownMinutes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "presetMinutes": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "pomodoro": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "studyMinutes",
+        "shortBreakMinutes",
+        "longBreakMinutes",
+        "longBreakEvery"
+      ],
+      "properties": {
+        "studyMinutes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shortBreakMinutes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "longBreakMinutes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "longBreakEvery": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "countdownMinutes",
+        "studyMinutes",
+        "shortBreakMinutes",
+        "longBreakMinutes",
+        "longBreakEvery"
+      ],
+      "properties": {
+        "countdownMinutes": {
+          "$ref": "#/$defs/range"
+        },
+        "studyMinutes": {
+          "$ref": "#/$defs/range"
+        },
+        "shortBreakMinutes": {
+          "$ref": "#/$defs/range"
+        },
+        "longBreakMinutes": {
+          "$ref": "#/$defs/range"
+        },
+        "longBreakEvery": {
+          "$ref": "#/$defs/range"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "min",
+        "max"
+      ],
+      "properties": {
+        "min": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

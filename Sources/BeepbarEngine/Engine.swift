@@ -150,6 +150,8 @@ public enum EngineCommand: Sendable, Equatable {
     /// The student opened a course, or with nil What's New: the last sync's file news there are read (#384, #933).
     /// Nothing without a summary.
     case markFileNewsSeen(courseID: Int64?)
+    /// The study timer (#951): local to this installation, signed in or not.
+    case studyTimer(StudyTimerCommand)
     /// Same as `requestShutdown()`, through the command path.
     case shutdown
 }
@@ -173,6 +175,10 @@ public enum EngineEvent: Sendable, Equatable {
     case recordings
     /// A picture asked for with `.loadCourseImage` can be taken (event 12). In no snapshot.
     case courseImages
+    /// The study timer changed (`STUDY_TIMER`, event 13).
+    case studyTimer
+    /// A deadline of the study timer passed: play `studyTimer.alert` once (event 14).
+    case studyTimerAlert
     case shutdownReady
 }
 
@@ -285,6 +291,8 @@ public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var moduleFolders: ModuleFoldersSnapshot?
     /// The lecture recordings: lists, Watchlist, progress (#488).
     public internal(set) var recordings = RecordingsSnapshot()
+    /// The study timer (#951).
+    public internal(set) var studyTimer = StudyTimerSnapshot()
     /// `EngineConfig.agentDownloadsDefault`.
     public internal(set) var agentDownloadsDefault = ""
     public internal(set) var waitsCompleted: Int
@@ -444,6 +452,9 @@ public actor BeepbarEngine {
     let watchBox = RunTaskBox()
     /// The course-list network-return watch (#168), same rules.
     let courseWatchBox = RunTaskBox()
+    /// The study timer's one deadline (#951), cancelled like the watches.
+    let studyTimerBox = RunTaskBox()
+    var studyTimerRuntime = StudyTimerRuntime()
     private let observer = ObserverBox()
     private let events: AsyncStream<DeliveredEvent>.Continuation
     /// Test seam (`@testable`): called synchronously at the point an event is queued, with the
@@ -538,6 +549,9 @@ public actor BeepbarEngine {
             sync: sync, notifications: notifications, waitsCompleted: 0,
             lastRejection: nil, isShutDown: false)
         initial.agentDownloadsDefault = config.agentDownloadsDefault
+        // Read now so that the first snapshot has it; a deadline passed meanwhile is settled by the launch task.
+        let studyTimer = StudyTimerMachine.load(from: platform.settings)
+        initial.studyTimer = studyTimer.timer
         if let path = settings.rootPath {
             initial.root = RootSnapshot(state: .unverified, path: path, message: RootOwnershipMessages.message(.unverified))
         }
@@ -550,6 +564,7 @@ public actor BeepbarEngine {
         self.eventTap = eventTap
         state = initial
         ownership.legacy = legacy
+        studyTimerRuntime.machine = studyTimer
         launchCredentialGone = account.state == .notConnected && !unreadable
         ownership.scheduledAtLaunch = launch
         scheduleRuntime = ScheduleRuntime(configuration: launchSchedule, selection: settings.enabledCourses, accountEpoch: account.accountEpoch)
@@ -579,6 +594,7 @@ public actor BeepbarEngine {
         intake.beginWork()
         launchBox.set(Task { [weak self, intake] in
             defer { intake.endWork() }
+            await self?.launchStudyTimer()
             await self?.retireAfterGoneCredential()
             await self?.retryRecordingsDeletions()
             await self?.sweepLeftoverAudio()
@@ -591,6 +607,7 @@ public actor BeepbarEngine {
         watchBox.cancelForShutdown()
         courseWatchBox.cancelForShutdown()
         tickBox.cancelForShutdown()
+        studyTimerBox.cancelForShutdown()
         // Clear first: events still buffered must not reach a callback that may outlive its owner.
         observer.set(nil)
         let dropped = intake.finish()
@@ -779,6 +796,8 @@ public actor BeepbarEngine {
             guard id >= 0, id <= box.read().notifications.lastID else { return .invalidArgument }
         case .discardNotification(let id):
             guard id > 0, id <= box.read().notifications.lastID else { return .invalidArgument }
+        case .studyTimer(let command):
+            if let refusal = StudyTimerMachine.refusal(of: command, in: box.read().studyTimer) { return refusal }
         case .cancelSync, .cancelHostTick, .setCourseListVisible:
             break
         case .wait(let deadline):
@@ -786,6 +805,7 @@ public actor BeepbarEngine {
         case .shutdown:
             runBox.cancelForShutdown()
             tickBox.cancelForShutdown()
+            studyTimerBox.cancelForShutdown()
             return intake.close().closed ? .ok : .state
         }
         switch command {
@@ -825,6 +845,7 @@ public actor BeepbarEngine {
         // `prepareForTermination` cancels `syncTask` synchronously); the command then waits for it to unwind.
         runBox.cancelForShutdown()
         tickBox.cancelForShutdown()
+        studyTimerBox.cancelForShutdown()
         return intake.close().wasPending
     }
 
@@ -1118,10 +1139,13 @@ public actor BeepbarEngine {
             let outcome = beginRecovery(abandoning: abandoning)
             rejection = outcome.rejection
             extra = outcome.extra
+        case .studyTimer(let command):
+            (rejection, extra) = studyTimer(command)
         case .shutdown:
             withdrawPendingTick()
             watchBox.cancelForShutdown()
             courseWatchBox.cancelForShutdown()
+            studyTimerBox.cancelForShutdown()
             // A run in flight is cancelled and awaited first: it ends as cancelled (or superseded) and
             // publishes while the engine still accepts it. `requestShutdown()` already cancelled it.
             runBox.cancelForShutdown()
@@ -1251,6 +1275,8 @@ public actor BeepbarEngine {
         if !events.contains(.courses), state.root != published.root || state.materials != published.materials || state.organize != published.organize
             || state.moduleFolders != published.moduleFolders { events.append(.courses) }
         if !events.contains(.recordings), state.recordings != published.recordings { events.append(.recordings) }
+        if state.studyTimer != published.studyTimer { events.append(.studyTimer) }
+        armStudyTimer()
         state.generation += 1
         state.lastRejection = rejection
         box.publish(state)
@@ -1466,6 +1492,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .refreshCourses: "refreshCourses"
         case .loadSavedCourses: "loadSavedCourses"
         case .setCourseListVisible: "setCourseListVisible"
+        case .studyTimer: "studyTimer"
         case .setCourseEnabled: "setCourseEnabled"
         case .renameCourseFolder: "renameCourseFolder"
         case .setCourseColor: "setCourseColor"

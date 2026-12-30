@@ -65,6 +65,15 @@ final class RunTaskBox: @unchecked Sendable {
         late?.cancel()
     }
 
+    /// Cancels the current task only; a later one runs.
+    func cancel() {
+        lock.lock()
+        let running = task
+        task = nil
+        lock.unlock()
+        running?.cancel()
+    }
+
     /// Cancels the current run and any run set afterwards (the engine is shutting down).
     func cancelForShutdown() {
         lock.lock()

@@ -106,6 +106,9 @@ static void *const exported[] = {
     (void *)beepbar_recordings_set_enabled, (void *)beepbar_recordings_sign_in, (void *)beepbar_recordings_refresh,
     (void *)beepbar_recordings_mark_seen, (void *)beepbar_recordings_set_done, (void *)beepbar_recordings_set_all_done,
     (void *)beepbar_recordings_undo_done, (void *)beepbar_news_mark_seen,
+    (void *)beepbar_timer_start, (void *)beepbar_timer_replace, (void *)beepbar_timer_pause,
+    (void *)beepbar_timer_resume, (void *)beepbar_timer_skip, (void *)beepbar_timer_stop,
+    (void *)beepbar_timer_refresh, (void *)beepbar_timer_set_pomodoro,
     (void *)beepbar_recordings_set_watchlisted, (void *)beepbar_recordings_add_lesson, (void *)beepbar_recordings_delete_lesson, (void *)beepbar_recordings_find_link,
     (void *)beepbar_recordings_show_account, (void *)beepbar_recordings_set_email, (void *)beepbar_recordings_forget_study_data,
     (void *)beepbar_recordings_retry_study_deletion, (void *)beepbar_recordings_retry_session_deletion,
@@ -270,6 +273,12 @@ int main(int argc, char **argv) {
     CHECK(beepbar_recordings_undo_done(engine, "x") == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_news_mark_seen(engine, -1) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_news_mark_seen(engine, 0) == BEEPBAR_OK);
+    /* The study timer works signed out. A stop when idle is OK. */
+    CHECK(beepbar_timer_start(engine, 9, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_timer_start(engine, BEEPBAR_TIMER_COUNTDOWN, 601) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_timer_pause(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_timer_set_pomodoro(engine, 25, 5, 15, 1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_timer_stop(engine) == BEEPBAR_OK);
     CHECK(beepbar_recordings_set_watchlisted(engine, "x", -1, 1) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_recordings_add_lesson(engine, NULL, NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_recordings_delete_lesson(engine, "x") == BEEPBAR_E_NOT_SIGNED_IN);

@@ -797,7 +797,7 @@ public actor BeepbarEngine {
         case .discardNotification(let id):
             guard id > 0, id <= box.read().notifications.lastID else { return .invalidArgument }
         case .studyTimer(let command):
-            if let refusal = StudyTimerMachine.refusal(of: command, in: box.read().studyTimer) { return refusal }
+            if let refusal = studyTimerRefusal(of: command, in: box.read().studyTimer) { return refusal }
         case .cancelSync, .cancelHostTick, .setCourseListVisible:
             break
         case .wait(let deadline):

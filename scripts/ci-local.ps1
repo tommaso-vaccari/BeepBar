@@ -49,14 +49,19 @@ Write-Host '::endgroup::'
 # --- Tests and smokes -------------------------------------------------------------------------
 # Parallel and serial passes: scripts/windows/test.ps1. No arm64 image has VS 2022, so there the STL
 # version gate is lifted for the C++ sources of swift-crypto (BoringSSL), which use almost no STL.
-$testFlags = @(if ($Arch -eq 'arm64') { '-Xcxx', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH', '-Xcc', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' })
+$buildFlags = @(
+    # Match the macOS gate: CI needs debug information for crashes, but has no editor to use the index (#960).
+    # Use the same flags for both build products so the DLL build can reuse the test build's objects.
+    if ($env:CI -eq 'true') { '--disable-index-store' }
+    if ($Arch -eq 'arm64') { '-Xcxx', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH', '-Xcc', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' }
+)
 if ($BuildOnly) {
-    Invoke-Step 'Build the Core tests' { swift build --build-tests @testFlags }
-    Invoke-Step 'Build the DLL' { swift build --product BeepbarCore @testFlags }
+    Invoke-Step 'Build the Core tests' { swift build --build-tests @buildFlags }
+    Invoke-Step 'Build the DLL' { swift build --product BeepbarCore @buildFlags }
     return
 }
 $env:BEEPBAR_SKIP_BUILD = if ($SkipBuild) { '1' } else { '' }
-Invoke-Step "Build and run the Core tests ($Arch)" { & (Join-Path $PSScriptRoot 'windows/test.ps1') @testFlags }
+Invoke-Step "Build and run the Core tests ($Arch)" { & (Join-Path $PSScriptRoot 'windows/test.ps1') @buildFlags }
 if ($Fast -or $Arch -eq 'arm64') { return }
-if (-not $SkipBuild) { Invoke-Step 'Build the DLL' { swift build --product BeepbarCore } }
+if (-not $SkipBuild) { Invoke-Step 'Build the DLL' { swift build --product BeepbarCore @buildFlags } }
 Invoke-Step 'Verify C ABI cancellation' { python windows/headless-smoke/run.py }

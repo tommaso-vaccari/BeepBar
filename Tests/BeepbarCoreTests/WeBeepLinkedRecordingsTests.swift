@@ -56,6 +56,17 @@ struct WeBeepLinkedRecordingsTests {
         #expect(WeBeepLinkedRecordings.parseName("Lecture 9 - Febtember 40, 2026").date == nil)
     }
 
+    /// #918 A04-F01: two courses link one recording; each keeps its own lesson.
+    @Test func twoCoursesLinkingOneRecordingBothKeepIt() {
+        let links = [link("Lecture 01", "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/\(uuidA)/playback")]
+        var lessons = ManualWebexLessons()
+        lessons.adopt(WeBeepLinkedRecordings.lessons(courseID: 5, links: links))
+        lessons.adopt(WeBeepLinkedRecordings.lessons(courseID: 6, links: links))
+        #expect(lessons.lessons.map(\.courseID) == [5, 6])
+        let again = lessons.adopt(WeBeepLinkedRecordings.lessons(courseID: 6, links: links))
+        #expect(!again)
+    }
+
     @Test func adoptKeepsProgressAndRespectsDeletion() throws {
         let links = [link("Lecture 01 - October 25, 2026", "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/\(uuidA)/playback")]
         let found = WeBeepLinkedRecordings.lessons(courseID: 5, links: links)

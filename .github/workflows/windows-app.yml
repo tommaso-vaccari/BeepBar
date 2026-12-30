@@ -54,10 +54,9 @@ jobs:
         run: |
           ./scripts/windows/check.ps1 -Scope Core -Arch $env:ARCH
           ./scripts/windows/env.ps1 -Arch $env:ARCH
-          $flags = @(
-            '--disable-index-store'
-            if ($env:ARCH -eq 'arm64') { '-Xcxx', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH', '-Xcc', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' }
-          )
+          $flags = @(if ($env:ARCH -eq 'arm64') {
+            '-Xcxx', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH', '-Xcc', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH'
+          })
           swift build --product BeepbarCore @flags
           if ($LASTEXITCODE -ne 0) { throw "swift build failed" }
           ./scripts/windows/stage-ci-core.ps1 -Arch $env:ARCH -Bundle (Join-Path $env:RUNNER_TEMP 'windows-ci-core')

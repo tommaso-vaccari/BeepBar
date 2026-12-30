@@ -35,8 +35,10 @@ bash scripts/checks/check-toolchain.sh
 test_log=$(mktemp)
 executor_dir=$(mktemp -d)
 executor_pid=
-# A test pass that fails ends the script with the executor check still running: stop it with us.
-trap '[[ -z "$executor_pid" ]] || kill "$executor_pid" 2>/dev/null || true; rm -rf "$test_log" "$executor_dir"' EXIT
+# A test pass that fails ends the script with the executor check still running: stop it with us. Its whole
+# process group (`set -m` where it starts): killing only its shell leaves otool and the rest of its pipeline
+# running as orphans.
+trap '[[ -z "$executor_pid" ]] || kill -- "-$executor_pid" 2>/dev/null || true; rm -rf "$test_log" "$executor_dir"' EXIT
 
 # Its status is the script's: `set -e` ends the gate here when the check failed.
 finish_executor_check() {
@@ -129,8 +131,10 @@ fi
 # a copy because a later `swift test` may link the app again, and niced so the timed tests keep the cores.
 # Not beside the metadata suite above, which measures the network without load.
 if [[ -f "$executor_dir/Beepbar" ]]; then
+    set -m # job control: the job gets a process group of its own, which the EXIT trap stops as one
     nice -n 10 bash scripts/checks/check-executor-checks.sh "$executor_dir/Beepbar" > "$executor_dir/log" 2>&1 &
     executor_pid=$!
+    set +m
 fi
 if [[ "$pass" == all || "$pass" == serial ]]; then
     swift test $sb $index --no-parallel --filter "$serial_tests" 2>&1 | tee "$test_log"

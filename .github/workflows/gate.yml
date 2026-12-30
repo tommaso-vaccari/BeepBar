@@ -75,13 +75,15 @@ jobs:
       - name: Verify Release app
         run: bash scripts/ci-local.sh release app
 
-  windows-core:
-    name: Windows Core
-    uses: ./.github/workflows/windows-core.yml
-
-  windows-app:
-    name: Windows App
-    uses: ./.github/workflows/windows-app.yml
+  windows:
+    name: Windows ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    uses: ./.github/workflows/windows-gate.yml
+    with:
+      arch: ${{ matrix.arch }}
 
   windows-parity:
     name: Windows screens
@@ -108,7 +110,7 @@ jobs:
   # leaves no record.
   record:
     name: Record the tree that passed
-    needs: [mac-tests, mac-app, windows-core, windows-app, windows-parity, scripts]
+    needs: [mac-tests, mac-app, windows, windows-parity, scripts]
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     steps:

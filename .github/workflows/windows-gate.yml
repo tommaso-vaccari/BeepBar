@@ -1,0 +1,28 @@
+name: Windows gate
+
+on:
+  workflow_call:
+    inputs:
+      arch:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Keep the two architectures independent: an x64 app only waits for the x64 Core (#961).
+jobs:
+  core:
+    name: Core
+    uses: ./.github/workflows/windows-core.yml
+    with:
+      arch: ${{ inputs.arch }}
+      upload-app-core: true
+
+  app:
+    name: App
+    needs: core
+    uses: ./.github/workflows/windows-app.yml
+    with:
+      arch: ${{ inputs.arch }}
+      use-gate-core: true

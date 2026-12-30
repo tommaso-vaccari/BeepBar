@@ -388,12 +388,12 @@ import Testing
         defer { install.remove() }
         let controller = install.controller
         // Recorded while two courses with lower ids were listed: course 1 got the third colour.
-        let recorded = BeepbarApp.CourseColorStore(defaults: controller.engineHost.defaults)
-            .resolve(courseIDs: [-2, -1, 1], in: BeepbarApp.CourseColorScope(siteID: controller.selectedSite.id, accountID: 7))
+        let recorded = CourseColorStore(defaults: controller.engineHost.defaults)
+            .resolve(courseIDs: [-2, -1, 1], in: CourseColorScope(siteID: controller.selectedSite.id, accountID: 7))
         #expect(recorded[1] == 2)
         await controller.loadEngineCoursesForTesting()
 
-        let groups = ShellSidebar.groups(controller)
+        let groups = ShellLiveState.groups(controller)
         #expect((groups.synced + groups.unsynced).map(\.hueIndex) == [2])
         let recording = RecmanRecording(id: "a", courseCode: "054321", academicYear: 2026, title: "Lecture",
             recordedAt: Date(timeIntervalSince1970: 1_790_000_000), kind: "Lezione", duration: "90 min", size: nil, previewURL: URL(string: "https://example.invalid/a")!)

@@ -33,7 +33,20 @@ fi
 
 bash scripts/checks/check-toolchain.sh
 test_log=$(mktemp)
-trap 'rm -f "$test_log"' EXIT
+executor_dir=$(mktemp -d)
+executor_pid=
+# A test pass that fails ends the script with the executor check still running: stop it with us.
+trap '[[ -z "$executor_pid" ]] || kill "$executor_pid" 2>/dev/null || true; rm -rf "$test_log" "$executor_dir"' EXIT
+
+# Its status is the script's: `set -e` ends the gate here when the check failed.
+finish_executor_check() {
+    [[ -n "$executor_pid" ]] || return 0
+    local status=0
+    wait "$executor_pid" || status=$?
+    executor_pid=
+    cat "$executor_dir/log"
+    return "$status"
+}
 
 # Left unindented: everything up to the closing brace is `--part tests`.
 run_tests() {
@@ -104,16 +117,26 @@ if [[ "$pass" == all || "$pass" == parallel ]]; then
     swift test $sb $index --skip "$serial_tests|$metadata_socket_tests" 2>&1 | tee "$test_log"
     bash scripts/checks/check-test-run-complete.sh "$test_log" "$test_targets"
     bash scripts/checks/check-warnings.sh "$test_log"
-    # On the debug app the tests just built: an AppKit callback that got an executor check (#30, #241).
-    bash scripts/checks/check-executor-checks.sh "$(swift build --show-bin-path)/Beepbar"
+    cp "$(swift build --show-bin-path)/Beepbar" "$executor_dir/Beepbar"
 fi
 if [[ "$pass" == all || "$pass" == serial ]]; then
     swift test $sb $index --no-parallel --filter "$metadata_socket_tests" 2>&1 | tee "$test_log"
     bash scripts/checks/check-test-run-complete.sh "$test_log" 1 3
     bash scripts/checks/check-warnings.sh "$test_log"
+fi
+# An AppKit callback that got an executor check (#30, #241), on the debug app the tests built. It disassembles
+# the whole binary, over 30 s that nothing else needs to wait for (#960), so it runs beside the serial pass, on
+# a copy because a later `swift test` may link the app again, and niced so the timed tests keep the cores.
+# Not beside the metadata suite above, which measures the network without load.
+if [[ -f "$executor_dir/Beepbar" ]]; then
+    nice -n 10 bash scripts/checks/check-executor-checks.sh "$executor_dir/Beepbar" > "$executor_dir/log" 2>&1 &
+    executor_pid=$!
+fi
+if [[ "$pass" == all || "$pass" == serial ]]; then
     swift test $sb $index --no-parallel --filter "$serial_tests" 2>&1 | tee "$test_log"
     bash scripts/checks/check-test-run-complete.sh "$test_log" 1 308
 fi
+finish_executor_check
 }
 [[ "$part" == app ]] || run_tests
 [[ "$mode" == --release && "$part" != tests ]] || exit 0

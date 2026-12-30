@@ -27,7 +27,7 @@ private let temporaryVolumeIgnoresCase: Bool = {
 
 private let noUndoFromTheRecycleBin: Comment = "Windows offers no Undo from the Recycle Bin yet (sync-behavior §2.2)"
 
-/// Files in each of the fixture's ten courses. Every file is staged, flushed, renamed and journaled, which costs
+/// Files per course. Every file is staged, flushed, renamed and journaled, which costs
 /// tens of milliseconds on the Windows runners, so a fixture has the smallest number no behaviour is below: more
 /// than the three concurrent downloads, and the five dated files from which a layout preview can say that the
 /// dates do not separate weeks (`WeekLayout.datesDoNotSeparateWeeks`). The test of scale passes its own number.
@@ -354,7 +354,7 @@ private let courseFiles = 5
     }
 
     @Test func installsThousandFilesAndSecondRunDoesNotDownloadAgain() async throws {
-        let fixture = try await Fixture(filesPerCourse: 100)
+        let fixture = try await Fixture(courses: 10, filesPerCourse: 100)
         defer { fixture.remove() }
 
         let first = try await fixture.synchronize()
@@ -673,9 +673,8 @@ private let courseFiles = 5
     /// the task group has not handed B's error to its parent yet.
     @Test(arguments: [false, true])
     func noRequestStartsAfterARefusalTheParentHasNotSeenYet(_ downloading: Bool) async throws {
-        let fixture = try await Fixture()
+        let fixture = try await Fixture(courses: downloading ? 1 : 3, filesPerCourse: downloading ? 3 : 1)
         defer { fixture.remove() }
-        fixture.upstream.populate(courses: downloading ? 1 : 3, filesPerCourse: downloading ? 3 : 1)
         let refused = downloading ? "file 1/1" : "contents 2"
         let third = downloading ? "file 1/2" : "contents 3"
         if downloading { fixture.upstream.setStatus(course: 1, file: 1, status: 429) } else { fixture.upstream.failContents(course: 2, status: 429) }
@@ -703,7 +702,7 @@ private let courseFiles = 5
         })
 
         await #expect(throws: WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: 120))) {
-            _ = try await fixture.synchronize(targets: Array(fixture.targets.prefix(downloading ? 1 : 3)), mode: .automatic)
+            _ = try await fixture.synchronize(mode: .automatic)
         }
         let asked = fixture.upstream.requestLog
         let expected = downloading ? ["contents 1", "file 1/0", "file 1/1"] : ["contents 1", "contents 2"]
@@ -953,9 +952,11 @@ private let courseFiles = 5
     }
 
     @Test func secondRunWithNothingChangedDoesNotHashAnyFile() async throws {
-        let fixture = try await Fixture()
+        // Two files in each of two courses exercise both levels of the unchanged pass (#960).
+        let fixture = try await Fixture(filesPerCourse: 2)
         defer { fixture.remove() }
-        _ = try await fixture.synchronize()
+        let first = try await fixture.synchronize()
+        #expect(first.installed == 4)
         // Downloads are hashed by the downloader while it receives them (#250), so the first run
         // no longer moves `hashCount`. Prove the counter is live instead: inspecting one installed
         // file must hash it. Then the second run must add nothing on top of that.
@@ -1059,7 +1060,7 @@ private let courseFiles = 5
     /// refused is absent); never for a run that is cancelled or that throws. Mutation: call it per
     /// course, or before the failed courses are known.
     @Test func linkedContentIsReportedOncePerRunForTheCoursesRead() async throws {
-        let fixture = try await Fixture()
+        let fixture = try await Fixture(courses: 3)
         defer { fixture.remove() }
         let calls = OSAllocatedUnfairLock(initialState: [[Int64: RemoteCourseLinks]]())
         func coordinator() throws -> SyncCoordinator {
@@ -2603,13 +2604,16 @@ private final class Fixture: @unchecked Sendable {
         let upstream = MutableFixtureUpstream()
         let policy = WeBeepServerPolicy(endpoint: URL(string: "https://fixture.beepbar.test/webservice/rest/server.php")!, siteURL: URL(string: "https://fixture.beepbar.test")!, scheme: "https", host: "fixture.beepbar.test", port: 443)
         let gate = RootOperationGate()
-        let targets = (1...10).map { SyncTarget(courseID: Int64($0), localFolder: "Course \($0)") }
+        let targets: [SyncTarget]
         let coordinator: SyncCoordinator
         let fileStore: FileStore
         let client: WeBeepAPIClient
         let downloader: RemoteDownloader
 
-        init(beforeMove: (@Sendable (URL, RelativePath, RelativePath) throws -> Void)? = nil, beforeTrash: (@Sendable (URL) throws -> Void)? = nil, syncDirectory: (@Sendable (Int32) throws -> Void)? = nil, hardLink: (@Sendable (Int32, String, Int32, String) -> Int32)? = nil, filesPerCourse: Int = courseFiles) async throws {
+        init(beforeMove: (@Sendable (URL, RelativePath, RelativePath) throws -> Void)? = nil, beforeTrash: (@Sendable (URL) throws -> Void)? = nil, syncDirectory: (@Sendable (Int32) throws -> Void)? = nil, hardLink: (@Sendable (Int32, String, Int32, String) -> Int32)? = nil, courses: Int = 2, filesPerCourse: Int = courseFiles) async throws {
+            // Two courses are enough to check course isolation. Only the scenarios that use
+            // more should pay for their scope inserts and file preparation (#960).
+            targets = (1...courses).map { SyncTarget(courseID: Int64($0), localFolder: "Course \($0)") }
             let container = fixtureTemporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
             root = container.appending(path: "Sync", directoryHint: .isDirectory)
             supportDirectory = container.appending(path: "Support", directoryHint: .isDirectory)
@@ -2654,7 +2658,7 @@ private final class Fixture: @unchecked Sendable {
             for target in targets {
                 try await database.upsertScope(SyncScope(rootID: rootID, courseID: target.courseID, displayName: target.localFolder, localFolder: target.localFolder, enabled: true))
             }
-            upstream.populate(courses: 10, filesPerCourse: filesPerCourse)
+            upstream.populate(courses: courses, filesPerCourse: filesPerCourse)
         }
 
         func synchronize(targets: [SyncTarget]? = nil, mode: SyncCoordinatorMode = .manual, networkAccess: NetworkAccess = .unrestricted) async throws -> SyncProgress {

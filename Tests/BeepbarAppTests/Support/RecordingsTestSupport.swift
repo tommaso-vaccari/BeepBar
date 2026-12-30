@@ -376,7 +376,8 @@ import class BeepbarApp.LiveAudioSession
         current = nil
     }
 
-    /// The stream never starts: the window closes itself and the failure is reported.
+    /// The stream never starts: the window closes itself, without `onClose`, and then the failure is reported.
+    /// `RecordingPlayerControllerTests` pins this order on the real player (#918 A10-F01).
     func failBeforeReady() {
         guard let id = current?.id else { return }
         isOpen = false

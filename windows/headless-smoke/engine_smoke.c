@@ -142,9 +142,9 @@ static int escape_path(char *out, size_t cap, const char *in) {
 int main(int argc, char **argv) {
     CHECK(argc == 3);
     CHECK(exported[0] != NULL);
-    /* 0.5 = (0 << 16) | 5, and the shell and DLL agree. */
+    /* 0.7 = (0 << 16) | 7, and the shell and DLL agree. */
     CHECK(beepbar_abi_version() == BEEPBAR_ABI_VERSION);
-    CHECK(BEEPBAR_ABI_VERSION == ((0u << 16) | 5u));
+    CHECK(BEEPBAR_ABI_VERSION == ((0u << 16) | 7u));
 
     /* Config rejections are portable: they come before any platform work. */
     int32_t status = -999;

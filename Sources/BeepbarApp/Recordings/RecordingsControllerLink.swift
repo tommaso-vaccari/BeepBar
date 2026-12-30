@@ -4,6 +4,8 @@ import BeepbarEngine
 /// tests can feed snapshots and record commands without an engine.
 @MainActor protocol RecordingsEngineLink: AnyObject {
     var recordingsSnapshot: RecordingsSnapshot { get }
+    /// The course colours as the engine published them, for the lecture page (#918 B05-F02).
+    var courseHues: [Int64: Int] { get }
     /// Called with the current snapshot when set, then each time it changes.
     var onRecordings: (@MainActor (RecordingsSnapshot) -> Void)? { get set }
     /// `.ok` means accepted: the outcome shows in a later snapshot.
@@ -13,7 +15,13 @@ import BeepbarEngine
     func settleRecordings() async
 }
 
+/// A link without a course list of its own, as the scripted ones of the tests.
+extension RecordingsEngineLink {
+    var courseHues: [Int64: Int] { [:] }
+}
+
 extension EngineHost: RecordingsEngineLink {
+    var courseHues: [Int64: Int] { viewState.courseHues }
     func settleRecordings() async {
         await settle()
         await engine.settleRecordingWrites()

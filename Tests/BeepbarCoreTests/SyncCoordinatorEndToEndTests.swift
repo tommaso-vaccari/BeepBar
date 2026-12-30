@@ -1056,9 +1056,8 @@ private let courseFiles = 5
         #expect(!FileManager.default.fileExists(atPath: fixture.root.appending(path: sharedPath.value).path))
     }
 
-    /// The linked-content callback: once per run with every course read (a course the site
-    /// refused is absent); never for a run that is cancelled or that throws. Mutation: call it per
-    /// course, or before the failed courses are known.
+    /// Publish one batch for the courses read. An empty batch or cancellation before the
+    /// contents are read produces no callback.
     @Test func linkedContentIsReportedOncePerRunForTheCoursesRead() async throws {
         let fixture = try await Fixture(courses: 3)
         defer { fixture.remove() }
@@ -1097,6 +1096,26 @@ private let courseFiles = 5
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(calls.withLock { $0 }.isEmpty)
+    }
+
+    /// Course links come from the contents response, independent of file downloads (#918).
+    /// Moving publication to the success path would lose this batch.
+    @Test func linkedContentIsReportedEvenWhenADownloadFailsAuthorization() async throws {
+        let fixture = try await Fixture(courses: 1, filesPerCourse: 1)
+        defer { fixture.remove() }
+        fixture.upstream.setStatus(course: 1, file: 0, status: 401)
+        let calls = OSAllocatedUnfairLock(initialState: [[Int64: RemoteCourseLinks]]())
+        let coordinator = try SyncCoordinator(
+            rootID: fixture.rootID, rootURL: fixture.root, database: fixture.database, gate: fixture.gate,
+            apiClient: fixture.client, downloader: fixture.downloader, fileStore: fixture.fileStore,
+            linkedContent: { batch in calls.withLock { $0.append(batch) } }
+        )
+        await #expect(throws: WeBeepAPIError.transport(401)) {
+            try await coordinator.synchronize(targets: fixture.targets, token: "test-token", mode: .manual, networkAccess: .unrestricted) { _ in }
+        }
+        let seen = calls.withLock { $0 }
+        #expect(seen.count == 1)
+        #expect(seen.first?[1]?.isComplete == true)
     }
 
     @Test func cancellationLeavesNoBaselineOrStagingArtifacts() async throws {

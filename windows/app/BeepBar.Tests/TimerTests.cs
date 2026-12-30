@@ -60,7 +60,7 @@ public sealed class TimerTests : IDisposable
         Assert.Equal(0, TimerModel.Seconds(Shown, DateTimeOffset.Parse("2026-12-18T14:00:00Z")));
         Assert.Equal("50:00", TimerModel.Clock(3000));
         Assert.Equal("1:05:00", TimerModel.Clock(3900));
-        Assert.Equal("0:09", TimerModel.Clock(9));
+        Assert.Equal("00:09", TimerModel.Clock(9));
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public sealed class TimerTests : IDisposable
         Publish("CountdownRunning");
         _answer = Status.Busy;
         Assert.False(_session.Start(TimerMode.Stopwatch, 0));
-        Assert.Equal("timer_330437, left_120022", _session.Current);
+        Assert.Equal("timer_330437", _session.Current);
         _answer = Status.Ok;
         _session.Replace(TimerMode.Stopwatch, 0);
         Assert.Equal(["TimerStart Stopwatch 0", "TimerReplace Stopwatch 0"], _asked);
@@ -165,6 +165,18 @@ public sealed class TimerTests : IDisposable
             _session.Press(button);
         _session.ClockMoved();
         Assert.Equal(["TimerPause", "TimerResume", "TimerResume", "TimerSkip", "TimerStop", "TimerStop", "TimerStop", "TimerRefresh"], _asked);
+    }
+
+    [Fact]
+    public void A_finished_countdown_offers_the_same_length_again()
+    {
+        var document = Fixture("CountdownRunning");
+        (document["state"], document["endsAt"], document["remainingSeconds"]) = ("finished", null, 0);
+        Publish(document);
+        Assert.Equal("time_is_up_ccfe50", _session.Content!.Head);
+        Assert.Equal([TimerButton.StartAgain, TimerButton.Close], _session.Content.Buttons);
+        _session.Press(TimerButton.StartAgain);
+        Assert.Equal([$"TimerStart Countdown {Shown.CountdownMinutes}"], _asked);
     }
 
     [Fact]
@@ -182,7 +194,7 @@ public sealed class TimerTests : IDisposable
         TimerContent Content(string fixture) { Publish(fixture); return _session.Content!; }
 
         var waiting = Content("PomodoroAwaiting");
-        Assert.Equal(("study_ec2e3e", "break_is_over_fd229d", ""), (waiting.Head, waiting.State, waiting.Next));
+        Assert.Equal(("break_is_over_fd229d", "", ""), (waiting.Head, waiting.State, waiting.Next));
         Assert.Equal([TimerButton.StartStudying, TimerButton.Stop], waiting.Buttons);
 
         var longBreak = Content("PomodoroBreak");

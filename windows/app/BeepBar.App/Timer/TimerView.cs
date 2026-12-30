@@ -19,6 +19,8 @@ internal sealed class TimerView : UserControl
     /// <summary>In the panel the choice starts as one row, which opens it.</summary>
     private readonly bool _folds;
     private bool _open, _editsLengths, _isDrawing;
+    /// <summary>The choice is open under a session, to start another one.</summary>
+    private bool _another;
     private StudyTimerMode _chosen;
     private bool _hasChosen;
     private TextBlock? _time, _rhythm;
@@ -52,8 +54,8 @@ internal sealed class TimerView : UserControl
     /// <summary>The panel opens: the choice is folded again.</summary>
     public void Fold()
     {
-        if (!_folds || !_open) return;
-        (_open, _editsLengths) = (false, false);
+        if (!(_folds && _open) && !_another) return;
+        (_open, _another, _editsLengths) = (false, false, false);
         Draw();
     }
 
@@ -71,7 +73,8 @@ internal sealed class TimerView : UserControl
         // Nothing to show before the engine has answered.
         Visibility = model is null ? Visibility.Collapsed : Visibility.Visible;
         if (model is null) return;
-        object key = content is not null ? content : (model.CountdownMinutes, _open, _chosen, _editsLengths, _text("start_421474"));
+        if (content is null || content.Session == StudyTimerState.Finished) _another = false;
+        object key = content is not null ? (content, _another, model.CountdownMinutes, _chosen, _editsLengths) : (model.CountdownMinutes, _open, _chosen, _editsLengths, _text("start_421474"));
         // The boxes of the lengths stay while they are changed, or the focus would go: only the line above them is written.
         if (_rhythm is not null) _rhythm.Text = Rhythm(model.Pomodoro);
         if (key.Equals(_drawn)) { Tick(); return; }
@@ -79,7 +82,7 @@ internal sealed class TimerView : UserControl
         _look = Look.Of(this);
         _isDrawing = true;
         (_time, _bar, _rhythm) = (null, null, null);
-        Content = content is not null ? Running(content) : _folds && !_open ? Folded() : Choice(model);
+        Content = content is not null ? Active(content, model) : _folds && !_open ? Folded() : Choice(model);
         _isDrawing = false;
         Tick();
     }
@@ -107,7 +110,7 @@ internal sealed class TimerView : UserControl
 
     private StackPanel Choice(StudyTimerModel model)
     {
-        if (!_hasChosen) _chosen = StudyTimerMode.Countdown;
+        if (!_hasChosen) _chosen = model.Mode ?? StudyTimerMode.Countdown;
         var panel = new StackPanel { Spacing = 10 };
         var segments = Look.Segments();
         foreach (var mode in new[] { StudyTimerMode.Countdown, StudyTimerMode.Stopwatch, StudyTimerMode.Pomodoro })
@@ -139,6 +142,7 @@ internal sealed class TimerView : UserControl
                 }
                 panel.Children.Add(presets);
                 var custom = Number(_text("custom_669437"), model.CountdownMinutes, model.Limits.CountdownMinutes, "timer.custom");
+                custom.SmallChange = 5;
                 var go = Primary(_text("start_421474"), "timer.start", () => Start(TimerMode.Countdown, Value(custom)));
                 go.VerticalAlignment = VerticalAlignment.Bottom;
                 panel.Children.Add(Look.Row(8, null, custom, go));
@@ -205,7 +209,15 @@ internal sealed class TimerView : UserControl
 
     private async void Start(TimerMode mode, int minutes)
     {
-        if (_session.Start(mode, minutes)) return;
+        bool another = _another;
+        _another = false;
+        if (_session.Start(mode, minutes))
+        {
+            // What started comes back as an event; the choice folds now, also if it is the same session again.
+            if (another) DispatcherQueue.TryEnqueue(Draw);
+            return;
+        }
+        if (another) DispatcherQueue.TryEnqueue(Draw);
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = _text("replace_the_current_session_681e39"),
@@ -222,12 +234,34 @@ internal sealed class TimerView : UserControl
 
     // ----- A session -----
 
+    private StackPanel Active(TimerContent content, StudyTimerModel model)
+    {
+        var panel = Running(content);
+        if (_another) panel.Children.Add(Choice(model));
+        return panel;
+    }
+
     private StackPanel Running(TimerContent content)
     {
         var panel = new StackPanel { Spacing = 8 };
         var head = _look.Text(content.Head, "BodyStrong");
         var side = _look.Text(content.State.Length > 0 ? content.State : content.Position, "Caption", "Secondary");
         panel.Children.Add(Look.Row(8, Look.Icon("\uE916", 14, _look.Brush("Label")), head, side));
+        if (content.Session is not (StudyTimerState.Finished or StudyTimerState.AwaitingStart)) Time(panel);
+        // With a state the position has no room beside the title.
+        if (content.State.Length > 0 && content.Position.Length > 0) panel.Children.Add(Wrapped(content.Position));
+        if (content.Next.Length > 0)
+        {
+            var next = Wrapped(content.Next);
+            AutomationProperties.SetAutomationId(next, "timer.next");
+            panel.Children.Add(next);
+        }
+        Buttons(panel, content);
+        return panel;
+    }
+
+    private void Time(StackPanel panel)
+    {
         _time = _look.Text("", "Display");
         _time.TextAlignment = TextAlignment.Center;
         _time.HorizontalAlignment = HorizontalAlignment.Center;
@@ -240,20 +274,16 @@ internal sealed class TimerView : UserControl
             AutomationProperties.SetName(_bar, _text("progress_bd7c8a"));
             panel.Children.Add(_bar);
         }
-        // With a state the position has no room beside the title.
-        if (content.State.Length > 0 && content.Position.Length > 0) panel.Children.Add(Wrapped(content.Position));
-        if (content.Next.Length > 0)
-        {
-            var next = Wrapped(content.Next);
-            AutomationProperties.SetAutomationId(next, "timer.next");
-            panel.Children.Add(next);
-        }
+    }
+
+    private void Buttons(StackPanel panel, TimerContent content)
+    {
         var buttons = new Grid { ColumnSpacing = 6 };
         for (int i = 0; i < content.Buttons.Count; i++)
         {
             var kind = content.Buttons[i];
             string name = TimerModel.ButtonText(kind, _text), id = $"timer.button[{i}]";
-            Button button = i == 0 && kind is TimerButton.StartStudying or TimerButton.Resume
+            Button button = i == 0 && kind is TimerButton.StartStudying or TimerButton.Resume or TimerButton.StartAgain
                 ? Primary(name, id, () => _session.Press(kind))
                 : _look.Raised(_look.Text(name, "Body"), name, id, () => _session.Press(kind));
             (button.MinHeight, button.HorizontalAlignment) = (32, HorizontalAlignment.Stretch);
@@ -262,8 +292,18 @@ internal sealed class TimerView : UserControl
             Grid.SetColumn(button, i);
             buttons.Children.Add(button);
         }
+        if (content.Session != StudyTimerState.Finished)
+        {
+            // In place, not in a menu, as on the Mac: it opens the choice under the session.
+            var other = _look.Raised(Look.Icon(_another ? "\uE70E" : "\uE710", 12, _look.Brush("Label")), _text("new_session_1be8ee"), "timer.new",
+                () => { (_another, _editsLengths) = (!_another, false); Draw(); });
+            (other.MinHeight, other.MinWidth) = (32, 32);
+            ToolTipService.SetToolTip(other, _text("new_session_1be8ee"));
+            buttons.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(other, content.Buttons.Count);
+            buttons.Children.Add(other);
+        }
         panel.Children.Add(buttons);
-        return panel;
     }
 
     private TextBlock Wrapped(string words)

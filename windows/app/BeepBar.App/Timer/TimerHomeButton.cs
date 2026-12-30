@@ -54,9 +54,12 @@ internal sealed class TimerHomeButton : UserControl
     {
         var model = _session.Model;
         bool counts = model is { State: StudyTimerState.Running or StudyTimerState.Paused };
-        bool due = model is { State: StudyTimerState.Finished or StudyTimerState.AwaitingStart };
+        bool due = model is { State: StudyTimerState.AwaitingStart };
         string said = model is null ? _text("study_timer_35deec") : TimerModel.Spoken(model, _session.Now, _text);
-        if (counts) _time.Text = TimerModel.Clock(TimerModel.Seconds(model!, _session.Now));
+        // The same marks as the Mac's menu bar: paused, and a study that waits to be started.
+        bool waits = model is { State: StudyTimerState.AwaitingStart };
+        if (counts) _time.Text = (model!.State == StudyTimerState.Paused ? "\u23F8\uFE0E " : "") + TimerModel.Clock(TimerModel.Seconds(model, _session.Now));
+        else if (waits) _time.Text = "\u25B6\uFE0E";
         AutomationProperties.SetName(_button, said);
         if (_shape == (counts, due)) return;
         _shape = (counts, due);
@@ -65,7 +68,7 @@ internal sealed class TimerHomeButton : UserControl
         var icon = Look.Icon("\uE916", 14, look.Brush(due ? "Accent" : "Label"));
         if (_face is not null) _face.Children.Clear();
         _face = new Grid { ColumnSpacing = 6, ColumnDefinitions = { new() { Width = GridLength.Auto }, new() { Width = GridLength.Auto } }, Children = { icon } };
-        if (counts) { Grid.SetColumn(_time, 1); _face.Children.Add(_time); }
+        if (counts || due) { Grid.SetColumn(_time, 1); _face.Children.Add(_time); }
         _button.Content = _face;
         ToolTipService.SetToolTip(_button, _text("study_timer_35deec"));
     }

@@ -132,11 +132,17 @@ internal sealed class TimerSession(Func<Engine?> engine, Func<string, string> te
 
     public void Replace(TimerMode mode, int minutes) => engine()?.ReplaceTimer(mode, minutes);
 
-    public string Current => Model is { } model ? TimerModel.Current(model, Now, text) : "";
+    public string Current => Model is { } model ? TimerModel.Current(model, text) : "";
 
     public void Press(TimerButton button)
     {
         var live = engine();
+        // The finished countdown again, at the length the engine remembers.
+        if (button == TimerButton.StartAgain)
+        {
+            if (Model is { } done) live?.StartTimer(TimerMode.Countdown, (int)done.CountdownMinutes);
+            return;
+        }
         _ = button switch
         {
             TimerButton.Pause => live?.PauseTimer(),

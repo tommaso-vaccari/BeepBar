@@ -4,14 +4,14 @@ using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.App;
 
-internal enum TimerButton { Pause, Resume, Skip, Stop, Reset, Close, StartStudying }
+internal enum TimerButton { Pause, Resume, Skip, Stop, Reset, Close, StartStudying, StartAgain }
 
 /// <summary>
 /// What a session that is not idle shows, apart from the time, which moves by itself. A record with value equality: the
 /// controls are made again only when this changes, never for a tick (#951).
 /// </summary>
-/// <param name="Head">The phase of a Pomodoro, else the mode.</param>
-/// <param name="State">Paused, time is up or break is over; empty while running.</param>
+/// <param name="Head">The phase of a Pomodoro, else the mode; time is up or break is over once nothing counts, as on the Mac.</param>
+/// <param name="State">Paused, else empty.</param>
 /// <param name="Position">«Study 2 of 4», Pomodoro only.</param>
 /// <param name="Next">What follows and whether it starts by itself, Pomodoro only.</param>
 internal sealed record TimerContent(StudyTimerState Session, string Head, string State, string Position, string Next, Values<TimerButton> Buttons);
@@ -49,10 +49,10 @@ internal static class TimerModel
     public static double? Progress(StudyTimerModel model, DateTimeOffset now) =>
         model.DurationSeconds is { } length && length > 0 ? Math.Clamp(1 - (double)Seconds(model, now) / length, 0, 1) : null;
 
-    /// <summary>«4:59», «24:59», «1:05:00».</summary>
+    /// <summary>«04:59», «24:59», «1:05:00», as `StudyTimerFormat.clock` on the Mac.</summary>
     public static string Clock(long seconds) => seconds >= 3600
         ? string.Create(CultureInfo.InvariantCulture, $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}")
-        : string.Create(CultureInfo.InvariantCulture, $"{seconds / 60}:{seconds % 60:00}");
+        : string.Create(CultureInfo.InvariantCulture, $"{seconds / 60:00}:{seconds % 60:00}");
 
     public static string ModeName(StudyTimerMode mode, Func<string, string> text) => text(mode switch
     {
@@ -74,13 +74,10 @@ internal static class TimerModel
         if (model is not { State: not StudyTimerState.Idle, Mode: { } mode }) return null;
         var phase = model.Phase;
         string head = phase is { } at ? PhaseName(at, text) : ModeName(mode, text);
-        string state = model.State switch
-        {
-            StudyTimerState.Paused => text("paused_337f86"),
-            StudyTimerState.Finished => text("time_is_up_ccfe50"),
-            StudyTimerState.AwaitingStart => text("break_is_over_fd229d"),
-            _ => "",
-        };
+        string state = model.State == StudyTimerState.Paused ? text("paused_337f86") : "";
+        // Once nothing counts the headline says why, and there is no time under it.
+        if (model.State == StudyTimerState.Finished) head = text("time_is_up_ccfe50");
+        if (model.State == StudyTimerState.AwaitingStart) head = text("break_is_over_fd229d");
         string position = "", next = "";
         if (mode == StudyTimerMode.Pomodoro)
         {
@@ -96,7 +93,7 @@ internal static class TimerModel
         }
         TimerButton[] buttons = model.State switch
         {
-            StudyTimerState.Finished => [TimerButton.Close],
+            StudyTimerState.Finished => [TimerButton.StartAgain, TimerButton.Close],
             StudyTimerState.AwaitingStart => [TimerButton.StartStudying, TimerButton.Stop],
             _ => [
                 model.State == StudyTimerState.Paused ? TimerButton.Resume : TimerButton.Pause,
@@ -109,12 +106,13 @@ internal static class TimerModel
 
     public static string ButtonText(TimerButton button, Func<string, string> text) => text(button switch
     {
-        TimerButton.Pause => "pause_bea364",
+        TimerButton.Pause => "pause_400251",
         TimerButton.Resume => "resume_2f25ef",
-        TimerButton.Skip => "skip_phase_75026e",
+        TimerButton.Skip => "skip_48b3ff",
         TimerButton.Stop => "stop_510798",
         TimerButton.Reset => "reset_bc10cc",
         TimerButton.Close => "close_c35e5c",
+        TimerButton.StartAgain => "start_again_44f184",
         _ => "start_studying_761956",
     });
 
@@ -131,16 +129,12 @@ internal static class TimerModel
     public static string? Tooltip(StudyTimerModel? model, DateTimeOffset now, Func<string, string> text)
     {
         if (Content(model, text) is not { } content) return null;
-        if (content.Session is StudyTimerState.Finished or StudyTimerState.AwaitingStart) return $"BeepBar · {content.State}";
+        if (content.Session is StudyTimerState.Finished or StudyTimerState.AwaitingStart) return $"BeepBar · {content.Head}";
         string line = $"BeepBar · {content.Head} {Clock(Seconds(model!, now))}";
         return content.State.Length > 0 ? $"{line} · {content.State}" : line;
     }
 
-    /// <summary>What a start would replace, for the question: «Pomodoro, Study, 12:00 left».</summary>
-    public static string Current(StudyTimerModel model, DateTimeOffset now, Func<string, string> text)
-    {
-        if (model.Mode is not { } mode) return "";
-        string time = string.Format(text(mode == StudyTimerMode.Stopwatch ? "elapsed_f950da" : "left_120022"), Clock(Seconds(model, now)));
-        return model.Phase is { } phase ? $"{ModeName(mode, text)}, {PhaseName(phase, text)}, {time}" : $"{ModeName(mode, text)}, {time}";
-    }
+    /// <summary>What a start would replace, for the question: the phase of a Pomodoro, else the mode, as on the Mac.</summary>
+    public static string Current(StudyTimerModel model, Func<string, string> text) =>
+        model.Phase is { } phase ? PhaseName(phase, text) : model.Mode is { } mode ? ModeName(mode, text) : "";
 }

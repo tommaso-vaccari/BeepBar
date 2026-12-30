@@ -973,6 +973,57 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.Equal((false, "no_account_connected_2b935b"), (Shown.Account.CanSignOut, Shown.Account.Detail));
     }
 
+    private void Check(string? result, string state = "connected")
+    {
+        Account(state);
+        Change(Model.Account, "credentialCheck", result);
+    }
+
+    [Theory]
+    [InlineData("verified", "connected", "connected_726f71")]
+    [InlineData("rejected", "expired", "sign_in_expired_dd5e20")]
+    [InlineData("failed", "expired", "the_platform_couldn_t_be_verified_try_again_late_0d0e99")]
+    [InlineData(null, "connected", "connected_726f71")]
+    public void Verify_asks_the_site_and_says_how_it_went(string? result, string state, string detail)
+    {
+        Account(state);
+        int calls = 0;
+        _native.Verify = () => { calls++; return Status.Ok; };
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        session.Verify();
+        Check("running", state);
+        session.Published(EngineEventKind.Account);
+        Assert.Equal((1, true, "verifying_account_836698"), (calls, Shown.Account!.IsBusy, Shown.Account.Detail));
+        Check(result, state);
+        session.Published(EngineEventKind.Account);
+        Assert.Equal((false, detail), (Shown.Account.IsBusy, Shown.Account.Detail));
+    }
+
+    [Fact]
+    public void An_older_failed_check_is_not_said_again()
+    {
+        Check("failed");
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        Assert.Equal("connected_726f71", Shown.Account!.Detail);
+        session.Verify();
+        Assert.Equal("the_platform_couldn_t_be_verified_try_again_late_0d0e99", Shown.Account.Detail);
+        session.Published(EngineEventKind.RunEnded);
+        Assert.Equal("connected_726f71", Shown.Account.Detail);
+    }
+
+    [Fact]
+    public void A_check_refused_during_a_move_of_folders_says_so()
+    {
+        Account("connected");
+        _native.Verify = () => Status.Busy;
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        session.Verify();
+        Assert.Equal("another_operation_is_running_on_the_folder_try_a_8fbae6", Shown.Account!.Detail);
+    }
+
     [Fact]
     public void A_refused_sign_in_shows_until_the_next_one()
     {

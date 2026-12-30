@@ -171,7 +171,7 @@
       "schedule": {"isWanted": true, "intervalSeconds": 3600, "retryPending": false, "pause": null},
       "recentRuns": []
     },
-    "account": {"schemaVersion": 1, "generation": 1, "state": "connected", "displayName": "Fabio Zorloni", "isAuthenticating": false, "feedback": null, "userId": 1},
+    "account": {"schemaVersion": 1, "generation": 1, "state": "connected", "displayName": "Fabio Zorloni", "isAuthenticating": false, "feedback": null, "userId": 1, "credentialCheck": null},
     "courses": {
       "schemaVersion": 1, "generation": 1, "freshness": "current", "savedAt": null, "isLoading": false, "loadError": null, "renamingCourseId": null,
       "renameErrors": [], "recoveryBlocked": false, "rootError": null,

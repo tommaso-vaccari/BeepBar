@@ -43,6 +43,11 @@ public func beepbarAccountSignOut(_ engine: UnsafeMutableRawPointer?) -> Int32 {
     submit(.signOut, to: engine)
 }
 
+@_cdecl("beepbar_account_verify")
+public func beepbarAccountVerify(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.verifyCredential, to: engine)
+}
+
 // MARK: Courses and root
 
 @_cdecl("beepbar_root_set")

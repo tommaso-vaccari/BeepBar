@@ -242,14 +242,16 @@ internal sealed partial class SettingsView : UserControl
             AutomationProperties.SetAutomationId(signIn, "settings.account.signIn");
             signIn.Click += (_, _) => _session.SignIn();
         }
-        if (signOut is not null) signOut.IsEnabled = !account.IsBusy;
+        // What can be signed out of can be checked.
+        var verify = account.CanSignOut ? Button("verify_0b64a6", "settings.account.verify", _session.Verify) : null;
+        foreach (var button in new[] { verify, signOut }) if (button is not null) button.IsEnabled = !account.IsBusy;
         var busy = account.IsBusy ? new ProgressRing { Width = 20, Height = 20, MinWidth = 0, MinHeight = 0 } : null;
         var dot = Look.Dot(8, _look.Brush(account.State switch { AccountState.Connected => "Ok", AccountState.Expired => "Warn", _ => "Tertiary" }));
         var picture = new PersonPicture { Width = 36, Height = 36, Initials = account.State == AccountState.NotConnected ? "" : ShellModelBuilder.Initials(account.Name) };
         AutomationProperties.SetAccessibilityView(picture, AccessibilityView.Raw);
         var ring = new Microsoft.UI.Xaml.Shapes.Ellipse();
         _look.Portrait(picture, ring);
-        Card(null, account.Detail, Look.Line(12, busy, signOut, signIn), account.Name, new Grid { Width = 40, Height = 40, Children = { ring, picture } }, dot);
+        Card(null, account.Detail, Look.Line(12, busy, verify, signOut, signIn), account.Name, new Grid { Width = 40, Height = 40, Children = { ring, picture } }, dot);
         if (lessons is not null && _shown!.Polimi is { } polimi) Polimi(lessons, polimi);
         if (_shown!.Leftovers is { } leftovers) Leftovers(leftovers);
     }

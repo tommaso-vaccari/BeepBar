@@ -90,15 +90,15 @@ internal static partial class ParityHarness
             var home = Look.Below(view).OfType<HomeView>().Single();
             var flyout = new MenuFlyout();
             home.Fill(flyout, home.Drawn!.Files[0]);
-            return ShowMenuAsync(view, flyout, 900, 330);
-        }),
+            return ShowMenuAsync(view, flyout, 620, 330);
+        }) with { Width = 1000 },
         ["HomeFileRename"] = Shell(state: "WinHome", files: (view, _, context) =>
         {
             HomeFixtures.Files(context.Documents);
             var home = Look.Below(view).OfType<HomeView>().Single();
             home.Rename(home.Drawn!.Files[0]);
             return Task.CompletedTask;
-        }),
+        }) with { Width = 1000 },
         ["HomeEmpty"] = Shell(state: "WinHome", fill: HomeFixtures.Empty),
         ["WinCarta_Home"] = Shell(state: "WinHome", palette: Palette.Carta),
         ["WinCarta_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Carta),

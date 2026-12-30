@@ -235,6 +235,37 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
                 Expect(left >= 0 && left + part.ActualWidth <= page.ActualWidth + .5, $"{AutomationProperties.GetAutomationId(part)} is inside a small window ({left:0} + {part.ActualWidth:0})");
             }
         }
+        // The sign-in is checked: three buttons in the smallest window, and the keyboard stays on the one pressed.
+        string signedIn = context.Documents[(AccountModel.ModelId, 0)];
+        void Account(string state, string? check)
+        {
+            var changed = JsonNode.Parse(signedIn)!;
+            (changed["state"], changed["credentialCheck"]) = (state, check);
+            context.Documents[(AccountModel.ModelId, 0)] = changed.ToJsonString();
+            session.Published(EngineEventKind.Account);
+        }
+        page.Width = 500;
+        session.Show(SettingsTab.Account);
+        Account("expired", null);
+        await Later();
+        view.UpdateLayout();
+        foreach (string id in new[] { "settings.account.verify", "settings.account.signOut", "settings.account.signIn" })
+        {
+            var part = (Button)Find(id)!;
+            double left = part.TransformToVisual(page).TransformPoint(new(0, 0)).X;
+            Expect(left >= 0 && left + part.ActualWidth <= page.ActualWidth + .5, $"{id} is inside the smallest window ({left:0} + {part.ActualWidth:0})");
+        }
+        ((Button)Find("settings.account.verify")!).Focus(FocusState.Keyboard);
+        Press("settings.account.verify");
+        await Later();
+        bool Kept() => FocusManager.GetFocusedElement(view.XamlRoot) is Button on && AutomationProperties.GetAutomationId(on) == "settings.account.verify";
+        Expect(!((Button)Find("settings.account.verify")!).IsEnabled && !((Button)Find("settings.account.signIn")!).IsEnabled && Kept(), "a check is waited for, with the keyboard on its button");
+        string waiting = session.Shown!.Account!.Detail;
+        Account("expired", "failed");
+        await Later();
+        Expect(((Button)Find("settings.account.verify")!).IsEnabled && session.Shown.Account!.Detail != waiting && Kept(), "and its end is said, with the keyboard still there");
+        context.Documents[(AccountModel.ModelId, 0)] = signedIn;
+        session.Published(EngineEventKind.Account);
         (page.Width, page.Height) = (double.NaN, double.NaN);
 
         var times = new List<double>();

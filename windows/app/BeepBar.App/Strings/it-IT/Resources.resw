@@ -348,6 +348,7 @@
   <data name="before_last_week_80fc76" xml:space="preserve"><value>prima della settimana scorsa</value><comment>Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="behind_78b327" xml:space="preserve"><value>Indietro</value><comment>Mac: Sources/BeepbarApp/Course/ProgressStatus.swift</comment></data>
   <data name="blue_is_reserved_for_new_status_colours_always_c_083876" xml:space="preserve"><value>Il blu è riservato a «Nuovo»; i colori di stato hanno sempre pallino e parola.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
+  <data name="break_is_over_fd229d" xml:space="preserve"><value>Pausa terminata</value><comment>Mac: Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
   <data name="buttons_and_toolbar_ca2378" xml:space="preserve"><value>Pulsanti e barra degli strumenti</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
   <data name="by_module_03cd4d" xml:space="preserve"><value>Per modulo</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="by_module_af3b5e" xml:space="preserve"><value>per modulo</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
@@ -1259,6 +1260,7 @@
   <data name="start_from_the_notification_area_18ace4" xml:space="preserve"><value>Parti dall’area di notifica</value><comment>Mac: Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="start_here_b20cae" xml:space="preserve"><value>Parti da qui</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayoutViews.swift</comment></data>
   <data name="start_lesson_9c7339" xml:space="preserve"><value>Inizia la lezione {0}</value><comment>{0=number} Mac: Sources/BeepbarApp/Course/CourseLessonsModel.swift</comment></data>
+  <data name="start_studying_when_you_are_ready_89e930" xml:space="preserve"><value>Avvia lo studio quando vuoi.</value><comment>Mac: Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
   <data name="start_the_tour_e35cb0" xml:space="preserve"><value>Inizia il giro</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="start_using_beepbar_efc798" xml:space="preserve"><value>Inizia a usare BeepBar</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="starting_4b4240" xml:space="preserve"><value>Avvio</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
@@ -1282,6 +1284,7 @@
   <data name="stop_syncing_naml_02072e" xml:space="preserve"><value>Non sincronizzare più NAML?</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
   <data name="stop_syncing_naml_a27109" xml:space="preserve"><value>Non sincronizzare più «NAML»?</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
   <data name="study_data_c28b6d" xml:space="preserve"><value>Dati di studio</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
+  <data name="study_time_is_over_14e60a" xml:space="preserve"><value>Studio terminato</value><comment>Mac: Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
   <data name="subtle_0930ff" xml:space="preserve"><value>Tenue</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
   <data name="sync_1ea3b9" xml:space="preserve"><value>Sincronizzazione</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Settings/SettingsTabs.swift, Sources/BeepbarApp/Shell/ShellNavigation.swift</comment></data>
   <data name="sync_36d337" xml:space="preserve"><value>Sincronizza</value><comment>Mac: Sources/BeepbarApp/Shell/BeepbarShellView.swift</comment></data>
@@ -1360,6 +1363,7 @@
   <data name="the_lessons_you_want_to_watch_from_all_your_cour_95523b" xml:space="preserve"><value>Le lezioni che vuoi vedere, da tutti i corsi</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
   <data name="the_list_came_back_incomplete_try_again_shortly_058269" xml:space="preserve"><value>L'elenco è arrivato incompleto. Riprova tra poco.</value><comment>Mac: Sources/BeepbarCore/Recordings/RecordingsProblem.swift</comment></data>
   <data name="the_local_file_changed_in_the_meantime_the_confl_b73326" xml:space="preserve"><value>Il file locale è cambiato nel frattempo: conflitto lasciato aperto.</value><comment>Mac: Sources/BeepbarEngine/Runs/Choices.swift</comment></data>
+  <data name="the_long_break_starts_now_dead4f" xml:space="preserve"><value>Inizia la pausa lunga.</value><comment>Mac: Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
   <data name="the_materials_folder_can_t_be_reached_it_may_be_5d06a4" xml:space="preserve"><value>La cartella dei materiali non è raggiungibile: forse è su un disco scollegato o è stata spostata.</value><comment>Mac: Sources/BeepbarApp/News/NewsFileActions.swift</comment></data>
   <data name="the_module_is_back_on_moodle_refresh_the_list_an_cdeb19" xml:space="preserve"><value>Il modulo è di nuovo presente su Moodle; aggiorna l’elenco e riprova.</value><comment>Mac: Sources/BeepbarCore/Sync/ModulePathMigrator.swift</comment></data>
   <data name="the_module_is_no_longer_available_on_moodle_3ef8d7" xml:space="preserve"><value>Il modulo non è più disponibile su Moodle.</value><comment>Mac: Sources/BeepbarCore/Sync/ModulePathMigrator.swift</comment></data>
@@ -1386,6 +1390,7 @@
   <data name="the_saved_watchlist_couldn_t_be_read_the_origina_4670cd" xml:space="preserve"><value>La watchlist salvata non è leggibile. I dati originali sono stati conservati.</value><comment>Mac: Sources/BeepbarEngine/Recordings/EngineRecordings.swift</comment></data>
   <data name="the_sections_of_the_course_page_797108" xml:space="preserve"><value>Le sezioni della pagina del corso</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="the_semester_39ce9f" xml:space="preserve"><value>Il semestre</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
+  <data name="the_short_break_starts_now_30fa77" xml:space="preserve"><value>Inizia la pausa breve.</value><comment>Mac: Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
   <data name="the_site_doesn_t_offer_or_isn_t_serving_this_75316b" xml:space="preserve"><value>Il sito non offre o non sta fornendo questo servizio.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="the_site_lists_it_but_does_not_give_it_error_bee_bcf2a3" xml:space="preserve"><value>Il sito lo elenca ma non lo dà (errore {0}). BeepBar riprova a ogni sincronizzazione.</value><comment>{0=status} Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="the_site_s_page_couldn_t_be_opened_71014a" xml:space="preserve"><value>Impossibile aprire la pagina del sito.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
@@ -1416,6 +1421,7 @@
   <data name="this_week_7f2590" xml:space="preserve"><value>Questa settimana</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Home/HomeLayouts.swift, Sources/BeepbarCore/Recordings/RecmanPresentation.swift</comment></data>
   <data name="three_things_to_remember_798f15" xml:space="preserve"><value>Tre cose da ricordare:</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="thu_3_dec_lecture_8c5a6a" xml:space="preserve"><value>gio 3 dic · Lezione</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
+  <data name="time_is_up_ccfe50" xml:space="preserve"><value>Tempo scaduto</value><comment>Mac: Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
   <data name="title_244663" xml:space="preserve"><value>Titolo</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Watchlist/WatchlistAddSheet.swift</comment></data>
   <data name="title_optional_ea4932" xml:space="preserve"><value>Titolo (facoltativo)</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistAddSheet.swift</comment></data>
   <data name="to_c9158a" xml:space="preserve"><value>in “{0}”</value><comment>{0=folder} Mac: Sources/BeepbarApp/News/NewsModel.swift, Sources/BeepbarEngine/Presentation/SyncNewsModel.swift</comment></data>
@@ -1576,6 +1582,7 @@ Se il caricamento non va a buon fine, chiudi e riprova, oppure premi Ricarica.</
   <data name="your_files_stay_where_you_put_them_anyway_ffca29" xml:space="preserve"><value>«I tuoi file» restano comunque dove li hai messi.</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="your_lessons_stay_here_aa1b3b" xml:space="preserve"><value>le lezioni restano qui</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="your_mac_is_using_your_phone_s_hotspot_beepbar_p_f41a91" xml:space="preserve"><value>Il Mac usa l'hotspot del telefono: BeepBar riprende da sola quando torni sul Wi-Fi, così non consuma i tuoi dati. «Sincronizza ora» scarica subito.</value><comment>Mac: Sources/BeepbarEngine/Runs/Schedule.swift</comment></data>
+  <data name="your_timer_has_ended_2b2e7f" xml:space="preserve"><value>Il timer è terminato.</value><comment>Mac: Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
   <data name="your_version_took_the_new_copys_place_the_new_co_89530b" xml:space="preserve"><value>La tua versione ha preso il posto della copia nuova, che è nel Cestino.</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncCopy.swift</comment></data>
   <data name="your_watchlist_is_empty_6df499" xml:space="preserve"><value>La watchlist è vuota</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
   <data name="your_watchlist_is_saved_sign_in_with_polimi_to_p_fbac0f" xml:space="preserve"><value>La watchlist è salvata. Accedi con Polimi per riprodurre e aggiornare le lezioni.</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>

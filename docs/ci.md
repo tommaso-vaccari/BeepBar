@@ -57,8 +57,6 @@ The required check of `main` is **`Test`**: never rename it, and it runs with `a
 
 Compiler warnings: zero. `verify.sh` (tests, and the Xcode Release build in the release gate) fails on any Swift warning in `Sources` or `Tests`. The check reads the build log, so it adds no build, and the gate builds clean. A local incremental build only shows the warnings of what it recompiles. It does not cover the Windows build. In AppKit callbacks, never silence a warning with `@MainActor` or `MainActor.assumeIsolated` (crash after wake, #30, #241): see `Sources/BeepbarApp/App/AppKitMainThread.swift`.
 
-The macOS test build and both Windows Core builds keep debug information but disable the Swift index store on CI runners (#960). Local builds keep the index for editors.
-
 `verify.sh` then runs `scripts/checks/check-executor-checks.sh` on the built app: it fails if a guarded AppKit callback got a runtime executor check (#30, #241).
 
 Rules for tests: no sleeps or real timeouts (injectable clock/scheduler); pure Core suites stay parallel; a new suite that creates a web view or plays real media goes in the serial lists of `verify.sh`.

@@ -12,8 +12,11 @@ extension BeepbarEngine {
     nonisolated func studyTimerRefusal(of command: StudyTimerCommand, in published: StudyTimerSnapshot) -> EngineStatus? {
         var machine = StudyTimerMachine(timer: published)
         machine.settle(at: StudyTimerMachine.wholeSecond(platform.clock.now()))
-        if machine.timer.session != published.session { _ = intake.enqueue(.studyTimer(.refresh)) }
-        return StudyTimerMachine.refusal(of: command, in: machine.timer)
+        let refusal = StudyTimerMachine.refusal(of: command, in: machine.timer)
+        // Only a refused command needs it: an accepted one settles by itself, and a refresh ahead of a skip would
+        // hide from it that its phase has just ended.
+        if refusal != nil, machine.timer.session != published.session { _ = intake.enqueue(.studyTimer(.refresh)) }
+        return refusal
     }
 
     /// The actor's side of a command and of the launch. The state is saved, and flushed when it raises an

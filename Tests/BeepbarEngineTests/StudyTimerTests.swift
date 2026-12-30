@@ -146,6 +146,26 @@ struct StudyTimerMachineTests {
         #expect(t.status == .finished && (t.alert != nil) == alerts)
     }
 
+    @Test func aSkipThatArrivesAfterThePhaseEndedSkipsNothingMore() {
+        var t = TimerBench()
+        t.run(.start(.pomodoro))
+        #expect(t.run(.skip, after: 1_501) == nil)
+        #expect(t.status == .running && t.session?.phase == .shortBreak && t.alert?.id == 1)
+        // The next skip is of the break on screen.
+        t.run(.skip, after: 1)
+        #expect(t.status == .awaitingStart)
+    }
+
+    @Test(arguments: [
+        #""mode":"countdown","status":"running","duration":60,"completedStudies":0,"endsAt":1e300"#,
+        #""mode":"stopwatch","status":"running","completedStudies":0,"countsFrom":1e300"#,
+        #""mode":"stopwatch","status":"paused","completedStudies":0,"elapsed":9000000000000000000"#,
+    ])
+    func aSessionWithDatesOutOfAllReasonReadsAsIdle(_ fields: String) throws {
+        let session = try JSONDecoder().decode(StudyTimerSession.self, from: Data("{\(fields)}".utf8))
+        #expect(!session.isConsistent)
+    }
+
     @Test func aBreakBeginsWhenItsStudyPhaseEnded() {
         var t = TimerBench()
         t.run(.start(.pomodoro))
@@ -334,6 +354,16 @@ struct StudyTimerEngineTests {
         await host.events.wait(for: .studyTimerAlert, generation: 0)
         #expect(host.timer.status == .finished && host.alerts == 1)
         #expect(host.fakes.clock.sleeperCount == 0)
+    }
+
+    @Test func aSkipRightAfterTheStudyEndedKeepsTheBreak() async {
+        let host = await EngineBench()
+        await host.run(.start(.pomodoro))
+        await host.fakes.clock.waitForSleepers(1)
+        host.fakes.clock.jump(by: 1_501)
+        #expect(await host.run(.skip) == .ok)
+        await host.events.wait(for: .studyTimerAlert, generation: 0)
+        #expect(host.timer.status == .running && host.timer.session?.phase == .shortBreak && host.alerts == 1)
     }
 
     @Test func aStartAfterTheDeadlineIsNotRefusedAsRunning() async {

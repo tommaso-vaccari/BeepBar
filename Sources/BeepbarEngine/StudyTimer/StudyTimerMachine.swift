@@ -49,7 +49,11 @@ struct StudyTimerMachine: Sendable, Equatable {
     /// Settles a passed deadline, then carries out `command`. Raises `timer.alert` only for a deadline.
     mutating func apply(_ command: StudyTimerCommand, at date: Date) -> EngineStatus? {
         let now = Self.wholeSecond(date)
+        let shown = timer.session
         settle(at: now)
+        // A skip is meant for the phase on screen: if that has just ended by itself, there is nothing left to
+        // skip, and skipping the one that followed would cost the student a break (#951 review).
+        if command == .skip, timer.session?.phase != shown?.phase || timer.session?.status != shown?.status { return nil }
         if let refusal = Self.refusal(of: command, in: timer) { return refusal }
         switch command {
         case .start(let start), .replace(let start):

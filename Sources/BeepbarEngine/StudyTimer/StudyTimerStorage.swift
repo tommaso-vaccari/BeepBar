@@ -58,7 +58,11 @@ extension StudyTimerSession {
     var isConsistent: Bool {
         let longest = max(StudyTimerLimits.countdown.upperBound, StudyTimerLimits.study.upperBound) * 60
         func inRange(_ value: Int?) -> Bool { value.map { (0...longest).contains($0) } ?? false }
-        guard status != .idle, completedStudies >= 0, (phase != nil) == (mode == .pomodoro) else { return false }
+        // Dates and counts far out of range would trap in the arithmetic and in `Int(_:)`. The year 2100 is the bound.
+        let latest: TimeInterval = 4_102_444_800
+        func sane(_ date: Date?) -> Bool { date.map { (0...latest).contains($0.timeIntervalSince1970) } ?? true }
+        guard status != .idle, (0...StudyTimerLimits.longBreakEvery.upperBound).contains(completedStudies), (phase != nil) == (mode == .pomodoro),
+              sane(endsAt), sane(countsFrom), (0...Int(latest)).contains(elapsed ?? 0) else { return false }
         if mode == .stopwatch {
             return status == .running ? countsFrom != nil : status == .paused && (elapsed ?? -1) >= 0
         }

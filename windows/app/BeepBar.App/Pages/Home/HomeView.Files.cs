@@ -91,7 +91,9 @@ internal sealed partial class HomeView
             _wantsField = false;
             return isWanted || Focused()?.Tag is string tag && tag == $"file {file.Id}";
         }, name => _session.RenameText = name, _session.SubmitRename, _session.CancelRename);
-        var cancel = _look.IconButton("\uE711", _text("cancel_60cfce"), "home.files.rename.cancel", 32, _session.CancelRename);
+        // In words: the field has a cross of its own, which empties it.
+        var cancel = _look.Raised(_look.Text(_text("cancel_60cfce"), "Body"), _text("cancel_60cfce"), "home.files.rename.cancel", _session.CancelRename);
+        (cancel.MinHeight, cancel.Padding) = (32, new Thickness(11, 4, 11, 4));
         (field.Tag, cancel.Tag) = ($"file {file.Id}", $"file {file.Id}");
         var row = Look.Row(10, FileIcon.Of(_look, file.Name), field, cancel);
         (row.MinHeight, row.Padding) = (RowHeight, new Thickness(10, 0, 4, 0));

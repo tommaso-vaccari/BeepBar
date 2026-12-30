@@ -1,0 +1,13 @@
+name: tmp 918 mac tests
+on:
+  push:
+    branches: [feature/project-thread-i3xmgp]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/ci-local.sh full

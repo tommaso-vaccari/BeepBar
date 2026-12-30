@@ -1,0 +1,54 @@
+name: Windows gate
+
+on:
+  workflow_call:
+    inputs:
+      arch:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Compile the Core and the app in parallel. Only the app tests need artifacts from both jobs (#961).
+jobs:
+  core:
+    name: Core
+    uses: ./.github/workflows/windows-core.yml
+    with:
+      arch: ${{ inputs.arch }}
+      upload-app-core: true
+
+  app:
+    name: App
+    uses: ./.github/workflows/windows-app.yml
+    with:
+      arch: ${{ inputs.arch }}
+      upload-app-tests: true
+
+  app-tests:
+    name: App tests
+    needs: [core, app]
+    runs-on: ${{ inputs.arch == 'arm64' && 'windows-11-arm' || 'windows-2022' }}
+    timeout-minutes: 10
+    env:
+      ARCH: ${{ inputs.arch }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Download the tested Core DLL and its runtime
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-ci-core-${{ inputs.arch }}-${{ github.sha }}
+          path: ${{ runner.temp }}/windows-ci-core
+      - name: Download the compiled app tests
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-ci-app-tests-${{ inputs.arch }}-${{ github.sha }}
+          # HeaderTests walks up from the test assembly to find the repository's C header.
+          path: build/windows-ci-tests
+      - name: Run the app tests
+        shell: pwsh
+        run: ./scripts/windows/test-ci-app.ps1 -Arch $env:ARCH -AssemblyPath build/windows-ci-tests/BeepBar.Tests.dll

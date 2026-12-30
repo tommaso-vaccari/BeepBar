@@ -356,7 +356,7 @@ class TestedTree(unittest.TestCase):
 
     def test_only_a_gate_that_passed_every_job_records_the_tree(self):
         record = job("gate.yml", "record")
-        self.assertIn("needs: [mac-tests, mac-app, windows-core, windows-app, windows-parity, scripts]", record)
+        self.assertIn("needs: [mac-tests, mac-app, windows, windows-parity, scripts]", record)
         self.assertNotIn("always()", workflow("gate.yml"))
         self.assertNotIn("continue-on-error", workflow("gate.yml"))
         self.assertIn("if: github.ref == 'refs/heads/dev'", record)
@@ -368,8 +368,18 @@ class TestedTree(unittest.TestCase):
         self.assertNotIn("actions/cache", "".join(line for line in job("release-build.yml", "mac").splitlines() if "FFmpeg" in line))
         self.assertNotIn("BeepBar-build/ffmpeg", workflow("release-build.yml"))
         # Called by the gate, every job runs whatever changed: a skipped job would still be green.
-        for name in ("windows-core.yml", "windows-app.yml", "windows-parity.yml"):
+        for name in ("windows-gate.yml", "windows-core.yml", "windows-app.yml", "windows-parity.yml"):
             self.assertNotRegex(workflow(name), r"\n    if: ", name)
+        windows = job("gate.yml", "windows")
+        self.assertIn("arch: [x64, arm64]", windows)
+        self.assertIn("uses: ./.github/workflows/windows-gate.yml", windows)
+        self.assertIn("upload-app-core: true", job("windows-gate.yml", "core"))
+        app = job("windows-gate.yml", "app")
+        self.assertNotIn("needs:", app)
+        self.assertIn("upload-app-tests: true", app)
+        app_tests = job("windows-gate.yml", "app-tests")
+        self.assertIn("needs: [core, app]", app_tests)
+        self.assertIn("scripts/windows/test-ci-app.ps1", app_tests)
         self.assertIn("cryptography==", job("gate.yml", "scripts"))
 
     def test_the_gate_runs_every_check_that_pull_requests_no_longer_run(self):

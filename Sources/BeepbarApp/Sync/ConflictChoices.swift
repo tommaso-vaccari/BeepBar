@@ -104,10 +104,9 @@ import Foundation
         return task
     }
 
-    /// The account is going away: its rows leave the screen and a read under way is dropped. They
-    /// stay in the database for when it comes back (#918 R01).
+    /// The account is going away: its rows leave the screen. They stay in the database for when it
+    /// comes back (#918 R01). A read under way is dropped by its epoch check in `reload`.
     func forget() {
-        readTask?.cancel()
         clearRows()
     }
 

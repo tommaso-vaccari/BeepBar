@@ -388,8 +388,8 @@ import Testing
         defer { install.remove() }
         let controller = install.controller
         // Recorded while two courses with lower ids were listed: course 1 got the third colour.
-        let recorded = CourseColorStore(defaults: controller.engineHost.defaults)
-            .resolve(courseIDs: [-2, -1, 1], in: CourseColorScope(siteID: controller.selectedSite.id, accountID: 7))
+        let recorded = BeepbarApp.CourseColorStore(defaults: controller.engineHost.defaults)
+            .resolve(courseIDs: [-2, -1, 1], in: BeepbarApp.CourseColorScope(siteID: controller.selectedSite.id, accountID: 7))
         #expect(recorded[1] == 2)
         await controller.loadEngineCoursesForTesting()
 

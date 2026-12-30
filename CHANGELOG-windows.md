@@ -4,6 +4,8 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 
 ## Unreleased
 
+- Home, as on the Mac: the menu of a file has preview, rename, move and Recycle Bin too, with the keys of the course page (Space, F2, Del), and what was done can be undone from the message or with Ctrl+Z.
+
 ## 2026-12-29 (4.1.1)
 
 ### In short

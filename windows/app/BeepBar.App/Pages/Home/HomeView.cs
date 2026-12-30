@@ -90,6 +90,8 @@ internal sealed partial class HomeView : UserControl
         var undo = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Z, Modifiers = Windows.System.VirtualKeyModifiers.Control };
         undo.Invoked += (_, e) =>
         {
+            // In a field it takes back what was typed; under a preview the page does nothing.
+            if (_preview is not null || FocusManager.GetFocusedElement(XamlRoot) is TextBox) return;
             e.Handled = true;
             session.Undo();
         };
@@ -105,6 +107,7 @@ internal sealed partial class HomeView : UserControl
         Look.Follow(this, () => { if (IsLoaded && _shown is { } shown && !Look.Of(this).HasColoursOf(_look)) Draw(shown, redraw: true); });
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loading += (_, _) => { if (_shown is null) session.Open(page => Draw(page, redraw: false)); };
+        Unloaded += (_, _) => { if (!IsLoaded) _preview?.Close(); };
     }
 
     public void SetLayout(HomeLayout layout) => _session.Layout = layout;
@@ -192,10 +195,16 @@ internal sealed partial class HomeView : UserControl
         (_courses.Title.Text, _courses.Note.Text, _lessons.Title.Text, _lessons.Note.Text) = (page.CoursesTitle, page.CoursesNote, page.LessonsTitle, page.LessonsNote);
         if (redraw || !before!.Lessons.Equals(page.Lessons) || before.LessonsEmpty != page.LessonsEmpty || before.MoreLessons != page.MoreLessons) DrawLessons(page);
         if (redraw || !before!.Files.Equals(page.Files) || !before.OtherFiles.Equals(page.OtherFiles) || before.ToResolve != page.ToResolve
-            || before.FilesEmpty != page.FilesEmpty || before.HasNewFiles != page.HasNewFiles) DrawFiles(page);
+            || before.FilesEmpty != page.FilesEmpty || before.HasNewFiles != page.HasNewFiles || before.Renaming != page.Renaming || _filesAreOld)
+        {
+            // What arrives while the user types a name waits: another field would lose the place in the text.
+            _filesAreOld = !redraw && page.Renaming is not null && before!.Renaming == page.Renaming && focused is TextBox;
+            if (!_filesAreOld) DrawFiles(page);
+        }
         (_files.Title.Text, _files.Note.Text) = (page.FilesTitle, page.FilesNote);
         if (redraw || before!.Toast != page.Toast)
-            _toast.Show(_look, _scale, page.Toast?.Text, page.Toast?.CanUndo == false ? "\uE7BA" : "\uE73E", page.Toast?.CanUndo == true ? (_text("undo_524dfc"), _session.Undo) : null, before?.Toast != page.Toast);
+            _toast.Show(_look, _scale, page.Toast?.Text, page.Toast switch { { IsTrash: true } => "\uE74D", { CanUndo: false } => "\uE7BA", _ => "\uE73E" },
+                page.Toast?.CanUndo == true ? (_text(page.Toast.IsTrash ? "download_again_480ba9" : "undo_524dfc"), _session.Undo) : null, before?.Toast?.Text != page.Toast?.Text);
         Arrange();
         if (before is not null && before.Layout != page.Layout) Enter(_courses.Scroll, _courses.Bottom);
         if (focused is not null) KeepFocus(focused, state);
@@ -326,8 +335,9 @@ internal sealed partial class HomeView : UserControl
         _files.Scroll.Content = rows;
     }
 
-    private Button File(HomeFileRow file, string id)
+    private FrameworkElement File(HomeFileRow file, string id)
     {
+        if (_shown?.Renaming == (file.CourseId, file.Id)) return Field(file);
         string fresh = _text("new_373317");
         var button = Row(Look.Row(10, FileIcon.Of(_look, file.Name),
             new StackPanel { Children = { _look.Text(file.Name, "BodyStrong"), Look.Row(6, Look.Dot(8, _look.Course(file.Hue)), _look.Text(file.Place, "Caption", "Secondary"), null) } },
@@ -336,16 +346,10 @@ internal sealed partial class HomeView : UserControl
         AutomationProperties.SetItemStatus(button, file.IsNew ? fresh : "");
         button.Tag = $"file {file.Id}";
         ToolTipService.SetToolTip(button, file.Name);
-        button.ContextFlyout = new MenuFlyout
-        {
-            Items =
-            {
-                Item("open_50fe3c", () => _session.OpenFile(file)),
-                Item("ShellShowInExplorer", () => _session.Reveal(file)),
-                Item("copy_path_9fac60", () => { if (_session.PathOf(file) is { } path) ClipboardText.Copy(path); }),
-                Item("open_the_course_in_beepbar_37023a", () => _session.OpenCourse(file.CourseId)),
-            },
-        };
+        button.PreviewKeyDown += (_, e) => e.Handled = Press(file, e.Key, CourseList.Modifiers(), e.KeyStatus.WasKeyDown);
+        var menu = new MenuFlyout();
+        menu.Opening += (_, _) => Fill(menu, file);
+        button.ContextFlyout = menu;
         return button;
     }
 

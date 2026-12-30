@@ -83,6 +83,22 @@ internal static partial class ParityHarness
         ["HomeLongNames"] = Shell(state: "WinHome", fill: HomeFixtures.LongNames),
         ["CourseNarrow"] = Shell(state: "WinCourse", page: ShellPage.Course(101)) with { Width = 900 },
         ["CourseLongNames"] = Shell(state: "WinCourse", page: ShellPage.Course(101), fill: HomeFixtures.LongNames),
+        // The menu of a file and its name as a field (#978).
+        ["HomeFileMenu"] = Shell(state: "WinHome", files: (view, _, context) =>
+        {
+            HomeFixtures.Files(context.Documents);
+            var home = Look.Below(view).OfType<HomeView>().Single();
+            var flyout = new MenuFlyout();
+            home.Fill(flyout, home.Drawn!.Files[0]);
+            return ShowMenuAsync(view, flyout, 900, 330);
+        }),
+        ["HomeFileRename"] = Shell(state: "WinHome", files: (view, _, context) =>
+        {
+            HomeFixtures.Files(context.Documents);
+            var home = Look.Below(view).OfType<HomeView>().Single();
+            home.Rename(home.Drawn!.Files[0]);
+            return Task.CompletedTask;
+        }),
         ["HomeEmpty"] = Shell(state: "WinHome", fill: HomeFixtures.Empty),
         ["WinCarta_Home"] = Shell(state: "WinHome", palette: Palette.Carta),
         ["WinCarta_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Carta),

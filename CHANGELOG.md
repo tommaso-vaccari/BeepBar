@@ -4,7 +4,13 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 ## Unreleased
 
+### Changed
+
 - Windows: BeepBar takes about 37 MB less on disk and is smaller to download. The engine no longer carries data that only developers use.
+
+### Fixed
+
+- A lecture whose video cannot start opens in the browser again, instead of the player closing without a word.
 
 ## 2026-12-29 (4.1.1)
 

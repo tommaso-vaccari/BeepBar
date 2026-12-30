@@ -440,6 +440,7 @@
   },
   "boards": {
     "TimerStudy": {"studyTimer": {"state": "running", "mode": "pomodoro", "phase": "study", "durationSeconds": 1500, "endsAt": "2026-12-02T10:07:59Z", "completedStudies": 1}},
+    "HomeTimerStudy": {"like": "WinHome", "studyTimer": {"state": "running", "mode": "pomodoro", "phase": "study", "durationSeconds": 1500, "endsAt": "2026-12-02T10:07:59Z", "completedStudies": 1}},
     "TimerCountdown": {"studyTimer": {"state": "running", "mode": "countdown", "durationSeconds": 3000, "endsAt": "2026-12-02T10:20:12Z", "countdownMinutes": 50}},
     "TimerStopwatch": {"studyTimer": {"state": "paused", "mode": "stopwatch", "elapsedSeconds": 754}},
     "TimerBreak": {"studyTimer": {"state": "running", "mode": "pomodoro", "phase": "shortBreak", "durationSeconds": 300, "endsAt": "2026-12-02T09:47:12Z", "completedStudies": 2}},

@@ -238,10 +238,10 @@ internal static partial class ParityHarness
         ["WinTrayTimerBreakDark"] = Panel(dark: true, state: "TimerBreak"),
         ["WinTrayTimerWaiting"] = Panel(state: "TimerWaiting"),
         ["WinTrayTimerWaitingDark"] = Panel(dark: true, state: "TimerWaiting"),
-        ["HomeTimer"] = Shell(state: "TimerStudy"),
-        ["HomeTimerDark"] = Shell(dark: true, state: "TimerStudy"),
-        ["HomeTimerFlyout"] = Shell(state: "TimerStudy", files: (view, _, _) => ShowTimerAsync(view)),
-        ["HomeTimerFlyoutDark"] = Shell(dark: true, state: "TimerStudy", files: (view, _, _) => ShowTimerAsync(view)),
+        ["HomeTimer"] = Shell(state: "HomeTimerStudy"),
+        ["HomeTimerDark"] = Shell(dark: true, state: "HomeTimerStudy"),
+        ["HomeTimerFlyout"] = Shell(state: "HomeTimerStudy", files: (view, _, _) => ShowTimerAsync(view)),
+        ["HomeTimerFlyoutDark"] = Shell(dark: true, state: "HomeTimerStudy", files: (view, _, _) => ShowTimerAsync(view)),
         ["WinTray"] = Panel(),
         ["WinTrayDark"] = Panel(dark: true, state: "WinTray"),
         ["WinTrayExpanded"] = Panel(state: "WinTray", expanded: 102),
@@ -310,10 +310,14 @@ internal static partial class ParityHarness
         flyout.Closing += (_, e) => e.Cancel = !taken; // as for a menu, see ShowMenuAsync
         flyout.ShowAt(button);
         await shown.Task;
-        var presenter = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<FlyoutPresenter>().Single();
-        presenter.UpdateLayout();
-        var place = presenter.TransformToVisual(null).TransformPoint(new(0, 0));
-        await LayAsync(view, presenter, place.X, place.Y);
+        // The control itself and not the presenter around it, whose content still fades in: it would be a picture of nothing.
+        var control = (FrameworkElement)flyout.Content;
+        var drawn = new TaskCompletionSource();
+        view.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, drawn.SetResult);
+        await drawn.Task;
+        control.UpdateLayout();
+        var place = control.TransformToVisual(null).TransformPoint(new(0, 0));
+        await LayAsync(view, control, place.X - 16, place.Y - 16, new Thickness(16));
         taken = true;
         flyout.Hide();
     }
@@ -497,7 +501,7 @@ internal static partial class ParityHarness
         preview.Close();
     }
 
-    private static async Task LayAsync(ShellView view, FrameworkElement presenter, double x, double y)
+    private static async Task LayAsync(ShellView view, FrameworkElement presenter, double x, double y, Thickness padding = default)
     {
         var picture = new RenderTargetBitmap();
         await picture.RenderAsync(presenter); // a menu makes room for its keys only after its first frame
@@ -506,7 +510,7 @@ internal static partial class ParityHarness
         var over = new Border
         {
             Child = new Image { Source = picture, Width = presenter.ActualWidth, Height = presenter.ActualHeight }, Background = look.Brush("LayerSolid"), CornerRadius = Look.Radius,
-            BorderBrush = look.Brush("Hairline"), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(x, y, 0, 0),
+            BorderBrush = look.Brush("Hairline"), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(x, y, 0, 0), Padding = padding,
         };
         Grid.SetRowSpan(over, 2);
         ((Panel)view.Content).Children.Add(over);

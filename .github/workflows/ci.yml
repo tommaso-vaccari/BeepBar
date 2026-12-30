@@ -23,6 +23,35 @@ permissions:
   contents: read
 
 jobs:
+  # TEMPORARY (#951): removed before the branch is handed over.
+  timer-mac-tests:
+    name: Timer Mac tests and screenshots
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build, suite, warnings and executor checks
+        run: bash scripts/ci-local.sh full
+      - name: Screenshots
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          STUDY_SHOTS="$RUNNER_TEMP/shots" swift test --filter StudyTimerShotsTemp
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: timer-shots
+          path: ${{ runner.temp }}/shots
+  timer-mac-app:
+    name: Timer Mac Release app
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/ci-local.sh release app
+
   release-dry-run:
     name: Release dry run
     if: github.event_name == 'workflow_dispatch' && inputs.dry_run

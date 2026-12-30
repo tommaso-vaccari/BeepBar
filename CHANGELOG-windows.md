@@ -4,6 +4,10 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 
 ## Unreleased
 
+### Improved
+
+- The page of a course says when a file you excluded was updated on the site, as on the Mac.
+
 ## 2026-12-29 (4.1.1)
 
 ### In short

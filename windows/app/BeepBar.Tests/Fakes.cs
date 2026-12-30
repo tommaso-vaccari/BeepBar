@@ -123,6 +123,7 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int FileTrash(nint engine, long courseId, string fileId) { Signals.Add($"FileTrash {courseId} {fileId}"); return Status.Ok; }
     public int FileDownloadAgain(nint engine, long courseId, string fileId) { Signals.Add($"FileDownloadAgain {courseId} {fileId}"); return Status.Ok; }
     public int FileUndo(nint engine) { Signals.Add($"FileUndo"); return Status.Ok; }
+    public int FileExcludedUpdateShown(nint engine, string fileId, string revision) { Signals.Add($"FileExcludedUpdateShown {fileId} {revision}"); return Status.Ok; }
     public int EngineSetPower(nint engine, bool lowPower) { Signals.Add($"power low={lowPower}"); return Status.Ok; }
 
     private delegate* unmanaged<nint, int, ulong, nint, void> _page;

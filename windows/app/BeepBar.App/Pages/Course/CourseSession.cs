@@ -30,6 +30,8 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     /// <summary>Why the engine did not take the last command on a lesson, the key of its text.</summary>
     private string? _lessonsProblem;
     private readonly LessonLists _lessons = new();
+    /// <summary>The updates of excluded files acknowledged since the last sync, by file and revision.</summary>
+    private readonly HashSet<(string Id, string Revision)> _seen = [];
 
     private sealed record Rename(string Id, string Name, bool IsConfirmed);
     /// <param name="Before">What the engine said of the action before, null once it began with this one.</param>
@@ -53,6 +55,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
         _wantsExcluded = 0;
         (_edits, _doing, _question, _depth, _isReading) = (new(), null, null, null, false);
         (Id, _draw, _drawn) = (id, draw, false);
+        _seen.Clear();
         List();
         ReadAll();
         _lessons.Forget();
@@ -106,6 +109,8 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     public void Published(int kind)
     {
         if (_draw is null) return;
+        // One that the engine took and then could not save is reported again by the next sync: it is acknowledged again.
+        if (kind == EngineEventKind.RunEnded) _seen.Clear();
         switch (kind)
         {
             // The progress of a sync arrives ten times a second; what it brings comes with the end of the run.
@@ -433,9 +438,19 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
         if (_draw is null) return;
         var page = builder.Build(_source, _choices, _edits, _lessonsProblem);
         if (page is not null) _choices = page.Choices;
-        if (_drawn && page == Shown) return;
-        (Shown, _drawn) = (page, true);
-        _draw(page);
+        if (!_drawn || page != Shown)
+        {
+            (Shown, _drawn) = (page, true);
+            _draw(page);
+        }
+        if (page is not null && IsActive) SeeExcludedUpdates();
+    }
+
+    /// <summary>Their lines are on screen (#410): the next syncs do not report them again. During a sync the engine refuses, and its end asks again.</summary>
+    private void SeeExcludedUpdates()
+    {
+        foreach (var update in _source.Course?.Materials.ExcludedUpdates ?? [])
+            if (update.IsPending && !_seen.Contains((update.Id, update.Revision)) && engine()?.ExcludedUpdateShown(update.Id, update.Revision) == Status.Ok) _seen.Add((update.Id, update.Revision));
     }
 
     private T? Read<T>(long argument = 0) where T : class, IReadModel

@@ -23,8 +23,9 @@ extern "C" {
    0.2 since #463 slice 1: this value and @_cdecl("beepbar_abi_version") in Headless.swift
    change together, in the same PR as the first 0.2 export. 0.3 adds the agent CLI (#595),
    0.4 the cookies of the sign-in (#849).
-   0.5 the undo of a done lesson and the file news looked at (#933). */
-#define BEEPBAR_ABI_VERSION ((0u << 16) | 5u)
+   0.5 the undo of a done lesson and the file news looked at (#933).
+   0.6 the updates of excluded files (#978). */
+#define BEEPBAR_ABI_VERSION ((0u << 16) | 6u)
 uint32_t beepbar_abi_version(void);
 
 typedef void *beepbar_sync_t;
@@ -226,6 +227,10 @@ int32_t beepbar_file_trash(beepbar_engine_t engine, int64_t course_id, const cha
 int32_t beepbar_file_download_again(beepbar_engine_t engine, int64_t course_id, const char *file_id);
 /* Takes back the last action of this session; E_STATE when there is none. */
 int32_t beepbar_file_undo(beepbar_engine_t engine);
+/* 0.6. This entry of materials.excludedUpdates was on screen: later syncs do not report that revision again. The
+   entry stays in COURSE, no longer isPending, until the next sync of its course ends. OK without effect for one
+   that is not pending; E_BUSY while a sync runs: send it again when it ends. */
+int32_t beepbar_file_excluded_update_shown(beepbar_engine_t engine, const char *file_id, const char *revision);
 
 /* Organize the folders of a course. All async: ORGANIZE has the sheet, one at a time. Nothing moves before
    beepbar_organize_apply. While its step is "moving" every call here is E_BUSY: hide the sheet, do not

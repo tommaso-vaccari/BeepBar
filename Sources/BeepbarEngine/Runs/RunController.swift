@@ -581,11 +581,11 @@ extension BeepbarEngine {
         }
         // Delivered with this run's result; acknowledged only when the host confirms (#410).
         // A one-course run reports only its course: the other courses' pending updates stay.
-        if let only {
-            state.sync.excludedUpdates = state.sync.excludedUpdates.filter { $0.courseID != only } + progress.excludedUpdates
-        } else {
-            state.sync.excludedUpdates = progress.excludedUpdates
+        func replaced(_ updates: [ExcludedUpdate]) -> [ExcludedUpdate] {
+            (only.map { course in updates.filter { $0.courseID != course } } ?? []) + progress.excludedUpdates
         }
+        state.sync.excludedUpdates = replaced(state.sync.excludedUpdates)
+        state.sync.reportedExcludedUpdates = replaced(state.sync.reportedExcludedUpdates)
         runtime.excludedStamp = courseStamp
         let trigger = runtime.trigger
         conclude(

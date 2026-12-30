@@ -314,6 +314,13 @@ public enum ReadModels {
                 ("kind", .string($0 == .extensionConfirmation ? "confirmExtension" : "failed")), ("text", .string($0.message.text(for: s.language))),
             ]) } ?? .null),
             ("undo", m.undo.map { .object([("text", .string($0.text(for: s.language))), ("depth", .int(m.undoDepth))]) } ?? .null),
+            // Until the next run of the course ends. The host acknowledges a pending one once it is on screen (#410).
+            ("excludedUpdates", .array(s.sync.reportedExcludedUpdates.filter { $0.courseID == id }.map {
+                .object([
+                    ("id", .string($0.remoteID)), ("name", .string($0.fileName)), ("revision", .string($0.revision)),
+                    ("isPending", .bool(s.sync.excludedUpdates.contains($0))),
+                ])
+            })),
         ])
     }
 

@@ -123,6 +123,8 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_file_download_again(nint engine, long courseId, string fileId);
     [LibraryImport(Dll)] internal static partial int beepbar_file_undo(nint engine);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_file_excluded_update_shown(nint engine, string fileId, string revision);
     [LibraryImport(Dll)] internal static partial int beepbar_engine_notifications_ack(nint engine, long upToId);
 
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]

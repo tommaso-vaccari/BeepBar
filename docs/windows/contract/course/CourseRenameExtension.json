@@ -129,7 +129,8 @@
       "kind": "confirmExtension",
       "text": "Conferma prima il cambio di estensione."
     },
-    "undo": null
+    "undo": null,
+    "excludedUpdates": []
   },
   "recordings": {
     "isEnabled": false,

@@ -23,6 +23,7 @@ beepbar_engine_sync_cancel
 beepbar_engine_sync_start
 beepbar_enrolment_answer
 beepbar_file_download_again
+beepbar_file_excluded_update_shown
 beepbar_file_move
 beepbar_file_rename
 beepbar_file_trash

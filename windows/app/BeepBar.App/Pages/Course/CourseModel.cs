@@ -86,6 +86,8 @@ internal sealed record CoursePage(CourseChoices Choices, CourseCover Cover,
     /// <summary>The engine takes an action on a file: one at a time.</summary>
     public bool CanEdit { get; init; }
     public CourseToast? Toast { get; init; }
+    /// <summary>Over the footer: the excluded files that the site has updated since.</summary>
+    public Values<string> ExcludedUpdates { get; init; } = new([]);
     /// <summary>From the course to the open folder, whose rows are <see cref="Files"/> too. Empty in every other view.</summary>
     public Values<CourseColumn> Columns { get; init; } = new([]);
     /// <summary>Over the lessons that are there: what the archive waits for.</summary>
@@ -155,6 +157,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
         {
             Columns = choices.ShownLayout == CourseFileLayout.Columns ? Columns(found, choices, edits.Renaming, rows) : new([]),
             CanEdit = model.Materials is { IsLoaded: true, IsBusy: false },
+            ExcludedUpdates = new(model.Materials.ExcludedUpdates.Select(update => text.Format("excluded_was_updated_on_df5363", update.Name, EngineText.Platform(source.Settings?.MoodleSite)))),
             LessonsNotice = model.Lessons.Length == 0 ? null : signedOut || signingIn ? text["sign_in_with_polimi_to_play_and_refresh_lessons_f5028c"]
                 : !archive.HasArchive && archive.IsEnabled ? text["the_course_s_name_on_webeep_doesn_t_carry_its_co_5efa54"] : null,
             LessonsProblem = lessonsProblem ?? archive.Problem,

@@ -10,4 +10,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - run: bash scripts/ci-local.sh full
+      - run: swift build --build-tests 2>&1 | tee build.log; test ${PIPESTATUS[0]} -eq 0 && bash scripts/checks/check-warnings.sh build.log
+        shell: bash
+      # Only the suite that failed, then the passes the failure kept from running.
+      - run: swift test --skip-build --filter 'SyncFinalizationTests|TerminalAPITests'
+      - run: bash scripts/verify.sh --development --part tests --pass serial --skip-build

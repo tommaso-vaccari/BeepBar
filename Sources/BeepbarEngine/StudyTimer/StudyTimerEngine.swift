@@ -6,6 +6,16 @@ import Foundation
 // idle, paused, finished, waiting or counting up, and no periodic event.
 
 extension BeepbarEngine {
+    /// Checked against the published session as it stands now: a countdown that has ended, or a break over,
+    /// is not refused as running only because the sleeping task has not fired yet. When an end is found here,
+    /// it is settled at once, also if the command is then refused.
+    nonisolated func studyTimerRefusal(of command: StudyTimerCommand, in published: StudyTimerSnapshot) -> EngineStatus? {
+        var machine = StudyTimerMachine(timer: published)
+        machine.settle(at: StudyTimerMachine.wholeSecond(platform.clock.now()))
+        if machine.timer.session != published.session { _ = intake.enqueue(.studyTimer(.refresh)) }
+        return StudyTimerMachine.refusal(of: command, in: machine.timer)
+    }
+
     /// The actor's side of a command and of the launch. The state is saved, and flushed when it raises an
     /// alert, before the publish that announces it.
     func studyTimer(_ command: StudyTimerCommand) -> (rejection: EngineStatus?, events: [EngineEvent]) {

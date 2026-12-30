@@ -4,6 +4,11 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 ## Unreleased
 
+### Fixed
+
+- Playing a lesson from News with an expired Polimi session asks you to sign in instead of doing nothing.
+- The lessons of Home's Semester chart can be reached with VoiceOver and the keyboard.
+
 ## 2026-12-29 (4.1.1)
 
 ### In short

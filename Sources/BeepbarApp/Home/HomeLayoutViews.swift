@@ -593,9 +593,14 @@ private struct HomeSemesterView: View {
                             Spacer(minLength: 0)
                             ForEach(column.segments.reversed()) { segment in
                                 if let course = byID[segment.courseID] {
-                                    HomeSemesterSegmentView(segment: segment, color: hue(course).solid(for: scheme).color)
-                                        .frame(height: max(3, height * segment.share)).padding(.vertical, 1)
-                                        .onTapGesture { if let lesson = segment.lesson, !context.recordingsOff { if actions.policy != .disabled { actions.play(lesson) } } else { actions.open(.course(course.id)) } }
+                                    // A button, not a tap gesture: VoiceOver and the keyboard reach it (#918 A11-F06).
+                                    Button { if let lesson = segment.lesson, !context.recordingsOff { if actions.policy != .disabled { actions.play(lesson) } } else { actions.open(.course(course.id)) } } label: {
+                                        HomeSemesterSegmentView(segment: segment, color: hue(course).solid(for: scheme).color)
+                                            .frame(height: max(3, height * segment.share))
+                                    }
+                                    .buttonStyle(.plain).padding(.vertical, 1)
+                                    .accessibilityLabel([course.link.name, segment.lesson?.title].compactMap { $0 }.joined(separator: " · "))
+                                    .accessibilityHint(segment.lesson != nil && actions.policy == .signIn ? actions.policy.label : "")
                                 }
                             }
                         }.frame(maxWidth: .infinity)

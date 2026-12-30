@@ -6,6 +6,10 @@ final class FakeSettingsStore: SettingsStore, @unchecked Sendable {
     private var values: [String: SettingValue] = [:]
     private var log: [String] = []
     private var listing = true
+    private var erasureBlocked = false
+
+    func blockErasureWrites(_ blocked: Bool) { lock.withLock { erasureBlocked = blocked } }
+    func flushForErasure() -> Bool { lock.withLock { !erasureBlocked } }
 
     /// `false`: the store cannot list its keys.
     var listsKeys: Bool {

@@ -20,9 +20,13 @@ public protocol SettingsStore: Sendable {
     func keys(withPrefix prefix: String) -> [String]?
     /// Writes anything still pending to its backing storage. The engine calls it on shutdown.
     func flush()
+    /// A buffered store must acknowledge the write before the app can report an erasure (#918).
+    func flushForErasure() -> Bool
 }
 
 extension SettingsStore {
     public func keys(withPrefix prefix: String) -> [String]? { nil }
     public func flush() {}
+    // Stores without an engine-managed write buffer have no queued replacement to acknowledge.
+    public func flushForErasure() -> Bool { flush(); return true }
 }

@@ -234,6 +234,26 @@ extension EngineRecordingsTests {
         }
     }
 
+    /// #918: successful history cleanup must not hide a failed settings replacement.
+    @Test func studyErasureRetriesOnlyThePendingSettingsWrite() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let settings = setup.install.fakes.settings
+            let other = RecordingsKey.study(99)
+            settings.set(.string("preserved"), for: other)
+            settings.blockErasureWrites(true)
+            await send(.forgetStudyData, engine, recorder)
+            #expect(engine.snapshot().recordings.studyDeletionFailed)
+            #expect(settings.value(RecordingsKey.accountErasurePending) == nil)
+            await send(.retryStudyDeletion, engine, recorder)
+            #expect(engine.snapshot().recordings.studyDeletionFailed)
+            settings.blockErasureWrites(false)
+            await send(.retryStudyDeletion, engine, recorder)
+            #expect(!engine.snapshot().recordings.studyDeletionFailed)
+            #expect(settings.value(other) == .string("preserved"))
+        }
+    }
+
     @Test func aHistoryThatCannotBeDeletedIsSaidAndItsIdentityChanges() async throws {
         try await with { setup in
             let (engine, recorder) = await signedIn(setup)

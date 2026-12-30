@@ -93,6 +93,21 @@ struct EngineReadOnlyFolderTests {
         #expect(try contents(install) == before)
     }
 
+    /// #918 R01. A host that reads the database itself asks this first: the owner gets its folder
+    /// before any window asked for the saved courses, and another sign-in gets nothing.
+    @Test(arguments: ["A", "B"])
+    func theListableFolderIsOnlyTheSignedInAccounts(_ token: String) async throws {
+        let install = try await install(token: token)
+        defer { install.remove() }
+        var platform = install.platform(withAccess: true)
+        platform.materials = CoreMaterialsStore(database: install.database, gate: RootOperationGate(), fileStore: nil)
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        await engine.settleLaunch()
+        #expect(engine.snapshot().root.readOnlyUserID == nil)
+        let listable = await engine.listableRootID()
+        #expect(listable == (token == "A" ? install.rootID : nil))
+    }
+
     @Test(arguments: [true, false])
     func offlineARetryOpensTheFilesOnlyForAnOpenWindow(_ windowOpen: Bool) async throws {
         let install = try await install()

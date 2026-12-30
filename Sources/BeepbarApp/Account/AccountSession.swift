@@ -49,6 +49,7 @@ import Foundation
     var recordingsIfCreated: RecordingsController? { get }
     var menu: MenuBarPresenter { get }
     var courseFiles: CourseFiles { get }
+    var choices: ConflictChoices { get }
     var terminal: TerminalService { get }
 #if DEBUG
     var isTestController: Bool { get }
@@ -387,6 +388,7 @@ import Foundation
     func retireAccount(keepingList: Bool = false) {
         courseListEpoch += 1
         terminal.forgetRuns()
+        host.choices.forget()
         // The account goes: its last fetched enrollments go with it (memory only).
         lastRunCourses = []
         isPreparingCourseList = false
@@ -461,6 +463,9 @@ import Foundation
             self.publishSyncState(self.recoveryBlocked ? .recoveryBlocked : (self.rootURL == nil ? .needsFolder : .readyUnchecked))
             self.configureBackgroundScheduler()
             self.loadCourses()
+            // Retiring the previous sign-in took the rows off screen, after the engine had already
+            // published this one's folder: the same account reads them again here (#918 R01).
+            self.host.choices.reload()
         }
     }
 

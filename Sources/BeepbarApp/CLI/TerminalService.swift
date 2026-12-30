@@ -291,9 +291,13 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
     func terminalPendingChoices() async throws -> (conflicts: [ConflictRecord], changes: [RemoteChange]) {
         guard host.accountState == .connected, host.hasStoredCredential, !host.recoveryBlocked else { throw SyncDatabaseError.open }
         let generation = terminalIdentityGeneration
-        guard let database = host.database, let rootID = host.rootID else { throw SyncDatabaseError.open }
+        // The engine says whose folder this is, not `rootID`, which follows the settings and outlives
+        // a change of account (#918 R01). Asked again after the read, which may span that change.
+        guard let database = host.database, let rootID = host.rootID,
+              await host.engineHost.engine.listableRootID() == rootID else { throw SyncDatabaseError.open }
         let result = try await PendingChoiceRecords.read(database, rootID: rootID)
-        guard generation == terminalIdentityGeneration, host.accountState == .connected,
+        guard await host.engineHost.engine.listableRootID() == rootID,
+              generation == terminalIdentityGeneration, host.accountState == .connected,
               host.hasStoredCredential, !host.recoveryBlocked else { throw SyncDatabaseError.open }
         return result
     }
@@ -308,7 +312,10 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
         let site = host.selectedSite
         guard let read = await host.readSavedCourseList(site: site, rootID: rootID) else { return unavailable }
         let snapshot = read.snapshot
-        let scopes = try? await database.scopes(rootID: rootID)
+        // Saved folder names are the folder owner's, not those of whoever is signed in (#918 R01).
+        // The course list above is this account's own, so it is still answered.
+        let listable = await host.engineHost.engine.listableRootID() == rootID
+        let scopes = listable ? try? await database.scopes(rootID: rootID) : []
         guard terminalIdentityGeneration == generation, host.selectedSite == site, host.rootID == rootID,
               host.accountState == .connected, host.hasStoredCredential else { return unavailable }
         if host.courseListFreshness != .unknown { return (host.courses, host.courseListFreshness, host.courseFolders) }

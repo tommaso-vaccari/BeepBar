@@ -29,7 +29,7 @@ The CLI asks the matching BeepBar copy to handle the request. If it has quit, ma
 | `beepbar changes --since RUN_ID [--course COURSE_ID]` | Files added, updated, or moved and known failures from completed summaries after the specified run. |
 | `beepbar changes --run RUN_ID [--course COURSE_ID]` | The same file details for one specific run. |
 | `beepbar courses [COURSE_ID]` | Course IDs, names, selected state, and local folders. Reports if the list was confirmed this session or comes from the saved snapshot. |
-| `beepbar conflicts [CONFLICT_ID]` | Pending file conflicts and remote changes, with relative paths and the choices offered in the app. |
+| `beepbar conflicts [CONFLICT_ID]` | Pending file conflicts and remote changes, with relative paths and the choices offered in the app. Answers `unavailable` unless the sync folder is the signed-in account's. |
 | `beepbar recordings [--course COURSE_ID]` | Available archive entries and linked lessons already known to the app, with per-course listing coverage and watch progress when known. |
 
 Every response is a JSON object on standard output with `schemaVersion` (currently `1`). `--json` is accepted for explicit scripts. Machine-readable error codes appear under `error.code`. IDs are strings and dates are UTC ISO 8601. List input accepts `--offset` and `--limit` (50 by default, 200 maximum). List results return `items`, `total`, and `nextOffset`. A null `nextOffset` is the last page. If BeepBar’s state changes between requests, fetched pages can reflect different snapshots.

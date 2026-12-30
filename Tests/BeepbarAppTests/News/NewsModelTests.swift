@@ -12,11 +12,9 @@ struct NewsModelTests {
     /// instead of doing nothing.
     @MainActor @Test func playingALessonWithoutASessionSignsIn() {
         var calls: [String] = []
-        func play(_ access: BeepbarApp.RecordingsAccess) {
-            NewsScreen.playLesson(access: access, signIn: { calls.append("signIn") }, play: { calls.append("play") })
-        }
-        play(.needsSignIn(nil))
-        play(.ready)
+        let signIn = { calls.append("signIn") }, play = { calls.append("play") }
+        NewsScreen.playLesson(access: .needsSignIn(nil), signIn: signIn, play: play)
+        NewsScreen.playLesson(access: .ready, signIn: signIn, play: play)
         #expect(calls == ["signIn", "play"])
     }
 

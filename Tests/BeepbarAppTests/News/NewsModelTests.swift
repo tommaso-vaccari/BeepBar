@@ -12,7 +12,7 @@ struct NewsModelTests {
     /// instead of doing nothing.
     @MainActor @Test func playingALessonWithoutASessionSignsIn() {
         var calls: [String] = []
-        func play(_ access: RecordingsAccess) {
+        func play(_ access: BeepbarApp.RecordingsAccess) {
             NewsScreen.playLesson(access: access, signIn: { calls.append("signIn") }, play: { calls.append("play") })
         }
         play(.needsSignIn(nil))

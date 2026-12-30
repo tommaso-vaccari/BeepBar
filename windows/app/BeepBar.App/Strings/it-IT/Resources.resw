@@ -886,6 +886,7 @@
   <data name="new_name_dfca05" xml:space="preserve"><value>Nuovo nome</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsScreen.swift</comment></data>
   <data name="new_recording_863859_one" xml:space="preserve"><value>{0} nuove registrazioni</value><comment>{0=newCount} Mac: Sources/BeepbarCore/Domain/NotificationPolicy.swift</comment></data>
   <data name="new_recording_863859_other" xml:space="preserve"><value>{0} nuove registrazioni</value><comment>{0=newCount} Mac: Sources/BeepbarCore/Domain/NotificationPolicy.swift</comment></data>
+  <data name="new_session_1be8ee" xml:space="preserve"><value>Nuova sessione</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="newest_first_8f020a" xml:space="preserve"><value>Più recenti prima</value><comment>Mac: Sources/BeepbarApp/Course/CourseLessonsScreen.swift, Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
   <data name="newest_first_f13590" xml:space="preserve"><value>dalla più recente</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="news_184d3f" xml:space="preserve"><value>Novità</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayoutViews.swift</comment></data>
@@ -1269,6 +1270,7 @@
   <data name="start_3abbe1" xml:space="preserve"><value>Inizia</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
   <data name="start_421474" xml:space="preserve"><value>Avvia</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="start_423827" xml:space="preserve"><value>Inizia {0}</value><comment>{0=next.title} Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
+  <data name="start_again_44f184" xml:space="preserve"><value>Ricomincia</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="start_ee3066" xml:space="preserve"><value>Inizia «{0}»</value><comment>{0=target.title} Mac: Sources/BeepbarApp/Course/CourseLessonsModel.swift</comment></data>
   <data name="start_from_219b3c" xml:space="preserve"><value>Parti da {0}</value><comment>{0=abbreviation} Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
   <data name="start_from_8e7340" xml:space="preserve"><value>Parti da</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>

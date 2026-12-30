@@ -68,6 +68,15 @@ enum AccountState: Equatable {
     // `didSet { refreshMenuBarSnapshot() }` to that property too, or the menu bar will silently
     // go stale instead of crashing loudly.
     nonisolated(unsafe) var menuBarSnapshot = MenuBarSnapshot(title: "", detail: "", actionTitle: "", openTitle: "", quitTitle: "", recordingsTitle: "", recordingLines: [])
+    /// The study timer's Mac side (#951). Its views and the status item read it; the rules are the engine's.
+    private(set) lazy var studyTimer = StudyTimerModel(
+        send: { [weak self] in self?.engineHost.submit(.studyTimer($0)) ?? .state },
+        requestPermission: { [weak self] in await self?.requestNotificationPermissionIfNeeded() },
+        notify: { [weak self] in
+            guard let self, !isTerminating else { return true }
+            return await notificationCoordinator.deliverStudyTimer($0)
+        },
+        beep: { [weak self] in if self?.isTestController == false { NSSound.beep() } })
     /// Main-actor push; AppKit callbacks read only the snapshot and hop for actions.
     var onMenuBarIconChange: (@MainActor (MenuBarIconState) -> Void)?
     /// Pushes a new panel snapshot while the panel is open (`isMenuPanelShown`), so it redraws in
@@ -794,6 +803,7 @@ enum AccountState: Equatable {
         seedRootFromEngine()
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
         engineHost.onUnheardRecordings = { [weak self] in self?.menuTakes($0) }
+        engineHost.onStudyTimer = { [weak self] in self?.studyTimer.receive($0) }
         if !previewing {
             rootFolder.makeDialog()
             engineHost.confirmations.dialog = AgentEnrolmentDialog(
@@ -904,6 +914,7 @@ enum AccountState: Equatable {
         courseFiles.fileStore = setup.dependencies.materialsFileStore
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
         engineHost.onUnheardRecordings = { [weak self] in self?.menuTakes($0) }
+        engineHost.onStudyTimer = { [weak self] in self?.studyTimer.receive($0) }
         if !launching {
             accountState = .connected
             // As the end of the app's launch does.

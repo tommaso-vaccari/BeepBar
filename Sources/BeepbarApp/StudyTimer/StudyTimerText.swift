@@ -58,6 +58,8 @@ enum StudyTimerText {
         tr("Verrà terminata: \(current).", "This will stop: \(current).")
     }
     static var replace: String { tr("Sostituisci", "Replace") }
+    static var newSession: String { tr("Nuova sessione", "New session") }
+    static var startAgain: String { tr("Ricomincia", "Start again") }
 
     static func timeLeft(time: String) -> String { tr("\(time) rimanenti", "\(time) left") }
     static func timeElapsed(time: String) -> String { tr("\(time) trascorsi", "\(time) elapsed") }

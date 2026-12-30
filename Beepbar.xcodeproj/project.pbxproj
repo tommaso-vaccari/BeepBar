@@ -112,6 +112,9 @@
 		C337000000000000000006B1 /* NewsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000006F1 /* NewsScreen.swift */; };
 		C342000000000000000001B1 /* WatchlistModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C342000000000000000001F1 /* WatchlistModel.swift */; };
 		C951000000000000000001B1 /* StudyTimerText.swift in Sources */ = {isa = PBXBuildFile; fileRef = C951000000000000000001F1 /* StudyTimerText.swift */; };
+		C951000000000000000004B1 /* StudyTimerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C951000000000000000004F1 /* StudyTimerView.swift */; };
+		C951000000000000000003B1 /* StudyTimerSystemEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C951000000000000000003F1 /* StudyTimerSystemEvents.swift */; };
+		C951000000000000000002B1 /* StudyTimerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C951000000000000000002F1 /* StudyTimerModel.swift */; };
 		C342000000000000000002B1 /* WatchlistAddSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C342000000000000000002F1 /* WatchlistAddSheet.swift */; };
 		C342000000000000000003B1 /* WatchlistSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = C342000000000000000003F1 /* WatchlistSample.swift */; };
 		C337000000000000000007B1 /* WatchlistScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000007F1 /* WatchlistScreen.swift */; };
@@ -275,6 +278,9 @@
 		C337000000000000000006F1 /* NewsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = News/NewsScreen.swift; sourceTree = "<group>"; };
 		C342000000000000000001F1 /* WatchlistModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Watchlist/WatchlistModel.swift; sourceTree = "<group>"; };
 		C951000000000000000001F1 /* StudyTimerText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyTimer/StudyTimerText.swift; sourceTree = "<group>"; };
+		C951000000000000000004F1 /* StudyTimerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyTimer/StudyTimerView.swift; sourceTree = "<group>"; };
+		C951000000000000000003F1 /* StudyTimerSystemEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyTimer/StudyTimerSystemEvents.swift; sourceTree = "<group>"; };
+		C951000000000000000002F1 /* StudyTimerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyTimer/StudyTimerModel.swift; sourceTree = "<group>"; };
 		C342000000000000000002F1 /* WatchlistAddSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Watchlist/WatchlistAddSheet.swift; sourceTree = "<group>"; };
 		C342000000000000000003F1 /* WatchlistSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Debug/WatchlistSample.swift; sourceTree = "<group>"; };
 		C337000000000000000007F1 /* WatchlistScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Watchlist/WatchlistScreen.swift; sourceTree = "<group>"; };
@@ -490,6 +496,9 @@
 				C342000000000000000002F1 /* WatchlistAddSheet.swift */,
 				C342000000000000000001F1 /* WatchlistModel.swift */,
 				C951000000000000000001F1 /* StudyTimerText.swift */,
+				C951000000000000000004F1 /* StudyTimerView.swift */,
+				C951000000000000000003F1 /* StudyTimerSystemEvents.swift */,
+				C951000000000000000002F1 /* StudyTimerModel.swift */,
 				C337000000000000FA01 /* LectureMaterials.swift */,
 				C337000000000000000008F1 /* LectureScreen.swift */,
 				C341000000000000000004F1 /* ComponentLecture.swift */,
@@ -735,6 +744,9 @@
 				C342000000000000000002B1 /* WatchlistAddSheet.swift in Sources */,
 				C342000000000000000001B1 /* WatchlistModel.swift in Sources */,
 				C951000000000000000001B1 /* StudyTimerText.swift in Sources */,
+				C951000000000000000004B1 /* StudyTimerView.swift in Sources */,
+				C951000000000000000003B1 /* StudyTimerSystemEvents.swift in Sources */,
+				C951000000000000000002B1 /* StudyTimerModel.swift in Sources */,
 				C337000000000000FA02 /* LectureMaterials.swift in Sources */,
 				C337000000000000000008B1 /* LectureScreen.swift in Sources */,
 				C341000000000000000004B1 /* ComponentLecture.swift in Sources */,

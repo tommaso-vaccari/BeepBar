@@ -180,6 +180,27 @@ public sealed class TimerTests : IDisposable
     }
 
     [Fact]
+    public void A_typed_length_starts_only_within_the_limits()
+    {
+        Publish("Idle");
+        var range = Shown.Limits.CountdownMinutes;
+        Assert.Equal(600, TimerModel.CustomMinutes("600", range));
+        foreach (var typed in new[] { "0", "601", "2.5", "abc", "" })
+            Assert.Null(TimerModel.CustomMinutes(typed, range));
+        Assert.Null(TimerModel.CustomMinutes(double.NaN, range));
+    }
+
+    [Theory]
+    [InlineData("CountdownRunning", true)]
+    [InlineData("PomodoroAwaiting", true)]
+    [InlineData("Idle", false)]
+    public void Only_a_session_under_way_is_asked_about(string fixture, bool replaceable)
+    {
+        Publish(fixture);
+        Assert.Equal(replaceable, TimerModel.IsReplaceable(Shown));
+    }
+
+    [Fact]
     public void Unchanged_lengths_are_not_sent()
     {
         Publish("Idle");

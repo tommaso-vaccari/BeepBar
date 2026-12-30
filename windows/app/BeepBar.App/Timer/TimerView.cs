@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
 
 namespace BeepBar.App;
 
@@ -141,10 +142,21 @@ internal sealed class TimerView : UserControl
                     presets.Children.Add(preset);
                 }
                 panel.Children.Add(presets);
-                var custom = Number(_text("custom_669437"), model.CountdownMinutes, model.Limits.CountdownMinutes, "timer.custom");
+                // Not clamped, unlike the lengths below: a number out of range is shown and does not start, as on the Mac.
+                var range = model.Limits.CountdownMinutes;
+                var custom = Number(_text("custom_669437"), model.CountdownMinutes, null, "timer.custom");
                 custom.SmallChange = 5;
-                var go = Primary(_text("start_421474"), "timer.start", () => Start(TimerMode.Countdown, Value(custom)));
+                void StartCustom() { if (TimerModel.CustomMinutes(custom.Value, range) is { } minutes) Start(TimerMode.Countdown, minutes); }
+                var go = Primary(_text("start_421474"), "timer.start", StartCustom);
                 go.VerticalAlignment = VerticalAlignment.Bottom;
+                custom.ValueChanged += (_, _) => go.IsEnabled = TimerModel.CustomMinutes(custom.Value, range) is not null;
+                // The box commits its value on Enter and on leaving it: while typing, the button follows the text,
+                // or a disabled one could never be reached to commit it. The box marks Enter as handled.
+                custom.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler((_, e) =>
+                {
+                    if (e.Key == Windows.System.VirtualKey.Enter) StartCustom();
+                    else if (e.OriginalSource is TextBox box) go.IsEnabled = TimerModel.CustomMinutes(box.Text, range) is not null;
+                }), true);
                 panel.Children.Add(Look.Row(8, null, custom, go));
                 break;
             case StudyTimerMode.Stopwatch:
@@ -187,13 +199,14 @@ internal sealed class TimerView : UserControl
     }
 
     /// <summary>A whole number within the engine's limits: an emptied box goes back to what it had.</summary>
-    private static NumberBox Number(string header, long value, StudyTimerRange range, string id)
+    private static NumberBox Number(string header, long value, StudyTimerRange? range, string id)
     {
         var box = new NumberBox
         {
-            Header = header, Minimum = range.Min, Maximum = range.Max, Value = value, SmallChange = 1, LargeChange = 5,
+            Header = header, Value = value, SmallChange = 1, LargeChange = 5,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, ValidationMode = NumberBoxValidationMode.InvalidInputOverwritten,
         };
+        if (range is not null) (box.Minimum, box.Maximum) = (range.Min, range.Max);
         double last = value;
         box.ValueChanged += (_, _) =>
         {
@@ -225,8 +238,12 @@ internal sealed class TimerView : UserControl
             PrimaryButtonText = _text("replace_3287e3"), CloseButtonText = _text("cancel_60cfce"), DefaultButton = ContentDialogButton.Close,
         };
         ReplaceAsked?.Invoke(dialog);
+        // The session the question names can end while it is open: the question goes, as on the Mac.
+        void Moot() { if (!TimerModel.IsReplaceable(_session.Model)) dialog.Hide(); }
+        _session.Changed += Moot;
         try { if (await dialog.ShowAsync() == ContentDialogResult.Primary) _session.Replace(mode, minutes); }
         catch (System.Runtime.InteropServices.COMException error) { System.Diagnostics.Debug.WriteLine(error); } // another dialog is up
+        finally { _session.Changed -= Moot; }
     }
 
     /// <summary>The question is about to show.</summary>

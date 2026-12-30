@@ -22,6 +22,17 @@ internal sealed record TimerContent(StudyTimerState Session, string Head, string
 /// </summary>
 internal static class TimerModel
 {
+    /// <summary>A length typed by the student: a whole number within the engine's limits, else null (nothing starts).</summary>
+    public static int? CustomMinutes(double value, StudyTimerRange range) =>
+        value == Math.Round(value) && value >= range.Min && value <= range.Max ? (int)value : null;
+
+    public static int? CustomMinutes(string? typed, StudyTimerRange range) =>
+        double.TryParse(typed, NumberStyles.Integer, CultureInfo.CurrentCulture, out double value) ? CustomMinutes(value, range) : null;
+
+    /// <summary>A session a start would end; a finished countdown is replaced without asking.</summary>
+    public static bool IsReplaceable(StudyTimerModel? model) =>
+        model is { State: StudyTimerState.Running or StudyTimerState.Paused or StudyTimerState.AwaitingStart };
+
     public static bool IsActive(StudyTimerModel? model) => model is { State: not StudyTimerState.Idle };
 
     /// <summary>

@@ -599,7 +599,7 @@ struct RecordingsAudioPlaybackTests {
         #expect(world.player.plays.count == 1)
         #expect(controller.deck.recording == nil && controller.deck.pending == nil)
         #expect(world.liveSessions.count == (enhanced ? 1 : 0))
-        #expect(world.liveSessions.allSatisfy(\.isStopped), "the filter outlived the lecture")
+        for session in world.liveSessions { #expect(session.isStopped, "the filter outlived the lecture") }
         controller.turnOff()
     }
 

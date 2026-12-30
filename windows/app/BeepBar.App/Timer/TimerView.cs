@@ -231,7 +231,7 @@ internal sealed class TimerView : UserControl
         _time = _look.Text("", "Display");
         _time.TextAlignment = TextAlignment.Center;
         _time.HorizontalAlignment = HorizontalAlignment.Center;
-        Typography.SetNumeralAlignment(_time, Windows.UI.Text.FontNumeralAlignment.Tabular);
+        Typography.SetNumeralAlignment(_time, FontNumeralAlignment.Tabular);
         AutomationProperties.SetAutomationId(_time, "timer.time");
         panel.Children.Add(_time);
         if (_session.Model is { } model && TimerModel.Progress(model, _session.Now) is not null)

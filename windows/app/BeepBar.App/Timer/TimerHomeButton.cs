@@ -23,7 +23,7 @@ internal sealed class TimerHomeButton : UserControl
         (_session, _text) = (session, text);
         IsTabStop = false;
         _time.Style = (Style)Application.Current.Resources["BbBodyTextStyle"];
-        Typography.SetNumeralAlignment(_time, Windows.UI.Text.FontNumeralAlignment.Tabular);
+        Typography.SetNumeralAlignment(_time, FontNumeralAlignment.Tabular);
         _button = new Button { MinWidth = 32, MinHeight = 32, Padding = new Thickness(8, 0, 8, 0), Flyout = _flyout };
         AutomationProperties.SetAutomationId(_button, "home.timer");
         _flyout.Opening += (_, _) => _flyout.Content = new TimerView(session, text, folds: false) { Width = 300, ReplaceAsked = _ => _flyout.Hide() };

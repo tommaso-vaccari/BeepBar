@@ -76,7 +76,15 @@ enum AccountState: Equatable {
             guard let self, !isTerminating else { return true }
             return await notificationCoordinator.deliverStudyTimer($0)
         },
-        beep: { [weak self] in if self?.isTestController == false { NSSound.beep() } })
+        beep: { [weak self] in self?.studyTimerBeep() })
+
+    /// The alert's sound without a notification. A test controller stays quiet.
+    private func studyTimerBeep() {
+#if DEBUG
+        if isTestController { return }
+#endif
+        NSSound.beep()
+    }
     /// Main-actor push; AppKit callbacks read only the snapshot and hop for actions.
     var onMenuBarIconChange: (@MainActor (MenuBarIconState) -> Void)?
     /// Pushes a new panel snapshot while the panel is open (`isMenuPanelShown`), so it redraws in

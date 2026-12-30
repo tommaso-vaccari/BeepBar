@@ -15,7 +15,7 @@ private func snapshot(_ commands: [(StudyTimerCommand, TimeInterval)]) -> StudyT
 }
 
 @MainActor struct StudyTimerShotsTemp {
-    static let directory = ProcessInfo.processInfo.environment["STUDY_SHOTS"]
+    nonisolated static let directory = ProcessInfo.processInfo.environment["STUDY_SHOTS"]
 
     private func model(_ timer: StudyTimerSnapshot, offset: TimeInterval) -> StudyTimerModel {
         let model = StudyTimerModel(send: { _ in .ok }, requestPermission: {}, notify: { _ in true }, beep: {},

@@ -60,9 +60,10 @@ jobs:
         run: |
           ./scripts/windows/check.ps1 -Scope Core -Arch $env:ARCH
           ./scripts/windows/env.ps1 -Arch $env:ARCH
-          $flags = @(if ($env:ARCH -eq 'arm64') {
-            '-Xcxx', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH', '-Xcc', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH'
-          })
+          $flags = @(
+            '--disable-index-store'
+            if ($env:ARCH -eq 'arm64') { '-Xcxx', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH', '-Xcc', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' }
+          )
           swift build --product BeepbarCore @flags
           if ($LASTEXITCODE -ne 0) { throw "swift build failed" }
           ./scripts/windows/stage-ci-core.ps1 -Arch $env:ARCH -Bundle (Join-Path $env:RUNNER_TEMP 'windows-ci-core')
@@ -76,6 +77,9 @@ jobs:
           }
           $core = Join-Path $bundle 'dlls'
           $files = @(Get-ChildItem -LiteralPath $core -File)
+          foreach ($required in 'BeepbarCore.dll', 'swiftCore.dll', 'sqlite3.dll') {
+            if ($required -notin $files.Name) { throw "Core bundle missing $required" }
+          }
           if ($files.Count -ne $manifest.files.Count) { throw 'Unexpected Core bundle file count.' }
           foreach ($file in $files) {
             if ((Get-FileHash -LiteralPath $file.FullName).Hash -cne $manifest.files[$file.Name]) {

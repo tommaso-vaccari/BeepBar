@@ -91,12 +91,18 @@ enum StudyTimerFormat {
 
 /// The one 1 Hz source of the app, on the second boundary (where a running session's value changes). It
 /// exists only while a session counts and someone can see it: nothing ticks when idle, paused, waiting,
-/// finished, with the display asleep or the session locked. A tick publishes only here, so only the time
+/// finished, with the display asleep or the user switched away. A tick publishes only here, so only the time
 /// texts and the status item's title are drawn again.
 @MainActor final class StudyTimerTicker: ObservableObject {
     typealias Sleep = @Sendable (Date) async throws -> Void
 
-    @Published private(set) var now: Date
+    @Published private var published: Date
+    /// Reads of `now`, for the test that a closed panel draws no time (#951 review).
+    private(set) var reads = 0
+    var now: Date {
+        reads += 1
+        return published
+    }
     var onTick: (@MainActor () -> Void)?
     private let clock: @Sendable () -> Date
     private let sleep: Sleep
@@ -105,11 +111,11 @@ enum StudyTimerFormat {
     init(clock: @escaping @Sendable () -> Date, sleep: @escaping Sleep) {
         self.clock = clock
         self.sleep = sleep
-        now = clock()
+        published = clock()
     }
 
     func setRunning(_ running: Bool) {
-        now = clock()
+        published = clock()
         guard running != (task != nil) else { return }
         task?.cancel()
         task = nil
@@ -120,7 +126,7 @@ enum StudyTimerFormat {
                 let next = Date(timeIntervalSince1970: clock().timeIntervalSince1970.rounded(.down) + 1)
                 do { try await sleep(next) } catch { return }
                 guard let self, !Task.isCancelled else { return }
-                self.now = clock()
+                self.published = clock()
                 self.onTick?()
             }
         }
@@ -135,7 +141,7 @@ enum StudyTimerFormat {
 /// What the system reports that the timer follows.
 enum StudyTimerSystemEvent: Sendable {
     case woke, clockChanged
-    case screensSlept, screensWoke, locked, unlocked, sessionResigned, sessionBecameActive
+    case screensSlept, screensWoke, sessionResigned, sessionBecameActive
 }
 
 @MainActor final class StudyTimerModel: ObservableObject {
@@ -157,7 +163,6 @@ enum StudyTimerSystemEvent: Sendable {
     private let beep: @MainActor () -> Void
     private var lastAlertID: Int64 = 0
     private var displayAsleep = false
-    private var locked = false
     private var sessionAway = false
     /// The alert being announced, for tests.
     private(set) var announcement: Task<Void, Never>?
@@ -226,8 +231,6 @@ enum StudyTimerSystemEvent: Sendable {
         case .woke, .clockChanged: _ = send(.refresh)
         case .screensSlept: displayAsleep = true
         case .screensWoke: displayAsleep = false
-        case .locked: locked = true
-        case .unlocked: locked = false
         case .sessionResigned: sessionAway = true
         case .sessionBecameActive: sessionAway = false
         }
@@ -235,7 +238,7 @@ enum StudyTimerSystemEvent: Sendable {
     }
 
     private func updateTicker() {
-        ticker.setRunning(timer.status == .running && !displayAsleep && !locked && !sessionAway)
+        ticker.setRunning(timer.status == .running && !displayAsleep && !sessionAway)
         updateStatusItem()
     }
 

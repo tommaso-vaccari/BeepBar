@@ -71,7 +71,7 @@ enum AccountState: Equatable {
     /// The study timer's Mac side (#951). Its views and the status item read it; the rules are the engine's.
     private(set) lazy var studyTimer = StudyTimerModel(
         send: { [weak self] in self?.engineHost.submit(.studyTimer($0)) ?? .state },
-        requestPermission: { [weak self] in await self?.requestNotificationPermissionIfNeeded() },
+        requestPermission: { [weak self] in await self?.requestStudyTimerPermission() },
         notify: { [weak self] in
             guard let self, !isTerminating else { return true }
             return await notificationCoordinator.deliverStudyTimer($0)
@@ -1286,6 +1286,11 @@ enum AccountState: Equatable {
     /// or automatic sync), then shows its answer under the switch.
     func requestNotificationPermissionIfNeeded() async {
         await notificationCoordinator.requestAuthorizationIfNeeded()
+        await refreshNotificationAuthorization()
+    }
+
+    private func requestStudyTimerPermission() async {
+        await notificationCoordinator.requestStudyTimerAuthorizationIfNeeded()
         await refreshNotificationAuthorization()
     }
 

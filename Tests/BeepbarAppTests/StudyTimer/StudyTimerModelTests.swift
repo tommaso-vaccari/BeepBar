@@ -1,7 +1,9 @@
+import AppKit
 import BeepbarCore
 @testable import BeepbarEngine
 import Foundation
 import os
+import SwiftUI
 import Testing
 @testable import BeepbarApp
 
@@ -152,12 +154,12 @@ struct StudyTimerFormatTests {
         #expect(model.ticker.task == nil)
     }
 
-    @Test func nothingTicksWithTheScreenAsleepLockedOrSwitchedAway() async {
+    @Test func nothingTicksWithTheScreenAsleepOrSwitchedAway() async {
         let fixture = Fixture()
         let model = fixture.model
         model.receive(snapshot([(.start(.stopwatch), 0)]))
         for (off, on) in [(StudyTimerSystemEvent.screensSlept, StudyTimerSystemEvent.screensWoke),
-                          (.locked, .unlocked), (.sessionResigned, .sessionBecameActive)] {
+                          (.sessionResigned, .sessionBecameActive)] {
             model.handle(off)
             #expect(model.ticker.task == nil)
             model.handle(on)
@@ -239,5 +241,48 @@ struct StudyTimerFormatTests {
         await controller.settleEngineForTesting()
         #expect(controller.studyTimer.timer.session == nil)
         #expect(controller.studyTimer.ticker.task == nil)
+    }
+}
+
+extension ProbeHostedUI {
+    /// The tallest the panel gets: a session, the chooser with the Pomodoro lengths, the banner and the
+    /// lesson to resume, with the courses at their minimum. It fits a screen 800 points high (#951).
+    @Test func theTallestStudyTimerPanelFitsAShortScreen() {
+        let fixture = Fixture()
+        fixture.model.receive(snapshot([(.start(.pomodoro), 0)]))
+        var panel = MenuPanelSnapshot.empty
+        panel.banner = MenuPanelBanner(title: "3 file da risolvere", subtitle: "Scegli cosa tenere", button: "Apri", action: .openApp)
+        panel.hero = .resume(.init(courseID: 1, abbreviation: "NAML", hueIndex: 0, eyebrow: "Riprendi", title: "L15 · Gradient descent and momentum",
+                                   subtitle: "62% · 36 min rimasti", fraction: 0.62, needsSignIn: false, playLabel: "Riproduci",
+                                   playAction: .openApp, mark: nil, openLabel: "Apri"))
+        let view = StudyTimerView(model: fixture.model, dispatch: { _ in }, collapsible: true, initialMode: .pomodoro,
+                                  initiallyEditsLengths: true, initiallyChoosesAnother: true)
+        let host = NSHostingView(rootView: MenuPanelView(snapshot: panel, dispatch: { _ in }, maxCardsHeight: 44, studyTimer: view))
+        // 800 less the menu bar and the gap under the icon.
+        #expect(host.fittingSize.height <= 770)
+    }
+
+    /// Closed, the panel builds no view that draws the time: a tick is read by the status item alone (#951).
+    @Test func aClosedPanelTakesNoTick() async {
+        let fixture = Fixture()
+        let model = fixture.model
+        model.receive(snapshot([(.start(.stopwatch), 0)]))
+        await fixture.time.requests(1)
+        let presentation = MenuPanelPresentation()
+        let view = StudyTimerView(model: model, dispatch: { _ in }, collapsible: true)
+        let host = NSHostingView(rootView: MenuPanelView(snapshot: .empty, dispatch: { _ in }, presentation: presentation, studyTimer: view))
+        let before = model.ticker.reads
+        host.layoutSubtreeIfNeeded()
+        #expect(model.ticker.reads > before)
+
+        presentation.finishClose()
+        await drainMainQueue()
+        host.layoutSubtreeIfNeeded()
+        let closed = model.ticker.reads
+        fixture.time.advance(1)
+        await fixture.time.requests(2)
+        await drainMainQueue()
+        host.layoutSubtreeIfNeeded()
+        #expect(model.ticker.reads == closed + 1)
     }
 }

@@ -127,10 +127,17 @@ struct InertNotificationCenter: NotificationCenterClient {
         return await center.send(identifier: identifier, title: item.title.text, body: item.body.text, destination: item.destination)
     }
 
-    /// A study timer's end (#951), with its sound, under the same switch and permission as the others. Not
-    /// queued or deduplicated here: the engine raises each end once and the host announces each id once.
+    /// The permission a study timer needs (#951). Not behind the "Notifiche" switch, which is about what a sync
+    /// finds: the student started this timer and expects its end (C API, "Study timer"; the same on Windows).
+    func requestStudyTimerAuthorizationIfNeeded() async {
+        guard await center.authorization() == .notDetermined else { return }
+        await center.requestAuthorization()
+    }
+
+    /// A study timer's end (#951), with its sound, when macOS allows it, whatever the switch says. Not queued
+    /// or deduplicated here: the engine raises each end once and the host announces each id once.
     func deliverStudyTimer(_ alert: StudyTimerAlert) async -> Bool {
-        guard await canSend(), isEnabled else { return false }
+        guard await center.authorization() == .allowed else { return false }
         return await center.sendWithSound(identifier: "beepbar-study-timer-\(alert.id)", title: alert.title.text, body: alert.body.text, destination: .home)
     }
 

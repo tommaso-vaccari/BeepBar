@@ -18,12 +18,12 @@ struct StudyTimerView: View {
     @State private var editsLengths: Bool
 
     init(model: StudyTimerModel, dispatch: @escaping @Sendable (StudyTimerAction) -> Void, collapsible: Bool,
-         initiallyExpanded: Bool = false, initialMode: StudyTimerMode? = nil, initiallyEditsLengths: Bool = false) {
+         initiallyExpanded: Bool = false, initialMode: StudyTimerMode? = nil, initiallyEditsLengths: Bool = false, initiallyChoosesAnother: Bool = false) {
         self.model = model
         self.dispatch = dispatch
         self.collapsible = collapsible
         _expanded = State(initialValue: initiallyExpanded)
-        _choosesAnother = State(initialValue: false)
+        _choosesAnother = State(initialValue: initiallyChoosesAnother)
         _mode = State(initialValue: initialMode ?? model.timer.session?.mode ?? .countdown)
         _customMinutes = State(initialValue: String(model.timer.countdownMinutes))
         _editsLengths = State(initialValue: initiallyEditsLengths)
@@ -49,6 +49,8 @@ struct StudyTimerView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: 14))
         .onChange(of: model.timer.session == nil) { choosesAnother = false }
+        // A preset used is the length remembered: the field says so, as on Windows.
+        .onChange(of: model.timer.countdownMinutes) { customMinutes = String(model.timer.countdownMinutes) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(StudyTimerText.title)
     }
@@ -163,10 +165,13 @@ struct StudyTimerView: View {
             Spacer(minLength: 0)
             if session.mode == .pomodoro { dots(session) }
         }
-        if session.status != .finished, session.status != .awaitingStart {
+        // Choosing another with the lengths open, the big time and what follows make room, so that the panel
+        // fits a short screen (#951 review); the time stays in the menu bar.
+        let compact = choosesAnother && editsLengths && mode == .pomodoro
+        if !compact, session.status != .finished, session.status != .awaitingStart {
             StudyTimerCountView(ticker: model.ticker, session: session)
         }
-        if let next = StudyTimerFormat.next(session, settings: model.timer.pomodoro) {
+        if !compact, let next = StudyTimerFormat.next(session, settings: model.timer.pomodoro) {
             Text(next).foregroundStyle(BeepbarStyle.Tokens.secondary.color).fixedSize(horizontal: false, vertical: true)
         }
         HStack(spacing: 6) { controls(session) }
@@ -226,7 +231,11 @@ struct StudyTimerView: View {
         Spacer(minLength: 0)
         if session.status != .finished {
             // In place rather than in a menu: the panel closes on clicks outside its window.
-            IconButton(systemImage: choosesAnother ? "chevron.up" : "plus", label: StudyTimerText.newSession) { choosesAnother.toggle() }
+            IconButton(systemImage: choosesAnother ? "chevron.up" : "plus", label: StudyTimerText.newSession) {
+                choosesAnother.toggle()
+                // The chooser and the replace question never stand together: together they are too tall.
+                if choosesAnother { dispatch(.cancelReplacement) }
+            }
                 .accessibilityIdentifier("study-timer-new")
         }
     }
@@ -284,12 +293,11 @@ struct StudyTimerHomeButton: View {
 
     var body: some View {
         Group {
-            if let item = model.statusItem {
+            if model.statusItem != nil {
                 Button { shows.toggle() } label: {
                     StudyTimerHomeLabel(model: model, ticker: model.ticker)
                 }
                 .buttonStyle(BeepbarButtonStyle(kind: .ghost))
-                .accessibilityLabel(item.spoken)
                 .help(StudyTimerText.title)
             } else {
                 IconButton(systemImage: "timer", label: StudyTimerText.title) { shows.toggle() }
@@ -315,5 +323,8 @@ private struct StudyTimerHomeLabel: View {
                 Text(item.title).monospacedDigit()
             }
         }
+        // Here, where the ticks are observed: on the button VoiceOver would keep the time of the last transition.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(StudyTimerFormat.statusItem(model.timer, at: ticker.now)?.spoken ?? StudyTimerText.title)
     }
 }

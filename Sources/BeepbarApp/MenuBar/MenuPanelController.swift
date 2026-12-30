@@ -27,6 +27,9 @@ import BeepbarCore
     private let presentation = MenuPanelPresentation()
     private var motionToken = 0
     private var tourOwnsPanel = false
+    /// Where the icon was when the panel opened. The status item widens and narrows with the study timer
+    /// (#951), and a resize under an open panel must not follow it sideways.
+    private var openingAnchor: NSRect?
     /// The status item's button, set once by `StatusItemController`: the panel hangs under it.
     weak var button: NSStatusBarButton?
     private lazy var dispatch: @Sendable (MenuPanelAction) -> Void = Self.makeDispatcher { [weak self] action in
@@ -113,6 +116,7 @@ import BeepbarCore
         } else {
             panel = makePanel(snapshot)
         }
+        if !wasVisible { openingAnchor = Self.buttonFrame(button) }
         resize(panel, anchoredTo: button)
         if !wasVisible { animateOpening(panel) }
         panel.ignoresMouseEvents = demonstration
@@ -381,7 +385,7 @@ import BeepbarCore
         guard let host else { return }
         host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
-        let anchor = Self.buttonFrame(button)
+        let anchor = openingAnchor ?? Self.buttonFrame(button)
         let screen = (button?.window?.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         panel.setFrame(Self.frame(size: size, anchor: anchor, screen: screen), display: true)
         panel.invalidateShadow()

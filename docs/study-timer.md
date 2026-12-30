@@ -17,7 +17,7 @@ One session at most. Starting while one is running, paused or waiting asks first
 - **End of study:** one alert, and the break **starts by itself**.
 - **End of a break:** one alert, and the next study phase **waits for the student**, so that nobody away from the computer collects study time.
 - The break after the 4th study phase (the configured number) is the long one; then the count starts again.
-- **Skip** ends the phase at once, with no alert, by the same rules: a skipped study phase counts, and its break starts.
+- **Skip** ends the phase at once, with no alert, by the same rules: a skipped study phase counts, and its break starts. A skip that arrives after the phase has ended by itself does nothing more.
 - Changed lengths apply from the next phase. A phase that waits shows the new length.
 
 ## Time, sleep and restarts
@@ -27,3 +27,8 @@ One session at most. Starting while one is running, paused or waiting asks first
 - **An end found more than 10 minutes late changes the state silently:** a sound long after the fact only interrupts.
 - A system clock set back never gives more time than the phase length, or a negative count.
 - The state is saved when it changes, never while time passes, before the alert is raised: each end alerts at most once, and a crash in between loses the sound rather than repeating it. A damaged or unknown file reads as no session.
+
+## Alerts and the screen
+
+- An end sounds once, with a notification when the system allows it, else with the system sound. The sync notification switch does not apply.
+- On the Mac the menu bar time counts until the display sleeps or the user switches away, also behind a lock screen: the system has no dependable notification for the lock. Windows stops counting on screen when locked or disconnected.

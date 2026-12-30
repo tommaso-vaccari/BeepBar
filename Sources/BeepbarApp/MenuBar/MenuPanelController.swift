@@ -202,7 +202,19 @@ import BeepbarCore
     }
 
     private func makeView(_ snapshot: MenuPanelSnapshot) -> MenuPanelView {
-        MenuPanelView(snapshot: snapshot, dispatch: dispatch, maxCardsHeight: maxCardsHeight(for: button, banner: snapshot.banner != nil), artwork: authentication.courseArtwork, presentation: presentation)
+        MenuPanelView(snapshot: snapshot, dispatch: dispatch, maxCardsHeight: maxCardsHeight(for: button, banner: snapshot.banner != nil), artwork: authentication.courseArtwork, presentation: presentation,
+                      studyTimer: StudyTimerView(model: authentication.studyTimer, dispatch: StudyTimerModel.makeDispatcher(authentication.studyTimer), collapsible: true),
+                      onResize: Self.makeResize(self))
+    }
+
+    /// The view's height changed by itself (the study timer's section).
+    nonisolated static func makeResize(_ controller: MenuPanelController) -> @Sendable () -> Void {
+        { [weak controller] in
+            Task { @MainActor in
+                guard let controller, let panel = controller.panel, panel.isVisible, !controller.presentation.closing else { return }
+                controller.resize(panel, anchoredTo: controller.button)
+            }
+        }
     }
 
     /// A new snapshot while the panel is open (`onMenuPanelChange`): the view is replaced, never

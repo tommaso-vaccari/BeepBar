@@ -19,9 +19,9 @@ enum StudyTimerText {
 
     static var start: String { tr("Avvia", "Start") }
     static var startStudying: String { tr("Avvia lo studio", "Start studying") }
-    static var pause: String { tr("Metti in pausa", "Pause") }
+    static var pause: String { tr("Pausa", "Pause") }
     static var resume: String { tr("Riprendi", "Resume") }
-    static var skip: String { tr("Salta fase", "Skip phase") }
+    static var skip: String { tr("Salta", "Skip") }
     static var stop: String { tr("Termina", "Stop") }
     static var reset: String { tr("Azzera", "Reset") }
     static var close: String { tr("Chiudi", "Close") }
@@ -58,6 +58,8 @@ enum StudyTimerText {
         tr("Verrà terminata: \(current).", "This will stop: \(current).")
     }
     static var replace: String { tr("Sostituisci", "Replace") }
+    static var newSession: String { tr("Nuova sessione", "New session") }
+    static var startAgain: String { tr("Ricomincia", "Start again") }
 
     static func timeLeft(time: String) -> String { tr("\(time) rimanenti", "\(time) left") }
     static func timeElapsed(time: String) -> String { tr("\(time) trascorsi", "\(time) elapsed") }

@@ -298,7 +298,7 @@ struct StudyTimerHomeButton: View {
         .accessibilityIdentifier("home-study-timer")
         .popover(isPresented: $shows, arrowEdge: .bottom) {
             StudyTimerView(model: model, dispatch: StudyTimerModel.makeDispatcher(model), collapsible: false)
-                .frame(width: 320)
+                .frame(width: 340)
                 .padding(8)
         }
     }

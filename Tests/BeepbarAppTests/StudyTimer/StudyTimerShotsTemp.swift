@@ -70,7 +70,7 @@ private func snapshot(_ commands: [(StudyTimerCommand, TimeInterval)]) -> StudyT
                 let section = StudyTimerView(model: model, dispatch: { _ in }, collapsible: true, initiallyExpanded: expanded, initialMode: mode, initiallyEditsLengths: edits)
                 try await shot(MenuPanelView(snapshot: panel, dispatch: { _ in }, maxCardsHeight: 400, studyTimer: section), "panel-" + name, dark: dark)
                 if ["idle-pomodoro", "pomodoro-study"].contains(name) {
-                    try await shot(StudyTimerView(model: model, dispatch: { _ in }, collapsible: false, initialMode: mode).frame(width: 320).padding(8), "popover-" + name, dark: dark)
+                    try await shot(StudyTimerView(model: model, dispatch: { _ in }, collapsible: false, initialMode: mode).frame(width: 340).padding(8), "popover-" + name, dark: dark)
                 }
                 let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
                 let button = try #require(item.button)
@@ -86,7 +86,7 @@ private func snapshot(_ commands: [(StudyTimerCommand, TimeInterval)]) -> StudyT
             }
             let replace = model(snapshot([(.start(.stopwatch), 0)]), offset: 90)
             replace.perform(.start(.pomodoro))
-            try await shot(StudyTimerView(model: replace, dispatch: { _ in }, collapsible: false).frame(width: 320).padding(8), "popover-replace", dark: dark)
+            try await shot(StudyTimerView(model: replace, dispatch: { _ in }, collapsible: false).frame(width: 340).padding(8), "popover-replace", dark: dark)
 
             for (name, timer) in [("home-idle", StudyTimerSnapshot()), ("home-running", snapshot([(.start(.countdown(minutes: 50)), 0)]))] {
                 controller.studyTimer.receive(timer)

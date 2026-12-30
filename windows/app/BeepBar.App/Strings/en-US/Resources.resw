@@ -1027,8 +1027,7 @@
   <data name="palette_name_5668a0" xml:space="preserve"><value>Palette name</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
   <data name="paste_the_link_of_a_politecnico_webex_recording_bda0a7" xml:space="preserve"><value>Paste the link of a Politecnico Webex recording (politecnicomilano.webex.com).</value><comment>Mac: Sources/BeepbarApp/Recordings/RecordingsControllerRules.swift</comment></data>
   <data name="pastel_b21d9f" xml:space="preserve"><value>Pastel</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
-  <data name="pause_400251" xml:space="preserve"><value>Pause</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Player/LectureModel.swift, Sources/BeepbarApp/Player/RecordingPlayerControls.swift</comment></data>
-  <data name="pause_bea364" xml:space="preserve"><value>Pause</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
+  <data name="pause_400251" xml:space="preserve"><value>Pause</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Player/LectureModel.swift, Sources/BeepbarApp/Player/RecordingPlayerControls.swift +1</comment></data>
   <data name="paused_337f86" xml:space="preserve"><value>Paused</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="paused_by_data_saver_d5c5b9" xml:space="preserve"><value>Paused by Data Saver</value><comment>Mac: Sources/BeepbarEngine/Runs/Schedule.swift</comment></data>
   <data name="paused_data_saver_6018c6" xml:space="preserve"><value>Paused · Data Saver</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
@@ -1247,8 +1246,7 @@
   <data name="since_the_last_sync_3bfdfd" xml:space="preserve"><value>{0} since the last sync</value><comment>{0=changes} Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>
   <data name="since_yesterday_03aa0e" xml:space="preserve"><value>{0} since yesterday</value><comment>{0=matchingNewFilesTotal} Mac: Sources/BeepbarApp/Home/HomeModel.swift</comment></data>
   <data name="size_378b8a" xml:space="preserve"><value>Size</value><comment>Mac: Sources/BeepbarApp/Components/ComponentMaterials.swift, Sources/BeepbarApp/Components/ComponentSurfaces.swift, Sources/BeepbarApp/Materials/CourseMaterialsModel.swift +1</comment></data>
-  <data name="skip_48b3ff" xml:space="preserve"><value>Skip</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourOverlay.swift</comment></data>
-  <data name="skip_phase_75026e" xml:space="preserve"><value>Skip phase</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
+  <data name="skip_48b3ff" xml:space="preserve"><value>Skip</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourOverlay.swift, Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="skip_with_a1fc71" xml:space="preserve"><value>Skip with ← →</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="slides_3_1_mb_f25032" xml:space="preserve"><value>Slides · 3.1 MB</value><comment>Mac: Sources/BeepbarApp/Debug/LectureSample.swift</comment></data>
   <data name="slower_4d32b3" xml:space="preserve"><value>Slower</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>

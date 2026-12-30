@@ -82,6 +82,7 @@ jobs:
           name: windows-ci-app-tests-${{ matrix.arch }}-${{ github.sha }}
           path: ${{ steps.app-tests.outputs.path }}
           if-no-files-found: error
+          retention-days: 7
           overwrite: true
       - name: Test the standalone build
         if: '!inputs.upload-app-tests'

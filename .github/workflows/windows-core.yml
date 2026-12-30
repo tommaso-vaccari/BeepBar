@@ -82,4 +82,5 @@ jobs:
           name: windows-ci-core-${{ matrix.arch }}-${{ github.sha }}
           path: ${{ runner.temp }}/windows-ci-core
           if-no-files-found: error
+          retention-days: 7
           overwrite: true

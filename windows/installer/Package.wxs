@@ -44,6 +44,8 @@
       </Component>
       <Component Id="StartMenuShortcut">
         <RegistryValue Root="HKCU" Key="Software\BeepBar\Installer" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+        <!-- A retry left by an earlier uninstall (below) must not delete the sign-in of this install at the next logon. -->
+        <RemoveRegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\RunOnce" Name="BeepBarRemoveSignIn" />
         <!-- The AUMID gives the unpackaged app an identity for notifications (#440 section 8.4). -->
         <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="BeepBar" Target="[INSTALLFOLDER]BeepBar.exe" WorkingDirectory="INSTALLFOLDER" Icon="BeepBar.ico">
           <ShortcutProperty Key="System.AppUserModel.ID" Value="BeepBar.App" />
@@ -79,11 +81,26 @@
                   Value="&quot;[System64Folder]cmd.exe&quot; /d /s /c &quot;del /f /q /a &quot;[LocalAppDataFolder]BeepBar\credential.dpapi&quot; &quot;[LocalAppDataFolder]BeepBar\.credential-*.tmp&quot; &quot;[LocalAppDataFolder]BeepBar\recordings-session.dpapi&quot; &quot;[LocalAppDataFolder]BeepBar\.recordings-session-*.tmp&quot;&quot;" />
     <CustomAction Id="RemoveSignIn" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="deferred" Impersonate="yes" Return="ignore" />
 
+    <!-- A sign-in file that another program holds open survives the del above (#918 A16-F01). If a .dpapi is still there,
+         Windows deletes it once at the next logon (RunOnce removes its value before running it). The reg.exe arguments are
+         a property of their own, set just before they are used: a Target cannot hold the whole command in 255 characters.
+         The folder is the real one, not %LOCALAPPDATA%, so that nothing depends on the environment of the installer. It
+         goes into %A of a "for", which cmd puts in after it has read the line: a user name with & or ! is not read as part
+         of the command. reg.exe takes \" for a quote ("" made it split the value), and RunOnce takes 260 characters. -->
+    <CustomAction Id="SetRemoveSignInAtLogon" Property="RemoveSignInAtLogon"
+                  Value="add HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce /v BeepBarRemoveSignIn /d &quot;cmd /d /c cd /d \&quot;%~A\&quot; &amp;&amp; del /f /q /a credential.dpapi .credential-*.tmp recordings-session.dpapi .recordings-session-*.tmp&quot; /f" />
+    <CustomAction Id="SetKeepRemovingSignIn" Property="KeepRemovingSignIn"
+                  Value="&quot;[System64Folder]cmd.exe&quot; /d /s /c &quot;for %A in (&quot;[LocalAppDataFolder]BeepBar&quot;) do if exist &quot;%~A\*.dpapi&quot; &quot;[System64Folder]reg.exe&quot; [RemoveSignInAtLogon]&quot;" />
+    <CustomAction Id="KeepRemovingSignIn" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="deferred" Impersonate="yes" Return="ignore" />
+
     <InstallExecuteSequence>
       <Custom Action="SetRemoveLoginItem" Before="RemoveLoginItem" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RemoveLoginItem" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="SetRemoveSignIn" Before="RemoveSignIn" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RemoveSignIn" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="SetRemoveSignInAtLogon" Before="SetKeepRemovingSignIn" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="SetKeepRemovingSignIn" Before="KeepRemovingSignIn" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="KeepRemovingSignIn" After="RemoveSignIn" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="InstallWebView2" After="InstallFinalize" Condition="NOT WEBVIEW2_MACHINE AND NOT WEBVIEW2_USER AND NOT REMOVE" />
     </InstallExecuteSequence>
   </Package>

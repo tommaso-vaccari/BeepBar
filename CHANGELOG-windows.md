@@ -4,6 +4,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 
 ## Unreleased
 
+- Uninstalling: a saved sign-in that another program holds open is deleted the next time you sign in to Windows, instead of staying on the PC (#918).
 - A course picture that did not arrive is asked for again when the course list is next refreshed (#918).
 - Home left open past midnight moves to the new day, also after the computer slept (#918).
 - “Undo” after marking a lesson as done stays available when it, or the next change of that lesson, could not be saved, and no longer disappears after many lessons (#918).

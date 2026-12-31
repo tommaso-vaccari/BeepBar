@@ -5,8 +5,8 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 ## Unreleased
 
 - The keyboard shortcuts list no longer shows Ctrl + click and Shift + click to select several files: they did nothing (#918).
+- When one file returns HTTP 403, other courses can still sync if the account is valid and another file downloads successfully (#983).
 - Turning off automatic update checks also stops an update still downloading from installing without asking (#918).
-- A single denied file no longer stops other courses from downloading when another download succeeds and the account is valid (#983).
 
 - Study timer: a countdown (25, 50, 90 minutes or your own length), a stopwatch and a configurable Pomodoro, from the panel of the notification area icon and from Home. The time is in the icon's tooltip, and each end of a phase rings once (#951).
 - Forgetting study data now writes the change immediately and offers a retry if Windows cannot save it.

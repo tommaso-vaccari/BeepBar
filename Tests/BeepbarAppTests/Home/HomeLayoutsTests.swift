@@ -28,6 +28,15 @@ import BeepbarCore
 
     /// Tiles fill the box exactly and their areas follow the weights. Red if squarify drops a tile,
     /// leaves a gap, or does not scale the areas to the weights.
+    /// #918 A11-F06 review: only a lesson that cannot be played leaves its segment disabled.
+    @Test func semesterSegmentIsDisabledOnlyWhenItCouldDoNothing() {
+        #expect(HomePlayPolicy.disabled.leavesSegmentInert(hasLesson: true, recordingsOff: false))
+        #expect(!HomePlayPolicy.disabled.leavesSegmentInert(hasLesson: false, recordingsOff: false))
+        #expect(!HomePlayPolicy.disabled.leavesSegmentInert(hasLesson: true, recordingsOff: true))
+        #expect(!HomePlayPolicy.play.leavesSegmentInert(hasLesson: true, recordingsOff: false))
+        #expect(!HomePlayPolicy.signIn.leavesSegmentInert(hasLesson: true, recordingsOff: false))
+    }
+
     @Test func squarifyFillsTheBoxProportionally() {
         let weights = [0.4, 0.25, 0.2, 0.1, 0.05]
         let rects = HomeLayoutMath.squarify(weights: weights, width: 428, height: 420)

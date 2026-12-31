@@ -16,6 +16,14 @@ struct HomeLayoutActions {
     let open: (HomeTarget) -> Void
 }
 
+extension HomePlayPolicy {
+    /// A Semester segment that could do nothing: it holds a lesson to play and playing is
+    /// unavailable. Without a lesson, or with recordings off, it opens its course.
+    func leavesSegmentInert(hasLesson: Bool, recordingsOff: Bool) -> Bool {
+        self == .disabled && hasLesson && !recordingsOff
+    }
+}
+
 /// Home's four-way version of the menu panel's layout switch.
 struct HomeLayoutPicker: View {
     @Binding var selection: HomeLayout
@@ -598,7 +606,8 @@ private struct HomeSemesterView: View {
                                         HomeSemesterSegmentView(segment: segment, color: hue(course).solid(for: scheme).color)
                                             .frame(height: max(3, height * segment.share))
                                     }
-                                    .buttonStyle(.plain).padding(.vertical, 1)
+                                    .buttonStyle(HomeSegmentButtonStyle()).padding(.vertical, 1)
+                                    .disabled(actions.policy.leavesSegmentInert(hasLesson: segment.lesson != nil, recordingsOff: context.recordingsOff))
                                     .accessibilityLabel([course.link.name, segment.lesson?.title].compactMap { $0 }.joined(separator: " · "))
                                     .accessibilityHint(segment.lesson != nil && actions.policy == .signIn ? actions.policy.label : "")
                                 }
@@ -630,6 +639,12 @@ private struct HomeSemesterView: View {
             Text(text).font(.system(size: 11)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
         }
     }
+}
+
+/// The label as it is: `.plain` dims a disabled or pressed button, and the chart's boxes keep their
+/// look in both cases (#918 A11-F06).
+private struct HomeSegmentButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.contentShape(Rectangle()) }
 }
 
 /// `.hsg`: one lesson's box. Done 30 % of the colour, to watch solid, started a fill rising with the

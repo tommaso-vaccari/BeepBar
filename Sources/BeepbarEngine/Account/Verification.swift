@@ -21,7 +21,8 @@ extension BeepbarEngine {
             token = try loadRunToken()
         } catch {
             // As `.credentialStorageFailed`: anything but a failed write forgets the account.
-            if (error as? CredentialStoreError) != .write { loseAccount() }
+            // Kept, it was not checked: an older `.verified` must not answer for it.
+            if (error as? CredentialStoreError) != .write { loseAccount() } else { state.account.credentialCheck = .failed(nil) }
             return outcome
         }
         state.account.credentialCheck = .running

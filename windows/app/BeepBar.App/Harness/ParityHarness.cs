@@ -225,6 +225,8 @@ internal static partial class ParityHarness
         ["EnrolQuestion"] = Shell(state: "WinHome", enrol: EnrolmentCheck.Request),
         ["EnrolQuestionDark"] = Shell(dark: true, state: "WinHome", enrol: EnrolmentCheck.Request),
         ["EnrolOnSite"] = Shell(state: "WinHome", enrol: EnrolmentCheck.Request with { KeyRequired = false, OnSite = true }),
+        ["CourseExcludedUpdates"] = Shell(state: "WinCourse", page: ShellPage.Course(101), fill: HomeFixtures.ExcludedUpdates) with { Width = 900 },
+        ["SettingsExpired"] = Shell(state: "SettingsExpired", page: new(ShellPageKind.Settings), tab: SettingsTab.Account) with { Width = 900 },
         ["EnrolLongNames"] = Shell(dark: true, state: "WinHome", enrol: EnrolmentCheck.Longest),
         ["WinSettingsAdvancedDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Advanced),
         ["WinOnboarding1"] = Onboarding(1),

@@ -281,6 +281,13 @@ enum Fx {
             s.materials.files[101] = excluded
             s.materials.undo = BilingualText("«lezione-1.pdf» nel Cestino · non verrà più scaricato", "“lezione-1.pdf” in Trash · will no longer be downloaded")
             s.materials.undoDepth = 2
+            // The one of another course is not this page's.
+            s.sync.reportedExcludedUpdates = [
+                ExcludedUpdate(remoteID: "f1", courseID: 101, fileName: "lezione-1.pdf", revision: "v2"),
+                ExcludedUpdate(remoteID: "f2", courseID: 101, fileName: "lezione-2.pdf", revision: "v5"),
+                ExcludedUpdate(remoteID: "f9", courseID: 102, fileName: "altro.pdf", revision: "v3"),
+            ]
+            s.sync.excludedUpdates = [s.sync.reportedExcludedUpdates[0], s.sync.reportedExcludedUpdates[2]]
         }, homeInputs))
         let organized = [material("f1", "Slide/Settimana 1/lezione-1.pdf"), material("f2", "Slide/Settimana 2/lezione-2.pdf"), material("f3", "Esercizi/Soluzioni/es1.zip")]
         out.append(entry(.course, "CourseOrganized", arg: 101, snapshot { $0.materials.files[101] = organized }, homeInputs))
@@ -341,6 +348,9 @@ enum Fx {
         var named = PresentationInputs()
         named.displayName = "Mario Rossi"
         out.append(entry(.account, "SettingsAccount", snapshot(), named))
+        let checks: [(String, CredentialCheck)] = [("CheckRunning", .running), ("CheckVerified", .verified), ("CheckFailed", .failed(.network(.offline)))]
+        for (name, check) in checks { out.append(entry(.account, name, snapshot { $0.account.credentialCheck = check }, named)) }
+        out.append(entry(.account, "CheckRejected", snapshot(account: .expired) { $0.account.credentialCheck = .failed(.invalidToken) }))
         out.append(entry(.account, "Onboarding1", snapshot(account: .notConnected, phase: .loginRequired)))
         out.append(entry(.account, "TrayWebeep", snapshot(account: .expired) { s in s.account.feedback = BilingualText("Accesso scaduto", "Sign-in expired") }))
         // SYNC_STATUS and TRAY share the MenuPanel / WinTray boards.

@@ -75,6 +75,8 @@ internal sealed partial class CourseView : UserControl
     private readonly CourseList _lessonList, _fileList;
     private readonly Pane _lessons, _files;
     private readonly Border _columns = new() { BorderThickness = new Thickness(0, 1, 0, 1) }, _footer = new() { BorderThickness = new Thickness(0, 1, 0, 0) };
+    /// <summary>The lines about the excluded files scroll past the second: the list keeps its place, also in a short window.</summary>
+    private readonly ScrollViewer _updates = new() { Content = new StackPanel(), Visibility = Visibility.Collapsed };
     private readonly Grid _split = new() { ColumnSpacing = Look.PaneGap, RowSpacing = Look.PaneGap, Margin = new Thickness(0, Look.PaneGap, 0, 0) };
     private readonly Grid _page = new() { Margin = new Thickness(Look.PageInset, 12, Look.PageInset, Look.PageInset), RowDefinitions = { new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto }, new() } };
     private readonly ScrollViewer _scroll;
@@ -125,7 +127,7 @@ internal sealed partial class CourseView : UserControl
         _lessons.Add(_selection, 3);
         _files = new Pane("course.materials", text("materials_c1d7e8"), Look.Line(8, MaterialLayoutPicker(), _fileFilter), _fileList);
         _files.Add(_columns, 1);
-        _files.Add(_footer, 3);
+        _files.Add(new StackPanel { Children = { _updates, _footer } }, 3);
         _files.Add(_stage, 2);
         _files.Add(_columnScroll, 2);
         _split.Children.Add(_lessons.Root);
@@ -141,6 +143,7 @@ internal sealed partial class CourseView : UserControl
         AutomationProperties.SetAccessibilityView(_picture, AccessibilityView.Raw);
         AutomationProperties.SetAutomationId(_split, "course.split");
         AutomationProperties.SetAutomationId(_footer, "course.materials.footer");
+        AutomationProperties.SetAutomationId(_updates, "course.materials.excludedUpdates");
         AutomationProperties.SetAutomationId(_problem, "course.problem");
         _scroll = new ScrollViewer { Content = _page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         _toast = new Toast("course.toast", _materialLayout!, session.HideToast);
@@ -274,6 +277,7 @@ internal sealed partial class CourseView : UserControl
             else DrawColumns(page.Choices);
         }
         if (redraw || before!.Footer != page.Footer || before.ExcludedLink != page.ExcludedLink || before.Choices.Excluded != page.Choices.Excluded) DrawFooter(page);
+        if (redraw || !before!.ExcludedUpdates.Equals(page.ExcludedUpdates)) DrawExcludedUpdates(page);
         Arrange();
         _preview?.Refresh();
     }
@@ -430,6 +434,26 @@ internal sealed partial class CourseView : UserControl
         var row = Look.Row(Gap, null, text, link);
         (row.MinHeight, row.Padding) = (BarHeight - 1, new Thickness(Look.PaneInset, 0, Look.PaneInset, 0));
         Replace(_footer, row);
+    }
+
+    private void DrawExcludedUpdates(CoursePage page)
+    {
+        var lines = (StackPanel)_updates.Content;
+        lines.Children.Clear();
+        _updates.Visibility = page.ExcludedUpdates.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        // Without the keyboard on it the lines below could not be reached.
+        (_updates.MaxHeight, _updates.IsTabStop) = (2 * BarHeight * _scale, page.ExcludedUpdates.Count > 1);
+        AutomationProperties.SetName(_updates, string.Join('\n', page.ExcludedUpdates));
+        foreach (string line in page.ExcludedUpdates)
+        {
+            var text = _look.Text(line, "Caption", "Secondary");
+            text.TextWrapping = TextWrapping.Wrap;
+            lines.Children.Add(new Border
+            {
+                Child = text, MinHeight = BarHeight, Padding = new Thickness(Look.PaneInset, 6, Look.PaneInset, 6),
+                Background = _footer.Background, BorderBrush = _footer.BorderBrush, BorderThickness = _footer.BorderThickness,
+            });
+        }
     }
 
     /// <summary>The button that made the change is drawn again too: the keyboard stays on it.</summary>

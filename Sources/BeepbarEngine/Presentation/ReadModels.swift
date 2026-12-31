@@ -98,12 +98,20 @@ public enum ReadModels {
         case .notConnected: "notConnected"
         case .expired: "expired"
         }
+        let check: String? = switch s.account.credentialCheck {
+        case nil: nil
+        case .running: "running"
+        case .verified: "verified"
+        case .failed(.invalidToken?): "rejected"
+        case .failed: "failed"
+        }
         return .document(generation: s.generation, [
             ("state", .string(state)),
             ("displayName", .string(inputs.displayName ?? s.account.displayName)),
             ("isAuthenticating", .bool(s.account.isAuthenticating)),
             ("feedback", .string(s.account.feedback?.text(for: s.language))),
             ("userId", .int((s.account.userID ?? s.account.recordedUserID).map(Int64.init))),
+            ("credentialCheck", .string(check)),
         ])
     }
 
@@ -316,6 +324,13 @@ public enum ReadModels {
                 ("kind", .string($0 == .extensionConfirmation ? "confirmExtension" : "failed")), ("text", .string($0.message.text(for: s.language))),
             ]) } ?? .null),
             ("undo", m.undo.map { .object([("text", .string($0.text(for: s.language))), ("depth", .int(m.undoDepth))]) } ?? .null),
+            // Until the next run of the course ends. The host acknowledges a pending one once it is on screen (#410).
+            ("excludedUpdates", .array(s.sync.reportedExcludedUpdates.filter { $0.courseID == id }.map {
+                .object([
+                    ("id", .string($0.remoteID)), ("name", .string($0.fileName)), ("revision", .string($0.revision)),
+                    ("isPending", .bool(s.sync.excludedUpdates.contains($0))),
+                ])
+            })),
         ])
     }
 

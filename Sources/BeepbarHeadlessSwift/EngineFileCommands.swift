@@ -98,3 +98,15 @@ public func beepbarFileDownloadAgain(_ engine: UnsafeMutableRawPointer?, _ cours
 public func beepbarFileUndo(_ engine: UnsafeMutableRawPointer?) -> Int32 {
     submit(.undoMaterialChange, to: engine)
 }
+
+/// The entry is looked up by file and revision: a newer one that arrived after the host drew its page stays pending.
+@_cdecl("beepbar_file_excluded_update_shown")
+public func beepbarFileExcludedUpdateShown(
+    _ engine: UnsafeMutableRawPointer?, _ fileID: UnsafePointer<CChar>?, _ revision: UnsafePointer<CChar>?
+) -> Int32 {
+    submit(to: engine) {
+        guard let id = EngineFactory.string(fromC: fileID), let revision = EngineFactory.string(fromC: revision) else { return nil }
+        let pending = engineHandle(engine)?.engine.snapshot().sync.excludedUpdates ?? []
+        return .acknowledgeExcludedUpdates(pending.filter { $0.remoteID == id && $0.revision == revision })
+    }
+}

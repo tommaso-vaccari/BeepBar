@@ -334,7 +334,7 @@ struct EngineRunOutcomeTests {
         #expect(h.runner.acknowledged.isEmpty && h.snapshot.sync.excludedUpdates == [update], "another revision was acknowledged")
         // The account goes: its pending updates go with it, and a late confirmation records nothing.
         await h.run(.signOut)
-        #expect(h.snapshot.sync.excludedUpdates.isEmpty)
+        #expect(h.snapshot.sync.excludedUpdates.isEmpty && h.snapshot.sync.reportedExcludedUpdates.isEmpty)
         await h.run(.acknowledgeExcludedUpdates([update]))
         #expect(h.runner.acknowledged.isEmpty)
     }

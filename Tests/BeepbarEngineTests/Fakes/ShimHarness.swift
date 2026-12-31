@@ -233,6 +233,7 @@ final class BlockingSettingsFile: SettingsFile, Sendable {
         door.wait()
     }
     func moveAsideCorrupt() throws {}
+    func removeSetAside() throws {}
 }
 
 /// The saved list's folder, asked for synchronously by the store: the first request blocks until opened.

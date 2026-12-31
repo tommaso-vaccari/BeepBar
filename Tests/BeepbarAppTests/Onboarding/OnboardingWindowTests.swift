@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import os
 import Testing
 @testable import BeepbarApp
 import BeepbarCore
@@ -56,6 +57,24 @@ extension ProbeHostedUI {
         #expect(reopened.isVisible)
         #expect(!reopened.styleMask.contains(.resizable))
         #expect(reopened.contentView?.frame.size == NSSize(width: 640, height: 560))
+    }
+
+    /// A refused full screen sends no `didEnter` or `didExit`: the delegate says so itself, or
+    /// the lecture page keeps waiting with its button dead (#918 P2-5).
+    @Test func aRefusedFullScreenIsAnnounced() async throws {
+        let controller = ConfigurationWindowController(savesFrame: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                              styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let announced = OSAllocatedUnfairLock(initialState: 0)
+        let observer = NotificationCenter.default.addObserver(forName: .windowDidFailFullScreen, object: window, queue: nil) { _ in
+            announced.withLock { $0 += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        controller.windowDidFailToEnterFullScreen(window)
+        controller.windowDidFailToExitFullScreen(window)
+        await drainMainQueue()
+        #expect(announced.withLock { $0 } == 2)
     }
 
     /// The shell window's close button / ⌘W minimizes instead of closing (so the Dock icon and the

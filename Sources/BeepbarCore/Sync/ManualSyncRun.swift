@@ -32,7 +32,7 @@ public struct FailedSyncItem: Sendable, Equatable, Codable, Identifiable, Hashab
     public let id: String
     public let name: String
     public let reason: String
-    /// The site lists the file and does not give it (404, 410 or an isolated 403): shown and tried again at every sync, but no
+    /// The site lists the file and does not give it (404, 410 or a verified 403): shown and tried again at every sync, but no
     /// failure of the sync, which nobody here could repair. Nil when false: a saved summary keeps its bytes.
     public let refused: Bool?
 
@@ -284,12 +284,12 @@ public actor ManualSyncRun {
         }
     }
 
-    public func startWithinLease(items: [PreparedSyncItem], token: String, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
+    public func startWithinLease(items: [PreparedSyncItem], token: String, hasBaseline: Bool = false, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
         let normalizedDestinations = items.map(\.destination.comparisonKey)
         guard Set(items.map(\.id)).count == items.count, Set(normalizedDestinations).count == items.count else { throw SyncDatabaseError.execution }
         let refusal = sharedRefusal ?? ServerRefusal()
         do {
-            return try await execute(items: items, token: token, refusal: refusal, progress: progress)
+            return try await execute(items: items, token: token, refusal: refusal, hasBaseline: hasBaseline, progress: progress)
         } catch {
             // Another request in flight may fail first: the run still ends for the refusal (#866).
             if !Task.isCancelled, let refused = refusal.error { throw refused }
@@ -297,7 +297,7 @@ public actor ManualSyncRun {
         }
     }
 
-    private func execute(items: [PreparedSyncItem], token: String, refusal: ServerRefusal, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
+    private func execute(items: [PreparedSyncItem], token: String, refusal: ServerRefusal, hasBaseline: Bool, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
         let trace = PerformanceTrace.shared.begin("sync.downloadBatch", category: .sync)
         defer { PerformanceTrace.shared.end("sync.downloadBatch", category: .sync, state: trace) }
         var completed = 0
@@ -312,7 +312,7 @@ public actor ManualSyncRun {
         var perCourseFolder: [Int64: String] = [:]
         var perCourseItems: [Int64: [SyncedItem]] = [:]
         var perCourseFailures: [Int64: [FailedSyncItem]] = [:]
-        var sawForbidden = false
+        var forbiddenCount = 0
         var serviceFailures = 0
         var firstServiceStatus: Int?
         let transferProgress = TransferProgressCounters()
@@ -380,14 +380,12 @@ public actor ManualSyncRun {
                     continue
                 }
                 // Only the group consumer validates, before scheduling a replacement request.
-                // A second denial is not isolated. Never walk a whole blocked site (#983).
                 if serviceStatus == 401 {
-                    if sawForbidden { throw WeBeepAPIError.transport(401) }
                     throw SyncDownloadError.authorizationRejected(401)
                 }
-                if serviceStatus == 403 {
+                if serviceStatus == 403 { forbiddenCount += 1 }
+                if serviceStatus == 403, forbiddenCount == 1 {
                     guard let authorizationClient else { throw SyncDownloadError.authorizationRejected(403) }
-                    guard !sawForbidden else { throw WeBeepAPIError.transport(403) }
                     try refusal.check()
                     do { _ = try await authorizationClient.validateToken(token) }
                     catch WeBeepAPIError.throttled(let throttle) {
@@ -395,7 +393,6 @@ public actor ManualSyncRun {
                         throw WeBeepAPIError.throttled(throttle)
                     }
                     try Task.checkCancellation()
-                    sawForbidden = true
                 }
                 completed += 1
                 let courseID = item.remote.courseID
@@ -434,8 +431,8 @@ public actor ManualSyncRun {
             }
         }
         try Task.checkCancellation()
-        // Local skips and unchanged files do not prove download access.
-        if sawForbidden && added == 0 && updated == 0 { throw WeBeepAPIError.transport(403) }
+        // A retry can consist entirely of files denied on a previous sync.
+        if !hasBaseline && forbiddenCount > 0 && forbiddenCount == items.count { throw WeBeepAPIError.transport(403) }
         if !items.isEmpty, serviceFailures == items.count { throw WeBeepAPIError.transport(firstServiceStatus ?? 503) }
         return SyncProgress(completed: completed, total: items.count, added: added, updated: updated, preservedLocal: preservedLocal, unchanged: unchanged, conflicts: conflicts, failures: failures, perCourse: Self.snapshotPerCourse(added: perCourseAdded, updated: perCourseUpdated, folders: perCourseFolder, items: perCourseItems, failures: perCourseFailures))
     }

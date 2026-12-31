@@ -11,7 +11,7 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 ### Fixed
 
 - **Mac menus and shortcuts:** ⌘⌫, ⌘↓, ⌥⌘R, ⌥⌘C and ⌘] now work, and Quick Look, Rename, Trash, the audio modes, Next lesson, Webex, Copy link, Show excluded and Show BeepBar panel in the menu bar are no longer always greyed out. The shortcuts list no longer shows the ⌘-click selection of several files, which did nothing.
-- When one file returns HTTP 403, other courses can still sync if the account is valid and another file downloads successfully (#983).
+- Files refused with HTTP 403 no longer block other courses or retries with a valid account. A first sync where every file returns 403 remains incomplete (#983).
 - Home says when renaming, moving, trashing or undoing a file fails, instead of saying nothing.
 - A lecture whose video cannot start opens in the browser again, instead of the player closing without a word.
 - After signing in with another account on the same folder, BeepBar no longer shows or lists the previous account's pending file choices. They are back when that account signs in again.

@@ -11,6 +11,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 - The guided tour now starts with the look of the app and shows AI agents second. If you had already seen the tour, Home tells you once that an AI assistant can help with your course material.
 - The BeepBar repository includes a skill (`skills/beepbar`) that teaches AI assistants how to use BeepBar.
 - Study timer: a countdown (25, 50, 90 minutes or your own length), a stopwatch and a configurable Pomodoro, from the panel of the notification area icon and from Home. The time is in the icon's tooltip, and each end of a phase rings once (#951).
+- Home, as on the Mac: the menu of a file has preview, rename, move and Recycle Bin too, with the keys of the course page (Space, F2, Del), and what was done can be undone from the message or with Ctrl+Z.
 
 ## 2026-12-29 (4.1.1)
 

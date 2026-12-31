@@ -164,9 +164,12 @@ internal sealed class CourseBuilder(EngineText text, string home)
         };
     }
 
-    private string? Problem(CourseMaterialsStatusProblem? problem, CourseEdits edits) => edits.Refused switch
+    private string? Problem(CourseMaterialsStatusProblem? problem, CourseEdits edits) => edits.Refused != Status.Ok ? Refusal(text, edits.Refused)
+        : problem is { Kind: CourseMaterialsStatusProblemKind.Failed } && problem != edits.Hidden && problem != edits.Old ? problem.Text : null;
+
+    /// <summary>Why the engine did not take a command on a file.</summary>
+    internal static string Refusal(EngineText text, int status) => status switch
     {
-        Status.Ok => problem is { Kind: CourseMaterialsStatusProblemKind.Failed } && problem != edits.Hidden && problem != edits.Old ? problem.Text : null,
         Status.NotFound => text["it_s_no_longer_where_beepbar_put_it_you_may_have_228011"],
         Status.NotSignedIn => text["ShellSignIn"],
         Status.State => text["choose_the_materials_folder_in_settings_91e53a"],
@@ -174,11 +177,13 @@ internal sealed class CourseBuilder(EngineText text, string home)
     };
 
     /// <summary>Where a file can go, as on the Mac: the folder of the course and every other one with files in it.</summary>
-    public IReadOnlyList<(string Path, string Name)> Folders(CourseModel model, string from) =>
+    public IReadOnlyList<(string Path, string Name)> Folders(CourseModel model, string from) => Folders(text, model, from);
+
+    internal static IReadOnlyList<(string Path, string Name)> Folders(EngineText text, CourseModel model, string from) =>
         [.. new[] { "" }.Concat(model.Files.Where(file => !IsExcluded(file) && !CourseFiles.IsClutter(file.Path)).Select(file => CourseFiles.Folder(file.Path)))
             .Distinct().Where(folder => folder != from).Select(folder => (folder, folder.Length == 0 ? text["course_folder_b6afcc"] : folder))];
 
-    private static bool IsExcluded(CourseMaterial file) => file.State is CourseMaterialState.Excluded or CourseMaterialState.Trashed;
+    internal static bool IsExcluded(CourseMaterial file) => file.State is CourseMaterialState.Excluded or CourseMaterialState.Trashed;
 
     // ----- The cover -----
 

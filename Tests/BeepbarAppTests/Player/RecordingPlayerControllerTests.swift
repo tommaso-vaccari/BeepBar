@@ -4,6 +4,7 @@ import Foundation
 import SwiftUI
 import Testing
 import BeepbarCore
+@testable import BeepbarEngine
 @testable import BeepbarApp
 
 /// The native recordings player (issue #148, package C). The player must exist only while it is
@@ -429,10 +430,14 @@ struct RecordingPlayerControllerTests {
             failures.append(failure)
             reported.yield()
         }
+        var closes = 0
+        controller.onClose = { _ in closes += 1 }
         controller.play(TestMedia.missing, title: "Mancante", cookies: [])
         for await _ in reports { break }
         await Self.settle()
         #expect(failures.count == 1)
+        // `onClose` would make the owner drop the lecture before the failure arrives (#918 A10-F01).
+        #expect(closes == 0)
         guard case .beforeReady(let error)? = failures.first else {
             Issue.record("Expected beforeReady, got \(String(describing: failures.first))")
             return
@@ -642,6 +647,54 @@ struct RecordingPlayerControllerTests {
         controller.close()
         controller.fail(generation: observed, error: nil)
         #expect(failures == 0)
+    }
+
+    /// The student closing the window just before the stream fails: their close is reported, the failure is not,
+    /// so no browser opens behind their back.
+    @Test func aCloseBeforeTheFailureWins() throws {
+        let controller = makeController()
+        var closes = 0
+        var failures = 0
+        controller.onClose = { _ in closes += 1 }
+        controller.onFailure = { _, _ in failures += 1 }
+        controller.play(TestMedia.missing, title: "Mancante", cookies: [])
+        // AppKit's own close: its hop to the main actor has not run when the failure arrives.
+        try #require(controller.window).close()
+        controller.fail(generation: controller.generation, error: nil)
+        #expect(closes == 1)
+        #expect(failures == 0)
+        #expect(controller.window == nil)
+    }
+
+    /// Both halves together, as the app wires them: a stream that never starts ends in the browser, once. With
+    /// `onClose` sent first the player vanished with no browser and no message (#918 A10-F01).
+    @Test(.timeLimit(.minutes(2))) func aStreamThatNeverStartsEndsInTheBrowser() async throws {
+        let native = makeController()
+        let link = ScriptedRecordingsLink()
+        let defaults = MemoryCountingDefaults.isolated()
+        var opened: [URL] = []
+        let recordings = RecordingsController(engine: link, defaults: defaults, isAvailable: { true },
+                                              openURL: { opened.append($0) }, copy: { _ in }, makePlayer: { native },
+                                              makeAudioEnhancer: { AudioEnhancer(locateFFmpeg: { nil }, legacyCopies: nil) })
+        let key = try #require(RecmanCourseKey(courseCode: "058167", academicYear: 2026))
+        let lecture = RecmanRecording(id: "gone", courseCode: key.courseCode, academicYear: key.academicYear, title: "Lezione",
+                                      recordedAt: Date(timeIntervalSince1970: 1_790_000_000), kind: "Lezione", duration: "90 min",
+                                      size: nil, previewURL: URL(string: "https://onlineservices.polimi.it/x?transfer_id=gone")!)
+        let browser = URL(string: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=gone")!
+        link.streamResults[lecture.id] = [.success(RecordingStream(url: TestMedia.missing, title: nil, duration: nil))]
+        link.browserLinks[lecture.id] = browser
+        link.start(owner: 42, lessons: [lecture], key: key)
+        await link.settleRecordings()
+        recordings.play(lecture)
+        await link.settleRecordings()
+        #expect(native.isOpen)
+        // By hand, so the test does not wait on AVFoundation; its own report, if it comes, is dropped.
+        native.fail(generation: native.generation, error: URLError(.badServerResponse))
+        await link.settleRecordings()
+        #expect(opened == [browser])
+        #expect(link.failurePositions == [nil])
+        #expect(!native.isOpen)
+        recordings.turnOff()
     }
 
     /// The failure of an item that a newer Play replaced is dropped, and the current item still

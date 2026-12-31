@@ -578,6 +578,31 @@ struct RecordingsAudioPlaybackTests {
         controller.turnOff()
     }
 
+    /// Webex's own stream failing before it was ever ready, also with the filter still being made: one report
+    /// with no place, the browser once, and nothing of the lecture or its filter left on the Mac (#918 A10-F01).
+    @Test(arguments: [false, true]) func aStreamFailingBeforeReadyOpensTheBrowser(enhanced: Bool) async throws {
+        defer { cleanUp() }
+        world.ffmpeg = fakeFFmpegPath
+        world.holdLivePrepare = true
+        defaults.set(enhanced, forKey: RecordingsController.prefersEnhancedAudioKey)
+        let controller = await readyController()
+        let lecture = recording("audio")
+        link.streamResults[lecture.id] = [.success(stream(lecture.id))]
+        link.browserLinks[lecture.id] = playerLink(lecture.id)
+        controller.play(lecture)
+        await settle("lecture playing") { world.player.plays.last?.recordingID == lecture.id }
+        world.player.failBeforeReady()
+        await settle("the browser opened") { !world.opened.isEmpty }
+        await drainTasks()
+        #expect(world.opened == [playerLink(lecture.id)])
+        #expect(link.failurePositions == [nil])
+        #expect(world.player.plays.count == 1)
+        #expect(controller.deck.recording == nil && controller.deck.pending == nil)
+        #expect(world.liveSessions.count == (enhanced ? 1 : 0))
+        for session in world.liveSessions { #expect(session.isStopped, "the filter outlived the lecture") }
+        controller.turnOff()
+    }
+
     /// Webex refusing the filter's address mid-lecture (it expired), or Webex or the connection
     /// failing for now, is the usual recovery: a fresh stream from the archive, filtered anew
     /// since the student left it on; the menu shows no failure. A refusal stays the reason
@@ -918,6 +943,8 @@ struct AudioSelectorPresentationTests {
     var streamResults: [String: [Result<RecordingStream, Error>]] = [:]
     var browserLinks: [String: URL] = [:]
     private(set) var streamCalls: [String] = []
+    /// The position of each `.playbackFailed`, in order (nil: it never started).
+    private(set) var failurePositions: [TimeInterval?] = []
     private var streams: UInt64 = 0
     private var last: Task<Void, Never>?
 
@@ -952,6 +979,7 @@ struct AudioSelectorPresentationTests {
             find(&playback)
             publish(playback)
         case .playbackFailed(_, let streamID, let position):
+            failurePositions.append(position)
             guard var playback = recordingsSnapshot.playback, playback.streamID == streamID else { break }
             streams += 1
             playback.streamID = streams

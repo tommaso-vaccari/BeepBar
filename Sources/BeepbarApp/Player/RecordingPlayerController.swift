@@ -71,7 +71,8 @@ import os
     /// `recordingID` of the lecture on screen when they chose it. Delivered on the main actor.
     var onAudioAction: ((String, PlayerAudioAction) -> Void)? { get set }
     /// Called once when the window closes (`close()` or its close button), with the
-    /// `recordingID` it showed, whether or not its lecture was ever ready: unlike the `.closed`
+    /// `recordingID` it showed, whether or not its lecture was ever ready (a window the player
+    /// closes itself because the stream never started is `onFailure`'s alone): unlike the `.closed`
     /// checkpoint, which needs a position worth reporting. What lives only as long as the
     /// window (the enhanced-audio filter) ends here.
     var onClose: ((String) -> Void)? { get set }
@@ -881,6 +882,13 @@ enum RecordingPlayerError: Error {
 
     func close() {
         completePendingClose()
+        closeLecture(reportingClose: true)
+    }
+
+    /// `reportingClose` false: the player takes its own window down after a failure before ready, and `onFailure`
+    /// speaks for it. `onClose` there makes the owner drop the lecture first, so the failure finds nothing to fall
+    /// back on: no browser, no message (#918 A10-F01, since the enhanced-audio work of 4.1.0).
+    private func closeLecture(reportingClose: Bool) {
         checkpointIfMeaningful(.closed)
         let window = self.window
         inlineHost?.disconnect()
@@ -889,7 +897,7 @@ enum RecordingPlayerError: Error {
         playerView?.removeFromSuperview()
         // Before `window.close()`: `windowWillClose` then no longer sees its window (nil
         // below), so this is the one report.
-        onClose?(recordingID)
+        if reportingClose { onClose?(recordingID) }
         Self.release(window)
         if self.window === window {
             self.window = nil
@@ -1080,7 +1088,13 @@ enum RecordingPlayerError: Error {
             // caller opens the browser.
             let name = PlaybackDiagnostics.errorName(error)
             Self.log.error("Recording playback failed before starting error=\(name, privacy: .public)")
-            close()
+            // The student closed the window first and its hop has not landed: that close wins, and no browser
+            // opens behind their back.
+            completePendingClose()
+            guard generation == observed else { return }
+            // Closed before the report, never after: the caller may start a replacement inside `onFailure`, and a
+            // later close would take that one down.
+            closeLecture(reportingClose: false)
             onFailure?(id, .beforeReady(error))
         }
     }

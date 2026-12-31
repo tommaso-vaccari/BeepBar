@@ -52,11 +52,11 @@ public sealed class HomeSessionTests : IDisposable
         return new ParityFixtures(json).Documents(board);
     }
 
-    private HomeSession Session(string language = "it", TimeProvider? time = null)
+    private HomeSession Session(string language = "it", TimeProvider? time = null, Action<int>? beforeRead = null)
     {
         var texts = Texts(language);
         var builder = new HomeBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), time ?? new ParityClock()));
-        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), _did.Add, new LessonClicks(_time, DoubleClick), make => _make(make), _time);
+        var session = new HomeSession(() => { _reads++; beforeRead?.Invoke(_reads); return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), _did.Add, new LessonClicks(_time, DoubleClick), make => _make(make), _time);
         session.Open(_drawn.Add);
         return session;
     }
@@ -795,6 +795,53 @@ public sealed class HomeSessionTests : IDisposable
         session.Undo();
         // The engine's undo, not an untick, which would block the automatic completion (#933).
         Assert.Equal([$"RecordingsSetDone {lesson.Id} True False", $"RecordingsUndoDone {lesson.Id}"], _asked);
+    }
+
+    [Fact]
+    public void An_expired_sign_in_keeps_the_identified_owners_lesson_actions() // #918
+    {
+        Change(Model.Account, account => account["state"] = "expired");
+        var session = Session();
+        var lesson = Shown.Lessons[0];
+        session.Tick(lesson, null);
+        Confirm(session, lesson.Id);
+        Assert.True(Shown.Toast?.CanUndo);
+        session.Undo();
+        session.Watch(lesson);
+        Assert.Equal([$"RecordingsSetDone {lesson.Id} True False", $"RecordingsUndoDone {lesson.Id}",
+            $"RecordingsSetWatchlisted {lesson.Id} {lesson.CourseId} {!lesson.InWatchlist}"], _asked);
+    }
+
+    [Theory]
+    [InlineData("expired", null)]
+    [InlineData("notConnected", 1)]
+    public void An_unknown_lesson_owner_cannot_receive_the_click(string state, int? id) // #918
+    {
+        Change(Model.Account, account => (account["state"], account["userId"]) = (state, id));
+        var session = Session();
+        session.Mark(Shown.Cards[0], null);
+        Assert.Empty(_asked);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_publication_between_home_and_account_reads_gets_one_retry(bool settles) // #918
+    {
+        bool publishing = false;
+        var session = Session(beforeRead: read =>
+        {
+            if (!publishing || read != 2) return; // the first Home read of the event has just returned
+            Change(Model.Account, account => account["generation"] = 1234);
+            if (settles) Change(Model.Home, home => home["generation"] = 1234);
+        });
+        publishing = true;
+        _reads = 0;
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal(7, _reads); // five models and one fresh Home/Account pair
+        session.Mark(Shown.Cards[0], null);
+        if (settles) Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
+        else Assert.Empty(_asked);
     }
 
     [Fact]

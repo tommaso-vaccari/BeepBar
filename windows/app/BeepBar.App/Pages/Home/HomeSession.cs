@@ -223,11 +223,20 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         _lessons.Ask(_source.Account?.UserId, loading, () => engine()?.RefreshRecordings(0, force: false) == Status.Ok);
     }
 
+    // A WeBeep sign-in may expire while the engine still knows whose lessons these are.
+    // The engine decides whether that owner's recording data can be changed (#918).
+    private static long? LessonOwner(AccountModel? account) =>
+        account is { State: not AccountState.NotConnected } ? account.UserId : null;
+
     private void ReadAll()
     {
-        var owner = _source.Account?.UserId;
+        var owner = LessonOwner(_source.Account);
         _source = new(Read<HomeModel>(), Read<TrayModel>(), Read<CoursesModel>(), Read<SettingsModel>(), Read<AccountModel>());
-        if (_source.Account is not { State: AccountState.Connected, UserId: { } current } account || current != owner)
+        // An event can land between the five reads. Retry just the owner and lessons once,
+        // back to back. If they still disagree, wait for a fresh page before acting (#918).
+        if (_source is { Home: { } first, Account: { } last } && first.Generation != last.Generation)
+            _source = _source with { Home = Read<HomeModel>(), Account = Read<AccountModel>() };
+        if (LessonOwner(_source.Account) is not { } current || current != owner)
         {
             _drawnOwner = null;
             (_pending, _marked, _toast) = (null, null, null);
@@ -239,7 +248,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         // HOME carries state, not a command receipt. Ignore late completions beyond one toast
         // lifetime so a later playback cannot resurrect a failed click. No timer while idle.
         if (_clock.GetElapsedTime(mark.Started) >= TimeSpan.FromSeconds(6)) _pending = null;
-        else if (_source.Home is { } home && account.Generation == home.Generation && home.CompletedLessonIds.Contains(mark.Id))
+        else if (_source.Home is { } home && _source.Account?.Generation == home.Generation && home.CompletedLessonIds.Contains(mark.Id))
         {
             (_pending, _marked, _toast) = (null, mark.Id, mark.Done);
         }
@@ -268,8 +277,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     {
         // A toast redraw still uses the old controls. Only a newly built page can accept the
         // new owner's clicks, even when both students have exactly the same lessons (#918).
-        _drawnOwner = _source.Account is { State: AccountState.Connected } account
-            && account.Generation == _source.Home?.Generation ? account.UserId : null;
+        _drawnOwner = _source.Account?.Generation == _source.Home?.Generation ? LessonOwner(_source.Account) : null;
         Draw(page);
     }
 
@@ -281,7 +289,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         try
         {
             return running.Read<AccountModel>(0, out var account) == Status.Ok
-                && account is { State: AccountState.Connected } && account.UserId == owner ? running : null;
+                && LessonOwner(account) == owner ? running : null;
         }
         catch (JsonException error) { Debug.WriteLine(error); return null; }
     }

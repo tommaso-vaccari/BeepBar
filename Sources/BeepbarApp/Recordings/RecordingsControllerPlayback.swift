@@ -679,11 +679,10 @@ extension RecordingsController {
     /// Makes the filter ready where the lecture is and switches to it, at the position reached, paused if paused.
     /// When the position moves on while a segment is made the filter is asked again, a few times.
     private func runEnhancedSwitch(_ pending: PendingEnhancement) async {
-        let margin = Self.enhancedSwitchMargin
-        for _ in 0..<Self.enhancedSwitchAttempts {
+        for _ in 0..<EnhancedAudioPolicy.maximumAttempts {
             guard isCurrentSwitch(pending), let player = deck.player, player.isOpen, deck.recording?.id == pending.recordingID else { return }
             let position = player.playbackPosition ?? 0
-            let preparation = await currentAudioEnhancer().prepare(key: pending.key, at: position, margin: margin)
+            let preparation = await currentAudioEnhancer().prepare(key: pending.key, at: position, margin: EnhancedAudioPolicy.margin)
             guard isCurrentSwitch(pending), let open = deck.player, open.isOpen, deck.recording?.id == pending.recordingID else { return }
             switch preparation {
             case .stale:
@@ -696,8 +695,7 @@ extension RecordingsController {
                 return
             case .ready(let span):
                 let now = open.playbackPosition ?? 0
-                // The last segment's span is open-ended, so the end of a lecture is covered.
-                guard span.contains(now), span.contains(now + margin) else { continue }
+                guard EnhancedAudioPolicy.accepts(start: span.lowerBound, end: span.upperBound, place: now) else { continue }
                 performEnhancedSwitch(pending, player: open, position: now)
                 return
             }

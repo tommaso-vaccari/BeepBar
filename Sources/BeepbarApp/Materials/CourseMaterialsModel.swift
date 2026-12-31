@@ -335,3 +335,19 @@ extension CourseMaterialsFile {
                   updatedOnMoodle: input.updatedOnMoodle, isLocallyModified: input.isLocallyModified, isHiddenLocal: input.isHiddenLocal)
     }
 }
+
+extension CourseMaterialsAction {
+    /// The menu and key command of each action that has one.
+    nonisolated static let commands: [(command: ShellCommand, action: CourseMaterialsAction)] = [
+        (.preview, .preview), (.openWithDefaultApp, .open), (.showInFinder, .reveal), (.rename, .rename),
+        (.copyPath, .copyPath), (.moveToTrash, .trash),
+    ]
+    nonisolated static func of(_ command: ShellCommand) -> Self? { commands.first { $0.command == command }?.action }
+
+    /// The selection a materials list publishes: only what its own menu would run now.
+    static func menuSelection(_ file: CourseMaterialsFile, live: Bool, busy: Bool) -> ShellMaterialsSelection {
+        ShellMaterialsSelection(file: ShellSelectedFile(id: file.id, name: file.name), commands: Set(commands.filter {
+            $0.action.enabled(for: file, live: live) && !($0.action.changesSync && busy)
+        }.map(\.command)))
+    }
+}

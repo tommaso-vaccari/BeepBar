@@ -227,6 +227,19 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     /// selection changes and cleared when it goes; the menus read it only while Novità is shown
     /// (`ShellCommandCenter.context`).
     @Published var selectedActivityFile: ShellSelectedFile?
+    /// The file selected on the open page's materials (course or Home), written by the page.
+    /// These four are `@Published`, unlike the menu-only values below: the shell's hidden key
+    /// buttons take their enabled state from them, and `menuChanges` does not redraw the shell.
+    @Published var materialsSelection: ShellMaterialsSelection?
+    @Published var hasExcludedFiles = false
+    /// A file command from the menus or keys, waiting for that page to run and clear it.
+    @Published var fileCommand: ShellCommand?
+    @Published var isEditingFileName = false
+    @Published var isSearchFocused = false
+    /// Any field of the main window that may hold the cursor.
+    var isEditingText: Bool {
+        isSearchFocused || isEditingFileName || renamingCourseID != nil || addingWebexLesson || organizingCourseID != nil
+    }
     let menuChanges = PassthroughSubject<Void, Never>()
     /// Lessons selected on the open course page (issue #339), written by the page: the menus'
     /// «Deseleziona», «Segna come fatta» and «Aggiungi alla watchlist» read it.
@@ -425,6 +438,10 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         moduleFoldersCourseID = nil
         settingsExcludedCourseID = nil
         selectedActivityFile = nil
+        materialsSelection = nil
+        hasExcludedFiles = false
+        fileCommand = nil
+        isEditingFileName = false
         lessonSelectionCount = 0
         lessonCommand = nil
     }
@@ -450,6 +467,10 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         unsyncingCourseID = nil
         moduleFoldersCourseID = nil
         selectedActivityFile = nil
+        materialsSelection = nil
+        hasExcludedFiles = false
+        fileCommand = nil
+        isEditingFileName = false
         lessonSelectionCount = 0
         lessonsShowAll = false
         materialsFilter = "all"
@@ -485,6 +506,12 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// A synced file the user selected (today: a row of Novità), as the File menu acts on it.
+/// A selected file of a materials list and the commands that apply to it now.
+struct ShellMaterialsSelection: Equatable, Sendable {
+    let file: ShellSelectedFile
+    let commands: Set<ShellCommand>
+}
+
 struct ShellSelectedFile: Equatable, Sendable {
     /// The remote id `WeBeepAuthenticationController.openActivityItem` resolves to a local path.
     let id: String

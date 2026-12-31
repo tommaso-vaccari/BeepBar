@@ -260,6 +260,7 @@ final class StatusItemController: NSObject {
             Self.setIcon(authentication.menuBarSnapshot, animated: true, animator: iconAnimator)
         }
         authentication.onMenuPanelChange = { [panel] snapshot in panel.update(snapshot) }
+        authentication.onShowMenuPanel = { [panel] in panel.show() }
         TourController.shared.menuPanel = panel
         // The time beside the icon (#951): only the title changes on a tick, never the menu bar snapshot.
         statusItem.button?.font = .monospacedDigitSystemFont(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
@@ -695,6 +696,12 @@ final class StatusItemController: NSObject {
         let synced = authentication.enabledCourseIDs
         let showsRecordings = authentication.recordingsIfCreated?.isEnabled ?? false
         router.back { ShellPage.shown($0, syncedCourseIDs: synced, showsRecordings: showsRecordings, lectureOwner: authentication.recordingsIfCreated?.manualLessonOwner) == $0 }
+    }
+
+    func goForward(_ authentication: WeBeepAuthenticationController) {
+        let synced = authentication.enabledCourseIDs
+        let showsRecordings = authentication.recordingsIfCreated?.isEnabled ?? false
+        router.forward { ShellPage.shown($0, syncedCourseIDs: synced, showsRecordings: showsRecordings, lectureOwner: authentication.recordingsIfCreated?.manualLessonOwner) == $0 }
     }
 
     /// ⌘F: opens the window if needed and puts the cursor in the toolbar's search field, the

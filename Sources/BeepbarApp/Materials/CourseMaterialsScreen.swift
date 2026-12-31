@@ -392,6 +392,19 @@ struct CourseMaterialsContent: View {
             mutate(.undo(record)); return .handled
         }
         .quickLookPreview($actions.previewURL)
+        // The menus and ⌘ keys (#918 A12-F01/F02). The lecture page's embedded list is not their target.
+        .onChange(of: menuSelection, initial: true) { _, value in if !embedded { router?.materialsSelection = value } }
+        .onChange(of: renaming != nil, initial: true) { _, value in if !embedded { router?.isEditingFileName = value } }
+        .onChange(of: model.excludedLink != nil, initial: true) { _, value in if !embedded { router?.hasExcludedFiles = value } }
+        .onDisappear {
+            if !embedded { router?.materialsSelection = nil; router?.isEditingFileName = false; router?.hasExcludedFiles = false }
+        }
+        .onReceive(router?.$fileCommand.compactMap { $0 }.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { command in
+            guard !embedded else { return }
+            router?.fileCommand = nil
+            if command == .toggleExcluded { showsExcluded.toggle() }
+            else if let action = CourseMaterialsAction.of(command), let file = target(actions.selection) { perform(action, file) }
+        }
         .onChange(of: initiallyShowsExcluded) { _, value in
             if value { showsExcluded = true }
         }
@@ -658,6 +671,12 @@ struct CourseMaterialsContent: View {
         let course = rootPath.components.dropLast(file.path.split(separator: "/").count)
         guard let destination = try? RelativePath((Array(course) + folder.split(separator: "/").map(String.init)).joined(separator: "/")) else { return }
         mutate(.move(file, destination))
+    }
+
+    private var menuSelection: ShellMaterialsSelection? {
+        target(actions.selection).map {
+            CourseMaterialsAction.menuSelection($0, live: source.mutate != nil && !source.isPreviewFixture, busy: source.busy)
+        }
     }
 
     /// Guard again at dispatch, including actions reached from keyboard or accessibility.

@@ -745,6 +745,15 @@ extension RecordingsController {
         player.showAudioEnhancement(currentAudioEnhancer().state(for: lecture.key, inUse: deck.enhancedInUse ?? deck.pending?.kind, preferred: preferredEnhancedAudioKind), recordingID: id)
     }
 
+    var playingLesson: RecmanRecording? { isPlayerOpen ? deck.recording : nil }
+    var canFindLessonLink: Bool { isEnabled && access == .ready && playingLesson != nil }
+    /// The player's audio selector has something to act on.
+    var canChooseAudio: Bool { playingLesson.map { deck.audio?.recordingID == $0.id } == true && progressOwner != nil }
+    /// «Lezione» › «Audio migliorato»: the same path as the player's selector.
+    func chooseAudio(_ kind: AudioEnhancementKind?) {
+        if let id = playingLesson?.id { audioActionChosen(id: id, action: .use(kind)) }
+    }
+
     /// The student's choice in the player's audio selector, checked again here: the lecture or the account may have
     /// changed meanwhile. The lecture continues from the same position, playing or paused as it was.
     /// `enhancer.start` stops the running session before it can fail, so a kind that cannot start while another was

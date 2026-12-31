@@ -388,7 +388,9 @@ nonisolated struct HomeWeekPlan: Equatable {
             case .done: line = lesson?.number.map { tr("L\($0) · Fatta", "L\($0) · Done") } ?? tr("Fatta", "Done")
             case .todo:
                 let length = lesson?.minutes.map(HomeFormat.hm) ?? ""
-                line = lesson?.number.map { "L\($0) · " + length } ?? length
+                // A linked lesson often has no length yet (learnt later from Webex): with neither,
+                // the slot would be empty, so it says the title.
+                line = lesson?.number.map { "L\($0) · " + length } ?? (length.isEmpty ? lesson?.title ?? "" : length)
             case .part:
                 let watched = "\(Int(((lesson?.fraction ?? 0) * 100).rounded()))%"
                 line = lesson?.number.map { "L\($0) · " + watched } ?? watched

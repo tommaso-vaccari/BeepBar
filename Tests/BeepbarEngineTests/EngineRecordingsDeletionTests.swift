@@ -88,6 +88,20 @@ extension EngineRecordingsTests {
         }
     }
 
+    /// Recordings back on withdraw the request: nothing is owed any more.
+    @Test func turningRecordingsBackOnDropsTheUnreadableListNotice() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.install.fakes.settings.set(.data(Data("junk".utf8)), for: RecordingsKey.added(7))
+            #expect(await run(.setEnabled(false), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.studyDeletionFailed)
+            #expect(await run(.setEnabled(true), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(!engine.snapshot().recordings.studyDeletionFailed)
+        }
+    }
+
     /// Signing out writes that the session is discarded before the file goes: cut off in between, it is not read again.
     @Test func theDiscardedSessionIsOnTheDiskBeforeItsFileGoes() async throws {
         try await with { setup in

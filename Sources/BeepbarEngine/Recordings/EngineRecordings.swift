@@ -95,8 +95,8 @@ struct RecordingsRuntime {
     var viewingErasureUnconfirmed = false
     /// An added-lessons entry that could not be read, so its progress is still in it. Not a write owed: only reading
     /// it again clears this (#918).
-    var addedProgressKept = false
-    var studyErasureShown: Bool { studyDeletionFailed || !unconfirmedErasures.isEmpty || viewingErasureUnconfirmed || addedProgressKept }
+    var addedProgressUnreadable = false
+    var studyErasureShown: Bool { studyDeletionFailed || !unconfirmedErasures.isEmpty || viewingErasureUnconfirmed || addedProgressUnreadable }
     var sessionDeletionFailed = false
     var historyID = RecordingsSnapshot.firstHistoryID
     var candidate: SessionCandidate?
@@ -352,7 +352,7 @@ extension BeepbarEngine {
     /// notice says. The places, the Watchlists and the added lessons stay.
     private func forgetViewingState() {
         guard platform.recordings != nil else { return }
-        recordingsRuntime.addedProgressKept = !forgetAddedProgress(owner: recordingsOwner)
+        recordingsRuntime.addedProgressUnreadable = !forgetAddedProgress(owner: recordingsOwner)
         let settings = platform.settings
         let parked = settings.keys(withPrefix: RecordingsKey.parkedPrefix(RecordingsKey.summaries)) ?? []
         for key in parked + [RecordingsKey.summaries] { settings.set(nil, for: key) }
@@ -627,8 +627,8 @@ extension BeepbarEngine {
             // Retry only the pending snapshot. Repeating forgetStudyData would target whoever
             // happens to be signed in now, and could erase new progress (#918).
             // Read again only while the recordings are still off: once on, the progress in it may be new.
-            if recordingsRuntime.addedProgressKept, !areRecordingsOn {
-                recordingsRuntime.addedProgressKept = !forgetAddedProgress(owner: recordingsOwner)
+            if recordingsRuntime.addedProgressUnreadable, !areRecordingsOn {
+                recordingsRuntime.addedProgressUnreadable = !forgetAddedProgress(owner: recordingsOwner)
                 if !commitSettings() { recordingsRuntime.viewingErasureUnconfirmed = true }
             } else if !recordingsRuntime.unconfirmedErasures.isEmpty || recordingsRuntime.viewingErasureUnconfirmed {
                 commitSettings()
@@ -715,6 +715,8 @@ extension BeepbarEngine {
             guard state.account.state != .notConnected else { return .rejected(.notSignedIn) }
             guard validatedIdentity != nil else { return .rejected(.state) }
             platform.settings.set(.bool(true), for: RecordingsKey.enabled)
+            // What could not be erased is in use again: the request no longer stands (#918).
+            recordingsRuntime.addedProgressUnreadable = false
             reconcileRecordings()
             return beginRecordingsSignIn()
         }

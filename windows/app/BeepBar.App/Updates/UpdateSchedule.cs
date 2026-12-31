@@ -15,6 +15,7 @@ internal static class UpdateSchedule
 {
     /// Recheck both preferences after downloading. Disabling checks retains the installation
     /// preference for later, but Settings shows unattended installation as off meanwhile (#918).
+    /// On purpose unlike the Mac, where turning «install by itself» on also turns the check on: Windows keeps the two choices.
     public static bool CanInstallAlone(ShellPreferences current) => current.ChecksForUpdates && current.InstallsUpdates;
 
     /// <summary>The Mac's SUScheduledCheckInterval.</summary>
@@ -104,6 +105,18 @@ internal static class UpdateSchedule
             return UpdateStep.Ask;
         }
     }
+
+    /// <summary>
+    /// Runs <paramref name="action"/> after <paramref name="before"/>, only if that one succeeded. What fails in an action
+    /// stops here: the next one still runs, so that a failed action does not end the updates until BeepBar starts again,
+    /// and the condition then depends on the start of WinSparkle alone (#918).
+    /// </summary>
+    public static Task After(Task before, Action action) => before.ContinueWith(
+        _ =>
+        {
+            try { action(); }
+            catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+        }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
 
     /// <summary>
     /// The wake-up is set again whatever <paramref name="check"/> does, and nothing is thrown: the updater does one thing

@@ -101,7 +101,7 @@ internal sealed class HomeBuilder(EngineText text)
         var (home, tray, courses, settings, account) = source;
         var cards = home?.Cards ?? [];
         var names = cards.ToDictionary(card => card.CourseId);
-        bool showsLessons = ShowsLessons(home, tray, settings);
+        bool showsLessons = ShowsLessons(settings);
         long total = home?.NewFilesTotal ?? 0, waiting = home?.ToResolve ?? 0;
         var files = (home?.FileRows ?? []).Select(row => File(row.CourseId, row.File, names)).ToArray();
         var lessons = home?.LessonRows ?? [];
@@ -154,18 +154,10 @@ internal sealed class HomeBuilder(EngineText text)
         };
     }
 
-    /// <summary>
-    /// The Mac shows the list when recordings are on, which no read model says. The state of the tray says it only when
-    /// nothing else is going on: in the others, courses with lessons do.
-    /// </summary>
-    public static bool ShowsLessons(HomeModel? home, TrayModel? tray, SettingsModel? settings) =>
+    /// <summary>As on the Mac: the list is there while recordings are on, also before the first lesson (#918 C1).</summary>
+    public static bool ShowsLessons(SettingsModel? settings) =>
         settings?.MoodleSite is null or "polimi" // the only university with recordings
-        && tray?.ShellState switch
-        {
-            TrayShellState.Norec => false,
-            null or TrayShellState.Ok or TrayShellState.Caughtup or TrayShellState.Polimi => true,
-            _ => home is null || home.LessonRows.Length > 0 || home.Cards.Any(card => card.HasLessons || card.IsPending),
-        };
+        && settings?.Recordings.IsEnabled != false;
 
     private HomeCard Card(HomeCardsItem card, TrayModel? tray)
     {

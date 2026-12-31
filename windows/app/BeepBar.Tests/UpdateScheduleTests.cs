@@ -46,6 +46,24 @@ public sealed class UpdateScheduleTests
     }
 
     [Fact]
+    public async Task An_action_that_fails_does_not_stop_the_ones_after_it() // #918
+    {
+        bool ran = false;
+        var failed = UpdateSchedule.After(Task.CompletedTask, () => throw new InvalidOperationException());
+        await UpdateSchedule.After(failed, () => ran = true);
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public async Task Nothing_runs_after_a_start_that_failed()
+    {
+        bool ran = false;
+        var next = UpdateSchedule.After(Task.FromException(new InvalidOperationException()), () => ran = true);
+        await Assert.ThrowsAsync<TaskCanceledException>(() => next);
+        Assert.False(ran);
+    }
+
+    [Fact]
     public void An_installer_that_will_not_be_installed_is_deleted()
     {
         string folder = Directory.CreateTempSubdirectory().FullName;

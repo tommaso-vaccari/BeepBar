@@ -321,39 +321,22 @@ public sealed class HomeSessionTests : IDisposable
     }
 
     [Theory]
-    [InlineData("norec", "polimi")]
-    [InlineData("ok", "unipd-stem")]
-    public void Without_recordings_there_is_no_list_of_lessons(string state, string site)
+    [InlineData(false, "polimi")]
+    [InlineData(true, "unipd-stem")]
+    public void Without_recordings_there_is_no_list_of_lessons(bool enabled, string site)
     {
-        Change(Model.Tray, tray => tray["shellState"] = state);
-        Change(Model.Settings, settings => settings["moodleSite"] = site);
-        Session();
-        Assert.False(Shown.ShowsLessons);
-    }
-
-    [Theory]
-    [InlineData("syncing")]
-    [InlineData("pending")]
-    [InlineData("offline")]
-    public void A_state_that_hides_whether_recordings_are_on_leaves_the_list_as_it_was(string state)
-    {
-        Change(Model.Tray, tray => tray["shellState"] = state);
-        Session();
-        Assert.True(Shown.ShowsLessons);
-        Change(Model.Home, home =>
-        {
-            home["lessonRows"] = new JsonArray();
-            foreach (var card in home["cards"]!.AsArray()) card!["hasLessons"] = false;
-        });
+        Change(Model.Tray, tray => tray["shellState"] = "syncing");
+        Change(Model.Settings, settings => (settings["moodleSite"], settings["recordings"]!["isEnabled"]) = (site, enabled));
         Session();
         Assert.False(Shown.ShowsLessons);
     }
 
     [Theory]
     [InlineData("ok")]
-    [InlineData("caughtup")]
-    [InlineData("polimi")]
-    public void With_recordings_on_the_list_is_there_before_the_first_lesson(string state)
+    [InlineData("syncing")]
+    [InlineData("pending")]
+    [InlineData("offline")]
+    public void With_recordings_on_the_list_is_there_before_the_first_lesson(string state) // #918 C1
     {
         Change(Model.Tray, tray => tray["shellState"] = state);
         Change(Model.Home, home =>
@@ -870,6 +853,17 @@ public sealed class HomeSessionTests : IDisposable
         Change(Model.Home, home => home["hoursTotal"] = 40);
         session.Published(EngineEventKind.Courses);
         Assert.Equal((drawn + 1, "27 da guardare · ~40 h"), (_drawn.Count, Shown.CoursesNote));
+    }
+
+    [Fact]
+    public void A_sync_that_starts_or_ends_reads_home_again() // #918 A14-F05
+    {
+        var session = Session();
+        Change(Model.Tray, tray => tray["shellState"] = "syncing");
+        Change(Model.Home, home => home["hoursTotal"] = 40);
+        _reads = 0;
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.Equal((2, "27 da guardare · ~40 h"), (_reads, Shown.CoursesNote)); // the tray and Home
     }
 
     [Fact]

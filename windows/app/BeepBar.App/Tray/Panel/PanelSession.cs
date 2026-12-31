@@ -23,6 +23,8 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
     private readonly Dictionary<long, CourseModel?> _courses = [];
     private PanelPreferences? _look;
     private SettingsModel? _settings;
+    private TrayModel? _tray;
+    private HomeModel? _home;
     private long? _expanded;
     private PanelAction? _undo;
     private bool _open;
@@ -45,7 +47,7 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
     /// <summary>As on the Mac, «Annulla» goes with the panel.</summary>
     public void Close()
     {
-        (_open, _undo, _expanded, _settings) = (false, null, null, null);
+        (_open, _undo, _expanded, _settings, _tray, _home) = (false, null, null, null, null, null);
         _lessons.Forget();
         _courses.Clear();
     }
@@ -58,7 +60,7 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
         if (kind != EngineEventKind.SyncStatus) _courses.Clear();
         // The access to the lessons is in the settings and changes with the recordings too.
         if (kind is EngineEventKind.Settings or EngineEventKind.Recordings) _settings = Read<SettingsModel>();
-        var home = Refresh();
+        var home = Refresh(isProgress: kind == EngineEventKind.SyncStatus);
         if (kind != EngineEventKind.SyncStatus) AskForLessons(home);
     }
 
@@ -121,9 +123,16 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
         _lessons.Ask(Read<AccountModel>()?.UserId, loading, () => engine()?.RefreshRecordings(0, force: false) == Status.Ok);
     }
 
-    private HomeModel? Refresh()
+    /// <param name="isProgress">
+    /// The progress of a sync, ten times a second: HOME is read again only when the sync starts or ends (#918 A14-F05).
+    /// The same rule as <see cref="HomeSession.Published"/>.
+    /// </param>
+    private HomeModel? Refresh(bool isProgress = false)
     {
-        var source = new PanelModel.Source(Read<TrayModel>(), Read<HomeModel>(), Read<SyncStatusModel>(), _settings, Course, folder?.Invoke());
+        var tray = Read<TrayModel>();
+        if (!isProgress || _home is null || tray?.ShellState != _tray?.ShellState || tray?.LastSyncAt != _tray?.LastSyncAt) _home = Read<HomeModel>();
+        _tray = tray;
+        var source = new PanelModel.Source(tray, _home, Read<SyncStatusModel>(), _settings, Course, folder?.Invoke());
         var model = builder.Build(source, _undo);
         // A course that has nothing left to do here opens its page instead.
         if (_expanded is { } id && !model.Courses.Any(course => course.Id == id && !course.OpensPage)) _expanded = null;

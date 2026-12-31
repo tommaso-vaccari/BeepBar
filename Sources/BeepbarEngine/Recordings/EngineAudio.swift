@@ -37,11 +37,8 @@ struct EnhancedAudioRuntime {
 extension BeepbarEngine {
     // ponytail: no voice isolation on Windows yet (#491), so it is not offered. The other kind needs only ffmpeg.
     static let enhancedAudioKinds: [AudioEnhancementKind] = [.levelled]
-    /// How much must be ready ahead of the lecture before the switch, as on the Mac.
-    private static let audioMargin: TimeInterval = 3
     /// What is made ready ahead: the margin, and what goes by at double speed between two reports of the host.
     private static let audioAhead: TimeInterval = 15
-    private static let audioAttempts = 8
 
     /// `nil` without ffmpeg.
     var enhancedAudioChoice: EnhancedAudioChoice? {
@@ -51,8 +48,9 @@ extension BeepbarEngine {
         guard isAvailable else { return nil }
         var kind: AudioEnhancementKind?
         if platform.settings.value(RecordingsKey.enhancedAudio) == .bool(true) {
-            if case .string(let stored)? = platform.settings.value(RecordingsKey.enhancedAudioKind) { kind = AudioEnhancementKind(rawValue: stored) }
-            if kind.map(Self.enhancedAudioKinds.contains) != true { kind = Self.enhancedAudioKinds.first }
+            var stored: String?
+            if case .string(let value)? = platform.settings.value(RecordingsKey.enhancedAudioKind) { stored = value }
+            kind = EnhancedAudioPolicy.kind(stored: stored, available: Self.enhancedAudioKinds)
         }
         return EnhancedAudioChoice(kind: kind, kinds: Self.enhancedAudioKinds)
     }
@@ -142,7 +140,7 @@ extension BeepbarEngine {
     }
 
     private func switchToAudio(_ session: LiveAudioSession, serial: UInt64) async {
-        for _ in 0..<Self.audioAttempts {
+        for _ in 0..<EnhancedAudioPolicy.maximumAttempts {
             let ready: Result<ClosedRange<Double>, any Error>
             do { ready = .success(try await session.prepare(at: audioPlace, margin: Self.audioAhead)) } catch { ready = .failure(error) }
             guard serial == recordingsRuntime.audio.serial, state.recordings.playback?.phase == .ready else { return }
@@ -156,8 +154,7 @@ extension BeepbarEngine {
                 return
             case .success(let span):
                 let place = audioPlace
-                // It went on, or elsewhere, while the pieces were made. The last piece has no end.
-                guard span.contains(place), span.contains(place + Self.audioMargin) else { continue }
+                guard EnhancedAudioPolicy.accepts(start: span.lowerBound, end: span.upperBound, place: place) else { continue }
                 recordingsRuntime.audio.isInUse = true
                 state.recordings.playback?.audio = .enhanced
                 goOn(with: session.playlist, at: place)

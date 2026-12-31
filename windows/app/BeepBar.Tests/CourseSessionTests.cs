@@ -24,11 +24,18 @@ public sealed class CourseSessionTests : IDisposable
     private int _answer = Status.Ok;
     /// <summary>What the engine was asked to do with the lessons.</summary>
     private readonly List<string> _asked = [];
+    private readonly List<string> _acknowledged = [];
+    private bool _syncing;
 
     public CourseSessionTests() => _engine = Engine.Create(new FixtureNative(_documents)
     {
         Folders = (name, arguments) =>
         {
+            if (name == nameof(FixtureNative.FileExcludedUpdateShown))
+            {
+                _acknowledged.Add(string.Join(' ', arguments));
+                return _syncing ? Status.Busy : Status.Ok;
+            }
             if (!name.StartsWith("Recordings", StringComparison.Ordinal)) return _listing;
             _asked.Add($"{name} {string.Join(' ', arguments)}".TrimEnd());
             return _answer;
@@ -599,6 +606,54 @@ public sealed class CourseSessionTests : IDisposable
         Session().ToggleExcluded();
         Assert.All(Shown.Excluded, file => Assert.Equal(("", ""), (file.Time, file.Size)));
         Assert.Equal(("Modifiche tue nel Cestino", "Aggiornato su WeBeep"), (Shown.Excluded[1].Badge, Shown.Excluded[1].Note));
+    }
+
+    private void Updated(params (string Id, string Name, bool IsPending)[] updates) => Change(Model.Course, course => course["materials"]!["excludedUpdates"] =
+        new JsonArray([.. updates.Select(update => new JsonObject { ["id"] = update.Id, ["name"] = update.Name, ["revision"] = "v2", ["isPending"] = update.IsPending })]));
+
+    [Theory]
+    [InlineData("it", "polimi", "«a.pdf» (escluso) è stato aggiornato su WeBeep")]
+    [InlineData("en", "unipd", "“a.pdf” (excluded) was updated on Moodle")]
+    public void An_update_of_an_excluded_file_is_said_and_acknowledged_once(string language, string site, string line)
+    {
+        Updated(("a", "a.pdf", true), ("b", "b.pdf", false));
+        Change(Model.Settings, settings => settings["moodleSite"] = site);
+        var session = Session(language);
+        Assert.Equal(line, Shown.ExcludedUpdates[0]);
+        Assert.Equal(2, Shown.ExcludedUpdates.Count); // the notification acknowledged the other one
+        Assert.Equal(["a v2"], _acknowledged);
+        session.Published(EngineEventKind.Courses);
+        session.Sort(FileSort.Size);
+        Assert.Equal(["a v2"], _acknowledged);
+    }
+
+    [Fact]
+    public void An_update_is_acknowledged_only_in_the_window_in_front()
+    {
+        var session = Session();
+        session.Activated(false);
+        Updated(("a", "a.pdf", true));
+        session.Published(EngineEventKind.RunEnded);
+        Assert.Single(Shown.ExcludedUpdates);
+        Assert.Empty(_acknowledged);
+        session.Activated(true);
+        Assert.Equal(["a v2"], _acknowledged);
+    }
+
+    [Fact]
+    public void An_update_refused_during_a_sync_is_acknowledged_at_its_end()
+    {
+        Updated(("a", "a.pdf", true));
+        _syncing = true;
+        var session = Session();
+        _syncing = false;
+        session.Published(EngineEventKind.RunEnded);
+        Assert.Equal(["a v2", "a v2"], _acknowledged);
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal(2, _acknowledged.Count);
+        // The engine took it and could not save it: the next sync reports it again.
+        session.Published(EngineEventKind.RunEnded);
+        Assert.Equal(3, _acknowledged.Count);
     }
 
     [Fact]

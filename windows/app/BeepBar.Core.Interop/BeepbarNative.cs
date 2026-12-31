@@ -50,6 +50,7 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
         ? NativeMethods.beepbar_account_complete_login(engine, callbackUrl)
         : NativeMethods.beepbar_account_complete_login_with_cookies(engine, callbackUrl, cookiesJson));
     public int AccountSignOut(nint engine) => Guard(() => NativeMethods.beepbar_account_sign_out(engine));
+    public int AccountVerify(nint engine) => Guard(() => NativeMethods.beepbar_account_verify(engine));
     public int RootSet(nint engine, string absolutePath) => Guard(() => NativeMethods.beepbar_root_set(engine, absolutePath));
     public int CourseRefresh(nint engine) => Guard(() => NativeMethods.beepbar_course_refresh(engine));
     public int CourseSetListVisible(nint engine, bool visible) => Guard(() => NativeMethods.beepbar_course_set_list_visible(engine, visible ? 1 : 0));
@@ -132,6 +133,7 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
     public int FileTrash(nint engine, long courseId, string fileId) => Guard(() => NativeMethods.beepbar_file_trash(engine, courseId, fileId));
     public int FileDownloadAgain(nint engine, long courseId, string fileId) => Guard(() => NativeMethods.beepbar_file_download_again(engine, courseId, fileId));
     public int FileUndo(nint engine) => Guard(() => NativeMethods.beepbar_file_undo(engine));
+    public int FileExcludedUpdateShown(nint engine, string fileId, string revision) => Guard(() => NativeMethods.beepbar_file_excluded_update_shown(engine, fileId, revision));
     public int EngineHostTick(nint engine) => Guard(() => NativeMethods.beepbar_host_tick(engine));
     public int EngineSetNetwork(nint engine, bool reachable, bool metered)
         => Guard(() => NativeMethods.beepbar_host_set_network(engine, reachable ? 1 : 0, metered ? 1 : 0));

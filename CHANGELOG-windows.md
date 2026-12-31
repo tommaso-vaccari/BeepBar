@@ -20,6 +20,9 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 - Home no longer shows hidden personal files such as desktop.ini among recent files. Synced materials are unchanged (#918).
 - Study timer: a countdown (25, 50, 90 minutes or your own length), a stopwatch and a configurable Pomodoro, from the panel of the notification area icon and from Home. The time is in the icon's tooltip, and each end of a phase rings once (#951).
 - Forgetting study data now writes the change immediately and offers a retry if Windows cannot save it.
+- Home, as on the Mac: the menu of a file has preview, rename, move and Recycle Bin too, with the keys of the course page (Space, F2, Del), and what was done can be undone from the message or with Ctrl+Z.
+- The page of a course says when a file you excluded was updated on the site, as on the Mac.
+- Settings > Account has a “Verify” button: it asks the site if your sign-in still works, and tries again to read a saved sign-in that could not be read.
 
 ## 2026-12-29 (4.1.1)
 

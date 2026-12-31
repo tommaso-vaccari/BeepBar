@@ -49,8 +49,21 @@ internal sealed record HomeFileRow(string Id, long CourseId, string Name, string
 /// <param name="Action">The button, null when BeepBar goes on by itself.</param>
 internal sealed record HomeNotice(string Title, string Detail, string? Action, PanelCommand Command = default);
 
-/// <summary>What has just been done to a lesson, or that it could not be saved.</summary>
-internal sealed record HomeToast(string Text, bool CanUndo);
+/// <summary>What has just been done to a lesson or to a file, or why it was not.</summary>
+internal sealed record HomeToast(string Text, bool CanUndo)
+{
+    /// <summary>The file went to the Recycle Bin: what takes it back is a download.</summary>
+    public bool IsTrash { get; init; }
+}
+
+/// <summary>What the menu of a file offers.</summary>
+/// <param name="Preview">The file as its course has it, null when the engine has not read it.</param>
+/// <param name="Folders">Where it can go: the path inside the course, and the name.</param>
+internal sealed record HomeFileMenu(bool CanEdit, CourseFileRow? Preview, IReadOnlyList<(string Path, string Name)> Folders)
+{
+    /// <summary>False while the engine reads the files of the course: whether this one is there is not known.</summary>
+    public bool IsRead { get; init; } = true;
+}
 
 /// <summary>Home in one language: the Mac's HomeScreen on the engine's read models.</summary>
 internal sealed record HomePage(string CoursesNote, Values<HomeNotice> Notices, Values<HomeCard> Cards, string? CoursesEmpty,
@@ -58,6 +71,8 @@ internal sealed record HomePage(string CoursesNote, Values<HomeNotice> Notices, 
     string FilesTitle, string FilesNote, bool HasNewFiles, string? ToResolve, Values<HomeFileRow> Files, Values<HomeFileRow> OtherFiles, string? FilesEmpty)
 {
     public HomeToast? Toast { get; init; }
+    /// <summary>The file whose name is a field. The text is in the session: here it would draw the page again at every letter.</summary>
+    public (long Course, string File)? Renaming { get; init; }
 
     /// <summary>How the courses are drawn. Only the plan of this layout is there.</summary>
     public HomeLayout Layout { get; init; }
@@ -95,6 +110,11 @@ internal sealed class HomeBuilder(EngineText text)
     public HomeToast NotUndone => new(text["couldn_t_undo_the_lesson_stays_marked_as_done_e4d7b8"], true);
     public HomeToast Refused => new(text["couldn_t_save_the_lesson_status_try_again_f8727e"], false);
     public HomeToast WatchlistRefused => new(text["couldn_t_save_the_watchlist_try_again_3740d8"], false);
+
+    /// <summary>Why the engine did not take a command on a file.</summary>
+    public HomeToast FileRefused(int status) => new(CourseBuilder.Refusal(text, status), false);
+    public CourseFileRow Row(CourseMaterial file) => CourseBuilder.File(text, file, 0);
+    public IReadOnlyList<(string Path, string Name)> Folders(CourseModel course, CourseMaterial file) => CourseBuilder.Folders(text, course, CourseFiles.Folder(file.Path));
 
     public HomePage Build(HomePage.Source source, HomeLayout layout)
     {

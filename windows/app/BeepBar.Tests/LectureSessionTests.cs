@@ -273,7 +273,7 @@ public sealed class LectureSessionTests : IDisposable
     {
         Open();
         _listed.Clear();
-        Edit(Model.Course, 101, model => model["materials"] = new JsonObject { ["isLoaded"] = false, ["isLoading"] = false, ["isBusy"] = false, ["problem"] = null, ["undo"] = null });
+        Edit(Model.Course, 101, model => model["materials"] = new JsonObject { ["isLoaded"] = false, ["isLoading"] = false, ["isBusy"] = false, ["problem"] = null, ["undo"] = null, ["excludedUpdates"] = new JsonArray() });
         _session.Published(EngineEventKind.Courses);
         Assert.Equal(["CourseShowFiles 101"], _listed);
     }

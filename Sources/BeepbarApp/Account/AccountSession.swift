@@ -397,7 +397,13 @@ import Foundation
     /// arrived (empty for Unipd and when the window had none); they only become Recordings'
     /// session candidate once the token is validated and stored (#234), never before.
     @discardableResult func completeLogin(_ result: Result<URL, LoginWindowError>, polimiCookies: [HTTPCookie] = []) -> Task<Void, Never>? {
-        guard !organizeMoveInProgress, !isSigningOut else { return nil }
+        guard !organizeMoveInProgress, !isSigningOut else {
+            // The browser is done either way: without this the button stays on «signing in» (#918 A09-F02).
+            isAuthenticating = false
+            loginWindow = nil
+            authenticationFeedback = WeBeepAuthenticationController.busyFolderMessage
+            return nil
+        }
         loginWindow = nil
         authenticationFeedback = nil
         // A cancelled or failed login leaves the current account and its course list untouched.

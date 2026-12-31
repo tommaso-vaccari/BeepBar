@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import Foundation
 import struct BeepbarEngine.SyncCompletionSummary
 import Testing
@@ -170,8 +172,8 @@ struct ShellCommandsTests {
     }
 
     /// Items owned by a later slice are listed but disabled whatever the context; with
-    /// `assumeWired` their own condition applies (player commands need the player, file commands
-    /// a selection). Fails if a pending item became clickable with nothing behind it.
+    /// `assumeWired` their own condition applies. Fails if a pending item became clickable with
+    /// nothing behind it. The commands wired for #918 (A12-F02) are pinned by the tests below.
     @Test func slicePendingCommandsStayDisabled() {
         var context = Self.window
         context.page = .course(1)
@@ -180,13 +182,13 @@ struct ShellCommandsTests {
         context.fileSelected = true
         context.lessonsSelected = 2
         let pending = ShellCommand.fixed.filter { $0.owner != nil }
-        #expect(pending.contains(.rename) && pending.contains(.nextLesson) && pending.contains(.undo))
+        #expect(pending.contains(.previewNext) && pending.contains(.materialsAll) && pending.contains(.undo))
         for command in pending {
             #expect(!MenuCommandPolicy.isEnabled(command, in: context), "\(command) waits for \(command.owner ?? "")")
         }
-        #expect(MenuCommandPolicy.isEnabled(.rename, in: context, assumeWired: true))
+        #expect(MenuCommandPolicy.isEnabled(.previewNext, in: context, assumeWired: true))
         context.fileSelected = false
-        #expect(!MenuCommandPolicy.isEnabled(.rename, in: context, assumeWired: true))
+        #expect(!MenuCommandPolicy.isEnabled(.previewNext, in: context, assumeWired: true))
         #expect(MenuCommandPolicy.isEnabled(.playPause, in: context))
         context.isPlayerOpen = false
         #expect(!MenuCommandPolicy.isEnabled(.playPause, in: context))
@@ -239,7 +241,9 @@ struct ShellCommandsTests {
         #expect(rows.first { $0.commands == [.zoomIn, .zoomOut] }?.keys == ["⌘", "+", "−"])
         #expect(rows.first { $0.commands == [.shortcuts] }?.keys == ["⌘", "/"])
         let onSheet = Set(rows.flatMap(\.commands))
-        let menuOnly: Set<ShellCommand> = [.toggleNextLessons, .quit, .toggleSidebar, .closeWindow, .showInFinder, .nextLesson, .copyLessonLink, .openWithDefaultApp, .selectAllToWatch]
+        let menuOnly: Set<ShellCommand> = [.toggleNextLessons, .quit, .toggleSidebar, .closeWindow, .showInFinder, .nextLesson, .copyLessonLink, .openWithDefaultApp, .selectAllToWatch,
+                                          // Keys of the toolbar arrow and of the file menu: neither is a row of the mockup sheet (#918 A12-F01).
+                                          .forward, .copyPath]
         for command in ShellCommand.fixed where command.shortcut?.bindsInMenu == true {
             #expect(onSheet.contains(command) || menuOnly.contains(command), "\(command) has a ⌘ key but is not on the sheet")
         }
@@ -369,7 +373,7 @@ extension ShellCommandsTests {
             (.playPause, "Spazio"), (.back10, "←"), (.forward10, "→"), (.faster, ">"), (.slower, "<"),
             (.markDone, "⇧⌘D"), (.addToWatchlist, "⌘D"), (.nextLesson, "⌥⌘→"), (.fullScreen, "F"),
             (.zoomIn, "⌘+"), (.zoomOut, "⌘−"), (.copyLessonLink, "⇧⌘C"),
-            (.shortcuts, "⌘/"), (.back, "⌘["),
+            (.shortcuts, "⌘/"), (.back, "⌘["), (.forward, "⌘]"), (.copyPath, "⌥⌘C"),
         ]
         for (command, glyph) in prototype {
             #expect(command.shortcut?.menuGlyph == glyph, "\(command): \(command.shortcut?.menuGlyph ?? "none") instead of \(glyph)")
@@ -406,5 +410,129 @@ extension ShellCommandsTests {
         }
         #expect(ShellCommand.markDone.shortcut == .command("d", .shift))
         #expect(ShellCommand.addToWatchlist.shortcut == .command("d"))
+    }
+}
+
+// MARK: Dead menu items and keys (#918 A12-F01, A12-F02)
+
+extension ShellCommandsTests {
+    private static let fileCommandList: [ShellCommand] = [.preview, .openWithDefaultApp, .showInFinder, .rename, .copyPath, .moveToTrash]
+
+    private static func materialsFile(_ state: CourseMaterialsFile.State = .synced) -> CourseMaterialsFile {
+        CourseMaterialsFile(id: "f", path: "Slide/f.pdf", modified: .distantPast, bytes: 1, state: state)
+    }
+
+    /// A list publishes only what its own row menu would run: nothing that changes a file while
+    /// a sync runs or without a live owner, and nothing on an excluded file.
+    @Test func publishedSelectionFollowsTheRowMenu() {
+        var file = Self.materialsFile()
+        file.identity = DirectoryIdentity(device: 1, inode: 2)
+        let idle = CourseMaterialsAction.menuSelection(file, live: true, busy: false)
+        #expect(idle.commands == Set(Self.fileCommandList))
+        #expect(idle.file == ShellSelectedFile(id: "f", name: "f.pdf"))
+        let busy = CourseMaterialsAction.menuSelection(file, live: true, busy: true)
+        #expect(busy.commands == idle.commands.subtracting([.rename, .moveToTrash]))
+        #expect(CourseMaterialsAction.menuSelection(file, live: false, busy: false).commands == busy.commands)
+        #expect(CourseMaterialsAction.menuSelection(Self.materialsFile(.excluded), live: true, busy: false).commands.isEmpty)
+    }
+
+    /// The File menu follows that set, and ⌘⌫ / ⌘↓ stay with a text field and with Settings.
+    @Test func fileCommandsFollowTheSelectionAndTheTextField() {
+        var context = Self.window
+        context.page = .course(1)
+        context.keyWindow = .main
+        for command in Self.fileCommandList { #expect(!MenuCommandPolicy.isEnabled(command, in: context), "\(command) without a file") }
+        context.fileSelected = true
+        context.fileCommands = Set(Self.fileCommandList)
+        for command in Self.fileCommandList { #expect(MenuCommandPolicy.isEnabled(command, in: context), "\(command)") }
+        for blocked in [true, false] {
+            var other = context
+            if blocked { other.isEditingText = true } else { other.keyWindow = .settings }
+            #expect(!MenuCommandPolicy.isEnabled(.moveToTrash, in: other) && !MenuCommandPolicy.isEnabled(.openWithDefaultApp, in: other))
+            #expect(MenuCommandPolicy.isEnabled(.showInFinder, in: other))
+        }
+        context.fileCommands = [.showInFinder]
+        #expect(!MenuCommandPolicy.isEnabled(.moveToTrash, in: context) && !MenuCommandPolicy.isEnabled(.rename, in: context))
+    }
+
+    /// Show excluded, the audio modes, Next lesson and the Webex link each need their own fact.
+    @Test func lessonAndViewCommandsNeedSomethingToActOn() {
+        var context = Self.window
+        context.page = .course(1)
+        context.isPlayerOpen = true
+        context.keyWindow = .player
+        let gated: [ShellCommand] = [.toggleExcluded, .audioOff, .audioLeveled, .audioIsolated, .nextLesson,
+                                     .openOnWebex, .copyLessonLink, .forward]
+        for command in gated { #expect(!MenuCommandPolicy.isEnabled(command, in: context), "\(command)") }
+        context.hasExcludedFiles = true
+        context.canChooseAudio = true
+        context.hasNextLesson = true
+        context.canFindLessonLink = true
+        context.canGoForward = true
+        for command in gated { #expect(MenuCommandPolicy.isEnabled(command, in: context), "\(command)") }
+        #expect(MenuCommandPolicy.isEnabled(.showPanel, in: context))
+        context.keyWindow = .settings
+        for command: ShellCommand in [.audioOff, .nextLesson, .openOnWebex, .copyLessonLink] {
+            #expect(!MenuCommandPolicy.isEnabled(command, in: context), "\(command) behind Settings")
+        }
+    }
+
+    /// Text fields of the shell reach the context, so the keys above are released to them.
+    @MainActor @Test func routerReportsATextFieldBeingEdited() {
+        let router = ShellRouter()
+        #expect(!router.isEditingText)
+        router.isSearchFocused = true
+        #expect(router.isEditingText)
+        router.isSearchFocused = false
+        router.showPageFiles(ShellPageFiles(isRenaming: true), owner: UUID())
+        #expect(router.isEditingText)
+    }
+
+    /// One send reaches one call of each page listening then, and nothing is kept for a later one.
+    @MainActor @Test func fileAndLessonCommandsAreEventsNotState() {
+        let router = ShellRouter()
+        var files: [ShellFileCommand] = [], lessons: [CourseLessonCommand] = []
+        let first = [router.fileCommands.sink { files.append($0) }, router.lessonCommands.sink { lessons.append($0) }]
+        let event = ShellFileCommand(command: .moveToTrash, fileID: "a")
+        router.fileCommands.send(event)
+        router.lessonCommands.send(.markDone)
+        #expect(files == [event] && lessons == [.markDone])
+        var late = 0
+        let second = [router.fileCommands.sink { _ in late += 1 }, router.lessonCommands.sink { _ in late += 1 }]
+        #expect(late == 0)
+        withExtendedLifetime((first, second)) {}
+    }
+
+    /// ⌘⌫ sent for one file must not act on another selected meanwhile.
+    @Test func fileCommandAppliesOnlyToTheFileItWasSentFor() {
+        let event = ShellFileCommand(command: .moveToTrash, fileID: "a")
+        #expect(event.applies(toSelected: "a") && !event.applies(toSelected: "b") && !event.applies(toSelected: nil))
+        #expect(!ShellFileCommand(command: .moveToTrash, fileID: nil).applies(toSelected: nil))
+        #expect(ShellFileCommand(command: .toggleExcluded, fileID: nil).applies(toSelected: nil))
+    }
+
+    /// In any text view ⌘⌫ and ⌘↓ stay text editing, whatever the router knows about the field.
+    @Test func textViewsKeepTheirKeys() {
+        #expect(ShellCommandCenter.textAction(for: .moveToTrash, isEditingTextView: true) == #selector(NSResponder.deleteToBeginningOfLine(_:)))
+        #expect(ShellCommandCenter.textAction(for: .openWithDefaultApp, isEditingTextView: true) == #selector(NSResponder.moveToEndOfDocument(_:)))
+        #expect(ShellCommandCenter.textAction(for: .moveToTrash, isEditingTextView: false) == nil)
+        #expect(ShellCommandCenter.textAction(for: .showInFinder, isEditingTextView: true) == nil)
+    }
+
+    /// The new page can publish before or after the old one disappears.
+    @MainActor @Test func aPageClearsOnlyWhatItPublished() {
+        let old = UUID(), new = UUID()
+        let files = ShellPageFiles(hasExcluded: true)
+        let router = ShellRouter()
+        router.showPageFiles(files, owner: old)
+        router.showPageFiles(files, owner: new)
+        router.clearPageFiles(owner: old)
+        #expect(router.pageFiles == files)
+        router.clearPageFiles(owner: new)
+        #expect(router.pageFiles == ShellPageFiles())
+        router.showPageFiles(files, owner: old)
+        router.clearPageFiles(owner: old)
+        router.showPageFiles(files, owner: new)
+        #expect(router.pageFiles == files)
     }
 }

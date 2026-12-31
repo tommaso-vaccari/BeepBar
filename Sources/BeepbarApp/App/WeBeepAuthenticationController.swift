@@ -91,6 +91,8 @@ enum AccountState: Equatable {
     /// place; nothing is pushed while it is closed (quiet at rest). Set by `MenuPanelController`'s
     /// owner on the main actor.
     var onMenuPanelChange: (@MainActor (MenuPanelSnapshot) -> Void)?
+    /// «Mostra il pannello di BeepBar», set with it.
+    var onShowMenuPanel: (@MainActor () -> Void)?
     /// Set by `MenuPanelController` as it shows and hides the panel.
     var isMenuPanelShown = false
     /// The panel's course layout, the student's choice from the layout switch, saved on change.

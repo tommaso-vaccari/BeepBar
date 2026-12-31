@@ -48,6 +48,8 @@ struct HomeScreen: View {
     /// Opens the «Da link Webex» sheet (⌘N); `nil` where the shell offers none.
     var addLesson: (() -> Void)?
     var source: HomeSource?
+    /// Gets the selected file for the menus and hands back their commands; `nil` in snapshots.
+    var router: ShellRouter? = nil
     @Environment(\.openLecture) private var openLecture
 
     /// The live controllers, or in a debug build the harness's sample (`HomeSample.active`, set
@@ -62,7 +64,7 @@ struct HomeScreen: View {
 
     var body: some View {
         HomeContent(authentication: authentication, recordings: authentication.recordings, watchProgress: authentication.recordings.watchProgress,
-                    open: open, addLesson: addLesson, source: resolvedSource, usesLiveSource: usesLiveSource)
+                    open: open, addLesson: addLesson, source: resolvedSource, usesLiveSource: usesLiveSource, router: router)
             .environment(\.courseArtworkCache, authentication.courseArtwork)
     }
 
@@ -362,6 +364,7 @@ private struct HomeContent: View {
     let addLesson: (() -> Void)?
     let source: HomeSource
     let usesLiveSource: Bool
+    let router: ShellRouter?
     @StateObject private var marks: HomeMarkCoordinator
     /// The chosen disposition of the course pane (Vista › «Disposizione dei corsi»). Empty until
     /// the user chooses: everyone keeps today's Home (`HomeLayout.standard`).
@@ -371,6 +374,8 @@ private struct HomeContent: View {
     @State private var lessonPresentation = LessonCompletionPresentation<HomeLessonRow>()
     @StateObject private var fileActions = CourseMaterialsActions()
     @State private var selectedFileID: String?
+    /// Names this list to the router, which lets only the last publisher clear.
+    @State private var filesOwner = UUID()
     @State private var showsFileUndo = false
     @State private var fileUndoID = UUID()
     @State private var renamingFile: HomeFile?
@@ -458,7 +463,7 @@ private struct HomeContent: View {
     }
 
     init(authentication: WeBeepAuthenticationController, recordings: RecordingsController, watchProgress: RecordingsWatchProgressModel,
-         open: @escaping (ShellRoute) -> Void, addLesson: (() -> Void)?, source: HomeSource, usesLiveSource: Bool) {
+         open: @escaping (ShellRoute) -> Void, addLesson: (() -> Void)?, source: HomeSource, usesLiveSource: Bool, router: ShellRouter?) {
         self.authentication = authentication
         self.recordings = recordings
         self.watchProgress = watchProgress
@@ -468,6 +473,7 @@ private struct HomeContent: View {
         self.usesLiveSource = usesLiveSource
         _observer = StateObject(wrappedValue: HomeObserver.live(authentication: authentication, recordings: recordings, source: source))
         _marks = StateObject(wrappedValue: HomeMarkCoordinator(setDone: source.setDone, entry: source.entry, restore: source.restore, scope: source.scope))
+        self.router = router
     }
 
     var body: some View {
@@ -504,7 +510,19 @@ private struct HomeContent: View {
         .onChange(of: model, initial: true) { _, value in
             lessonPresentation.update(value.lessonRows, completed: value.completedLessonIDs, reduceMotion: reduceMotion, limit: HomeModel.lessonLimit)
         }
-        .onDisappear { lessonPresentation.cancel(); fileActions.disappear(); fileProblem = nil }
+        .onDisappear {
+            lessonPresentation.cancel(); fileActions.disappear(); fileProblem = nil
+            router?.clearPageFiles(owner: filesOwner)
+        }
+        // The menus and ⌘ keys on the selected file (#918 A12-F01/F02).
+        .onChange(of: ShellPageFiles(selection: menuSelection(selectedFile(model)), isRenaming: renamingFile != nil), initial: true) { _, value in
+            router?.showPageFiles(value, owner: filesOwner)
+        }
+        .onReceive(router?.fileCommands.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { event in
+            guard let file = selectedFile(pagePresentation.model), event.applies(toSelected: file.id),
+                  let action = CourseMaterialsAction.of(event.command) else { return }
+            performFile(action, file)
+        }
         .onChange(of: observed.materialsIdentity) { fileActions.invalidate(); renamingFile = nil; showsFileUndo = false; selectedFileID = nil; fileProblem = nil }
         .onChange(of: observed.undoDepth) { old, new in
             showsFileUndo = new > old
@@ -823,6 +841,16 @@ private struct HomeContent: View {
             }
         }
         return items
+    }
+
+    private func selectedFile(_ model: HomeModel) -> HomeFile? {
+        (model.fileRows + model.otherFileRows).first { $0.file.id == selectedFileID }?.file
+    }
+
+    private func menuSelection(_ file: HomeFile?) -> ShellMaterialsSelection? {
+        guard let file, file.materialScope == authentication.courseMaterialsIdentity, let material = file.material else { return nil }
+        return CourseMaterialsAction.menuSelection(material, live: true,
+                                                   busy: authentication.courseMaterialsBusy || !authentication.canChangeCourseFiles)
     }
 
     /// Home's changes to files, with the failure shown here (#918 A11-F01).

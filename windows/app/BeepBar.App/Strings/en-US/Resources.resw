@@ -1170,7 +1170,6 @@
   <data name="search_lessons_or_courses_d30a67" xml:space="preserve"><value>Search lessons or courses</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
   <data name="seconds_dacd10" xml:space="preserve"><value>{0} seconds</value><comment>{0=LessonsSettingsModel.skipSeconds} Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="select_all_lessons_to_watch_3028ac" xml:space="preserve"><value>Select All Lessons to Watch</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
-  <data name="select_several_files_b29040" xml:space="preserve"><value>Select several files</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="select_several_lessons_1de0b6" xml:space="preserve"><value>Select several lessons</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="seminar_scientific_machine_learning_80fd7d" xml:space="preserve"><value>Seminar: Scientific Machine Learning</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistAddSheet.swift</comment></data>
   <data name="server_error_834829" xml:space="preserve"><value>Server error ({0}).</value><comment>{0=status} Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>

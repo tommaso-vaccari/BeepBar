@@ -170,6 +170,8 @@ struct CourseMaterialsContent: View {
     @State private var collapsed: Set<String> = ["Esami"]
     @StateObject private var actions = CourseMaterialsActions()
     @State private var showsExcluded = false
+    /// Names this list to the router, which lets only the last publisher clear.
+    @State private var filesOwner = UUID()
     @State private var samplePreview: CourseMaterialsFile?
     @State private var samplePage = 0
     @State private var contextDismissed = false
@@ -392,6 +394,14 @@ struct CourseMaterialsContent: View {
             mutate(.undo(record)); return .handled
         }
         .quickLookPreview($actions.previewURL)
+        // The menus and ⌘ keys (#918 A12-F01/F02). The lecture page's embedded list is not their target.
+        .onChange(of: pageFiles, initial: true) { _, value in if !embedded { router?.showPageFiles(value, owner: filesOwner) } }
+        .onDisappear { router?.clearPageFiles(owner: filesOwner) }
+        .onReceive(router?.fileCommands.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { event in
+            guard !embedded, event.applies(toSelected: target(actions.selection)?.id) else { return }
+            if event.command == .toggleExcluded { showsExcluded.toggle() }
+            else if let action = CourseMaterialsAction.of(event.command), let file = target(actions.selection) { perform(action, file) }
+        }
         .onChange(of: initiallyShowsExcluded) { _, value in
             if value { showsExcluded = true }
         }
@@ -658,6 +668,12 @@ struct CourseMaterialsContent: View {
         let course = rootPath.components.dropLast(file.path.split(separator: "/").count)
         guard let destination = try? RelativePath((Array(course) + folder.split(separator: "/").map(String.init)).joined(separator: "/")) else { return }
         mutate(.move(file, destination))
+    }
+
+    private var pageFiles: ShellPageFiles {
+        ShellPageFiles(selection: target(actions.selection).map {
+            CourseMaterialsAction.menuSelection($0, live: source.mutate != nil && !source.isPreviewFixture, busy: source.busy)
+        }, hasExcluded: model.excludedLink != nil, isRenaming: renaming != nil)
     }
 
     /// Guard again at dispatch, including actions reached from keyboard or accessibility.

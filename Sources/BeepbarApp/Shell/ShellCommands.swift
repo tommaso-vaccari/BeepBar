@@ -94,6 +94,8 @@ enum ShellCommand: Hashable, Sendable {
     // Archivio
     case syncNow, stopSync, addWebexLesson
     case preview, previewPrevious, previewNext, openWithDefaultApp, showInFinder, rename, moveToTrash
+    /// ⌥⌘C on the selected file; no menu item in the mockup.
+    case copyPath
     case openFolder, organizeFolders, closeWindow
     // Modifica
     case undo, selectAllToWatch, deselect, search
@@ -119,7 +121,7 @@ enum ShellCommand: Hashable, Sendable {
     // Aiuto
     case tour, shortcuts, whatBeepBarCanDo, releaseNotes, privacyNotice, reportProblem
     // Navigation (toolbar and keys; no menu item in the mockup)
-    case back
+    case back, forward
 
     /// The single table of shortcuts (the prototype's `menuDefs` and `keyGroups`).
     /// Courses take ⌘4… by position (`ShellShortcutTable.courseShortcut`).
@@ -164,6 +166,8 @@ enum ShellCommand: Hashable, Sendable {
         case .copyLessonLink: .command("c", .shift)
         case .shortcuts: .command("/")
         case .back: .command("[")
+        case .forward: .command("]")
+        case .copyPath: .command("c", .option)
         default: nil
         }
     }
@@ -173,16 +177,10 @@ enum ShellCommand: Hashable, Sendable {
     /// lands; its action is `ShellCommandCenter.pendingSliceAction`.
     var owner: String? {
         switch self {
-        // «Apri» and «Mostra nel Finder» already work on a file selected in Novità (today's
-        // Activity actions); 3c extends them to Materials.
-        case .preview, .previewPrevious, .previewNext, .rename, .moveToTrash,
-             .materialsAll, .materialsNew, .materialsMine, .toggleExcluded:
+        case .previewPrevious, .previewNext, .materialsAll, .materialsNew, .materialsMine:
             "3c Course · Materials"
         case .selectAllToWatch, .deselect, .lessonsToWatch, .lessonsAll: "3b Course · Lessons"
-        case .audioOff, .audioLeveled, .audioIsolated, .nextLesson, .openOnWebex, .copyLessonLink:
-            "3d Lecture and player"
         case .undo: "3a Home (app-level undo)"
-        case .showPanel: "4 Panel"
         default: nil
         }
     }
@@ -190,14 +188,14 @@ enum ShellCommand: Hashable, Sendable {
     /// The commands every build has, for the tests (courses are added by ID).
     static let fixed: [ShellCommand] = [
         .about, .settings, .checkForUpdates, .quit, .syncNow, .stopSync, .addWebexLesson,
-        .preview, .previewPrevious, .previewNext, .openWithDefaultApp, .showInFinder, .rename, .moveToTrash,
+        .preview, .previewPrevious, .previewNext, .openWithDefaultApp, .showInFinder, .rename, .moveToTrash, .copyPath,
         .openFolder, .organizeFolders, .closeWindow, .undo, .selectAllToWatch, .deselect, .search,
         .toggleSidebar, .toggleNextLessons, .home, .watchlist, .news, .lessonsToWatch, .lessonsAll, .materialsAll, .materialsNew, .materialsMine, .toggleExcluded,
         .appearanceAutomatic, .appearanceLight, .appearanceDark, .paletteAndColors,
         .homeLayout(.colonna), .homeLayout(.settimana), .homeLayout(.mosaico), .homeLayout(.semestre),
         .playPause, .back10, .forward10, .faster, .slower, .audioOff, .audioLeveled, .audioIsolated,
         .markDone, .addToWatchlist, .nextLesson, .fullScreen, .zoomIn, .zoomOut, .openOnWebex, .copyLessonLink,
-        .showPanel, .showMainWindow, .showSettings, .tour, .shortcuts, .whatBeepBarCanDo, .releaseNotes, .privacyNotice, .reportProblem, .back,
+        .showPanel, .showMainWindow, .showSettings, .tour, .shortcuts, .whatBeepBarCanDo, .releaseNotes, .privacyNotice, .reportProblem, .back, .forward,
     ]
 }
 
@@ -245,7 +243,6 @@ enum ShellShortcutTable {
                 Row(label: tr("Rinomina", "Rename"), commands: [.rename]),
                 Row(label: tr("Sposta nel Cestino", "Move to Trash"), commands: [.moveToTrash]),
                 Row(label: tr("Mostra nel Finder", "Show in Finder"), commands: [.showInFinder]),
-                Row(label: tr("Seleziona più file", "Select several files"), commands: [], gesture: ["⌘", click]),
                 Row(label: tr("Menu del file", "File menu"), commands: [], gesture: ["⌃", click]),
             ]),
             Group(title: tr("Lezioni", "Lessons"), rows: [
@@ -339,6 +336,17 @@ struct MenuCommandContext: Equatable {
     var fileSelected = false
     /// The file selected in Novità, the one «Apri» and «Mostra nel Finder» act on.
     var selectedFile: ShellSelectedFile?
+    /// What can be done now to the selected file of a course's materials or of Home; nil in Novità,
+    /// which only opens and reveals.
+    var fileCommands: Set<ShellCommand>?
+    /// A text field has the cursor: ⌘⌫ and ⌘↓ are its own (#918 A12-F01).
+    var isEditingText = false
+    var hasExcludedFiles = false
+    /// The lecture in the player: its audio can be chosen, its Webex link asked, a next one exists.
+    var canChooseAudio = false
+    var canFindLessonLink = false
+    var hasNextLesson = false
+    var canGoForward = false
     /// Lessons selected on the open course page (slice 3b).
     var lessonsSelected = 0
     /// The course page lists every lesson («Tutte») rather than «Da fare».
@@ -411,8 +419,20 @@ enum MenuCommandPolicy {
         case .syncNow: return !context.isSyncActive && context.canSynchronize
         case .stopSync: return context.isSyncActive
         case .addWebexLesson: return navigable && context.showsRecordings && context.canAddWebexLesson
-        case .preview, .previewPrevious, .previewNext, .openWithDefaultApp, .showInFinder, .rename, .moveToTrash:
+        case .previewPrevious, .previewNext:
             return context.hasWindow && context.fileSelected
+        case .preview, .openWithDefaultApp, .showInFinder, .rename, .moveToTrash, .copyPath:
+            guard context.hasWindow, context.fileSelected,
+                  (context.fileCommands ?? [.openWithDefaultApp, .showInFinder]).contains(command) else { return false }
+            // The keys that change or open a file stay with a text field, and with other windows.
+            if command == .moveToTrash || command == .openWithDefaultApp {
+                return !context.isEditingText && context.keyWindow != .settings
+            }
+            return true
+        case .toggleExcluded: return context.hasWindow && onCourse && context.hasExcludedFiles
+        case .audioOff, .audioLeveled, .audioIsolated: return playerKey && context.canChooseAudio
+        case .nextLesson: return playerKey && context.hasNextLesson
+        case .openOnWebex, .copyLessonLink: return playerKey && context.canFindLessonLink
         case .openFolder: return context.hasRoot
         case .organizeFolders: return context.hasWindow && onCourse
         case .closeWindow: return context.hasWindow
@@ -426,11 +446,10 @@ enum MenuCommandPolicy {
         case .watchlist: return navigable && context.showsRecordings
         case .openCourse(let id): return navigable && context.courses.contains { $0.id == id }
         case .lessonsToWatch, .lessonsAll: return context.hasWindow && onCourse && context.showsRecordings
-        case .materialsAll, .materialsNew, .materialsMine, .toggleExcluded: return context.hasWindow && onCourse
+        case .materialsAll, .materialsNew, .materialsMine: return context.hasWindow && onCourse
         case .appearanceAutomatic, .appearanceLight, .appearanceDark, .paletteAndColors: return true
         case .homeLayout: return context.hasWindow && context.page == .home
-        case .playPause, .back10, .forward10, .faster, .slower, .fullScreen, .zoomIn, .zoomOut,
-             .audioOff, .audioLeveled, .audioIsolated, .nextLesson, .openOnWebex, .copyLessonLink:
+        case .playPause, .back10, .forward10, .faster, .slower, .fullScreen, .zoomIn, .zoomOut:
             return playerKey
         // Two owners answer «Segna come fatta» / «Aggiungi alla Watchlist»: the shown Lecture page
         // (slice 3d, main window key) and the course Lessons pane with lessons selected (slice 3b,
@@ -444,6 +463,7 @@ enum MenuCommandPolicy {
             }
         case .showPanel: return true
         case .back: return context.hasWindow && navigable && context.canGoBack
+        case .forward: return context.hasWindow && navigable && context.canGoForward
         }
     }
 }
@@ -591,7 +611,9 @@ enum ShellMenuCatalog {
         // Both «Sincronizza ora» and «Ferma» stay bound: the File menu shows one of them.
         let other: ShellCommand = context.isSyncActive ? .syncNow : .stopSync
         items.append(ShellMenuItem(command: other, title: "", shortcut: other.shortcut, isEnabled: MenuCommandPolicy.isEnabled(other, in: context)))
-        items.append(ShellMenuItem(command: .back, title: "", shortcut: ShellCommand.back.shortcut, isEnabled: MenuCommandPolicy.isEnabled(.back, in: context)))
+        for command: ShellCommand in [.back, .forward, .copyPath] {
+            items.append(ShellMenuItem(command: command, title: "", shortcut: command.shortcut, isEnabled: MenuCommandPolicy.isEnabled(command, in: context)))
+        }
         return items
     }
 }
@@ -646,8 +668,13 @@ enum ShellMenuCatalog {
         let courses = ShellLiveState.groups(authentication).synced
         let synced = Set(courses.map(\.id))
         let page = hasWindow ? ShellPage.shown(router.page, syncedCourseIDs: synced, showsRecordings: showsRecordings, lectureOwner: authentication.recordingsIfCreated?.manualLessonOwner) : nil
-        let selectedFile = menuSelection(page: page, activitySelection: router.selectedActivityFile)
-        return MenuCommandContext(
+        let materials: ShellMaterialsSelection? = switch page {
+        case .home?, .course?: router.materialsSelection
+        default: nil
+        }
+        let selectedFile = menuSelection(page: page, activitySelection: router.selectedActivityFile) ?? materials?.file
+        let next: Bool = if case .lecture(let route)? = page { recordings?.lectureModel(for: route).next != nil } else { false }
+        var result = MenuCommandContext(
             hasWindow: hasWindow, needsOnboarding: authentication.needsOnboarding, page: page, courses: courses,
             isSyncActive: authentication.isSyncActive, canSynchronize: authentication.canSynchronize, hasRoot: authentication.rootURL != nil,
             showsRecordings: showsRecordings, canAddWebexLesson: recordings?.canAddManualLesson ?? false,
@@ -658,6 +685,14 @@ enum ShellMenuCatalog {
             materialsFilter: router.materialsFilter,
             canGoBack: router.canGoBack, language: authentication.language
         )
+        result.fileCommands = materials?.commands
+        result.isEditingText = router.isEditingText
+        result.hasExcludedFiles = router.hasExcludedFiles
+        result.canChooseAudio = recordings?.canChooseAudio ?? false
+        result.canFindLessonLink = recordings?.canFindLessonLink ?? false
+        result.hasNextLesson = next
+        result.canGoForward = router.canGoForward
+        return result
     }
 
     /// The file «Apri» and «Mostra nel Finder» act on: Novità's selection, and only while Novità
@@ -702,7 +737,16 @@ enum ShellMenuCatalog {
         case .addWebexLesson:
             window.show(authentication, route: .page(.watchlist))
             window.router.addingWebexLesson = true
+        case .preview, .rename, .moveToTrash, .copyPath, .toggleExcluded:
+            // The page owns the file and its confirmation and Undo: the router hands it the command.
+            if command == .moveToTrash, forwardedToTextView(command) { return nil }
+            window.router.fileCommands.send(ShellFileCommand(command: command, fileID: context.selectedFile?.id))
         case .openWithDefaultApp, .showInFinder:
+            if command == .openWithDefaultApp, forwardedToTextView(command) { return nil }
+            if context.page != .news {
+                window.router.fileCommands.send(ShellFileCommand(command: command, fileID: context.selectedFile?.id))
+                return nil
+            }
             guard let file = context.selectedFile, let request = Self.fileRequest(command, file: file) else { return nil }
             return Task { await authentication.openActivityItem(id: request.id, name: request.name, showInFinder: request.showInFinder) }
         case .openFolder: Self.revealFolder(authentication: authentication, course: context.currentCourse?.id)
@@ -730,8 +774,25 @@ enum ShellMenuCatalog {
             if case .lecture(let route)? = context.page {
                 authentication.recordingsIfCreated?.performLectureStudy(command, route: route)
             } else if case .course? = context.page {
-                window.router.lessonCommand = Self.lessonCommand(command)
+                if let lesson = Self.lessonCommand(command) { window.router.lessonCommands.send(lesson) }
             }
+        case .audioOff: authentication.recordingsIfCreated?.chooseAudio(nil)
+        case .audioLeveled: authentication.recordingsIfCreated?.chooseAudio(.levelled)
+        case .audioIsolated: authentication.recordingsIfCreated?.chooseAudio(.isolated)
+        case .nextLesson:
+            if case .lecture(let route)? = context.page, let recordings = authentication.recordingsIfCreated,
+               route.owner == recordings.manualLessonOwner, let next = recordings.lectureModel(for: route).next {
+                let target = LectureRoute.make(recording: next, preferredID: route.courseID, courses: authentication.courses,
+                                               manual: recordings.manualLessons, owner: recordings.manualLessonOwner)
+                window.router.go(.lecture(target))
+                recordings.playFromLecture(target)
+            }
+        case .openOnWebex, .copyLessonLink:
+            if let recordings = authentication.recordingsIfCreated, let lesson = recordings.playingLesson {
+                if command == .openOnWebex { recordings.openInBrowser(lesson) } else { recordings.copyLink(lesson) }
+            }
+        case .showPanel: authentication.onShowMenuPanel?()
+        case .forward: window.goForward(authentication)
         case .showMainWindow: window.show(authentication)
         case .tour:
             window.show(authentication)
@@ -745,13 +806,31 @@ enum ShellMenuCatalog {
         case .back: window.goBack(authentication)
         // The open course page owns the selection and the filter: the router hands it the command.
         case .selectAllToWatch, .deselect, .lessonsToWatch, .lessonsAll:
-            window.router.lessonCommand = Self.lessonCommand(command)
+            if let lesson = Self.lessonCommand(command) { window.router.lessonCommands.send(lesson) }
         case .materialsAll: window.router.materialsFilterCommand = "all"
         case .materialsNew: window.router.materialsFilterCommand = "new"
         case .materialsMine: window.router.materialsFilterCommand = "mine"
         default: pendingSliceAction(command)
         }
         return nil
+    }
+
+    /// What ⌘⌫ and ⌘↓ mean in a text view. `isEditingText` names the fields the router knows; this
+    /// covers every other one (timer minutes, sheets) by asking the first responder.
+    nonisolated static func textAction(for command: ShellCommand, isEditingTextView: Bool) -> Selector? {
+        guard isEditingTextView else { return nil }
+        return switch command {
+        case .moveToTrash: #selector(NSResponder.deleteToBeginningOfLine(_:))
+        case .openWithDefaultApp: #selector(NSResponder.moveToEndOfDocument(_:))
+        default: nil
+        }
+    }
+
+    private func forwardedToTextView(_ command: ShellCommand) -> Bool {
+        let text = NSApp.keyWindow?.firstResponder as? NSTextView
+        guard let action = Self.textAction(for: command, isEditingTextView: text?.isEditable == true) else { return false }
+        text?.doCommand(by: action)
+        return true
     }
 
     /// The course page's command behind a menu command; nil for any other. Pure, so the mapping

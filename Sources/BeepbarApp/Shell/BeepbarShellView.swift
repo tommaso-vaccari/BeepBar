@@ -343,12 +343,12 @@ struct BeepbarShellView: View {
 
     @ViewBuilder private var pageContent: some View {
         switch shownPage {
-        case .home: HomeScreen(authentication: authentication, open: open, addLesson: { router.addingWebexLesson = true })
+        case .home: HomeScreen(authentication: authentication, open: open, addLesson: { router.addingWebexLesson = true }, router: router)
         case .watchlist: WatchlistScreen(authentication: authentication, recordings: recordings, addLesson: { router.addingWebexLesson = true })
         case .news: NewsScreen(authentication: authentication, router: router)
                 .pageEntrance(duration: BeepbarStyle.Motion.pageDuration)
         case .course(let id): CourseScreen(authentication: authentication, recordings: recordings, router: router, courseID: id, compactLayout: compactCourseLayout)
-        case .unsynced: HomeScreen(authentication: authentication, open: open, addLesson: { router.addingWebexLesson = true })
+        case .unsynced: HomeScreen(authentication: authentication, open: open, addLesson: { router.addingWebexLesson = true }, router: router)
         case .lecture(let route):
             #if DEBUG
             if LectureSample.shellMode {
@@ -563,6 +563,7 @@ struct BeepbarShellView: View {
                     .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
                     .accessibilityHidden(true)
                 ShellSearchField(text: $router.searchQuery, isFocused: $searchFocused)
+                    .onChange(of: searchFocused, initial: true) { _, focused in router.isSearchFocused = focused }
             }
             .frame(width: courseSearchWidth)
             // The capsule itself shows the focus, in the board's focus colour, not the system ring.

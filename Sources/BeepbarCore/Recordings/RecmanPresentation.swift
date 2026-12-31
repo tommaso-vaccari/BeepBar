@@ -75,8 +75,12 @@ public enum RecmanPresentation {
     }
 
     /// Each recording's place in its course, oldest first, as students count lessons ("#12").
+    /// Lessons added by hand (`ManualWebexLesson`) take no number and shift none (#918): only the
+    /// archive says how many lectures a course has had. The rule lives here because callers pass
+    /// mixed lists (Home and News on the Mac), and filtering at each of them is what let them
+    /// disagree with the course page.
     public static func numbers(_ recordings: [RecmanRecording]) -> [String: Int] {
-        let ordered = recordings.sorted { ($0.recordedAt, $0.id) < ($1.recordedAt, $1.id) }
+        let ordered = recordings.filter { !ManualWebexLesson.isManual($0) }.sorted { ($0.recordedAt, $0.id) < ($1.recordedAt, $1.id) }
         return Dictionary(ordered.enumerated().map { ($0.element.id, $0.offset + 1) }, uniquingKeysWith: { first, _ in first })
     }
 

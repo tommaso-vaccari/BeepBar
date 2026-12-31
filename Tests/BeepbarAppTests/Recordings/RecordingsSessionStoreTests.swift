@@ -77,6 +77,20 @@ struct RecordingsSessionStoreTests {
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
+    /// #918 A10-F02: a date that cannot be read is not a first save.
+    @Test func aSaveThatCannotReadTheDateKeepsTheSavedSession() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let start = Date(timeIntervalSinceNow: -8 * 86_400)
+        try store.save(Data("first".utf8), now: start)
+        #expect(throws: CocoaError.self) {
+            try store.save(Data("renewed".utf8), previousDate: { _ in throw CocoaError(.fileReadUnknown) })
+        }
+        #expect(try store.load() == Data("first".utf8))
+        let end = try #require(try store.expirationDate())
+        #expect(abs(end.timeIntervalSince(start) - 10 * 86_400) < 1)
+        #expect(try leftovers().isEmpty)
+    }
+
     /// #918 A10-F02: the replaced file's creation date is not the new sign-in's.
     @Test func aNewSignInStartsTheSessionsDaysAgain() throws {
         defer { try? FileManager.default.removeItem(at: folder) }

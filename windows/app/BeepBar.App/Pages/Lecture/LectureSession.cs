@@ -61,6 +61,8 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
 {
     /// <summary>The numbers are the Mac's (RecordingStreamPolicy): change both.</summary>
     internal static readonly TimeSpan StaleAfterPause = TimeSpan.FromMinutes(10), StallThreshold = TimeSpan.FromSeconds(15);
+    /// <summary>A stream that is to play has this long to show its first picture. The Mac's RecordingStreamPolicy.startThreshold.</summary>
+    internal static readonly TimeSpan StartThreshold = TimeSpan.FromSeconds(30);
     /// <summary>How often the engine hears where a playing lecture is.</summary>
     internal static readonly TimeSpan ReportInterval = TimeSpan.FromSeconds(5);
     private const string NotSaved = "couldn_t_save_the_lesson_status_try_again_f8727e", NotWatched = "couldn_t_save_the_watchlist_try_again_3740d8";
@@ -204,6 +206,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         var chosen = host.Read();
         if (!Uri.TryCreate(url, UriKind.Absolute, out var stream) || stream.Scheme is not ("https" or "http")) { Broke(PlaybackFailure.Permanent); return; }
         var page = builder.Build(_source, _id, null);
+        if (_plays) WatchStart(); // before Load: a player that fails inside it stops the wait
         player.Load(stream, _startAt, chosen.Speed, _plays, chosen.MediaControls, page.Name, page.Course);
     }
 
@@ -237,20 +240,17 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
                 Report(PlaybackReportKind.Playing);
                 break;
             case LectureSignal.Paused:
-                Stop(ref _stall);
                 (_isPlaying, _isWaiting) = (false, false);
+                // While a stream opens the player stands still on its own: the wait for the first picture goes on.
                 if (!_ran) break;
+                Stop(ref _stall);
                 (_plays, _pausedAt) = (false, time.GetTimestamp());
                 Report(PlaybackReportKind.Paused);
                 break;
             case LectureSignal.Waiting:
                 _isWaiting = true;
                 // A dead address often says nothing: it only stops giving data.
-                if (_ran && _stall is null)
-                {
-                    long stream = _stream;
-                    _stall = time.CreateTimer(_ => ui.TryEnqueue(() => { if (_stream == stream && _isWaiting) Broke(PlaybackFailure.Recoverable); }), null, StallThreshold, Timeout.InfiniteTimeSpan);
-                }
+                if (_ran && _stall is null) Watch(StallThreshold, () => _isWaiting);
                 break;
             case LectureSignal.Ticked:
                 if (_isPlaying && time.GetElapsedTime(_reportedAt) >= ReportInterval) Report(PlaybackReportKind.Playing);
@@ -263,6 +263,20 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         Tick();
     }
 
+    /// <summary>
+    /// The one timer of a stream: before its first picture and after it are never waited for together. When it is due it
+    /// counts only if the stream is still that one and still stuck.
+    /// </summary>
+    private void Watch(TimeSpan limit, Func<bool> isStuck)
+    {
+        Stop(ref _stall);
+        long stream = _stream;
+        _stall = time.CreateTimer(_ => ui.TryEnqueue(() => { if (_stream == stream && isStuck()) Broke(PlaybackFailure.Recoverable); }), null, limit, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>Without it a server that accepts and says nothing keeps the page loading for ever (#918 P2-4).</summary>
+    private void WatchStart() => Watch(StartThreshold, () => !_ran && _plays);
+
     private void Report(PlaybackReportKind kind)
     {
         _reportedAt = time.GetTimestamp();
@@ -274,8 +288,10 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     {
         if (_stream == 0) return;
         Stop(ref _stall);
+        // As on the Mac: once the stream is open the engine gets a place, 0 too, and tries a new address; without one it opens the browser.
+        bool wasOpen = _isOpen;
         (_isOpen, _isPlaying, _isWaiting) = (false, false, false);
-        engine()?.ReportPlaybackFailure(_stream, cause, _hasPlayed || _isThere && _position > 0 ? Math.Max(_position, _isThere ? 0 : _startAt) : -1);
+        engine()?.ReportPlaybackFailure(_stream, cause, _hasPlayed || wasOpen || _isThere && _position > 0 ? Math.Max(_position, _isThere ? 0 : _startAt) : -1);
         ReadAll(_source.Refused);
         Tick();
     }
@@ -305,6 +321,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
             return;
         }
         if (isOver) Seek(0);
+        if (!_ran) WatchStart(); // paused while it opened: the wait starts again from this Play
         player.Play();
     }
 

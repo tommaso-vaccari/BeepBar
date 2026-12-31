@@ -103,7 +103,8 @@ internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePla
         player.CommandManager.PlayReceived += (_, e) => { e.Handled = true; Tell(LectureSignal.PlayAsked); };
         player.MediaOpened += (_, _) => On(() =>
         {
-            player.PlaybackSession.PlaybackRate = _speed;
+            // Windows refuses a rate that the stream does not have; the page then picks the nearest one (#918 A15-F02).
+            player.PlaybackSession.PlaybackRate = Supports(_speed) ? _speed : 1;
             if (startAt > 0) player.PlaybackSession.Position = TimeSpan.FromSeconds(startAt);
             Signalled?.Invoke(LectureSignal.Opened);
             if (_plays && number == _stream) player.Play();

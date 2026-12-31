@@ -83,6 +83,23 @@ extension EngineRecordingsTests {
         }
     }
 
+    /// "Not saved" took the place of the unreadable notice: the next success puts that one back.
+    @Test func theUnreadableNoticeComesBackAfterAFailedSaveAndAGoodOne() async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            settings.set(.data(Data("junk".utf8)), for: RecordingsKey.added(1))
+            let (engine, recorder) = await signedIn(setup)
+            let problem = try #require(engine.snapshot().recordings.studyProblem)
+            let add = RecordingsCommand.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true)
+            settings.blockErasureWrites(true)
+            #expect(await run(add, engine, recorder) == .io)
+            #expect(engine.snapshot().recordings.studyProblem != problem)
+            settings.blockErasureWrites(false)
+            #expect(await run(add, engine, recorder) == nil)
+            #expect(engine.snapshot().recordings.studyProblem == problem)
+        }
+    }
+
     /// Where a lecture is left is written with the others: no write of the whole file for each.
     @Test func thePlaceInAnOwnLessonIsNotConfirmed() async throws {
         try await with { setup in

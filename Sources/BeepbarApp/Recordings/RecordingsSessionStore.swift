@@ -12,7 +12,6 @@ import BeepbarCore
 /// Nothing touches the disk until a method is called: the controller reads the file only when
 /// the Recordings page needs the session, never at launch.
 struct RecordingsSessionStore: Sendable {
-    static let maximumAge: TimeInterval = 10 * 24 * 60 * 60
     static let fileName = "recordings-session.plist"
     private static let tempPrefix = ".recordings-session-"
     private static let tempSuffix = ".tmp"
@@ -63,11 +62,24 @@ struct RecordingsSessionStore: Sendable {
         try url.setResourceValues(values)
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         guard attributes[.type] as? FileAttributeType == .typeRegular, let created = attributes[.creationDate] as? Date else { throw CocoaError(.fileReadUnknown) }
-        return created > now ? now : created.addingTimeInterval(Self.maximumAge)
+        return RecmanSessionAge.expiration(signedInAt: created, now: now)
     }
 
-    /// The file's creation date is the sign-in's: a rewrite keeps it, unless `newSignIn` (#918 A10-F02).
-    func save(_ data: Data, newSignIn: Bool = false, now: Date = Date()) throws {
+    /// The sign-in's date of the file at `url`; nil only when there is no file.
+    static func signInDate(of url: URL) throws -> Date? {
+        do {
+            guard let date = try FileManager.default.attributesOfItem(atPath: url.path)[.creationDate] as? Date else { throw CocoaError(.fileReadUnknown) }
+            return date
+        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+            return nil
+        }
+    }
+
+    /// The file's creation date is the sign-in's: a rewrite keeps it, unless `newSignIn` (#918 A10-F02). A date that
+    /// cannot be read fails the save rather than passing for a first one, which would grant ten new days. Failing loses
+    /// nothing: the file keeps its cookies and date, the vault logs it and the next visit saves again. Treating it as
+    /// expired instead would throw away a session that may be good.
+    func save(_ data: Data, newSignIn: Bool = false, now: Date = Date(), previousDate: (URL) throws -> Date? = Self.signInDate) throws {
         let folder = try directory()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let permissions = try FileManager.default.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int ?? 0o700
@@ -76,8 +88,8 @@ struct RecordingsSessionStore: Sendable {
             try FileManager.default.removeItem(at: folder.appendingPathComponent(name))
         }
         let destination = folder.appendingPathComponent(Self.fileName)
-        let previous = newSignIn ? nil : try? FileManager.default.attributesOfItem(atPath: destination.path)[.creationDate] as? Date
-        let created = previous ?? now
+        let previous = newSignIn ? nil : try previousDate(destination)
+        let created = RecmanSessionAge.signInDate(previous: previous, newSignIn: newSignIn, now: now)
         // Created with 0600 rather than chmod'ed afterwards, then moved into place in one step:
         // the cookies are never on disk under the default permissions, nor half written.
         var temporary = folder.appendingPathComponent("\(Self.tempPrefix)\(UUID().uuidString)\(Self.tempSuffix)")

@@ -21,6 +21,30 @@ struct WindowsFileStoreTests {
         #expect(try #require(entry.changed) > 1_700_000_000_000_000_000)
     }
 
+    /// #918: return hidden entries for sync, with the flag Home needs even below a hidden folder.
+    @Test func listedFilesInheritHiddenAttributes() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let course = root.appendingPathComponent("Course")
+        let folder = course.appendingPathComponent("Private")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let hidden = course.appendingPathComponent("desktop.ini")
+        try Data([1]).write(to: hidden)
+        try Data([2]).write(to: folder.appendingPathComponent("notes.txt"))
+        try Data([3]).write(to: course.appendingPathComponent("visible.txt"))
+        for url in [hidden, folder] {
+            let path = try #require(url.withUnsafeFileSystemRepresentation {
+                $0.flatMap { String(validatingCString: $0) }
+            })
+            let wide = Array(path.utf16) + [0]
+            try #require(wide.withUnsafeBufferPointer { SetFileAttributesW($0.baseAddress, DWORD(FILE_ATTRIBUTE_HIDDEN)) })
+        }
+        let files = try await FileStore(root: root).regularFiles(under: RelativePath("Course"))
+        let flags = Dictionary(uniqueKeysWithValues: files.map { ($0.path.value, $0.isHidden) })
+        #expect(flags == ["Course/desktop.ini": true, "Course/Private/notes.txt": true, "Course/visible.txt": false])
+    }
+
     /// Folder migration checks identity and keeps both directories when a target already exists.
     @Test func renamesOnlyTheRecordedWindowsCourseDirectory() async throws {
         let fm = FileManager.default

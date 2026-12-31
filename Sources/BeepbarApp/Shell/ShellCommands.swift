@@ -807,9 +807,9 @@ enum ShellMenuCatalog {
         // The open course page owns the selection and the filter: the router hands it the command.
         case .selectAllToWatch, .deselect, .lessonsToWatch, .lessonsAll:
             if let lesson = Self.lessonCommand(command) { window.router.lessonCommands.send(lesson) }
-        case .materialsAll: window.router.materialsFilterCommand = "all"
-        case .materialsNew: window.router.materialsFilterCommand = "new"
-        case .materialsMine: window.router.materialsFilterCommand = "mine"
+        case .materialsAll: window.router.materialsFilterCommands.send("all")
+        case .materialsNew: window.router.materialsFilterCommands.send("new")
+        case .materialsMine: window.router.materialsFilterCommands.send("mine")
         default: pendingSliceAction(command)
         }
         return nil

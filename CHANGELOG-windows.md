@@ -4,6 +4,8 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 
 ## Unreleased
 
+- A course picture that did not arrive is asked for again when the course list is next refreshed (#918).
+- Home left open past midnight moves to the new day, also after the computer slept (#918).
 - Turning Recordings off now writes the change immediately and offers a retry if it cannot be saved or if a list of added lessons cannot be read (#918).
 - The keyboard shortcuts list no longer shows Ctrl + click and Shift + click to select several files: they did nothing (#918).
 - Turning off automatic update checks also stops an update still downloading from installing without asking (#918).

@@ -200,6 +200,31 @@ public sealed class CoursePicturesTests : IDisposable
         Assert.Empty(_seen);
     }
 
+    private void Loading(bool isLoading)
+    {
+        var list = JsonNode.Parse(_documents[List])!;
+        (list["isLoading"], list["freshness"]) = (isLoading, "current");
+        _documents[List] = list.ToJsonString();
+        _pictures.Published(EngineEventKind.Courses);
+    }
+
+    [Fact]
+    public void A_picture_that_is_missing_is_asked_for_once_when_a_list_is_confirmed() // #918 A11-F04
+    {
+        _decode = bytes => Task.FromResult(bytes[0] == 1 ? "picture 1" : null);
+        Look();
+        _pictures.Of(101);
+        _pictures.Of(102);
+        Arrives(101, 1); // 102 never arrives
+        Loading(true);
+        Assert.Equal([101, 102], _asked);
+        Loading(false);
+        Assert.Equal([101, 102, 102], _asked);
+        Loading(false); // the same list
+        Assert.Equal([101, 102, 102], _asked);
+        Assert.Equal(["101 picture 1"], _seen);
+    }
+
     [Fact]
     public void No_more_are_held_than_the_limit()
     {

@@ -33,7 +33,6 @@ internal static class ShellShortcuts
                 Row(text("rename_4133b8"), "F2"),
                 Row(text("move_to_trash_c226bf"), text("KeyDelete")),
                 Row(text("ShellShowInExplorer"), ctrl, alt, "R"),
-                Row(text("ShellFileRange"), shift, click),
             ]),
             new(text("lessons_fd7e5a"),
             [

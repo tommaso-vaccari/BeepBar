@@ -364,7 +364,7 @@ public sealed class ShellSessionTests : IDisposable
     public void Every_shortcut_in_the_sheet_has_a_text_in_both_languages()
     {
         var groups = ShellShortcuts.Groups(key => Italian[key]);
-        Assert.Equal([9, 8, 9], groups.Select(group => group.Rows.Count));
+        Assert.Equal([9, 6, 9], groups.Select(group => group.Rows.Count));
         Assert.Contains(groups[0].Rows, row => row.Label == "Sincronizza ora" && row.Keys.SequenceEqual(["Ctrl", "R"]));
         Assert.All(groups.Concat(ShellShortcuts.Groups(key => Texts("en")[key])).SelectMany(group => group.Rows), row => Assert.True(row.Label.Length > 0 && row.Keys.Count > 0));
     }

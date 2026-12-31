@@ -229,11 +229,6 @@
     "en": "Show in File Explorer",
     "comment": "Shortcuts (the Mac says Finder)"
   },
-  "ShellFileRange": {
-    "it": "Intervallo di file",
-    "en": "File range",
-    "comment": "Shortcuts, selecting files with Shift"
-  },
   "CourseKindExercise": {
     "it": "Esercitazione",
     "en": "Exercise",

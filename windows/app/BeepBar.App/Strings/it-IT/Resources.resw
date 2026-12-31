@@ -190,7 +190,6 @@
   <data name="SettingsUpdatesChecked" xml:space="preserve"><value>Ultimo controllo {0}.</value><comment>Settings, Advanced: {0} is «oggi alle 9:00», «ieri alle 9:00» or «28 nov 9:00»</comment></data>
   <data name="SettingsUpdatesNever" xml:space="preserve"><value>Nessun controllo finora.</value><comment>Settings, Advanced, under the version</comment></data>
   <data name="SettingsUpdatesNone" xml:space="preserve"><value>Questa copia non si aggiorna da sola.</value><comment>Settings, Advanced, under the version</comment></data>
-  <data name="ShellFileRange" xml:space="preserve"><value>Intervallo di file</value><comment>Shortcuts, selecting files with Shift</comment></data>
   <data name="ShellNoCourse" xml:space="preserve"><value>Nessun corso trovato</value><comment>Main window, search</comment></data>
   <data name="ShellPageMissing" xml:space="preserve"><value>Questa pagina non è ancora pronta.</value><comment>Main window, until the page is built (#481-#486)</comment></data>
   <data name="ShellShowInExplorer" xml:space="preserve"><value>Mostra in Esplora file</value><comment>Shortcuts (the Mac says Finder)</comment></data>

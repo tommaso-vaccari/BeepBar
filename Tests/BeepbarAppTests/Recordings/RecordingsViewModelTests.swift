@@ -99,6 +99,15 @@ import Testing
 
     // MARK: Leaving a course (#238)
 
+    /// #918, P1-5: the panel's «Annulla» takes the tick back; an untick would block automatic completion.
+    @Test func thePanelsUndoAsksForAnUndoNotAnUntick() async {
+        let controller = makeController()
+        ready()
+        link.forget()
+        _ = await controller.undoDoneAfterPendingSave(lecture).value
+        #expect(link.commands == [.undoDone(lessonID: identity)])
+    }
+
     @Test func leavingTheOpenCourseMarksItSeenOnce() {
         let controller = makeController()
         ready()

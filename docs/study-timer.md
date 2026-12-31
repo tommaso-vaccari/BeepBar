@@ -32,3 +32,7 @@ One session at most. Starting while one is running, paused or waiting asks first
 
 - An end sounds once, with a notification when the system allows it, else with the system sound. The sync notification switch does not apply.
 - On the Mac the menu bar time counts until the display sleeps or the user switches away, also behind a lock screen: the system has no dependable notification for the lock. Windows stops counting on screen when locked or disconnected.
+
+## Cost
+
+Nothing at rest. On the Mac a running session redraws the menu bar time every second while the display is on: about 0.4% of one core and 3 wakeups per second on a CI runner, no disk (#951, measured in PR #997).

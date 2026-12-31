@@ -139,6 +139,13 @@ struct ShellSidebar: View {
     }
     @State private var navigationCache = DerivedValueCache<NavigationInputs, (shortcuts: [Int64: String], order: [ShellPage])>()
 
+    // A global failure cannot identify the course. CourseSyncCount also distinguishes
+    // an actual failure from a file Moodle has refused to serve (#1064).
+    nonisolated static func failedCourseIDs(_ summary: SyncCompletionSummary?) -> Set<Int64> {
+        guard let summary, summary.failures > 0 else { return [] }
+        return Set(summary.perCourse.lazy.filter { $0.failures > 0 }.map(\.courseID))
+    }
+
     /// The pages the Up and Down arrows step through, in the order the rows are drawn: Home,
     /// Watchlist (when Recordings is on), Novità, then synced and unsynced courses.
     /// Unsynced destinations request confirmation without leaving the selected page.
@@ -161,6 +168,10 @@ struct ShellSidebar: View {
         // The sidebar filters by the toolbar's query in this wave (scope «corsi»).
         let query = router.searchScope == .courses ? router.searchQuery : ""
         let groups = ShellLiveState.groups(authentication, query: query)
+        // The target set changes with the published phase. Avoid observing byte updates
+        // in every row, and never apply the run-wide percentage to a single course (#1064).
+        let transferring = authentication.runs.engineSync.transferringCourseIDs
+        let failed = Self.failedCourseIDs(authentication.lastSyncSummary)
         // The ⌘-digits follow the unfiltered list, as the Vista menu and the window keys bind
         // them: a search must not relabel Parallel Computing ⌘4 while ⌘4 still opens NAML.
         let navigation = navigationCache.value(for: .init(expanded: unsyncedExpanded, groups: ShellLiveState.groupInputs(authentication), query: query, recordings: showsRecordings)) { _ in
@@ -195,7 +206,9 @@ struct ShellSidebar: View {
                     let page = ShellPage.course(course.id)
                     CourseContextMenu(menu: courseMenus.menu(course: course, authentication: authentication, router: router)) {
                         SidebarItem(selected: shown == page, cursor: selectionCursor, action: { open(page) }) {
-                            SidebarCourseRow(course: course, shortcut: shortcuts[course.id], selected: shown == page)
+                            SidebarCourseRow(course: course, shortcut: shortcuts[course.id],
+                                             syncing: transferring.contains(course.id), failed: failed.contains(course.id),
+                                             selected: shown == page)
                                 .equatable()
                         }
                     }
@@ -228,9 +241,10 @@ struct ShellSidebar: View {
                         ForEach(groups.unsynced) { course in
                             // Keep the current page selected until the student confirms this course's sync.
                             SidebarItem(selected: false, cursor: selectionCursor, action: { open(.course(course.id)) }) {
-                                SidebarCourseRow(course: course, shortcut: nil, dimmed: true, selected: false)
+                                SidebarCourseRow(course: course, shortcut: nil, dimmed: true, queued: authentication.pendingCourseIDs.contains(course.id), selected: false)
                                     .equatable()
                             }
+                            .disabled(authentication.pendingCourseIDs.contains(course.id))
                             .id(ShellPage.course(course.id))
                             .contextMenu { CourseOrganizeScreen.unsyncedMenu(course: course, authentication: authentication, open: open) }
                         }
@@ -1053,7 +1067,17 @@ private struct SidebarCourseRow: View, Equatable {
     let course: ShellCourseLink
     let shortcut: String?
     var dimmed = false
+    var queued = false
+    var syncing = false
+    var failed = false
     var selected = false
+
+    private var statusText: String? {
+        if queued { return tr("In coda", "Queued") }
+        if syncing { return tr("Sincronizzazione…", "Syncing…") }
+        if failed { return tr("Sincronizzazione incompleta", "Sync incomplete") }
+        return nil
+    }
 
     /// `.th`'s `inset 0 0 0 .5px rgba(0,0,0,.16)`, on the course tile and on the unsynced one (`.th.off`).
     private var tileRing: some View {
@@ -1070,7 +1094,7 @@ private struct SidebarCourseRow: View, Equatable {
         HStack(spacing: ShellMetrics.rowGap) {
             if dimmed {
                 // `.th.off`: a crossed cloud (`.ic` 12 pt) on `--fill-2`.
-                Image(systemName: "icloud.slash")
+                Image(systemName: queued ? "clock" : "icloud.slash")
                     .resizable()
                     .scaledToFit()
                     .frame(width: ShellMetrics.offIconSize, height: ShellMetrics.offIconSize)
@@ -1091,12 +1115,19 @@ private struct SidebarCourseRow: View, Equatable {
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
+            if syncing {
+                ComponentSpinner()
+            } else if failed {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .foregroundStyle(BeepbarStyle.Tokens.bad.color)
+            }
             if course.newCount > 0 { CountBadge(count: course.newCount).popEntrance() }
         }
-        .help(shortcut.map { "\(course.name) (\($0))" } ?? course.name)
+        .help(statusText.map { "\(course.name) · \($0)" } ?? shortcut.map { "\(course.name) (\($0))" } ?? course.name)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(dimmed ? tr("Sincronizza \(course.name)", "Sync \(course.name)") : course.name)
-        .accessibilityValue(course.newCount > 0 ? tr("\(course.newCount) nuovi", "\(course.newCount) new") : "")
+        .accessibilityValue([statusText, course.newCount > 0 ? tr("\(course.newCount) nuovi", "\(course.newCount) new") : nil]
+            .compactMap { $0 }.joined(separator: ", "))
     }
 }
 

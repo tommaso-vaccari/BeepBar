@@ -335,6 +335,34 @@ struct EngineCoursesTests {
         #expect(install.fakes.settings.value(EngineSettings.Key.enabledCourses) == .strings(["1"]))
     }
 
+    @Test func issue1064PickerDefersDownloadsAndOptInOnlyAddsUnseenCourses() async throws {
+        let install = try await Install.make(seed: false)
+        defer { install.remove() }
+        var platform = install.platform()
+        platform.offersCoursePicker = true
+        let key = EngineSettings.Key.courseEnrollment(site: MoodleSite.site(id: nil).id, user: 1, root: install.rootID)
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        let courses = (1...4).map {
+            RemoteCourseSummary(id: Int64($0), shortName: String($0), displayName: "Course \($0)", isVisible: true,
+                                startDate: install.fakes.clock.now() - 86_400, endDate: nil)
+        }
+        install.api.answer("A", .success([courses[0]]))
+        await refreshed(engine, recorder)
+        #expect(engine.snapshot().settings.enabledCourses.isEmpty)
+        #expect(install.fakes.settings.value(key) == .string("pending"))
+        // Course 2 was already visible at opt-in but has no scope. Course 1 is explicitly off.
+        install.fakes.settings.set(.strings(["1", "2"]), for: key)
+        install.api.answer("A", .success(Array(courses.prefix(3))))
+        await refreshAgain(engine, recorder)
+        #expect(engine.snapshot().settings.enabledCourses == [3])
+        install.fakes.settings.set(nil, for: key)
+        install.api.answer("A", .success(courses))
+        await refreshAgain(engine, recorder)
+        #expect(engine.snapshot().settings.enabledCourses == [3])
+    }
+
     /// The first confirmed list selects this year's courses, once, on macOS and Windows alike (#872, #891).
     @Test func aNewInstallationStartsWithTheCurrentCourses() async throws {
         let install = try await Install.make(seed: false)

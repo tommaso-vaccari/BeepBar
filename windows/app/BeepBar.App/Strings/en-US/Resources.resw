@@ -298,6 +298,7 @@
   <data name="automatic_follows_the_mac_ecbfc0" xml:space="preserve"><value>Automatic follows the Mac</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift</comment></data>
   <data name="automatic_follows_windows_dcdaa3" xml:space="preserve"><value>Automatic follows Windows</value><comment>Mac: Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="automatically_2c7e93" xml:space="preserve"><value>Automatically</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
+  <data name="automatically_sync_new_courses_b94c3a" xml:space="preserve"><value>Automatically sync new courses</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="available_lesson_968b1f" xml:space="preserve"><value>Available lesson</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
   <data name="available_modules_7440f6" xml:space="preserve"><value>Available modules</value><comment>Mac: Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift</comment></data>
   <data name="available_with_wave_5_ee38cd" xml:space="preserve"><value>Available with wave 5.</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsModel.swift</comment></data>
@@ -659,6 +660,7 @@
   <data name="in_trash_239ef6" xml:space="preserve"><value>“{0}” in Trash</value><comment>{0=name} Mac: Sources/BeepbarEngine/Courses/Materials.swift</comment></data>
   <data name="in_trash_will_no_longer_be_downloaded_a2111c" xml:space="preserve"><value>“{0}” in Trash · will no longer be downloaded</value><comment>{0=name} Mac: Sources/BeepbarEngine/Courses/Materials.swift</comment></data>
   <data name="in_watchlist_7f5322" xml:space="preserve"><value>In watchlist</value><comment>Mac: Sources/BeepbarApp/Player/LectureScreen.swift</comment></data>
+  <data name="include_new_courses_in_the_next_sync_a53f04" xml:space="preserve"><value>Include new courses in the next sync.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="incomplete_e08525" xml:space="preserve"><value>Incomplete</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="incomplete_files_won_t_be_installed_52dbb9" xml:space="preserve"><value>Incomplete files won't be installed.</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
   <data name="install_command_55e627" xml:space="preserve"><value>Install command</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
@@ -1085,6 +1087,7 @@
   <data name="progress_histogram_and_pie_623a0b" xml:space="preserve"><value>Progress: histogram and pie</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
   <data name="progress_unavailable_1ebaeb" xml:space="preserve"><value>Progress unavailable</value><comment>Mac: Sources/BeepbarApp/Player/LectureModel.swift</comment></data>
   <data name="put_it_back_from_the_trash_or_use_download_again_f5599f" xml:space="preserve"><value>Put it back from the Trash or use “Download again”.</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>
+  <data name="queued_979031" xml:space="preserve"><value>Queued</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSidebar.swift</comment></data>
   <data name="quick_look_6c4cab" xml:space="preserve"><value>Quick Look</value><comment>Mac: Sources/BeepbarApp/Home/HomeScreen.swift, Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="quick_look_space_6ee486" xml:space="preserve"><value>Quick Look (Space)</value><comment>Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="quit_beepbar_337fc3" xml:space="preserve"><value>Quit BeepBar</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuBarPresenter.swift, Sources/BeepbarApp/Shell/ShellCommands.swift, Sources/BeepbarApp/Shell/ShellSidebar.swift</comment></data>
@@ -1169,9 +1172,11 @@
   <data name="search_lessons_cc768c" xml:space="preserve"><value>Search lessons</value><comment>Mac: Sources/BeepbarApp/Course/CourseLessonsScreen.swift</comment></data>
   <data name="search_lessons_or_courses_d30a67" xml:space="preserve"><value>Search lessons or courses</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
   <data name="seconds_dacd10" xml:space="preserve"><value>{0} seconds</value><comment>{0=LessonsSettingsModel.skipSeconds} Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
+  <data name="select_all_62f496" xml:space="preserve"><value>Select all</value><comment>Mac: Sources/BeepbarApp/Shell/BeepbarShellView.swift</comment></data>
   <data name="select_all_lessons_to_watch_3028ac" xml:space="preserve"><value>Select All Lessons to Watch</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="select_several_files_b29040" xml:space="preserve"><value>Select several files</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="select_several_lessons_1de0b6" xml:space="preserve"><value>Select several lessons</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
+  <data name="selecting_all_courses_also_syncs_future_courses_dbfc17" xml:space="preserve"><value>Selecting all courses also syncs future courses. You can change this in Settings.</value><comment>Mac: Sources/BeepbarApp/Shell/BeepbarShellView.swift</comment></data>
   <data name="seminar_scientific_machine_learning_80fd7d" xml:space="preserve"><value>Seminar: Scientific Machine Learning</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistAddSheet.swift</comment></data>
   <data name="server_error_834829" xml:space="preserve"><value>Server error ({0}).</value><comment>{0=status} Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="session_deletion_failed_cookies_and_email_may_st_e8dd00" xml:space="preserve"><value>Session deletion failed: cookies and email may still be on disk. Turn Recordings off and retry.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
@@ -1246,7 +1251,7 @@
   <data name="since_the_last_sync_3bfdfd" xml:space="preserve"><value>{0} since the last sync</value><comment>{0=changes} Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>
   <data name="since_yesterday_03aa0e" xml:space="preserve"><value>{0} since yesterday</value><comment>{0=matchingNewFilesTotal} Mac: Sources/BeepbarApp/Home/HomeModel.swift</comment></data>
   <data name="size_378b8a" xml:space="preserve"><value>Size</value><comment>Mac: Sources/BeepbarApp/Components/ComponentMaterials.swift, Sources/BeepbarApp/Components/ComponentSurfaces.swift, Sources/BeepbarApp/Materials/CourseMaterialsModel.swift +1</comment></data>
-  <data name="skip_48b3ff" xml:space="preserve"><value>Skip</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourOverlay.swift, Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
+  <data name="skip_48b3ff" xml:space="preserve"><value>Skip</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourOverlay.swift, Sources/BeepbarApp/Shell/BeepbarShellView.swift, Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="skip_with_a1fc71" xml:space="preserve"><value>Skip with ← →</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="slides_3_1_mb_f25032" xml:space="preserve"><value>Slides · 3.1 MB</value><comment>Mac: Sources/BeepbarApp/Debug/LectureSample.swift</comment></data>
   <data name="slower_4d32b3" xml:space="preserve"><value>Slower</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
@@ -1279,6 +1284,7 @@
   <data name="start_lesson_9c7339" xml:space="preserve"><value>Start lesson {0}</value><comment>{0=number} Mac: Sources/BeepbarApp/Course/CourseLessonsModel.swift</comment></data>
   <data name="start_studying_761956" xml:space="preserve"><value>Start studying</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="start_studying_when_you_are_ready_89e930" xml:space="preserve"><value>Start studying when you are ready.</value><comment>Mac: Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
+  <data name="start_syncing_b191ab" xml:space="preserve"><value>Start syncing</value><comment>Mac: Sources/BeepbarApp/Shell/BeepbarShellView.swift</comment></data>
   <data name="start_the_tour_e35cb0" xml:space="preserve"><value>Start the tour</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="start_using_beepbar_efc798" xml:space="preserve"><value>Start using BeepBar</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="starting_4b4240" xml:space="preserve"><value>Starting</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
@@ -1321,7 +1327,7 @@
   <data name="sync_finished_at_9f26a9" xml:space="preserve"><value>Sync finished at {0}</value><comment>{0=time} Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>
   <data name="sync_finished_on_at_c5e854" xml:space="preserve"><value>Sync finished on {0} at {1}</value><comment>{0=day; 1=time} Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>
   <data name="sync_finished_on_d3a15c" xml:space="preserve"><value>Sync finished on {0}</value><comment>{0=day} Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>
-  <data name="sync_incomplete_d603f1" xml:space="preserve"><value>Sync incomplete</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift, Sources/BeepbarEngine/Notifications/Notifications.swift, Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
+  <data name="sync_incomplete_d603f1" xml:space="preserve"><value>Sync incomplete</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSidebar.swift, Sources/BeepbarApp/Shell/ShellSyncState.swift, Sources/BeepbarEngine/Notifications/Notifications.swift +1</comment></data>
   <data name="sync_now_875b23" xml:space="preserve"><value>Sync Now</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="sync_now_ctrl_r_3f48e1" xml:space="preserve"><value>Sync now · Ctrl+R</value><comment>Mac: Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="sync_now_dabead" xml:space="preserve"><value>Sync now</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Debug/StyleGallery.swift, Sources/BeepbarApp/MenuBar/MenuBarPresenter.swift +2</comment></data>
@@ -1338,7 +1344,7 @@
   <data name="synced_not_turn_a_course_off_or_on_with_a_right_a21455" xml:space="preserve"><value>{0} synced, {1} not. Turn a course off or on with a right-click in the sidebar.</value><comment>{0=synced; 1=off} Mac: Sources/BeepbarApp/Settings/SettingsTabs.swift</comment></data>
   <data name="syncing_199db9" xml:space="preserve"><value>Syncing…</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="syncing_232630" xml:space="preserve"><value>Syncing</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
-  <data name="syncing_bfe8ff" xml:space="preserve"><value>Syncing…</value><comment>Mac: Sources/BeepbarApp/Shell/ShellNavigation.swift, Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
+  <data name="syncing_bfe8ff" xml:space="preserve"><value>Syncing…</value><comment>Mac: Sources/BeepbarApp/Shell/ShellNavigation.swift, Sources/BeepbarApp/Shell/ShellSidebar.swift, Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="tap_a_palette_the_app_changes_at_once_theme_crea_fa0e71" xml:space="preserve"><value>Tap a palette: the app changes at once. Theme, «Create your own» and course colours are here too.</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="terminal_0403d3" xml:space="preserve"><value>Terminal</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift, Sources/BeepbarApp/Shell/ShellNavigation.swift</comment></data>
   <data name="text_612916" xml:space="preserve"><value> · </value><comment>Mac: Sources/BeepbarApp/Components/ComponentFrames.swift</comment></data>
@@ -1580,6 +1586,7 @@ If loading fails, close and try again, or press Reload.</value><comment>{0=site.
   <data name="when_c44b9c" xml:space="preserve"><value>When</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="when_one_is_published_you_ll_find_it_here_a2bd28" xml:space="preserve"><value>When one is published, you'll find it here.</value><comment>Mac: Sources/BeepbarApp/Course/CourseLessonsStates.swift</comment></data>
   <data name="where_should_materials_go_3e2c89" xml:space="preserve"><value>Where should materials go?</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
+  <data name="which_courses_do_you_want_to_sync_b4c215" xml:space="preserve"><value>Which courses do you want to sync?</value><comment>Mac: Sources/BeepbarApp/Shell/BeepbarShellView.swift</comment></data>
   <data name="window_f93165" xml:space="preserve"><value>Window</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="with_momentum_oscillations_along_steep_direction_64d4af" xml:space="preserve"><value>With momentum, oscillations along steep directions dampen and descent accelerates along the valley.</value><comment>Mac: Sources/BeepbarApp/Components/ComponentMaterials.swift</comment></data>
   <data name="with_momentum_oscillations_along_steep_direction_93fb68" xml:space="preserve"><value>With momentum, oscillations along steep directions are damped and descent accelerates along the valley.</value><comment>Mac: Sources/BeepbarApp/Components/ComponentLecture.swift</comment></data>

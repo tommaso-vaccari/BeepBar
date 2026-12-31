@@ -76,6 +76,71 @@ import BeepbarCore
         #expect(published == [[2, 1]])
     }
 
+    @Test func issue1064AdditionsDuringTransferStartOneFollowUpWithTheNewCourse() async throws {
+        let (controller, runner, cleanup) = try await controllerWithLoadedCourses()
+        defer { cleanup() }
+        let alpha = try #require(controller.courses.first { $0.id == 2 })
+        let first = try #require(await controller.startRunForTesting(runner))
+        runner.setAutomaticResult(.success(Self.emptySummary))
+        // An automatic run refreshes a previously confirmed list before transferring.
+        controller.setLoadingCoursesForTesting(true)
+        #expect(CourseMenuPolicy.canRequestSync(controller, courseID: 2))
+        #expect(!CourseMenuPolicy.canSetSync(controller, courseID: 1))
+        controller.requestCourseSync([alpha])
+        controller.requestCourseSync([alpha])
+        #expect(controller.pendingCourseIDs == [2])
+        #expect(controller.enabledCourseIDs == [1])
+        #expect(!CourseMenuPolicy.canRequestSync(controller, courseID: 2))
+        controller.setLoadingCoursesForTesting(false)
+        await controller.finishRunForTesting(first)
+        await controller.settleRunsForTesting()
+        #expect(controller.pendingCourseIDs.isEmpty)
+        #expect(controller.enabledCourseIDs == [1, 2])
+        #expect(runner.requests.map { $0.targets.map(\.courseID).sorted() } == [[1], [1, 2]])
+    }
+
+    @Test func queuedCourseDoesNotCrossMaterialsIdentity() async throws {
+        let (controller, runner, cleanup) = try await controllerWithLoadedCourses()
+        defer { cleanup() }
+        let first = try #require(await controller.startRunForTesting(runner))
+        runner.setAutomaticResult(.success(Self.emptySummary))
+        controller.requestCourseSync(controller.courses)
+        #expect(controller.pendingCourseIDs == [2])
+        controller.courseMaterialsIdentity = UUID()
+        await controller.finishRunForTesting(first)
+        #expect(controller.pendingCourseIDs.isEmpty)
+        #expect(controller.enabledCourseIDs == [1])
+        #expect(runner.requests.count == 1)
+    }
+
+    @Test func issue1064PickerReleasesShellOnFailureAndPersistsConfirmedChoice() async throws {
+        let (controller, runner, cleanup) = try await controllerWithLoadedCourses()
+        defer { cleanup() }
+        controller.setCourse(try #require(controller.courses.first { $0.id == 1 }), enabled: false)
+        await controller.settleCoursesForTesting()
+        let root = try #require(controller.rootID)
+        let user = try #require(controller.siteInfo?.userID)
+        let key = EngineSettings.Key.courseEnrollment(site: controller.selectedSite.id, user: user, root: root)
+        let defaults = controller.engineHostForTesting.defaults
+        defaults.set("pending", forKey: key)
+        controller.applyCourseState()
+        await drainMainQueue()
+        let identity = try #require(controller.coursePickerIdentity)
+        controller.setRecoveryBlockedForTesting(true)
+        #expect(!controller.canShowCoursePicker)
+        controller.setRecoveryBlockedForTesting(false)
+        #expect(controller.canShowCoursePicker)
+        runner.setAutomaticResult(.success(Self.emptySummary))
+        controller.finishCoursePicker(identity: identity, selected: [1, 2])
+        await controller.settleRunsForTesting()
+        #expect(controller.coursePickerIdentity == nil)
+        #expect(controller.syncNewCourses)
+        #expect(defaults.stringArray(forKey: key)?.sorted() == ["1", "2"])
+        #expect(runner.requests.count == 1)
+        controller.setNewCourseSync(false)
+        #expect(defaults.object(forKey: key) == nil)
+    }
+
     private static let emptySummary = SyncProgress(completed: 0, total: 0, installed: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0)
 
     /// A controller signed in to a local Moodle (see `MoodleRecordingProtocol`) whose course list

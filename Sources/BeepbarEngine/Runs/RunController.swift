@@ -183,7 +183,7 @@ extension BeepbarEngine {
                 conclude(operationID, outcome: .unconfigured, phase: nil)
                 return
             }
-            let relay = beginTransfer(operationID)
+            let relay = beginTransfer(operationID, targets: targets)
             let request = SyncRunRequest(
                 rootID: rootID, rootPath: rootPath, token: token, targets: targets, platformName: courseSite.platformName,
                 mode: runtime.trigger == .automatic ? .automatic : .manual, networkAccess: runtime.networkAccess)
@@ -267,6 +267,7 @@ extension BeepbarEngine {
         runtime.interruptedRestore = false
         runtime.trigger = .manual
         state.sync.activeOperationID = nil
+        state.sync.transferringCourseIDs = []
         state.sync.progress = nil
         dropListingsAfterRun()
         // The run may have changed the files on screen.
@@ -310,7 +311,7 @@ extension BeepbarEngine {
 
     /// Opens the progress stream of `operationID` and shows the sync as running. A run that was
     /// cancelled or replaced gets a closed relay, so nothing it reports is ever shown.
-    private func beginTransfer(_ operationID: UUID) -> ProgressRelay {
+    private func beginTransfer(_ operationID: UUID, targets: [SyncTarget]) -> ProgressRelay {
         let relay = ProgressRelay(
             clock: platform.clock,
             interval: runtime.trigger == .automatic ? ProgressRelay.automaticInterval : ProgressRelay.manualInterval)
@@ -319,6 +320,8 @@ extension BeepbarEngine {
             return relay
         }
         runtime.relay = relay
+        // Use the runner's exact post-refresh scope, including a one-course run (#365, #1064).
+        state.sync.transferringCourseIDs = Set(targets.map(\.courseID))
         state.sync.progress = SyncProgress(completed: 0, total: 0, installed: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0)
         state.sync.phase = .syncing
         publish([.syncStatus], rejection: nil)

@@ -65,6 +65,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func refreshMenuBarSnapshot()
     func pruneExpiredCourseList()
     func requestNotificationPermissionIfNeeded() async
+    func drainCourseRequests()
     func runFinished()
 }
 
@@ -79,6 +80,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private(set) var lastRunEndGeneration: UInt64 = 0
     /// «Sincronizza ora» sent to the engine and not yet taken.
     private(set) var pendingManualStarts = 0
+    // A tick can spend time reading Data Saver's network before publishing an operation.
+    // Count each host callback until the engine's barrier has decided it (#1064).
+    private(set) var pendingAutomaticStarts = 0
     private(set) lazy var backgroundScheduler = BackgroundSyncScheduler { [weak self] in await self?.runAutomatic() ?? .finished }
 #if DEBUG
     private var previewSyncTask: Task<Void, Never>?
@@ -170,6 +174,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         Task {
             await app.engineHost.settle()
             pendingManualStarts -= 1
+            app.drainCourseRequests()
         }
         dataSaverPause = nil
         pruneExpiredCourseList()
@@ -204,6 +209,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             }
             await Task.yield()
             self.activeOperationID = nil
+            app.drainCourseRequests()
         }
     }
 #endif
@@ -235,6 +241,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let floor = lastRunEndGeneration
         let before = engineHost.engine.snapshot().sync.activeOperationID
         guard engineHost.submit(.hostTick) == .ok else { return .finished }
+        pendingAutomaticStarts += 1
         // A cancelled callback withdraws a tick still reading the network. The wait itself outlives the
         // cancellation, so what follows reads the engine after it has decided.
         let engine = engineHost.engine
@@ -244,6 +251,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
             _ = engine.submit(.cancelHostTick)
         }
         let started = engine.snapshot().sync.activeOperationID.flatMap { $0 == before ? nil : $0 }
+        // Capture the automatic operation first: a skipped tick can release a manual request.
+        pendingAutomaticStarts -= 1
+        app.drainCourseRequests()
         if let started { await engineHost.finishRun(started) }
         // A short run can be over in the engine before the app has heard of it: what follows needs its
         // end and the courses it applied (`recordRunEnds`), and leaves the follow-up to this method.

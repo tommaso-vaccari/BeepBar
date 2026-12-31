@@ -266,6 +266,34 @@ struct ShellCommandsTests {
         #expect(CourseAbbreviation.make("") == "")
     }
 
+    @Test func firstCoursePickerStartsWithAllAndHonorsIndividualChoices() {
+        var selection = FirstCourseSelection(ids: [1, 2, 3])
+        #expect(selection.selected == [1, 2, 3])
+        selection.set(2, enabled: false)
+        #expect(selection.selected == [1, 3])
+        // A refresh must not add an unseen new course or submit a removed course (#1064).
+        selection.reconcile(ids: [1, 2, 4])
+        #expect(selection.selected == [1])
+        selection.setAll(false, ids: [1, 2, 4])
+        #expect(selection.selected.isEmpty)
+        selection.setAll(true, ids: [1, 2, 4])
+        #expect(selection.selected == [1, 2, 4])
+    }
+
+    @Test func issue1064SidebarMarksOnlyCoursesWithAnAttributedFailure() {
+        let failure = FailedSyncItem(id: "a", name: "a.pdf", reason: "I/O")
+        let refused = FailedSyncItem(id: "b", name: "b.pdf", reason: "404", refused: true)
+        let summary = SyncCompletionSummary(completedAt: .distantPast, added: 0, updated: 0, unchanged: 0,
+            preservedLocal: 0, conflicts: 0, failures: 3, perCourse: [
+                CourseSyncCount(courseID: 1, courseFolder: "A", added: 0, updated: 0, courseFailure: "Offline"),
+                CourseSyncCount(courseID: 2, courseFolder: "B", added: 0, updated: 0, failedItems: [failure]),
+                CourseSyncCount(courseID: 3, courseFolder: "C", added: 0, updated: 0, failedItems: [refused]),
+                CourseSyncCount(courseID: 4, courseFolder: "D", added: 0, updated: 0)
+            ])
+        #expect(ShellSidebar.failedCourseIDs(summary) == [1, 2])
+        #expect(ShellSidebar.failedCourseIDs(nil).isEmpty)
+    }
+
     /// Synced courses in «Corsi», the rest in «Non sincronizzati», in the given order, filtered
     /// by the query on either name; colours do not change when the query hides a course.
     @Test func sidebarGroups() {

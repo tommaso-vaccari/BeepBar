@@ -183,6 +183,9 @@ public struct SyncStatusSnapshot: Sendable, Equatable {
     public internal(set) var phase: EngineSyncState = .starting
     /// The running run's progress as the throttle let it through; nil when nothing runs.
     public internal(set) var progress: SyncProgress?
+    /// The confirmed targets of the current transfer (#1064), empty while checking the list.
+    /// File and byte counters are shared across targets, so they cannot give a course percentage.
+    public internal(set) var transferringCourseIDs: Set<Int64> = []
     /// When the folder's last complete sync ended, kept while the status shows a later incomplete or failed
     /// one (#896).
     public internal(set) var lastCompleteSyncAt: Date?

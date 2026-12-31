@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import Testing
+import BeepbarCore
 @testable import BeepbarApp
 
 /// The decisions behind the new visual system (issue #336): course colours, their stored
@@ -222,31 +223,31 @@ struct NewUIStyleTests {
     /// The words change exactly at 20/21 and 50/51 percent left, with exact fractions on the
     /// boundary. Fails if a threshold moves or rounding creeps in.
     @Test func statusThresholds() {
-        #expect(ProgressStatus.status(toWatch: 20, total: 100) == .almostCaughtUp)
-        #expect(ProgressStatus.status(toWatch: 21, total: 100) == .aBitBehind)
-        #expect(ProgressStatus.status(toWatch: 50, total: 100) == .aBitBehind)
-        #expect(ProgressStatus.status(toWatch: 51, total: 100) == .behind)
-        #expect(ProgressStatus.status(toWatch: 1, total: 5) == .almostCaughtUp)
-        #expect(ProgressStatus.status(toWatch: 1, total: 2) == .aBitBehind)
-        #expect(ProgressStatus.status(toWatch: 2, total: 3) == .behind)
-        #expect(ProgressStatus.status(toWatch: 0, total: 10) == .caughtUp)
-        #expect(ProgressStatus.status(toWatch: 10, total: 10) == .behind)
+        #expect(ProgressStatus.of(toWatch: 20, total: 100) == .almostCaughtUp)
+        #expect(ProgressStatus.of(toWatch: 21, total: 100) == .aBitBehind)
+        #expect(ProgressStatus.of(toWatch: 50, total: 100) == .aBitBehind)
+        #expect(ProgressStatus.of(toWatch: 51, total: 100) == .behind)
+        #expect(ProgressStatus.of(toWatch: 1, total: 5) == .almostCaughtUp)
+        #expect(ProgressStatus.of(toWatch: 1, total: 2) == .aBitBehind)
+        #expect(ProgressStatus.of(toWatch: 2, total: 3) == .behind)
+        #expect(ProgressStatus.of(toWatch: 0, total: 10) == .caughtUp)
+        #expect(ProgressStatus.of(toWatch: 10, total: 10) == .behind)
     }
 
     /// No lessons is not "behind", and a stale count out of range is clamped, never a crash.
     @Test func statusEdgeCases() {
-        #expect(ProgressStatus.status(toWatch: 0, total: 0) == .caughtUp)
-        #expect(ProgressStatus.status(toWatch: 3, total: 0) == .caughtUp)
-        #expect(ProgressStatus.status(toWatch: 99, total: 10) == .behind)
-        #expect(ProgressStatus.status(toWatch: -4, total: 10) == .caughtUp)
+        #expect(ProgressStatus.of(toWatch: 0, total: 0) == .caughtUp)
+        #expect(ProgressStatus.of(toWatch: 3, total: 0) == .caughtUp)
+        #expect(ProgressStatus.of(toWatch: 99, total: 10) == .behind)
+        #expect(ProgressStatus.of(toWatch: -4, total: 10) == .caughtUp)
     }
 
     /// The prototype's sample courses land on the words the mockup shows (NAML 10/24 left, AMSC
     /// 4/20, NMPDE 9/16). Italian words copied from the prototype.
     @Test func prototypeSamplesAndWords() {
-        #expect(ProgressStatus.status(toWatch: 10, total: 24) == .aBitBehind)
-        #expect(ProgressStatus.status(toWatch: 4, total: 20) == .almostCaughtUp)
-        #expect(ProgressStatus.status(toWatch: 9, total: 16) == .behind)
+        #expect(ProgressStatus.of(toWatch: 10, total: 24) == .aBitBehind)
+        #expect(ProgressStatus.of(toWatch: 4, total: 20) == .almostCaughtUp)
+        #expect(ProgressStatus.of(toWatch: 9, total: 16) == .behind)
         #expect(ProgressStatus.almostCaughtUp.word == "Quasi in pari")
         #expect(ProgressStatus.aBitBehind.word == "Un po' indietro")
         #expect(ProgressStatus.behind.word == "Indietro")

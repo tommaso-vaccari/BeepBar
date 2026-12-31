@@ -15,6 +15,7 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 - “Copy link” and “Open in browser” on a lecture no longer spin for ever when the search for the link is dropped, for example by closing the window.
 - Turning Recordings off says when the progress of your added lessons could not be erased because their list cannot be read, instead of saying nothing.
 - **Mac menus and shortcuts:** ⌘⌫, ⌘↓, ⌥⌘R, ⌥⌘C and ⌘] now work, and Quick Look, Rename, Trash, the audio modes, Next lesson, Webex, Copy link, Show excluded and Show BeepBar panel in the menu bar are no longer always greyed out. The shortcuts list no longer shows the ⌘-click selection of several files, which did nothing.
+- Files refused with HTTP 403 no longer block other courses or retries with a valid account. A first sync where every file returns 403 remains incomplete (#983).
 - Home says when renaming, moving, trashing or undoing a file fails, instead of saying nothing.
 - If the study history file cannot be checked, erasure stays pending for a retry (#918).
 - A lecture whose video cannot start opens in the browser again, instead of the player closing without a word.

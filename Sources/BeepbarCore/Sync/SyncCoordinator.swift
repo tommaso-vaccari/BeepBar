@@ -134,9 +134,9 @@ public actor SyncCoordinator {
                 .addingMovedItems(moved, folders: courseFolders)
                 .addingExcludedUpdates(reportExcludedUpdates(prepared))
         }
-        let runner = ManualSyncRun(rootID: rootID, database: database, fileStore: fileStore, gate: gate, downloader: downloader, networkAccess: networkAccess, maximumConcurrentDownloads: mode.downloadConcurrency, refusal: refusal, aroundNextRequest: aroundNextRequest)
+        let runner = ManualSyncRun(rootID: rootID, database: database, fileStore: fileStore, gate: gate, downloader: downloader, networkAccess: networkAccess, maximumConcurrentDownloads: mode.downloadConcurrency, refusal: refusal, authorizationClient: apiClient, aroundNextRequest: aroundNextRequest)
         do {
-            let result = try await runner.startWithinLease(items: work, token: token, progress: progress)
+            let result = try await runner.startWithinLease(items: work, token: token, hasBaseline: !prepared.baselines.isEmpty, progress: progress)
             // Files first downloaded by this run get the placement they were downloaded with, so a
             // move made on Moodle before the next run is followed. Best effort: the run itself
             // succeeded, and a placement that is not recorded now is recorded, without moving

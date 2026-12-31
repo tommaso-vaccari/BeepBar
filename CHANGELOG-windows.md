@@ -13,6 +13,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 - Adding, removing or ticking a lesson and changing the Watchlist now say when they could not be saved, and leave things as they were (#918).
 - Turning Recordings off now writes the change immediately and offers a retry if it cannot be saved or if a list of added lessons cannot be read (#918).
 - The keyboard shortcuts list no longer shows Ctrl + click and Shift + click to select several files: they did nothing (#918).
+- Files refused with HTTP 403 no longer block other courses or retries with a valid account. A first sync where every file returns 403 remains incomplete (#983).
 - Turning off automatic update checks also stops an update still downloading from installing without asking (#918).
 - A recording that does not show a picture within 30 seconds no longer loads for ever: BeepBar asks for a new address, or opens it in the browser (#918).
 - During a sync, Home shows the new files as on the Mac: none when it starts, the ones it brought when it ends (#918).

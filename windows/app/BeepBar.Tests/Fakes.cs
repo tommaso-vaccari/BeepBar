@@ -95,6 +95,14 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int RecordingsMarkSeen(nint engine, long courseId) { Signals.Add($"RecordingsMarkSeen {courseId}"); return Status.Ok; }
     public int RecordingsUndoDone(nint engine, string lessonId) { Signals.Add($"RecordingsUndoDone {lessonId}"); return Status.Ok; }
     public int NewsMarkSeen(nint engine, long courseId) { Signals.Add($"NewsMarkSeen {courseId}"); return Status.Ok; }
+    public int TimerStart(nint engine, TimerMode mode, int minutes) { Signals.Add($"TimerStart {mode} {minutes}"); return Status.Ok; }
+    public int TimerReplace(nint engine, TimerMode mode, int minutes) { Signals.Add($"TimerReplace {mode} {minutes}"); return Status.Ok; }
+    public int TimerPause(nint engine) { Signals.Add("TimerPause"); return Status.Ok; }
+    public int TimerResume(nint engine) { Signals.Add("TimerResume"); return Status.Ok; }
+    public int TimerSkip(nint engine) { Signals.Add("TimerSkip"); return Status.Ok; }
+    public int TimerStop(nint engine) { Signals.Add("TimerStop"); return Status.Ok; }
+    public int TimerRefresh(nint engine) { Signals.Add("TimerRefresh"); return Status.Ok; }
+    public int TimerSetPomodoro(nint engine, int studyMinutes, int shortBreakMinutes, int longBreakMinutes, int longBreakEvery) { Signals.Add($"TimerSetPomodoro {studyMinutes} {shortBreakMinutes} {longBreakMinutes} {longBreakEvery}"); return Status.Ok; }
     public int RecordingsSetDone(nint engine, string lessonId, bool done, bool leavesWatchlist) { Signals.Add($"RecordingsSetDone {lessonId} {done} {leavesWatchlist}"); return Status.Ok; }
     public int RecordingsSetAllDone(nint engine, long courseId, bool done) { Signals.Add($"RecordingsSetAllDone {courseId} {done}"); return Status.Ok; }
     public int RecordingsSetWatchlisted(nint engine, string lessonId, long courseId, bool on) { Signals.Add($"RecordingsSetWatchlisted {lessonId} {courseId} {on}"); return Status.Ok; }

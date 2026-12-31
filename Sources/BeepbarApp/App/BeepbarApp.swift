@@ -237,6 +237,8 @@ final class StatusItemController: NSObject {
     private let panel: MenuPanelController
     /// Owned here so it outlives `init`; touched only on the main actor.
     private var iconAnimator: MenuBarIconAnimator?
+    /// Wake, sleep, lock and clock notifications for the study timer (#951).
+    private var timerEvents: StudyTimerSystemEvents?
 
     @MainActor init(authentication: WeBeepAuthenticationController) {
         self.authentication = authentication
@@ -259,6 +261,16 @@ final class StatusItemController: NSObject {
         }
         authentication.onMenuPanelChange = { [panel] snapshot in panel.update(snapshot) }
         TourController.shared.menuPanel = panel
+        // The time beside the icon (#951): only the title changes on a tick, never the menu bar snapshot.
+        statusItem.button?.font = .monospacedDigitSystemFont(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
+        statusItem.button?.imageHugsTitle = true
+        authentication.studyTimer.onStatusChange = { [statusItem, iconAnimator] item in
+            Self.setTimer(item, button: statusItem.button, animator: iconAnimator)
+        }
+        if !PreviewMode.isActive {
+            timerEvents = StudyTimerSystemEvents()
+            timerEvents?.observe(authentication.studyTimer)
+        }
 #if !UI_PERFORMANCE_HARNESS
         panel.button = statusItem.button
         statusItem.button?.target = self
@@ -271,6 +283,14 @@ final class StatusItemController: NSObject {
     /// Only the main actor assigns the template image, state label and tooltip through the animator.
     @MainActor private static func setIcon(_ snapshot: MenuBarSnapshot, animated: Bool, animator: MenuBarIconAnimator?) {
         animator?.update(snapshot.iconState, successfulCompletion: snapshot.iconSyncSucceeded, animated: animated)
+    }
+
+    /// Without a timer the item is the icon alone, as before.
+    @MainActor static func setTimer(_ item: StudyTimerStatusItem?, button: NSStatusBarButton?, animator: MenuBarIconAnimator?) {
+        let title = item?.title ?? ""
+        button?.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        button?.title = title
+        animator?.timerDescription = item?.spoken
     }
 
     /// Whether a status item click asks for the secondary menu: the right button, or the left

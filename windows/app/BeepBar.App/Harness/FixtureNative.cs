@@ -128,6 +128,15 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int RecordingsSetDone(nint engine, string lessonId, bool done, bool leavesWatchlist) => Folders?.Invoke(nameof(RecordingsSetDone), [lessonId, done, leavesWatchlist]) ?? Status.Ok;
     public int RecordingsUndoDone(nint engine, string lessonId) => Folders?.Invoke(nameof(RecordingsUndoDone), [lessonId]) ?? Status.Ok;
     public int NewsMarkSeen(nint engine, long courseId) => Folders?.Invoke(nameof(NewsMarkSeen), [courseId]) ?? Status.Ok;
+    public int TimerStart(nint engine, TimerMode mode, int minutes) => Folders?.Invoke(nameof(TimerStart), [mode, minutes]) ?? Status.Ok;
+    public int TimerReplace(nint engine, TimerMode mode, int minutes) => Folders?.Invoke(nameof(TimerReplace), [mode, minutes]) ?? Status.Ok;
+    public int TimerPause(nint engine) => Folders?.Invoke(nameof(TimerPause), []) ?? Status.Ok;
+    public int TimerResume(nint engine) => Folders?.Invoke(nameof(TimerResume), []) ?? Status.Ok;
+    public int TimerSkip(nint engine) => Folders?.Invoke(nameof(TimerSkip), []) ?? Status.Ok;
+    public int TimerStop(nint engine) => Folders?.Invoke(nameof(TimerStop), []) ?? Status.Ok;
+    public int TimerRefresh(nint engine) => Folders?.Invoke(nameof(TimerRefresh), []) ?? Status.Ok;
+    public int TimerSetPomodoro(nint engine, int studyMinutes, int shortBreakMinutes, int longBreakMinutes, int longBreakEvery) =>
+        Folders?.Invoke(nameof(TimerSetPomodoro), [studyMinutes, shortBreakMinutes, longBreakMinutes, longBreakEvery]) ?? Status.Ok;
     public int RecordingsSetAllDone(nint engine, long courseId, bool done) => Folders?.Invoke(nameof(RecordingsSetAllDone), [courseId, done]) ?? Status.Ok;
     public int RecordingsSetWatchlisted(nint engine, string lessonId, long courseId, bool on) => Folders?.Invoke(nameof(RecordingsSetWatchlisted), [lessonId, courseId, on]) ?? Status.Ok;
     public int RecordingsAddLesson(nint engine, string link, string title, long courseId) => Folders?.Invoke(nameof(RecordingsAddLesson), [link, title, courseId]) ?? Status.Ok;

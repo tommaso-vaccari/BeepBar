@@ -107,14 +107,24 @@ enum MenuBarIcon {
         render(fill: 0)
     }
 
+    /// The study timer's sentence (#951), after the icon's own in the tooltip and the VoiceOver label.
+    var timerDescription: String? {
+        didSet { if timerDescription != oldValue { describe() } }
+    }
+
+    private func describe() {
+        let text = [state.accessibilityText, timerDescription].compactMap { $0 }.joined(separator: "\n")
+        button?.toolTip = text
+        button?.setAccessibilityLabel(text)
+    }
+
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     /// Success is carried separately: returning to ready/starting after an abort must never pop.
     func update(_ new: MenuBarIconState, successfulCompletion: Bool = false, animated: Bool = true) {
         let old = state
         state = new
-        button?.toolTip = new.accessibilityText
-        button?.setAccessibilityLabel(new.accessibilityText)
+        describe()
 
         guard animated, !reduceMotion else {
             stop(); drawAs = nil

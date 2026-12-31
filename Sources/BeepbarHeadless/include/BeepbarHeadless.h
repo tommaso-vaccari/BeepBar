@@ -24,8 +24,9 @@ extern "C" {
    change together, in the same PR as the first 0.2 export. 0.3 adds the agent CLI (#595),
    0.4 the cookies of the sign-in (#849).
    0.5 the undo of a done lesson and the file news looked at (#933).
-   0.6 the updates of excluded files and the check of the sign-in (#978). */
-#define BEEPBAR_ABI_VERSION ((0u << 16) | 6u)
+   0.7 the study timer (#951); 0.6 was never released.
+   0.8 the updates of excluded files and the check of the sign-in (#978). */
+#define BEEPBAR_ABI_VERSION ((0u << 16) | 8u)
 uint32_t beepbar_abi_version(void);
 
 typedef void *beepbar_sync_t;
@@ -169,7 +170,7 @@ int32_t beepbar_account_complete_login_with_cookies(beepbar_engine_t engine, con
                                                     const char *cookies_json);
 /* E_BUSY while a sync runs. With no account: OK, and nothing changes. */
 int32_t beepbar_account_sign_out(beepbar_engine_t engine);
-/* 0.6. Asks Moodle about the stored sign-in, without a new one; ACCOUNT.credentialCheck has the outcome. Also reads
+/* 0.8. Asks Moodle about the stored sign-in, without a new one; ACCOUNT.credentialCheck has the outcome. Also reads
    again a credential that this launch could not read. E_NOT_SIGNED_IN with none, E_BUSY during a sign-in, another
    check or a move of folders. */
 int32_t beepbar_account_verify(beepbar_engine_t engine);
@@ -231,7 +232,7 @@ int32_t beepbar_file_trash(beepbar_engine_t engine, int64_t course_id, const cha
 int32_t beepbar_file_download_again(beepbar_engine_t engine, int64_t course_id, const char *file_id);
 /* Takes back the last action of this session; E_STATE when there is none. */
 int32_t beepbar_file_undo(beepbar_engine_t engine);
-/* 0.6. This entry of materials.excludedUpdates was on screen: later syncs do not report that revision again. The
+/* 0.8. This entry of materials.excludedUpdates was on screen: later syncs do not report that revision again. The
    entry stays in COURSE, no longer isPending, until the next sync of its course ends. OK without effect for one
    that is not pending; E_BUSY while a sync runs: send it again when it ends. */
 int32_t beepbar_file_excluded_update_shown(beepbar_engine_t engine, const char *file_id, const char *revision);
@@ -445,6 +446,31 @@ int32_t beepbar_host_page_answer(beepbar_engine_t engine, uint64_t request, cons
 #define BEEPBAR_PAGE_ASK_NEW_WINDOW    3  /* value = 1 when the page named a frame; yes = load it here */
 int32_t beepbar_host_page_decide(beepbar_engine_t engine, int32_t question, uint64_t command, const char *url,
                                  int32_t value);
+
+/* 0.7. The study timer (#951): a countdown, a stopwatch or a Pomodoro, one session at most, with or without an
+   account. All async; model STUDY_TIMER has the state. BEEPBAR_EVENT_TIMER: read it again. BEEPBAR_EVENT_TIMER_ALERT:
+   a deadline passed, play `alert` once for each `alert.id`. */
+#define BEEPBAR_MODEL_STUDY_TIMER     18
+#define BEEPBAR_EVENT_TIMER           13
+#define BEEPBAR_EVENT_TIMER_ALERT     14
+#define BEEPBAR_TIMER_COUNTDOWN        0  /* minutes 1..600 */
+#define BEEPBAR_TIMER_STOPWATCH        1  /* minutes 0 */
+#define BEEPBAR_TIMER_POMODORO         2  /* minutes 0: the saved lengths */
+/* E_BUSY while a session is running, paused or waiting: ask the user, then beepbar_timer_replace. */
+int32_t beepbar_timer_start(beepbar_engine_t engine, int32_t mode, int32_t minutes);
+int32_t beepbar_timer_replace(beepbar_engine_t engine, int32_t mode, int32_t minutes);
+int32_t beepbar_timer_pause(beepbar_engine_t engine);
+/* Also starts the study phase of a Pomodoro that waits (`awaitingStart`). */
+int32_t beepbar_timer_resume(beepbar_engine_t engine);
+/* Pomodoro: ends the phase now, without an alert. */
+int32_t beepbar_timer_skip(beepbar_engine_t engine);
+/* Cancel or reset. OK also when idle. */
+int32_t beepbar_timer_stop(beepbar_engine_t engine);
+/* Call after the system wakes and when its clock changes (WM_POWERBROADCAST resume, WM_TIMECHANGE). */
+int32_t beepbar_timer_refresh(beepbar_engine_t engine);
+/* Minutes: study 1..180, short break 1..60, long break 1..90; a long break every 2..12 study phases. */
+int32_t beepbar_timer_set_pomodoro(beepbar_engine_t engine, int32_t study_minutes, int32_t short_break_minutes,
+                                   int32_t long_break_minutes, int32_t long_break_every);
 #ifdef __cplusplus
 }
 #endif

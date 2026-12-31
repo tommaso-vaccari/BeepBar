@@ -1,5 +1,6 @@
 {
   "base": {
+    "studyTimer": {"schemaVersion": 1, "generation": 7, "state": "idle", "mode": null, "phase": null, "durationSeconds": null, "endsAt": null, "remainingSeconds": null, "countsFrom": null, "elapsedSeconds": null, "completedStudies": 0, "alert": null, "countdownMinutes": 25, "presetMinutes": [25, 50, 90], "pomodoro": {"studyMinutes": 25, "shortBreakMinutes": 5, "longBreakMinutes": 15, "longBreakEvery": 4}, "limits": {"countdownMinutes": {"min": 1, "max": 600}, "studyMinutes": {"min": 1, "max": 180}, "shortBreakMinutes": {"min": 1, "max": 60}, "longBreakMinutes": {"min": 1, "max": 90}, "longBreakEvery": {"min": 2, "max": 12}}},
     "organize": {"schemaVersion": 1, "generation": 7, "sheet": null},
     "moduleFolders": {"schemaVersion": 1, "generation": 7, "sheet": null},
     "notifications": { "schemaVersion": 1, "generation": 7, "lastId": 0, "items": [] },
@@ -438,6 +439,12 @@
     }
   },
   "boards": {
+    "TimerStudy": {"studyTimer": {"state": "running", "mode": "pomodoro", "phase": "study", "durationSeconds": 1500, "endsAt": "2026-12-02T10:07:59Z", "completedStudies": 1}},
+    "HomeTimerStudy": {"like": "WinHome", "studyTimer": {"state": "running", "mode": "pomodoro", "phase": "study", "durationSeconds": 1500, "endsAt": "2026-12-02T10:07:59Z", "completedStudies": 1}},
+    "TimerCountdown": {"studyTimer": {"state": "running", "mode": "countdown", "durationSeconds": 3000, "endsAt": "2026-12-02T10:20:12Z", "countdownMinutes": 50}},
+    "TimerStopwatch": {"studyTimer": {"state": "paused", "mode": "stopwatch", "elapsedSeconds": 754}},
+    "TimerBreak": {"studyTimer": {"state": "running", "mode": "pomodoro", "phase": "shortBreak", "durationSeconds": 300, "endsAt": "2026-12-02T09:47:12Z", "completedStudies": 2}},
+    "TimerWaiting": {"studyTimer": {"state": "awaitingStart", "mode": "pomodoro", "phase": "study", "durationSeconds": 1500, "remainingSeconds": 1500, "completedStudies": 2}},
     "SelfTest": {"tray": {"icon": "syncing", "shellState": "syncing", "canStop": true, "progress": 0.5}},
     "WinTray": {},
     "SettingsExpired": {"like": "WinHome", "account": {"state": "expired"}},

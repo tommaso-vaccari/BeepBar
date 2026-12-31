@@ -4,6 +4,14 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 ## Unreleased
 
+### Added
+
+- **Study timer:** a countdown (25, 50, 90 or your own minutes), a stopwatch and a Pomodoro, from the menu bar panel and from Home. The time shows beside the menu bar icon, and each end makes one sound.
+
+### Fixed
+
+- A lecture whose video cannot start opens in the browser again, instead of the player closing without a word.
+
 ## 2026-12-29 (4.1.1)
 
 ### In short

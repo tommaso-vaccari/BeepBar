@@ -153,6 +153,21 @@ public sealed unsafe class Engine : IDisposable
     public int UndoLessonDone(string lessonId) => _disposed ? Status.State : _native.RecordingsUndoDone(_handle.DangerousGetHandle(), lessonId);
     /// <summary>A course, or with 0 What's New, was opened: the last sync's file news there are read (#933).</summary>
     public int MarkFileNewsSeen(long courseId) => _disposed ? Status.State : _native.NewsMarkSeen(_handle.DangerousGetHandle(), courseId);
+    /// <summary>E_BUSY while a session is active: ask, then <see cref="ReplaceTimer"/>. STUDY_TIMER has the state.</summary>
+    public int StartTimer(TimerMode mode, int minutes) => _disposed ? Status.State : _native.TimerStart(_handle.DangerousGetHandle(), mode, minutes);
+    public int ReplaceTimer(TimerMode mode, int minutes) => _disposed ? Status.State : _native.TimerReplace(_handle.DangerousGetHandle(), mode, minutes);
+    public int PauseTimer() => _disposed ? Status.State : _native.TimerPause(_handle.DangerousGetHandle());
+    /// <summary>Also starts the study phase that waits.</summary>
+    public int ResumeTimer() => _disposed ? Status.State : _native.TimerResume(_handle.DangerousGetHandle());
+    /// <summary>Pomodoro: ends the phase now, without an alert.</summary>
+    public int SkipTimerPhase() => _disposed ? Status.State : _native.TimerSkip(_handle.DangerousGetHandle());
+    /// <summary>Cancel or reset.</summary>
+    public int StopTimer() => _disposed ? Status.State : _native.TimerStop(_handle.DangerousGetHandle());
+    /// <summary>After the system wakes and when its clock changes.</summary>
+    public int RefreshTimer() => _disposed ? Status.State : _native.TimerRefresh(_handle.DangerousGetHandle());
+    /// <summary>Applies from the next phase.</summary>
+    public int SetPomodoro(int studyMinutes, int shortBreakMinutes, int longBreakMinutes, int longBreakEvery) =>
+        _disposed ? Status.State : _native.TimerSetPomodoro(_handle.DangerousGetHandle(), studyMinutes, shortBreakMinutes, longBreakMinutes, longBreakEvery);
     /// <summary><paramref name="leavesWatchlist"/>: a tick given in the Watchlist also takes the lesson off it.</summary>
     public int SetLessonDone(string lessonId, bool done, bool leavesWatchlist) => _disposed ? Status.State : _native.RecordingsSetDone(_handle.DangerousGetHandle(), lessonId, done, leavesWatchlist);
     public int SetAllLessonsDone(long courseId, bool done) => _disposed ? Status.State : _native.RecordingsSetAllDone(_handle.DangerousGetHandle(), courseId, done);

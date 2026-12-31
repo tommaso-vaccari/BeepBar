@@ -9,6 +9,20 @@ import Testing
 struct EngineHomeMaterialsTests {
     // MARK: What Home shows
 
+    /// #918: system flags and dot names suppress only the student's own files, not synced materials.
+    @Test func recentFilesOmitHiddenPersonalFiles() {
+        var hidden = Fx.material("system", "desktop.ini", .personal)
+        hidden.isHiddenLocal = true
+        let snapshot = Fx.snapshot {
+            $0.materials.files[101] = [
+                hidden, Fx.material("dot", ".notes", .personal), Fx.material("nested", "Slides/.cache/item", .personal),
+                Fx.material("local", "notes.txt", .personal), Fx.material("synced", ".handout.pdf", .synced),
+            ]
+        }
+        let recent = PresentationInputs.recentFiles(snapshot)[101] ?? []
+        #expect(Set(recent.map(\.id)) == ["local", "synced"])
+    }
+
     @Test func aFileAddedAfterThePageWasLeftIsNew() async throws {
         let (h, store) = try await make()
         defer { h.remove() }

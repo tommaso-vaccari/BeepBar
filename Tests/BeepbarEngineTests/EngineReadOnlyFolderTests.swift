@@ -108,6 +108,18 @@ struct EngineReadOnlyFolderTests {
         #expect(listable == (token == "A" ? install.rootID : nil))
     }
 
+    /// #918 C3: the records alone would open the folder for reading, and the listings would then block on it.
+    @Test func offlineASilentFolderIsNotOpenedForReading() async throws {
+        let install = try await install()
+        defer { install.remove() }
+        var platform = install.platform(withAccess: true)
+        platform.rootAnswers = { _ in false }
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        await engine.settleLaunch()
+        #expect(await engine.listableRootID() == nil)
+        #expect(engine.snapshot().root.readOnlyUserID == nil)
+    }
+
     @Test(arguments: [true, false])
     func offlineARetryOpensTheFilesOnlyForAnOpenWindow(_ windowOpen: Bool) async throws {
         let install = try await install()

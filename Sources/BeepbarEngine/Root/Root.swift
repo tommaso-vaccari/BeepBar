@@ -6,15 +6,27 @@ import Foundation
 public struct SyncDatabaseCourseScopes: CourseScopeStore {
     private let lazyDatabase: LazySyncDatabase
     private let gate: RootOperationGate
+    private let rootAnswers: @Sendable (String) async -> Bool
+    private let identity: @Sendable (String) -> DirectoryIdentity?
 
     /// Internal: a host gets it from `EngineRootServices`, which shares the one gate with the runner.
-    init(database: LazySyncDatabase, gate: RootOperationGate) {
+    init(
+        database: LazySyncDatabase, gate: RootOperationGate,
+        rootAnswers: @escaping @Sendable (String) async -> Bool = { await RootProbe.answers($0) },
+        identity: @escaping @Sendable (String) -> DirectoryIdentity? = { FileStore.directoryIdentity(atPath: $0) }
+    ) {
         lazyDatabase = database
         self.gate = gate
+        self.rootAnswers = rootAnswers
+        self.identity = identity
     }
 
-    init(database: SyncDatabase, gate: RootOperationGate) {
-        self.init(database: LazySyncDatabase(database), gate: gate)
+    init(
+        database: SyncDatabase, gate: RootOperationGate,
+        rootAnswers: @escaping @Sendable (String) async -> Bool = { await RootProbe.answers($0) },
+        identity: @escaping @Sendable (String) -> DirectoryIdentity? = { FileStore.directoryIdentity(atPath: $0) }
+    ) {
+        self.init(database: LazySyncDatabase(database), gate: gate, rootAnswers: rootAnswers, identity: identity)
     }
 
     public func adoptRoot(_ root: AccessibleRoot) async throws -> UUID {
@@ -72,8 +84,15 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
         if try await database.rootID(canonicalPath: result.path) != nil { return result }
         if let legacy = result.legacyPath, try await database.rootID(canonicalPath: legacy) != nil { return result }
         // Only the registered folders are examined. One that cannot be is not this one.
-        guard let identity = FileStore.directoryIdentity(atPath: result.path) else { return result }
-        for path in try await database.registeredRootPaths() where FileStore.directoryIdentity(atPath: path) == identity {
+        guard let picked = identity(result.path) else { return result }
+        let registered = try await database.registeredRootPaths()
+        // Each of them is examined, so each is asked first, all at once: one on a dead drive would hold this
+        // for ever (#918 C3). The picked folder answered, so a silent one is not it.
+        let answering = await withTaskGroup(of: String?.self) { group in
+            for path in registered { group.addTask { [rootAnswers] in await rootAnswers(path) ? path : nil } }
+            return await group.reduce(into: Set<String>()) { paths, path in if let path { paths.insert(path) } }
+        }
+        for path in registered where answering.contains(path) && identity(path) == picked {
             // A record made through a link moves to the real folder that was picked (`adoptRoot`);
             // any other spelling gives way to the recorded one.
             if Self.links(in: path) > Self.links(in: result.path) {
@@ -150,7 +169,8 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
 /// Root changes accepted by `submit` and not yet settled. While there is one, nothing that works on the
 /// sync folder starts: it would run on the old folder, and the change would be discarded under it.
 /// Each accepted `.setRoot` or `.confirmRootOwnership` releases exactly once, before the publish that
-/// shows its outcome. A folder that never resolves (a hung drive) keeps it pending until the restart.
+/// shows its outcome. A folder that does not answer is given up on (`RootProbe`, #918 C3); one that stops
+/// answering after that, during the recovery or a run, still keeps the change pending until the restart.
 final class RootChangeBox: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
@@ -229,15 +249,35 @@ extension BeepbarEngine {
         let serial = courseRuntime.rootSerial
         // One adoption at a time: two recoveries of the root gate would collide as busy.
         let previous = courseRuntime.rootTask
+        let answers = platform.rootAnswers
         intake.beginWork()
         courseRuntime.rootTask = Task { [weak self, intake] in
             defer { intake.endWork() }
             await previous?.value
             await self?.holdRootChange()
+            guard await answers(path) else {
+                await self?.pickedFolderDidNotAnswer(path: path, serial: serial)
+                await self?.settleRootChange()
+                return
+            }
             let result: Result<AccessibleRoot, any Error>
             do { result = .success(try await access.resolve(pickedPath: path)) } catch { result = .failure(error) }
             await self?.finishResolveRoot(serial: serial, result: result, confirmation: confirmation)
             await self?.settleRootChange()
+        }
+    }
+
+    /// The folder just chosen or confirmed is on a drive that does not answer (#918 C3). The configured one,
+    /// closed, says so as it does when it cannot be opened; any other leaves the open folder as it is.
+    /// `unavailableReason` is not asked: it reads the folder.
+    private func pickedFolderDidNotAnswer(path: String, serial: UInt64) {
+        guard isNewestRoot(serial) else { return }
+        if authorizedRoot == nil, path == state.settings.rootPath, validatedIdentity != nil {
+            rootUnavailable(.folderNotReachable)
+        } else {
+            state.courses.rootError = RootOwnershipMessages.unavailable(.folderNotReachable)
+            settleRootChange()
+            publish([.courses], rejection: nil)
         }
     }
 

@@ -324,6 +324,8 @@ extension BeepbarEngine {
             platform.log.log(.error, "folder not opened for reading errorType=\(String(reflecting: type(of: error)))")
             return
         }
+        // Everything above read the database only. The listings that follow read the folder (#918 C3).
+        guard await platform.rootAnswers(path) else { return }
         guard !state.isShutDown, !intake.isClosing, isCurrent(stamp), authorizedRoot == nil else { return }
         ownership.readGrant = ReadOnlyGrant(
             rootID: rootID, path: path, owner: owner, fingerprint: record.fingerprint, accountEpoch: state.account.accountEpoch)
@@ -519,6 +521,14 @@ extension BeepbarEngine {
         courseRuntime.namesError = nil
         guard !state.isShutDown, !intake.isClosing, let identity = validatedIdentity, let store = platform.courseScopes,
               let path = state.settings.rootPath, rootAuthorization == .unverified || rootAuthorization.isUnavailable else { return }
+        // Asked before the folder is touched: a recovery on a dead drive never returns, and whoever picks
+        // another folder waits behind it (#918 C3).
+        let asked = courseRuntime.rootSerial
+        let answers = await platform.rootAnswers(path)
+        guard !state.isShutDown, !intake.isClosing, asked == courseRuntime.rootSerial, validatedIdentity == identity,
+              state.settings.rootPath == path, rootAuthorization == .unverified || rootAuthorization.isUnavailable else { return }
+        // The folder is not read again for the reason: `unavailableReason` would block on it.
+        guard answers else { return rootUnavailable(.folderNotReachable) }
         guard let rootID = state.settings.rootID else {
             // Picked while no identity was validated: adopted now.
             guard let access = platform.rootAccess else { return }

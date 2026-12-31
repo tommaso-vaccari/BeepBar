@@ -92,8 +92,8 @@ extension PresentationInputs {
             for file in files where file.state != .excluded && file.state != .trashed {
                 if latest.count == ReadModels.fileLimit, let last = latest.last, (file.modified, file.id) <= (last.modified, last.id) { continue }
                 if let path = file.rootPath?.value, pending.contains(path) { continue }
-                // The student's own hidden files (`isHiddenLocal`); the listing does not carry the system's flag.
-                if file.state == .personal, file.path.hasPrefix(".") || file.path.contains("/.") { continue }
+                // Hide personal files on Home only. Keep dot-name handling for listings without metadata (#918).
+                if file.state == .personal, file.isHiddenLocal || file.path.hasPrefix(".") || file.path.contains("/.") { continue }
                 latest.insert(file, at: latest.firstIndex { (file.modified, file.id) > ($0.modified, $0.id) } ?? latest.count)
                 if latest.count > ReadModels.fileLimit { latest.removeLast() }
             }

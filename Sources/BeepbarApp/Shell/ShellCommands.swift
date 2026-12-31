@@ -815,8 +815,6 @@ enum ShellMenuCatalog {
         return nil
     }
 
-    /// The course page's command behind a menu command; nil for any other. Pure, so the mapping
-    /// is tested without a window.
     /// What ⌘⌫ and ⌘↓ mean in a text view. `isEditingText` names the fields the router knows; this
     /// covers every other one (timer minutes, sheets) by asking the first responder.
     nonisolated static func textAction(for command: ShellCommand, isEditingTextView: Bool) -> Selector? {
@@ -835,6 +833,8 @@ enum ShellMenuCatalog {
         return true
     }
 
+    /// The course page's command behind a menu command; nil for any other. Pure, so the mapping
+    /// is tested without a window.
     nonisolated static func lessonCommand(_ command: ShellCommand) -> CourseLessonCommand? {
         switch command {
         case .selectAllToWatch: .selectAllToDo

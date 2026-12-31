@@ -181,7 +181,11 @@ struct EngineRecordingsTests {
         }
         /// A file another program holds open.
         var isLocked: Bool { get { lock.withLock { refusesDeletion } } set { lock.withLock { refusesDeletion = newValue } } }
+        /// Called before each deletion: what was already true when the file went.
+        var onDelete: (@Sendable () -> Void)? { get { lock.withLock { deleting } } set { lock.withLock { deleting = newValue } } }
+        private var deleting: (@Sendable () -> Void)?
         func delete() throws {
+            onDelete?()
             try lock.withLock {
                 if refusesDeletion { throw CocoaError(.fileWriteNoPermission) }
                 data = nil

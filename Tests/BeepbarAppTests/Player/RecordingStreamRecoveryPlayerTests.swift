@@ -33,7 +33,7 @@ final class SeekHoldingPlayer: AVPlayer, @unchecked Sendable {
         didChangeValue(forKey: "timeControlStatus")
     }
 
-    var holdsSeeks: Bool {
+    nonisolated var holdsSeeks: Bool {
         get { state.withLock { $0.holds } }
         set { state.withLock { $0.holds = newValue } }
     }

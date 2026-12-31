@@ -33,8 +33,9 @@ public actor SyncCoordinator {
     /// Told once per run, after every contents request, the `url` modules each course returned
     /// (`RemoteCourseContents.links`), so recordings linked on the course page need no request of
     /// their own. Every course whose contents were read is in it; `isComplete` says whether its list
-    /// is whole, so a partial read never looks like a course that dropped its links. A failed or
-    /// cancelled run reports nothing. Nil for runs that don't care.
+    /// is whole, so a partial read never looks like a course that dropped its links. Only a
+    /// nonempty batch is published, before planning. A later download failure or cancellation
+    /// cannot invalidate the course metadata already read (#918).
     private let linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
     /// Whether the run records an excluded file's revision as notified itself, before its caller has
     /// shown it (4.0.x). A host that acknowledges after delivery passes `false`, gets the updates in

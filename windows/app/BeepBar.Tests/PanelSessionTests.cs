@@ -99,6 +99,22 @@ public sealed class PanelSessionTests : IDisposable
     }
 
     [Fact]
+    public void The_progress_of_a_sync_reads_the_tray_and_the_sync_and_home_only_when_the_state_changes() // #918 A14-F05
+    {
+        var session = Opened();
+        _reads = 0;
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.Equal(2, _reads);
+        Show("WinTraySyncing");
+        _reads = 0;
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.Equal(3, _reads);
+        _reads = 0;
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.Equal(2, _reads);
+    }
+
+    [Fact]
     public void One_course_is_open_at_a_time_and_a_second_click_closes_it()
     {
         var session = Opened();

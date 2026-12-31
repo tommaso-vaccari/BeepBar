@@ -159,7 +159,7 @@ struct CourseMaterialsContent: View {
     var contextExampleID: String? = nil
     var quickLookExample = false
     var trashExample = false
-    /// The shell's router, for the Vista menu's Tutti / Nuovi / Tuoi (`materialsFilterCommand`). nil in fixtures.
+    /// The shell's router, for the Vista menu's Tutti / Nuovi / Tuoi (`materialsFilterCommands`). nil in fixtures.
     var router: ShellRouter? = nil
     /// Inside the Lecture page, whose own surface and «Materiali di questa lezione» header already
     /// frame the list: only the rows are drawn (otherwise the page showed two headers, #335 bug 19).
@@ -405,8 +405,7 @@ struct CourseMaterialsContent: View {
         .onChange(of: initiallyShowsExcluded) { _, value in
             if value { showsExcluded = true }
         }
-        .onReceive(router?.$materialsFilterCommand.compactMap { $0 }.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { value in
-            router?.materialsFilterCommand = nil
+        .onReceive(router?.materialsFilterCommands.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { value in
             filter = value
             router?.materialsFilter = value
         }

@@ -99,7 +99,8 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
             case EngineEventKind.SyncStatus:
                 var (before, tray) = (_source.Tray, Read<TrayModel>());
                 if (before?.ShellState == tray?.ShellState && before?.LastSyncAt == tray?.LastSyncAt) return;
-                _source = _source with { Tray = tray };
+                // HOME too: the new files are emptied when a sync starts and filled when it ends, as on the Mac (#918 A14-F05).
+                _source = _source with { Tray = tray, Home = Read<HomeModel>() };
                 break;
             // Signing out forgets the courses and publishes the account alone.
             case EngineEventKind.Account or EngineEventKind.Courses or EngineEventKind.News or EngineEventKind.PendingChoices or EngineEventKind.RunEnded or EngineEventKind.Settings or EngineEventKind.Recordings: ReadAll(); AskForLessons(); break;

@@ -126,7 +126,7 @@ struct HomeScreen: View {
         return list.map { recording in
             let row = values.row(for: recording)
             return HomeLesson(
-                id: RecordingsStudyState.identity(recording), courseID: courseID, number: numbers[recording.id] ?? 0,
+                id: RecordingsStudyState.identity(recording), courseID: courseID, number: numbers[recording.id],
                 title: RecmanPresentation.title(recording), date: recording.recordedAt,
                 minutes: RecmanPresentation.minutes(recording.duration), fraction: row.fraction, isDone: row.completed,
                 isNew: isNew(recording), canEdit: row.checkboxEnabled,

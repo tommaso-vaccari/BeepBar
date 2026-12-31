@@ -23,8 +23,16 @@ public struct PendingChoice: Sendable, Equatable {
     public var detectedAt: Date
     public var isLocallyModified: Bool
     public var options: [String]
+    /// The Moodle file the choice is about; with the two paths below, what `beepbar conflicts` prints,
+    /// so the host does not read the database again for them (#918, step 2.1).
+    public var remoteID: String
+    /// `.conflict` only: where the downloaded copy waits.
+    public var incomingPath: String?
+    /// `.remoteMoved` and `.remoteReuploaded`: where Moodle now has the file.
+    public var targetPath: String?
 
-    public init(id: String, kind: PendingChoiceKind, courseID: Int64? = nil, path: String, detectedAt: Date, isLocallyModified: Bool = true, options: [String]) {
+    public init(id: String, kind: PendingChoiceKind, courseID: Int64? = nil, path: String, detectedAt: Date, isLocallyModified: Bool = true, options: [String], remoteID: String = "", incomingPath: String? = nil, targetPath: String? = nil) {
+        self.remoteID = remoteID; self.incomingPath = incomingPath; self.targetPath = targetPath
         self.id = id; self.kind = kind; self.courseID = courseID; self.path = path; self.detectedAt = detectedAt
         self.isLocallyModified = isLocallyModified; self.options = options
     }

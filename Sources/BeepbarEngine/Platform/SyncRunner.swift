@@ -158,12 +158,14 @@ public struct CoreSyncRunner: SyncRunner {
         let conflicts = try await database.conflicts(rootID: rootID)
         let changes = try await database.remoteChanges(rootID: rootID)
         var choices: [PendingChoice] = []
+        // A conflict has no course of its own: the file's baseline knows it. All of them in one read, as the
+        // terminal reads them (`AgentCLI+Engine`), not one per conflict (#918, step 2.1).
+        let baselines = conflicts.isEmpty ? [:] : (try? await database.baselines(rootID: rootID)) ?? [:]
         for conflict in conflicts {
-            // A conflict has no course of its own: the file's baseline knows it.
-            let course = try? await database.baseline(rootID: rootID, remoteID: conflict.remoteID)?.courseID
             choices.append(PendingChoice(
-                id: PendingChoice.conflictID(conflict.id), kind: .conflict, courseID: course, path: conflict.relativePath.value,
-                detectedAt: conflict.detectedAt, isLocallyModified: true, options: [ConflictResolution.keepLocal, .useRemote].map(\.rawValue)))
+                id: PendingChoice.conflictID(conflict.id), kind: .conflict, courseID: baselines[conflict.remoteID]?.courseID, path: conflict.relativePath.value,
+                detectedAt: conflict.detectedAt, isLocallyModified: true, options: [ConflictResolution.keepLocal, .useRemote].map(\.rawValue),
+                remoteID: conflict.remoteID, incomingPath: conflict.incomingPath.value))
         }
         for change in changes {
             let kind: PendingChoiceKind = switch change.kind {
@@ -174,7 +176,8 @@ public struct CoreSyncRunner: SyncRunner {
             choices.append(PendingChoice(
                 id: PendingChoice.changeID(change.id), kind: kind, courseID: change.courseID, path: change.relativePath.value,
                 detectedAt: change.detectedAt, isLocallyModified: change.isLocallyModified,
-                options: RemoteChangeAction.available(for: change.kind).map(\.rawValue)))
+                options: RemoteChangeAction.available(for: change.kind).map(\.rawValue),
+                remoteID: change.remoteID, targetPath: change.targetPath?.value))
         }
         choices.sort { ($0.detectedAt, $0.id) < ($1.detectedAt, $1.id) }
         return PendingChoiceCounts(

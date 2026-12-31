@@ -138,6 +138,69 @@ public sealed class WatchlistSessionTests : IDisposable
         Assert.Equal(2, _asked.Count);
     }
 
+    // #918: a missing lesson can confirm a tick, but a missing or unrelated model cannot.
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("anotherOwner")]
+    [InlineData("disconnected")]
+    [InlineData("mixedGenerations")]
+    [InlineData("unavailable")]
+    public void Only_the_owner_s_readable_list_can_confirm_a_tick(string condition)
+    {
+        var session = Session();
+        session.Tick(Row("l101-15"), Spot);
+        Change(Model.Watchlist, list => Remove(list, "l101-15"));
+        switch (condition)
+        {
+            case "missing": _documents.Remove((Model.Watchlist, 0)); break;
+            case "anotherOwner": Change(Model.Account, account => account["userId"] = 2); break;
+            case "disconnected": Change(Model.Account, account => account["state"] = "notConnected"); break;
+            case "mixedGenerations": Change(Model.Account, account => account["generation"] = 2); break;
+            case "unavailable": Change(Model.Watchlist, list => list["problem"] = "Unavailable"); break;
+        }
+        session.Published(EngineEventKind.Recordings);
+        Assert.Null(Shown.Toast);
+        session.Undo();
+        Assert.Single(_asked);
+    }
+
+    [Fact]
+    public void An_expired_sign_in_still_identifies_the_owner_of_a_saved_lesson()
+    {
+        Change(Model.Account, account => account["state"] = "expired");
+        var session = Session();
+        session.Tick(Row("l101-15"), Spot);
+        Publish(session, model => Remove(model, "l101-15"));
+        Assert.NotNull(Shown.Toast);
+        session.Undo();
+        Assert.Equal("RecordingsUndoDone l101-15", Assert.Single(_asked[1..]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Undo_checks_ownership_even_before_the_next_publication(bool switched)
+    {
+        var session = Session();
+        session.Tick(Row("l101-15"), Spot);
+        Publish(session, model => Remove(model, "l101-15"));
+        Assert.NotNull(Shown.Toast);
+        if (switched) Change(Model.Account, account => account["userId"] = 2);
+        else _documents.Remove((Model.Watchlist, 0));
+        session.Undo();
+        Assert.Single(_asked);
+        Assert.Null(Shown.Toast);
+    }
+
+    [Fact]
+    public void A_lesson_shown_for_another_account_cannot_be_ticked()
+    {
+        var session = Session();
+        Change(Model.Account, account => account["userId"] = 2);
+        session.Tick(Row("l101-15"), Spot);
+        Assert.Empty(_asked);
+    }
+
     [Fact]
     public void A_refused_undo_says_so_and_stays_on_offer()
     {

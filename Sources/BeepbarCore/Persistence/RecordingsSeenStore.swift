@@ -314,13 +314,23 @@ public struct RecordingsSeenStore: Sendable {
         }
     }
 
+    /// A denied or failed lookup leaves erasure pending. Only a missing file is already gone (#918).
+    private func existsForErasure(_ url: URL) throws -> Bool {
+        do {
+            _ = try FileManager.default.attributesOfItem(atPath: url.path)
+            return true
+        } catch CocoaError.fileReadNoSuchFile {
+            return false
+        }
+    }
+
     /// Remove this namespace. Its worker must invalidate pending operations first; a controller
     /// tombstone has already rotated the active namespace before this cleanup runs.
     public func delete() throws {
         let folder = try directory()
         for suffix in ["", "-journal", "-wal", "-shm"] {
             let url = folder.appendingPathComponent(databaseFileName + suffix)
-            if FileManager.default.fileExists(atPath: url.path) { try removeFile(url) }
+            if try existsForErasure(url) { try removeFile(url) }
         }
     }
 
@@ -328,7 +338,7 @@ public struct RecordingsSeenStore: Sendable {
     /// readable database any more holds nobody's history that can be kept, so it goes whole.
     public func erase(owner: Int) throws {
         let folder = try directory()
-        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent(databaseFileName).path) else { return }
+        guard try existsForErasure(folder.appendingPathComponent(databaseFileName)) else { return }
         do {
             try withDatabase { db in
                 try run("PRAGMA secure_delete=ON", [], db: db)
@@ -362,7 +372,7 @@ public struct RecordingsSeenStore: Sendable {
     /// A failed deletion does not prevent the new namespace from storing its own baseline.
     public func removeObsoleteFiles() throws {
         let folder = try directory()
-        guard FileManager.default.fileExists(atPath: folder.path) else { return }
+        guard try existsForErasure(folder) else { return }
         for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
             let base = name.replacingOccurrences(of: #"-(journal|wal|shm)$"#, with: "", options: .regularExpression)
             guard base != databaseFileName,

@@ -13,6 +13,8 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 - **Mac menus and shortcuts:** ⌘⌫, ⌘↓, ⌥⌘R, ⌥⌘C and ⌘] now work, and Quick Look, Rename, Trash, the audio modes, Next lesson, Webex, Copy link, Show excluded and Show BeepBar panel in the menu bar are no longer always greyed out. The shortcuts list no longer shows the ⌘-click selection of several files, which did nothing.
 - Home says when renaming, moving, trashing or undoing a file fails, instead of saying nothing.
 - A lecture whose video cannot start opens in the browser again, instead of the player closing without a word.
+- If macOS refuses to enter or leave full screen, the lecture page goes back to its normal layout and the full-screen button keeps working.
+- On the lecture page, Space presses the player button that has keyboard focus instead of pausing.
 - A lecture that does not start within 30 seconds, or does not reach the point you skipped to, no longer loads for ever: it opens in the browser, or continues on a new address if it was already loading.
 - After signing in with another account on the same folder, BeepBar no longer shows or lists the previous account's pending file choices. They are back when that account signs in again.
 - Lecture recordings: signing in to Polimi again gives the new sign-in its full ten days, instead of ending when the previous one would have.

@@ -381,6 +381,37 @@ struct RecordingPlayerMVPTests {
         #expect(events.handle(key("\u{1b}", code: 53)) != nil)
     }
 
+    /// Space presses the focused button of the lecture page's chrome instead of pausing; the
+    /// arrows stay the player's (#918 A10-F03).
+    @Test func spaceGoesToAFocusedControl() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let host = LectureInlineHost(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        host.addSubview(NSView(frame: host.bounds))
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        let controller = makeController()
+        controller.inlineHost = host
+        let presentation = LecturePlayerPresentation(controller: controller, recordingID: "a")
+        host.events.host = host
+        var taken: [PlayerShortcut] = []
+        host.events.shortcut = { taken.append($0) }
+        func key(_ text: String, code: UInt16) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                             windowNumber: window.windowNumber, context: nil, characters: text,
+                             charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+        }
+        presentation.controlsFocusChanged(true)
+        #expect(host.events.handle(key(" ", code: 49)) != nil)
+        #expect(host.events.handle(key("\u{F703}", code: 124)) == nil)
+        presentation.controlsFocusChanged(false)
+        #expect(host.events.handle(key(" ", code: 49)) == nil)
+        await Self.drainHops()
+        #expect(taken.count == 2)
+        #expect(taken.last == .togglePlayPause)
+    }
+
     // MARK: Speed and pitch
 
     /// Every item uses the spoken-word pitch algorithm, explicitly. Guards against relying on a

@@ -129,7 +129,21 @@
     "undo": {
       "text": "«lezione-1.pdf» nel Cestino · non verrà più scaricato",
       "depth": 2
-    }
+    },
+    "excludedUpdates": [
+      {
+        "id": "f1",
+        "name": "lezione-1.pdf",
+        "revision": "v2",
+        "isPending": true
+      },
+      {
+        "id": "f2",
+        "name": "lezione-2.pdf",
+        "revision": "v5",
+        "isPending": false
+      }
+    ]
   },
   "recordings": {
     "isEnabled": false,

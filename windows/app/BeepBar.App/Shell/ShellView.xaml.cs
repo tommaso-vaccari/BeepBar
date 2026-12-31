@@ -66,7 +66,8 @@ internal sealed partial class ShellView : UserControl
         (_lecture, _video) = (lecture, video);
         (_session, _homePage, _news, _course, _settings, _text, _perform, _setLayout, _layout) = (session, home, news, course, settings, text, perform, setLayout, look.Home);
         (_organize, _modules, _menus, _folder, _enrolment) = (organize, modules, menus, folder, enrolment);
-        _course.AskExtension = AskExtension;
+        _course.AskExtension = _ => AskExtension(() => _course.Shown?.CanEdit == true, _course.ConfirmExtension, () => _course.IsAsking);
+        _homePage.AskExtension = _ => AskExtension(() => _homePage.CanConfirmExtension, _homePage.ConfirmExtension, () => _homePage.IsAsking);
         _watched = watchlist;
         _watched.AskDelete = lesson => AskToDelete(lesson.Title, () => _watched.Delete(lesson));
         _course.AskDelete = lesson => AskToDelete(lesson.Title, () => _course.Delete(lesson));

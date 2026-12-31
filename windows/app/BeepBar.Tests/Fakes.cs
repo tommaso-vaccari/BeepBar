@@ -63,6 +63,7 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int SettingsSetAgentDownloads(nint engine, string? path) { Signals.Add($"agent downloads {path ?? "null"}"); return Status.Ok; }
     public int SettingsSetLanguage(nint engine, string language) { Signals.Add($"language {language}"); return Status.Ok; }
     public int AccountSignOut(nint engine) { Signals.Add("sign out"); return Status.Ok; }
+    public int AccountVerify(nint engine) { Signals.Add("verify"); return Status.Ok; }
     public int EngineSyncStart(nint engine, int scope, long courseId) { Signals.Add($"sync scope={scope} course={courseId}"); return Status.Ok; }
     public int EngineSyncCancel(nint engine) { Signals.Add("cancel"); return Status.Ok; }
     public int ChoiceResolve(nint engine, string choiceId, int option) { Signals.Add($"resolve {choiceId} option={option}"); return Status.Ok; }
@@ -131,6 +132,7 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int FileTrash(nint engine, long courseId, string fileId) { Signals.Add($"FileTrash {courseId} {fileId}"); return Status.Ok; }
     public int FileDownloadAgain(nint engine, long courseId, string fileId) { Signals.Add($"FileDownloadAgain {courseId} {fileId}"); return Status.Ok; }
     public int FileUndo(nint engine) { Signals.Add($"FileUndo"); return Status.Ok; }
+    public int FileExcludedUpdateShown(nint engine, string fileId, string revision) { Signals.Add($"FileExcludedUpdateShown {fileId} {revision}"); return Status.Ok; }
     public int EngineSetPower(nint engine, bool lowPower) { Signals.Add($"power low={lowPower}"); return Status.Ok; }
 
     private delegate* unmanaged<nint, int, ulong, nint, void> _page;

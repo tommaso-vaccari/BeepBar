@@ -80,6 +80,8 @@ public sealed unsafe class Engine : IDisposable
     public int CompleteLogin(string callbackUrl, string? cookiesJson = null) => _disposed ? Status.State : _native.AccountCompleteLogin(_handle.DangerousGetHandle(), callbackUrl, cookiesJson);
     /// <summary>Forgets the token. E_BUSY while a sync runs.</summary>
     public int SignOut() => _disposed ? Status.State : _native.AccountSignOut(_handle.DangerousGetHandle());
+    /// <summary>Asks Moodle about the stored sign-in. The outcome is <see cref="AccountModel.CredentialCheck"/>.</summary>
+    public int VerifySignIn() => _disposed ? Status.State : _native.AccountVerify(_handle.DangerousGetHandle());
     /// <summary>Asks for another courses folder. E_BUSY while a sync runs. SETTINGS shows the folder once it is adopted, COURSES why it was not.</summary>
     public int SetRoot(string absolutePath) => _disposed ? Status.State : _native.RootSet(_handle.DangerousGetHandle(), absolutePath);
     /// <summary>Reads the list of courses again. COURSES shows it, or why it could not be read.</summary>
@@ -214,6 +216,8 @@ public sealed unsafe class Engine : IDisposable
     public int DownloadFileAgain(long courseId, string fileId) => _disposed ? Status.State : _native.FileDownloadAgain(_handle.DangerousGetHandle(), courseId, fileId);
     /// <summary>Takes back the last action on a file, of any course.</summary>
     public int UndoFileChange() => _disposed ? Status.State : _native.FileUndo(_handle.DangerousGetHandle());
+    /// <summary>The line about this update of an excluded file was on screen: it is not reported again. E_BUSY while a sync runs.</summary>
+    public int ExcludedUpdateShown(string fileId, string revision) => _disposed ? Status.State : _native.FileExcludedUpdateShown(_handle.DangerousGetHandle(), fileId, revision);
     public int HostTick() => _disposed ? Status.State : _native.EngineHostTick(_handle.DangerousGetHandle());
     public int SetNetwork(bool reachable, bool metered) => _disposed ? Status.State : _native.EngineSetNetwork(_handle.DangerousGetHandle(), reachable, metered);
     public int SetPower(bool lowPower) => _disposed ? Status.State : _native.EngineSetPower(_handle.DangerousGetHandle(), lowPower);

@@ -54,6 +54,27 @@ internal static class HomeFixtures
                 .Replace("\"AMSC\"", "\"Advanced Methods for Scientific Computing\"", StringComparison.Ordinal);
     }
 
+    /// <summary>The engine has read the folder of the first course: Home can change its files.</summary>
+    public static void Files(Dictionary<(int Model, long Argument), string> documents)
+    {
+        var rows = JsonNode.Parse(documents[(Model.Home, 0)])!["fileRows"]!.AsArray();
+        var course = JsonNode.Parse(documents[(Model.Course, 101)])!;
+        course["files"] = new JsonArray([.. rows.Where(row => (long)row!["courseId"]! == 101).Select(row => row!["file"]!.DeepClone())]);
+        course["materials"]!["isLoaded"] = true;
+        documents[(Model.Course, 101)] = course.ToJsonString();
+    }
+
+    public static void ExcludedUpdates(Dictionary<(int Model, long Argument), string> documents)
+    {
+        var course = JsonNode.Parse(documents[(Model.Course, 101)])!.AsObject();
+        course["materials"]!["excludedUpdates"] = new JsonArray([.. Enumerable.Range(1, 5).Select(i => new JsonObject
+        {
+            ["id"] = $"excluded{i}", ["name"] = i == 1 ? "Dispense complete del corso con esercizi svolti e soluzioni, versione aggiornata.pdf" : $"Lezione {i}.pdf",
+            ["revision"] = "v2", ["isPending"] = true,
+        })]);
+        documents[(Model.Course, 101)] = course.ToJsonString();
+    }
+
     public static void Empty(Dictionary<(int Model, long Argument), string> documents)
     {
         var home = JsonNode.Parse(documents[(Model.Home, 0)])!.AsObject();

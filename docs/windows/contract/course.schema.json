@@ -186,7 +186,8 @@
         "isLoading",
         "isBusy",
         "problem",
-        "undo"
+        "undo",
+        "excludedUpdates"
       ],
       "properties": {
         "isLoaded": {
@@ -240,6 +241,36 @@
               "minimum": 1
             }
           }
+        },
+        "excludedUpdates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/excludedUpdate"
+          }
+        }
+      }
+    },
+    "excludedUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "revision",
+        "isPending"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "isPending": {
+          "type": "boolean"
         }
       }
     },

@@ -865,6 +865,37 @@ public sealed class HomeSessionTests : IDisposable
     }
 
     [Fact]
+    public void Clicks_on_the_old_page_are_ignored_until_the_new_account_is_drawn() // #918
+    {
+        var waiting = Held();
+        var session = Session();
+        var card = Shown.Cards[0];
+        Change(Model.Account, account => account["userId"] = 2);
+        session.Mark(card, null); // the account event has not arrived yet
+        session.Published(EngineEventKind.Account);
+        session.Mark(card, null); // the event arrived, but the old page is still visible
+        session.HideToast(); // drawing an old page must not give it the new owner
+        session.Tick(Shown.Lessons[0], null);
+        Assert.Empty(_asked);
+        waiting.Dequeue()();
+        session.Mark(Shown.Cards[0], null); // same lesson ID, now on the right page
+        Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
+    }
+
+    [Fact]
+    public void Undo_checks_the_account_even_before_the_account_event_arrives() // #918
+    {
+        var session = Session();
+        session.Mark(Shown.Cards[0], null);
+        Confirm(session, "l101-24");
+        Assert.True(Shown.Toast!.CanUndo);
+        Change(Model.Account, account => account["userId"] = 2);
+        session.Undo();
+        Assert.Null(Shown.Toast);
+        Assert.Single(_asked);
+    }
+
+    [Fact]
     public void The_second_click_of_a_double_click_does_not_mark_the_lesson_that_comes_after()
     {
         var session = Session();

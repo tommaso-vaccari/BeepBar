@@ -89,7 +89,8 @@
       "kind": "failed",
       "text": "The file is open in another program."
     },
-    "undo": null
+    "undo": null,
+    "excludedUpdates": []
   },
   "recordings": {
     "isEnabled": false,

@@ -163,6 +163,7 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int FileTrash(nint engine, long courseId, string fileId) => Folders?.Invoke(nameof(FileTrash), [courseId, fileId]) ?? Status.Ok;
     public int FileDownloadAgain(nint engine, long courseId, string fileId) => Folders?.Invoke(nameof(FileDownloadAgain), [courseId, fileId]) ?? Status.Ok;
     public int FileUndo(nint engine) => Folders?.Invoke(nameof(FileUndo), []) ?? Status.Ok;
+    public int FileExcludedUpdateShown(nint engine, string fileId, string revision) => Folders?.Invoke(nameof(FileExcludedUpdateShown), [fileId, revision]) ?? Status.Ok;
     public int EngineHostTick(nint engine) => Status.Ok;
     public int EngineSetNetwork(nint engine, bool reachable, bool metered) => Status.Ok;
     public int EngineSetPower(nint engine, bool lowPower) => Status.Ok;

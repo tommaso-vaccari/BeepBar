@@ -132,6 +132,7 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
     public int FileTrash(nint engine, long courseId, string fileId) => Guard(() => NativeMethods.beepbar_file_trash(engine, courseId, fileId));
     public int FileDownloadAgain(nint engine, long courseId, string fileId) => Guard(() => NativeMethods.beepbar_file_download_again(engine, courseId, fileId));
     public int FileUndo(nint engine) => Guard(() => NativeMethods.beepbar_file_undo(engine));
+    public int FileExcludedUpdateShown(nint engine, string fileId, string revision) => Guard(() => NativeMethods.beepbar_file_excluded_update_shown(engine, fileId, revision));
     public int EngineHostTick(nint engine) => Guard(() => NativeMethods.beepbar_host_tick(engine));
     public int EngineSetNetwork(nint engine, bool reachable, bool metered)
         => Guard(() => NativeMethods.beepbar_host_set_network(engine, reachable ? 1 : 0, metered ? 1 : 0));

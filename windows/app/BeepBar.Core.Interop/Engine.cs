@@ -214,6 +214,8 @@ public sealed unsafe class Engine : IDisposable
     public int DownloadFileAgain(long courseId, string fileId) => _disposed ? Status.State : _native.FileDownloadAgain(_handle.DangerousGetHandle(), courseId, fileId);
     /// <summary>Takes back the last action on a file, of any course.</summary>
     public int UndoFileChange() => _disposed ? Status.State : _native.FileUndo(_handle.DangerousGetHandle());
+    /// <summary>The line about this update of an excluded file was on screen: it is not reported again. E_BUSY while a sync runs.</summary>
+    public int ExcludedUpdateShown(string fileId, string revision) => _disposed ? Status.State : _native.FileExcludedUpdateShown(_handle.DangerousGetHandle(), fileId, revision);
     public int HostTick() => _disposed ? Status.State : _native.EngineHostTick(_handle.DangerousGetHandle());
     public int SetNetwork(bool reachable, bool metered) => _disposed ? Status.State : _native.EngineSetNetwork(_handle.DangerousGetHandle(), reachable, metered);
     public int SetPower(bool lowPower) => _disposed ? Status.State : _native.EngineSetPower(_handle.DangerousGetHandle(), lowPower);

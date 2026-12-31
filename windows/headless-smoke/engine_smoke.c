@@ -99,6 +99,7 @@ static void *const exported[] = {
     (void *)beepbar_course_load_image, (void *)beepbar_course_take_image,
     (void *)beepbar_course_show_files, (void *)beepbar_home_show, (void *)beepbar_file_rename,
     (void *)beepbar_file_move, (void *)beepbar_file_trash, (void *)beepbar_file_download_again, (void *)beepbar_file_undo,
+    (void *)beepbar_file_excluded_update_shown,
     (void *)beepbar_organize_open, (void *)beepbar_organize_preview, (void *)beepbar_organize_back,
     (void *)beepbar_organize_apply, (void *)beepbar_organize_close,
     (void *)beepbar_module_folders_open, (void *)beepbar_module_folders_preview, (void *)beepbar_module_folders_apply,
@@ -142,9 +143,9 @@ static int escape_path(char *out, size_t cap, const char *in) {
 int main(int argc, char **argv) {
     CHECK(argc == 3);
     CHECK(exported[0] != NULL);
-    /* 0.7 = (0 << 16) | 7, and the shell and DLL agree. */
+    /* 0.8 = (0 << 16) | 8, and the shell and DLL agree. */
     CHECK(beepbar_abi_version() == BEEPBAR_ABI_VERSION);
-    CHECK(BEEPBAR_ABI_VERSION == ((0u << 16) | 7u));
+    CHECK(BEEPBAR_ABI_VERSION == ((0u << 16) | 8u));
 
     /* Config rejections are portable: they come before any platform work. */
     int32_t status = -999;
@@ -244,6 +245,9 @@ int main(int argc, char **argv) {
     CHECK(beepbar_file_trash(engine, 1, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_file_download_again(engine, 1, "id") == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_file_undo(engine) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_file_excluded_update_shown(engine, NULL, "v1") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_file_excluded_update_shown(engine, "id", NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_file_excluded_update_shown(engine, "id", "v1") == BEEPBAR_OK);
 
     /* Organize: supported here (the folders are wired), refused without an account, and no sheet is open. */
     CHECK(beepbar_organize_open(engine, 1, 2) == BEEPBAR_E_INVALID_ARGUMENT);

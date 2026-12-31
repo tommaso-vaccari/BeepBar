@@ -144,6 +144,28 @@ struct EngineShimFilesTests {
         await harness.destroyAndWaitForRelease(engine)
     }
 
+    /// #978: the line stays on the page until the next sync of the course ends, also once it was acknowledged.
+    @Test func anUpdateOfAnExcludedFileIsAcknowledgedOnceAndStaysOnThePage() async throws {
+        let (harness, engine, events, _) = try await open()
+        let update = ExcludedUpdate(remoteID: "gone", courseID: 1, fileName: "Old.pdf", revision: "v2")
+        harness.runner.script { _, _ in FakeSyncRunner.progress(excluded: [update]) }
+        try #require(beepbarCourseSetEnabled(engine, 1, 1) == ok)
+        try await harness.until(engine, events, .settings) { ($0["enabledCourseIds"] as? [Int]) == [1] }
+        var ended = harness.runsEnded.stream.makeAsyncIterator()
+        try #require(beepbarEngineSyncStart(engine, 0, 0) == ok)
+        _ = await ended.next()
+        func isPending(_ document: [String: Any]?) -> [Bool]? {
+            (document.flatMap(status)?["excludedUpdates"] as? [[String: Any]])?.compactMap { $0["isPending"] as? Bool }
+        }
+        try await harness.until(engine, events, .course, arg: 1) { isPending($0) == [true] }
+
+        #expect(beepbarFileExcludedUpdateShown(engine, "gone", "v1") == ok, "an older revision has no effect")
+        #expect(beepbarFileExcludedUpdateShown(engine, "gone", "v2") == ok)
+        try await harness.until(engine, events, .course, arg: 1) { isPending($0) == [false] }
+        #expect(harness.runner.acknowledged == [[update]])
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
     @Test func invalidInput() async throws {
         let (harness, engine, _, store) = try await open()
 
@@ -153,6 +175,7 @@ struct EngineShimFilesTests {
         #expect(beepbarFileTrash(nil, 1, "remote") == invalid)
         #expect(beepbarFileDownloadAgain(nil, 1, "gone") == invalid)
         #expect(beepbarFileUndo(nil) == invalid)
+        #expect(beepbarFileExcludedUpdateShown(nil, "gone", "v1") == invalid)
         #expect(beepbarCourseSetListVisible(nil, 1) == invalid)
         #expect(beepbarHomeShow(nil, 1) == invalid)
 
@@ -165,6 +188,8 @@ struct EngineShimFilesTests {
         #expect(beepbarFileMove(engine, 1, "remote", "../Fisica") == invalid)
         #expect(beepbarFileTrash(engine, 1, nil) == invalid)
         #expect(beepbarFileDownloadAgain(engine, 1, nil) == invalid)
+        #expect(beepbarFileExcludedUpdateShown(engine, nil, "v1") == invalid)
+        #expect(beepbarFileExcludedUpdateShown(engine, "gone", nil) == invalid)
         for value: Int32 in [-1, 2] { #expect(beepbarCourseSetListVisible(engine, value) == invalid && beepbarHomeShow(engine, value) == invalid) }
 
         #expect(beepbarCourseShowFiles(engine, 99) == notFound)
@@ -199,6 +224,7 @@ struct EngineShimFilesTests {
         #expect(beepbarFileTrash(engine, 1, "remote") == state)
         #expect(beepbarFileDownloadAgain(engine, 1, "gone") == state)
         #expect(beepbarFileUndo(engine) == state)
+        #expect(beepbarFileExcludedUpdateShown(engine, "gone", "v1") == state)
         #expect(beepbarCourseSetListVisible(engine, 1) == state)
         #expect(beepbarHomeShow(engine, 1) == state)
         #expect(store.performed.isEmpty)

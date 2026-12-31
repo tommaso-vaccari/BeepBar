@@ -78,7 +78,14 @@ public sealed record CourseMaterialsStatus(
     bool IsLoading,
     bool IsBusy,
     CourseMaterialsStatusProblem? Problem,
-    CourseMaterialsStatusUndo? Undo);
+    CourseMaterialsStatusUndo? Undo,
+    CourseExcludedUpdate[] ExcludedUpdates);
+
+public sealed record CourseExcludedUpdate(
+    string Id,
+    string Name,
+    string Revision,
+    bool IsPending);
 
 public sealed record CourseCourseCard(
     long Id,
@@ -932,7 +939,14 @@ internal static partial class ReadModelReader
         Flag(json.GetProperty("isLoading"u8)),
         Flag(json.GetProperty("isBusy"u8)),
         json.GetProperty("problem"u8) is { ValueKind: not JsonValueKind.Null } problemValue ? CourseMaterialsStatusProblem(problemValue) : null,
-        json.GetProperty("undo"u8) is { ValueKind: not JsonValueKind.Null } undoValue ? CourseMaterialsStatusUndo(undoValue) : null);
+        json.GetProperty("undo"u8) is { ValueKind: not JsonValueKind.Null } undoValue ? CourseMaterialsStatusUndo(undoValue) : null,
+        Items(json.GetProperty("excludedUpdates"u8), CourseExcludedUpdate));
+
+    internal static CourseExcludedUpdate CourseExcludedUpdate(JsonElement json) => new(
+        Text(json.GetProperty("id"u8)),
+        Text(json.GetProperty("name"u8)),
+        Text(json.GetProperty("revision"u8)),
+        Flag(json.GetProperty("isPending"u8)));
 
     internal static CourseCourseCard CourseCourseCard(JsonElement json) => new(
         Long(json.GetProperty("id"u8)),

@@ -72,6 +72,42 @@ struct EngineHomeMaterialsTests {
         #expect(try Self.home(h)["newFilesTotal"] as? Int == 0)
     }
 
+    /// The one example the engine and the Mac are both held to (#918; the Mac's half is
+    /// `homeFilesFollowTheEnginesExample` in `HomeModelTests`): two courses, seven files, one waiting
+    /// for a choice and one hidden file of the student's. Same files, order and limits. Meant
+    /// difference: for a course not listed yet the engine shows the files the last sync updated, the
+    /// Mac none until the listing arrives.
+    @Test func homeFilesFollowTheMacsExample() throws {
+        func file(_ id: String, _ hours: Double, _ state: MaterialState = .synced, hidden: Bool = false) throws -> MaterialInput {
+            var file = Fx.material(id, "Slide/\(id).pdf", state, ageHours: hours)
+            file.rootPath = try RelativePath("Course/Slide/\(id).pdf")
+            file.isHiddenLocal = hidden
+            return file
+        }
+        func added(_ course: Int64, _ id: String) -> CourseSyncCount {
+            CourseSyncCount(courseID: course, courseFolder: "Course", added: 1, updated: 0, items: [SyncedItem(id: id, name: "\(id).pdf", kind: .added)])
+        }
+        let summary = SyncCompletionSummary(completedAt: Fx.ago(2), added: 2, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 1, failures: 0,
+                                            perCourse: [added(101, "a"), added(102, "e")])
+        let first = [try file("a", 40), try file("b", 10), try file("c", 1), try file("d", 0.5, .personal, hidden: true)]
+        let second = [try file("e", 50), try file("f", 20), try file("g", 30)]
+        let snapshot = Fx.snapshot(phase: .conflicts(1, summary)) {
+            $0.materials.files = [101: first, 102: second]
+            $0.choices.items = [PendingChoice(id: "c1", kind: .conflict, courseID: 101, path: "Course/Slide/c.pdf", detectedAt: Fx.ago(1), options: [])]
+        }
+        let json = try #require(ReadModelCache().read(.home, snapshot: snapshot))
+        let home = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        func paths(_ key: String) throws -> [String] {
+            try #require(home[key] as? [[String: Any]]).compactMap { ($0["file"] as? [String: Any])?["path"] as? String }
+        }
+        #expect(try paths("fileRows") == ["Slide/a.pdf", "Slide/e.pdf"])
+        #expect(try paths("otherFileRows") == ["Slide/b.pdf", "Slide/f.pdf", "Slide/g.pdf"])
+        #expect(home["newFilesTotal"] as? Int == 2)
+        let news = try #require(ReadModelCache().read(.news, snapshot: snapshot))
+        let items = try #require((try JSONSerialization.jsonObject(with: Data(news.utf8)) as? [String: Any])?["items"] as? [[String: Any]])
+        #expect(items.compactMap { $0["title"] as? String } == ["a.pdf", "e.pdf"])
+    }
+
     // MARK: When it reads
 
     @Test func onePublishAtTheEndAndASecondAppearanceReadsNothing() async throws {

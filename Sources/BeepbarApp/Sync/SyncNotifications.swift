@@ -11,6 +11,12 @@ protocol NotificationCenterClient: Sendable {
     func requestAuthorization() async
     /// `false` when macOS did not take the notification.
     func send(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool
+    /// The same with the system's notification sound: a study timer's end (#951).
+    func sendWithSound(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool
+}
+
+extension NotificationCenterClient {
+    func sendWithSound(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool { false }
 }
 
 /// BeepBar's notifications through `UNUserNotificationCenter`.
@@ -40,7 +46,16 @@ struct SystemNotificationCenter: NotificationCenterClient {
     }
 
     func send(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool {
+        await add(identifier: identifier, title: title, body: body, destination: destination, sound: nil)
+    }
+
+    func sendWithSound(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool {
+        await add(identifier: identifier, title: title, body: body, destination: destination, sound: .default)
+    }
+
+    private func add(identifier: String, title: String, body: String, destination: NotificationDestination, sound: UNNotificationSound?) async -> Bool {
         let content = UNMutableNotificationContent()
+        content.sound = sound
         content.title = title
         content.body = body
         content.userInfo = Self.userInfo(for: destination)
@@ -112,6 +127,20 @@ struct InertNotificationCenter: NotificationCenterClient {
         return await center.send(identifier: identifier, title: item.title.text, body: item.body.text, destination: item.destination)
     }
 
+    /// The permission a study timer needs (#951). Not behind the "Notifiche" switch, which is about what a sync
+    /// finds: the student started this timer and expects its end (C API, "Study timer"; the same on Windows).
+    func requestStudyTimerAuthorizationIfNeeded() async {
+        guard await center.authorization() == .notDetermined else { return }
+        await center.requestAuthorization()
+    }
+
+    /// A study timer's end (#951), with its sound, when macOS allows it, whatever the switch says. Not queued
+    /// or deduplicated here: the engine raises each end once and the host announces each id once.
+    func deliverStudyTimer(_ alert: StudyTimerAlert) async -> Bool {
+        guard await center.authorization() == .allowed else { return false }
+        return await center.sendWithSound(identifier: "beepbar-study-timer-\(alert.id)", title: alert.title.text, body: alert.body.text, destination: .home)
+    }
+
     /// Identifier of the new-recordings notification. Fixed, so a later post replaces the one
     /// still in Notification Centre instead of stacking "1 nuova registrazione" after every sync:
     /// the Recordings page's dots list every unseen lecture anyway. Never change it: an older
@@ -156,7 +185,8 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate, S
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .list])
+        // macOS drops the sound of a notification arriving in front unless asked for (#951).
+        completionHandler(notification.request.content.sound == nil ? [.banner, .list] : [.banner, .list, .sound])
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {

@@ -46,6 +46,7 @@ internal sealed class ParityFixtures
     private static int ModelId(string name) => name switch
     {
         "home" => Model.Home,
+        "studyTimer" => Model.StudyTimer,
         "courses" => Model.Courses,
         "news" => Model.News,
         "settings" => Model.Settings,

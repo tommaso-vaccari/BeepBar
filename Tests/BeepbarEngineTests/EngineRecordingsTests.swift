@@ -52,6 +52,9 @@ struct EngineRecordingsTests {
 
         /// The host does not answer in time when it is asked for the cookies.
         var hidesCookies: Bool { get { lock.withLock { jarIsSilent } } set { lock.withLock { jarIsSilent = newValue } } }
+        private var renewed: [HTTPCookie]?
+        /// What the open browser holds after Polimi renewed its cookies.
+        var renewedCookies: [HTTPCookie]? { get { lock.withLock { renewed } } set { lock.withLock { renewed = newValue } } }
         func answerLink(_ result: Result<URL, any Error>) { lock.withLock { linkAnswer = result } }
         private var nextLinks: [Result<URL, any Error>] = []
         private var linkGate: PlainGate?
@@ -137,7 +140,7 @@ struct EngineRecordingsTests {
         var held: [HTTPCookie] = []
         nonisolated init(_ archive: Archive) { self.archive = archive }
         func open(cookies: [HTTPCookie]) async { held = cookies; archive.note("open \(cookies.map(\.name).joined(separator: ","))") }
-        func cookies() async -> [HTTPCookie] { await archive.jar(); return archive.hidesCookies ? [] : held.isEmpty ? [EngineRecordingsTests.cookie("SSO")] : held }
+        func cookies() async -> [HTTPCookie] { await archive.jar(); return archive.hidesCookies ? [] : archive.renewedCookies ?? (held.isEmpty ? [EngineRecordingsTests.cookie("SSO")] : held) }
         func signIn() async throws { try await archive.signIn() }
         func recordings(for key: RecmanCourseKey) async throws -> [RecmanRecording] { try await archive.list(key) }
         func stream(for recording: RecmanRecording, email: PolimiEmail?) async throws -> RecordingStream {
@@ -191,7 +194,10 @@ struct EngineRecordingsTests {
         private var saves = 0
         /// How many times the engine has written the file, seeding by a test apart.
         var writes: Int { lock.withLock { saves } }
-        func write(_ new: Data) { lock.withLock { data = new; saves += 1 } }
+        func write(_ new: Data, newSignIn: Bool) { lock.withLock { data = new; saves += 1; if newSignIn { restarts += 1 } } }
+        private var restarts = 0
+        /// How many of those writes started the session's days again.
+        var restarted: Int { lock.withLock { restarts } }
     }
 
     struct Setup {
@@ -212,7 +218,7 @@ struct EngineRecordingsTests {
                 session: .init(load: {
                     if session.isUnreadable { throw CocoaError(.fileReadUnknown) }
                     return session.read()
-                }, save: { session.write($0) }, delete: { try session.delete() }, expirationDate: { session.expiry }),
+                }, save: { session.write($0, newSignIn: $1) }, delete: { try session.delete() }, expirationDate: { session.expiry }),
                 listings: .init(load: { listings.value }, save: { listings.value = $0 }, delete: { try listings.delete() }),
                 historyDirectory: {
                     if disk.isLocked { throw CocoaError(.fileWriteOutOfSpace) }
@@ -1062,6 +1068,42 @@ struct EngineRecordingsTests {
             #expect(engine.submit(.recordings(.signIn)) == .ok)
             await until(engine, recorder) { $0.access == .needsSignIn && $0.signInProblem == nil }
             #expect(setup.session.value == nil)
+        }
+    }
+
+    /// #918 A10-F02. The ten days run from the sign-in: signing in again starts them again, whether in
+    /// BeepBar's window or with the WeBeep sign-in's cookies, and renewed cookies of a session do not.
+    @Test func onlyANewSignInRestartsTheSessionsDays() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(setup.session.restarted == 1)
+            func refresh() async {
+                #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil)
+                await engine.settleRecordings()
+            }
+            func expectRenewal(_ value: String) async {
+                let (writes, restarted) = (setup.session.writes, setup.session.restarted)
+                setup.archive.renewedCookies = [Self.cookie(value)]
+                await refresh()
+                #expect(setup.session.writes == writes + 1 && setup.session.restarted == restarted)
+                setup.archive.renewedCookies = nil
+            }
+            await expectRenewal("SSO_RENEWED")
+
+            setup.archive.answer(Self.key, .failure(.needsSignIn))
+            await refresh()
+            await until(engine, recorder) { $0.access == .needsSignIn }
+            setup.archive.answer(Self.key, .success([Self.lecture("a")]))
+            #expect(await run(.signIn, engine, recorder) == nil)
+            await until(engine, recorder) { $0.access == .ready }
+            await engine.settleRecordings()
+            #expect(setup.session.restarted == 2)
+            await expectRenewal("SSO_RENEWED_AGAIN")
+
+            #expect(await run(.offerSession(cookies: [Self.cookie("SSO_WEBEEP")], owner: 1), engine, recorder) == nil)
+            await refresh()
+            #expect(setup.session.restarted == 3)
+            await expectRenewal("SSO_RENEWED_LAST")
         }
     }
 

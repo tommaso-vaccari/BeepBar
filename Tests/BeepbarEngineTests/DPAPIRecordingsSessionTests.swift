@@ -35,6 +35,15 @@ struct DPAPIRecordingsSessionTests {
         }
     }
 
+    /// #918 A10-F02: the replaced session's date is not the new sign-in's.
+    @Test func aNewSignInStartsTheDaysAgain() throws {
+        try with { _, store in
+            try store.save(Data("one".utf8), now: start)
+            try store.save(Data("two".utf8), newSignIn: true, now: start + 8 * day)
+            #expect(try store.expirationDate(now: start + 8 * day) == start + 18 * day)
+        }
+    }
+
     @Test func anExpiredSessionIsDeletedAndTheNextOneStartsAgain() throws {
         try with { directory, store in
             try store.save(Data("one".utf8), now: start)

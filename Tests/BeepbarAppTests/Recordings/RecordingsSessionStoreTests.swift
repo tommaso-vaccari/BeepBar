@@ -77,6 +77,15 @@ struct RecordingsSessionStoreTests {
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
+    /// #918 A10-F02: the replaced file's creation date is not the new sign-in's.
+    @Test func aNewSignInStartsTheSessionsDaysAgain() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let now = Date()
+        try store.save(Data("first".utf8), now: now.addingTimeInterval(-8 * 86_400))
+        try store.save(Data("signed in again".utf8), newSignIn: true, now: now)
+        #expect(try store.load(now: now.addingTimeInterval(10 * 86_400 - 1)) == Data("signed in again".utf8))
+    }
+
     @Test func sessionAndMigratedFileAreExcludedFromBackups() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         try store.save(Data("session".utf8))

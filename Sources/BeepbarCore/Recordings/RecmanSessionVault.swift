@@ -39,13 +39,14 @@ public final class RecmanSessionVault: Sendable {
     public struct Storage: Sendable {
         /// The saved bytes, or nil when there is no file. Throws when the file exists but can't be read.
         public var load: @Sendable () throws -> Data?
-        /// Replaces the file atomically, private from the first byte.
-        public var save: @Sendable (Data) throws -> Void
+        /// Replaces the file atomically, private from the first byte. `newSignIn`: the session's days
+        /// run from now; otherwise the file keeps the date of the sign-in it renews.
+        public var save: @Sendable (_ data: Data, _ newSignIn: Bool) throws -> Void
         /// Removes the file and anything a crash mid-save left; no file is not an error.
         public var delete: @Sendable () throws -> Void
         public var expirationDate: @Sendable () throws -> Date?
 
-        public init(load: @escaping @Sendable () throws -> Data?, save: @escaping @Sendable (Data) throws -> Void, delete: @escaping @Sendable () throws -> Void, expirationDate: @escaping @Sendable () throws -> Date? = { nil }) {
+        public init(load: @escaping @Sendable () throws -> Data?, save: @escaping @Sendable (Data, Bool) throws -> Void, delete: @escaping @Sendable () throws -> Void, expirationDate: @escaping @Sendable () throws -> Date? = { nil }) {
             self.load = load
             self.save = save
             self.delete = delete
@@ -149,7 +150,11 @@ public final class RecmanSessionVault: Sendable {
     /// load) and so does not know what email it holds: the save then keeps the email the file has
     /// for this owner, read here, and `email` is ignored. A file that can't be read now, or
     /// belongs to another owner, counts as having none.
-    public func save(_ cookies: [HTTPCookie], ownerUserID: Int, email: String?, keepingFileEmail: Bool = false, epoch: Int, now: Date) -> Task<SaveOutcome, Never> {
+    ///
+    /// `newSignIn`: Polimi has just authenticated the student again. Without it the fresh session
+    /// inherits the replaced one's date and is dropped early (#918 A10-F02). Never for cookies the
+    /// saved session merely renewed, which would put the end off for good.
+    public func save(_ cookies: [HTTPCookie], ownerUserID: Int, email: String?, keepingFileEmail: Bool = false, newSignIn: Bool = false, epoch: Int, now: Date) -> Task<SaveOutcome, Never> {
         enqueue { [storage, state] in
             var email = email
             if keepingFileEmail {
@@ -160,13 +165,13 @@ public final class RecmanSessionVault: Sendable {
             }
             let kept = cookies.filter { RecmanSessionCodec.keeps($0, now: now) }
             let candidate = Saved(owner: ownerUserID, fingerprint: RecmanSessionCodec.fingerprint(kept), email: email)
-            if state.withLock({ $0.saved == candidate }) { return .unchanged }
+            if !newSignIn, state.withLock({ $0.saved == candidate }) { return .unchanged }
             let data: Data
             do { data = try RecmanSessionCodec.encode(kept, ownerUserID: ownerUserID, email: email, now: now) } catch { return .failed(String(reflecting: type(of: error))) }
             // Commit-time check: a discard that ran while this save waited in the chain, or while
             // the controller awaited the browser, must win. Nothing is written for a stale epoch.
             guard state.withLock({ $0.epoch == epoch }) else { return .stale }
-            do { try storage.save(data) } catch { return .failed(String(reflecting: type(of: error))) }
+            do { try storage.save(data, newSignIn) } catch { return .failed(String(reflecting: type(of: error))) }
             state.withLock { $0.saved = candidate; $0.currentEpochWritten = true }
             return .saved
         }
@@ -190,7 +195,7 @@ public final class RecmanSessionVault: Sendable {
             let rewritten: Data
             do { rewritten = try RecmanSessionCodec.encode(kept, ownerUserID: ownerUserID, email: email, now: now) } catch { return .failed(String(reflecting: type(of: error))) }
             guard state.withLock({ $0.epoch == epoch }) else { return .stale }
-            do { try storage.save(rewritten) } catch { return .failed(String(reflecting: type(of: error))) }
+            do { try storage.save(rewritten, false) } catch { return .failed(String(reflecting: type(of: error))) }
             state.withLock { $0.saved = Saved(owner: ownerUserID, fingerprint: RecmanSessionCodec.fingerprint(kept), email: email) }
             return .saved
         }

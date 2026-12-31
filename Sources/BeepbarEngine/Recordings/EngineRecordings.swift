@@ -98,6 +98,9 @@ struct RecordingsRuntime {
     /// The open browser has the candidate's cookies and the archive has not accepted them yet: they are not saved.
     /// Webex playing is no proof, it serves a lesson's link without the archive.
     var browserHasCandidate = false
+    /// The open browser did not start from the saved session: what it holds is a new sign-in, and the
+    /// first save of it restarts the session's days (#918 A10-F02).
+    var browserSignedInAnew = false
     /// The bookmarks taken off last, by identity. Forgotten with the account.
     var unbookmarked: [String: RecordingsStudyState.Bookmark] = [:]
     /// By lesson, what the last tick replaced.
@@ -747,6 +750,8 @@ extension BeepbarEngine {
         recordingsRuntime.browser = browser
         recordingsRuntime.browserHasSession = !cookies.isEmpty
         recordingsRuntime.browserHasCandidate = candidate != nil && given?.isEmpty != false
+        // The WeBeep window's cookies are a sign-in just made; with none at all, the next one is.
+        recordingsRuntime.browserSignedInAnew = recordingsRuntime.browserHasCandidate || cookies.isEmpty
         if let candidate { consumeCandidate(candidate.serial) } // used once, whatever comes of it
         await browser.open(cookies: cookies)
         return epoch == recordingsRuntime.epoch ? browser : nil
@@ -811,10 +816,12 @@ extension BeepbarEngine {
         // An address nobody has read yet stays in the file, but not in one that should be gone.
         let address = recordingsRuntime.address
         let keepsEmail = !address.isLoaded && !address.isEdited && platform.settings.value(RecordingsKey.sessionDiscarded) != .bool(true)
-        let outcome = await vault.save(cookies, ownerUserID: owner, email: state.recordings.email?.value, keepingFileEmail: keepsEmail, epoch: vaultEpoch, now: platform.clock.now()).value
+        let outcome = await vault.save(cookies, ownerUserID: owner, email: state.recordings.email?.value, keepingFileEmail: keepsEmail, newSignIn: recordingsRuntime.browserSignedInAnew, epoch: vaultEpoch, now: platform.clock.now()).value
         switch outcome {
         case .saved, .unchanged:
             // The file now holds a session at least as new.
+            // Saves from here on renew it.
+            if epoch == recordingsRuntime.epoch { recordingsRuntime.browserSignedInAnew = false }
             if vault.epoch == vaultEpoch {
                 forgetSessionDeletion()
                 if recordingsRuntime.candidate?.owner == owner { recordingsRuntime.candidate = nil }

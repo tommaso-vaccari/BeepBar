@@ -76,7 +76,7 @@ struct EngineShimAccountTests {
         let folder = harness.directory
         harness.recordings = RecordingsPlatform(
             makeBrowser: { preconditionFailure("nobody asked for a list") },
-            session: .init(load: { nil }, save: { _ in }, delete: {}, expirationDate: { nil }),
+            session: .init(load: { nil }, save: { _, _ in }, delete: {}, expirationDate: { nil }),
             listings: .init(load: { nil }, save: { _ in }, delete: {}),
             historyDirectory: { folder }, profileEmail: { _, _ in nil })
         let engine = try harness.create()
@@ -142,7 +142,7 @@ struct EngineShimAccountTests {
         let folder = harness.directory
         harness.recordings = RecordingsPlatform(
             makeBrowser: { preconditionFailure("nobody asked for a list") },
-            session: .init(load: { nil }, save: { _ in }, delete: {}, expirationDate: { nil }),
+            session: .init(load: { nil }, save: { _, _ in }, delete: {}, expirationDate: { nil }),
             listings: .init(load: { nil }, save: { _ in }, delete: {}),
             historyDirectory: { folder }, profileEmail: { _, _ in nil })
         let engine = try harness.create()

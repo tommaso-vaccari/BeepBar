@@ -278,6 +278,15 @@ extension BeepbarEngine {
     /// Where a listing may read. Everything that writes asks `authorizedRoot`.
     var readableRoot: (id: UUID, path: String)? { authorizedRoot ?? readOnlyRoot }
 
+    /// `readableRoot` for a host that reads the sync database itself (`beepbar conflicts`): its rows
+    /// are keyed by folder alone, so one account's rows stay under an id that another account's
+    /// BeepBar still holds (#918 R01, A09-F01). `nil`: nothing of that folder may be shown. The read
+    /// grant is opened first, or the owner loses the listing offline before any window asked for it.
+    public func listableRootID() async -> UUID? {
+        await openReadOnlyRoot()
+        return readableRoot?.id
+    }
+
     /// The read access ends without an authorization taking its place: what it listed goes too.
     func dropReadGrant() {
         guard ownership.readGrant != nil else { return }

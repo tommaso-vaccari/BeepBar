@@ -80,6 +80,9 @@ import Foundation
     /// engine confirmed; a newer read or identity drops an older one.
     @discardableResult func reload() -> Task<Void, Never>? {
         readTask?.cancel()
+        // A refused folder (another account's, no folder) shows none of its rows (#918 R01). One that
+        // is only unchecked or unreachable keeps them: it may well be this account's.
+        if !rootAuthorization.mayBeUsable { clearRows() }
         guard rootAuthorization == .authorized, let database, let rootID else { return nil }
         let epoch = courseListEpoch
 #if DEBUG
@@ -99,6 +102,17 @@ import Foundation
         }
         readTask = task
         return task
+    }
+
+    /// The account is going away: its rows leave the screen. They stay in the database for when it
+    /// comes back (#918 R01). A read under way is dropped by its epoch check in `reload`.
+    func forget() {
+        clearRows()
+    }
+
+    private func clearRows() {
+        if !conflicts.isEmpty { conflicts = [] }
+        if !remoteChanges.isEmpty { remoteChanges = [] }
     }
 
     /// The rows stay as they were; the failure is said, as 4.0.x. A run reports its own.

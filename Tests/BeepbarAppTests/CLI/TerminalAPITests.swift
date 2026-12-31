@@ -1,6 +1,7 @@
 import Foundation
 import Testing
-import BeepbarCore
+@testable import BeepbarCore
+import os
 @testable import BeepbarEngine
 @testable import BeepbarApp
 
@@ -266,6 +267,9 @@ struct TerminalAPITests {
     @Test @MainActor func readCommandsDistinguishEmptyUnavailableAndInvalid() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
+        // Listed only for a folder the engine has seen is this account's (#918).
+        await fixture.controller.loadEngineCoursesForTesting()
+        let requests = MoodleRecordingProtocol.requests(token: fixture.token).count
         let empty = try await payload(fixture.controller.terminalResponse(["conflicts"]))
         #expect(empty["total"] as? Int == 0)
         let unavailable = await fixture.controller.terminalResponse(["recordings", "--course", "1"])
@@ -274,7 +278,84 @@ struct TerminalAPITests {
         let invalid = await fixture.controller.terminalResponse(["sync", "--offset", "1"])
         #expect(invalid.exitCode == 2)
         #expect((try payload(invalid)["error"] as? [String: String])?["code"] == "invalid_arguments")
-        #expect(MoodleRecordingProtocol.requests(token: fixture.token).isEmpty)
+        #expect(MoodleRecordingProtocol.requests(token: fixture.token).count == requests)
+    }
+
+    /// #918 R01 (A09-F01). The folder stays configured when its owner signs out, and the sync
+    /// database keys pending choices by folder alone: neither the command nor the rows the views
+    /// show may carry them to the next account. They are the owner's when it comes back, also
+    /// offline after a relaunch.
+    @Test @MainActor func pendingChoicesStayWithTheAccountThatOwnsTheFolder() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "BeepbarCLITest-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let owner = MoodleRecordingProtocol.register(courses: [(1, "CLI Course")], userID: 7)
+        let other = MoodleRecordingProtocol.register(courses: [(1, "CLI Course")], userID: 8)
+        let stored = OSAllocatedUnfairLock<String?>(initialState: owner)
+        let vault = CredentialVault(read: { _ in
+            guard let token = stored.withLock({ $0 }) else { throw CredentialStorageError.absent }
+            return token
+        }, write: { new in stored.withLock { $0 = new } })
+        let defaults = MemoryCountingDefaults.isolated()
+        let conflict = ConflictRecord(id: UUID(), rootID: rootID, remoteID: "private",
+            relativePath: try RelativePath("CLI Course/private.pdf"), incomingPath: try RelativePath("CLI Course/private (WeBeep).pdf"),
+            baseSHA256: "a", localSHA256: "b", remoteSHA256: "c", remoteRevision: "2", detectedAt: Date(), status: .open)
+        try await database.insertConflict(conflict)
+        @MainActor func launch() -> WeBeepAuthenticationController {
+            WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID,
+                apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(),
+                credentialVault: vault, deleteCredential: { stored.withLock { $0 = nil } }, defaults: defaults)
+        }
+        /// What the command says to the current account: the listed paths, or `nil` when it refuses.
+        @MainActor func listed(_ controller: WeBeepAuthenticationController) async throws -> [String]? {
+            let response = await controller.terminalResponse(["conflicts", "--json"])
+            let detail = await controller.terminalResponse(["conflicts", conflict.id.uuidString])
+            let json = try payload(response)
+            guard response.exitCode == 0 else {
+                #expect((json["error"] as? [String: String])?["code"] == "unavailable")
+                #expect(!String(decoding: detail.json, as: UTF8.self).contains("private"))
+                return nil
+            }
+            return try #require(json["items"] as? [[String: Any]]).compactMap { $0["path"] as? String }
+        }
+
+        let controller = launch()
+        await controller.loadEngineCoursesForTesting()
+        await controller.reloadPendingChoicesForTesting()
+        #expect(controller.conflicts.map(\.id) == [conflict.id])
+        #expect(try await listed(controller) == ["CLI Course/private.pdf"])
+
+        // The same account after a relaunch, offline and before any refresh.
+        MoodleRecordingProtocol.setOffline(token: owner, true)
+        let relaunched = launch()
+        await relaunched.settleEngineForTesting()
+        #expect(try await listed(relaunched) == ["CLI Course/private.pdf"])
+        MoodleRecordingProtocol.setOffline(token: owner, false)
+
+        await controller.signOut()
+        await controller.settleCoursesForTesting()
+        #expect(controller.conflicts.isEmpty)
+
+        await controller.completeLoginForTesting(moodleLoginCallback(token: other))
+        await controller.settleCoursesForTesting()
+        await controller.reloadPendingChoicesForTesting()
+        #expect(controller.accountState == .connected)
+        #expect(controller.rootID == rootID)
+        #expect(controller.conflicts.isEmpty)
+        #expect(try await listed(controller) == nil)
+        let status = try await payload(controller.terminalResponse(["status"]))
+        #expect(status["pendingChoiceCount"] as? Int == 0)
+        #expect(try await database.conflicts(rootID: rootID).map(\.id) == [conflict.id])
+
+        await controller.signOut()
+        await controller.completeLoginForTesting(moodleLoginCallback(token: owner))
+        await controller.settleCoursesForTesting()
+        await controller.reloadPendingChoicesForTesting()
+        #expect(controller.conflicts.map(\.id) == [conflict.id])
+        #expect(try await listed(controller) == ["CLI Course/private.pdf"])
     }
 
     @Test @MainActor func macArgumentErrorsUseTheOwningGrammar() async throws {

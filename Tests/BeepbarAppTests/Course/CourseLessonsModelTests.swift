@@ -58,9 +58,9 @@ import BeepbarCore
         #expect(model.hoursLeft == 2, "45 + 90 minutes left, rounded to hours")
         #expect(model.lessonCountText == "4 lezioni · 2 fatte")
         #expect(model.coverCounts == ["2 da guardare · ~2 h", "2 di 4 fatte"])
-        #expect(model.status == ProgressStatus.status(toWatch: 2, total: 4))
-        #expect(CourseLessonsModel.hours(fromMinutes: 5) == 1, "never 0 while something is left")
-        #expect(CourseLessonsModel.hours(fromMinutes: 0) == 0)
+        #expect(model.status == ProgressStatus.of(toWatch: 2, total: 4))
+        #expect(CourseTime.hours(fromMinutes: 5) == 1, "never 0 while something is left")
+        #expect(CourseTime.hours(fromMinutes: 0) == 0)
     }
 
     /// The cover's play button resumes the lesson in progress, else starts the oldest one left;

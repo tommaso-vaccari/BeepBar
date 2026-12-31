@@ -41,6 +41,7 @@ final class LeasedSettingsFile: SettingsFile {
     func read() throws -> Data? { try file.value.read() }
     func replace(with data: Data) throws { try file.value.replace(with: data) }
     func moveAsideCorrupt() throws { try file.value.moveAsideCorrupt() }
+    func removeSetAside() throws { try file.value.removeSetAside() }
 }
 
 struct LeasedCourseScopes: CourseScopeStore {

@@ -102,6 +102,39 @@ extension EngineRecordingsTests {
         }
     }
 
+    /// One write takes the switch and everything it erases: cut off after it, or with every later one refused, what is
+    /// on the disk still owes the history's deletion and the next launch does it.
+    @Test func theWriteThatTurnsRecordingsOffHoldsTheWholeErasure() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let settings = setup.install.fakes.settings
+            #expect(await run(.addLesson(link: Self.playerLink.absoluteString, title: "Ospite", courseID: 1), engine, recorder) == nil)
+            let id = RecordingsStudyState.identity(try #require(engine.snapshot().recordings.added.lessons.first).recording)
+            #expect(await run(.setDone(lessonID: id, true, leavesWatchlist: false), engine, recorder) == nil)
+            await engine.settleRecordings()
+            let namespace = settings.value(RecordingsKey.historyNamespace)
+            settings.blockErasureWrites(true, after: 1)
+            setup.disk.isLocked = true
+            #expect(await run(.setEnabled(false), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(settings.committed(RecordingsKey.enabled) == .bool(false))
+            #expect(settings.committed(RecordingsKey.historyDeletionPending) == .bool(true))
+            #expect(settings.committed(RecordingsKey.historyNamespace) != namespace)
+            #expect(settings.committed(RecordingsKey.sessionDiscarded) == .bool(true))
+            #expect(settings.committed(RecordingsKey.listingsDeletionPending) == .bool(true))
+            guard case .data(let data)? = settings.committed(RecordingsKey.added(1)) else { Issue.record("not on the disk"); return }
+            #expect(try PropertyListDecoder().decode(ManualWebexLessons.self, from: data).lessons.allSatisfy { $0.progress == nil })
+
+            settings.blockErasureWrites(false)
+            settings.restoreLastErasureWrite()
+            setup.disk.isLocked = false
+            let (second, _) = await setup.launch(refreshes: false)
+            await second.settleLaunch()
+            await second.settleRecordings()
+            #expect(settings.value(RecordingsKey.historyDeletionPending) == nil && !second.snapshot().recordings.studyDeletionFailed)
+        }
+    }
+
     /// Signing out writes that the session is discarded before the file goes: cut off in between, it is not read again.
     @Test func theDiscardedSessionIsOnTheDiskBeforeItsFileGoes() async throws {
         try await with { setup in

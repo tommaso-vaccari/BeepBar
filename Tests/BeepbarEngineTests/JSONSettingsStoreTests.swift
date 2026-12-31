@@ -1,5 +1,5 @@
 import BeepbarCore
-import BeepbarEngine
+@testable import BeepbarEngine
 import Foundation
 import Testing
 
@@ -123,6 +123,21 @@ struct JSONSettingsStoreTests {
         let reopened = makeStore(file)
         #expect(reopened.value("A") == nil)
         #expect(reopened.value("B") == .int(2))
+    }
+
+    /// #918, T7: every copy goes and nothing else; through the lease the Windows host adds.
+    @Test func erasingTheCopiesRemovesThemAndNothingElse() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-copies-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = LeasedSettingsFile(PrivateSettingsFile(directory: directory), EngineSlotLease(EngineSlot()))
+        #expect(makeStore(file).eraseSetAside(), "no folder yet")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for name in ["settings.json.corrupt-1", "settings.json.corrupt-2", ".settings-left.tmp", "other.dat"] {
+            try Data("x".utf8).write(to: directory.appendingPathComponent(name))
+        }
+        try Data("{}".utf8).write(to: directory.appendingPathComponent("settings.json"))
+        #expect(makeStore(file).eraseSetAside())
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted() == ["other.dat", "settings.json"])
     }
 
     @Test func unreadableFileIsNeverOverwritten() {

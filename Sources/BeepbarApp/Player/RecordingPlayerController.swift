@@ -431,7 +431,8 @@ enum RecordingPlayerError: Error {
     private let workspaceNotificationCenter: NotificationCenter
     private let now: () -> Date
     private let sleep: @Sendable (TimeInterval) async throws -> Void
-    /// The clock of the default `sleep`, which only times the stall watch and the buffer restore.
+    /// The clock of the default `sleep` and `startSleep`, which only time the stall and start
+    /// watches and the buffer restore.
     /// It stops while the Mac sleeps: with the default clock a lecture that was buffering failed as
     /// stalled right after a wake, before the network was back (#793). What must count real time
     /// (`pausedSince`, `lastWake`) is read from `now`.
@@ -448,6 +449,13 @@ enum RecordingPlayerError: Error {
     /// The one wait for a stalled stream, alive only while the player waits for data
     /// (`updateStallWatch`); cancelled on resume, pause, replacement and close.
     private var stallTask: Task<Void, Never>?
+    /// Whether this item has been seen playing (`isStartPending`); reset with the item.
+    private var hasStarted = false
+    /// The one wait for a start or a seek that does not arrive (`updateStartWatch`, #918 P2-4),
+    /// alive only while one is pending; a paused lecture has none.
+    private var startTask: Task<Void, Never>?
+    /// The wait of `startTask`. Apart from `sleep` on purpose: tests count the requests of each.
+    private let startSleep: @Sendable (TimeInterval) async throws -> Void
     /// The one periodic time observer (`onProgress`), with the player it was added to:
     /// AVFoundation requires removing a token from that same player. Non-nil only while the
     /// player is not paused. Invariant: every path that pauses, replaces, fails or closes ends in
@@ -588,6 +596,9 @@ enum RecordingPlayerError: Error {
          sleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
              try await Task.sleep(for: .seconds($0), clock: RecordingPlayerController.waitClock)
          },
+         startSleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
+             try await Task.sleep(for: .seconds($0), clock: RecordingPlayerController.waitClock)
+         },
          toggleFullScreen: @escaping @MainActor (NSWindow) -> Void = { $0.toggleFullScreen(nil) },
          progressInterval: TimeInterval = RecordingPlayerController.progressInterval,
          nowPlaying: NowPlayingPublishing = SystemNowPlaying(),
@@ -609,6 +620,7 @@ enum RecordingPlayerError: Error {
         self.workspaceNotificationCenter = workspaceNotificationCenter
         self.now = now
         self.sleep = sleep
+        self.startSleep = startSleep
         self.toggleFullScreen = toggleFullScreen
         super.init()
     }
@@ -657,6 +669,7 @@ enum RecordingPlayerError: Error {
         earlySeek = nil
         isResuming = pendingStartAt != nil
         playWhenSettled = true
+        hasStarted = false
         let observedGeneration = generation
 
         guard let player = self.player ?? makePlayerAndWindow() else {
@@ -766,6 +779,7 @@ enum RecordingPlayerError: Error {
             present(window)
         }
         window?.subtitle = shown.courseName
+        updateStartWatch()
     }
 
     /// The item of a stream: pitch-corrected speech at every speed (`timeDomain` is AVFoundation's
@@ -878,6 +892,8 @@ enum RecordingPlayerError: Error {
         // is audibly playing, not just change an intention. Pausing a paused player is a no-op.
         // The checkpoint follows through the `timeControlStatus` observation, like any pause.
         player?.pause()
+        // A held resume is already paused, so no report would end the start wait.
+        updateStartWatch()
     }
 
     func close() {
@@ -1066,6 +1082,7 @@ enum RecordingPlayerError: Error {
     func fail(generation observed: Int, error: Error?) {
         guard observed == generation, !failureReported else { return }
         failureReported = true
+        updateStartWatch()
         PlaybackTimeline.shared.cancel()
         let id = recordingID
         if isCurrentItemReady, let player {
@@ -1104,6 +1121,8 @@ enum RecordingPlayerError: Error {
     func itemBecameReady(generation observed: Int) {
         guard observed == generation, !isCurrentItemReady, let player, let item = player.currentItem else { return }
         isCurrentItemReady = true
+        // Every way out: a lecture already moving counts as started from here.
+        defer { updateStartWatch() }
         readyLecture = (recordingID, Self.seconds(item.duration))
         PlaybackTimeline.shared.mark(.playerReady)
         rateSupport = RateSupport(fastForward: item.canPlayFastForward, slowForward: item.canPlaySlowForward)
@@ -1162,6 +1181,7 @@ enum RecordingPlayerError: Error {
             earlySeek = nil
             settleStart()
             updateStallWatch(generation: observed)
+            updateStartWatch()
             publishNowPlaying()
         }
     }
@@ -1212,6 +1232,7 @@ enum RecordingPlayerError: Error {
                 // the resume: Space then pauses it, as everywhere else, instead of "arming" a
                 // play that would double up.
                 if player.rate != 0 { pause() } else { playWhenSettled.toggle() }
+                updateStartWatch()
             } else if player.rate == 0 {
                 // Checked before starting: no sound from an expired address.
                 if isStreamStale { failStale() } else { player.play() }
@@ -1417,6 +1438,7 @@ enum RecordingPlayerError: Error {
         }
         updateProgressObserver(generation: observed)
         updateStallWatch(generation: observed)
+        updateStartWatch()
         publishNowPlaying()
     }
 
@@ -1466,6 +1488,39 @@ enum RecordingPlayerError: Error {
                   self.isCurrentItemReady, self.isStartSettled, !self.isResuming, self.pendingSeekTarget == nil,
                   self.player?.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
             self.stallTask = nil
+            self.fail(generation: observed, error: RecordingStreamError.stalled)
+        }
+    }
+
+    /// Whether the lecture is meant to be playing but has not started, or has not reached the
+    /// place it was sent to. Read from the player's state now, not from the order of its reports:
+    /// `.playing` can arrive before the item is ready. A paused lecture waits for nothing, except
+    /// a resume that will start by itself (the player is held paused until its seek lands).
+    private func isStartPending() -> Bool {
+        guard let player, !failureReported else { return false }
+        if player.timeControlStatus == .playing, isCurrentItemReady, isStartSettled { hasStarted = true }
+        guard (isResuming && playWhenSettled) || player.timeControlStatus != .paused else { return false }
+        return !hasStarted || pendingSeekTarget != nil
+    }
+
+    /// Arms, keeps or cancels the one `startThreshold` wait (#918 P2-4). `restart`: a new jump
+    /// begins and gets its own full wait, so scrubbing for long is not a failure. It goes through
+    /// `fail`, so before ready the lecture opens in the browser as any failure there does (#998),
+    /// and after it a fresh address is asked for. The stall watch is separate and unchanged: both
+    /// can be armed, and `fail` accepts one report.
+    private func updateStartWatch(restart: Bool = false) {
+        let pending = isStartPending()
+        if !pending || restart {
+            startTask?.cancel()
+            startTask = nil
+        }
+        guard pending, startTask == nil else { return }
+        let observed = generation, sleep = startSleep
+        startTask = Task { @MainActor [weak self] in
+            do { try await sleep(RecordingStreamPolicy.startThreshold) } catch { return }
+            guard let self, !Task.isCancelled, observed == self.generation else { return }
+            self.startTask = nil
+            guard self.isStartPending() else { return }
             self.fail(generation: observed, error: RecordingStreamError.stalled)
         }
     }
@@ -1579,6 +1634,8 @@ enum RecordingPlayerError: Error {
         guard let player else { return }
         let observed = generation
         pendingSeekTarget = seconds
+        // Not for the resume's own seek: it belongs to the start and keeps the start's wait.
+        updateStartWatch(restart: !settlesStart)
         let time = CMTime(seconds: seconds, preferredTimescale: 600)
         player.seek(to: time, toleranceBefore: Self.seekTolerance, toleranceAfter: Self.seekTolerance) { [weak self] _ in
             // Also when a newer seek interrupted this one (`finished` false): the resume still
@@ -1589,6 +1646,7 @@ enum RecordingPlayerError: Error {
                 if latest { self.pendingSeekTarget = nil }
                 if settlesStart { self.settleStart() } else if latest { self.checkpointPausedSeek() }
                 self.updateStallWatch(generation: observed)
+                self.updateStartWatch()
                 self.publishNowPlaying()
             }
         }
@@ -1700,7 +1758,10 @@ enum RecordingPlayerError: Error {
         guard let player else { return }
         switch command {
         case .play:
-            if isResuming { playWhenSettled = true } else if isStreamStale { failStale() } else { player.play() }
+            if isResuming {
+                playWhenSettled = true
+                updateStartWatch()
+            } else if isStreamStale { failStale() } else { player.play() }
         case .pause:
             pause()
         case .togglePlayPause:
@@ -1860,6 +1921,9 @@ enum RecordingPlayerError: Error {
         removeProgressObserver()
         stallTask?.cancel()
         stallTask = nil
+        startTask?.cancel()
+        startTask = nil
+        hasStarted = false
         statusObservation?.invalidate()
         statusObservation = nil
         timeControlObservation?.invalidate()

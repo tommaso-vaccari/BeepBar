@@ -663,14 +663,29 @@ struct TerminalAPITests {
         if recorded != expected { print(recorded.map { "ANSWER|" + $0 }.joined(separator: "\n")) }
     }
 
+    /// `doctor` is ready again as soon as the rename or the choice ends.
+    @Test @MainActor func doctorFollowsABusyFolder() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let controller = fixture.controller
+        await controller.waitForBootstrap()
+        for isRename in [true, false] {
+            if isRename { controller.setRenamingCourseIDForTesting(1) } else { controller.resolvingConflictID = UUID() }
+            let busy = try await payload(controller.terminalResponse(["doctor"]))
+            #expect(busy["ready"] as? Bool == false && busy["blocker"] as? String == "unavailable")
+            controller.setRenamingCourseIDForTesting(nil)
+            controller.resolvingConflictID = nil
+            let after = try await payload(controller.terminalResponse(["doctor"]))
+            #expect(after["ready"] as? Bool == true)
+        }
+    }
+
     /// The Mac's `doctor` and the engine's admission of a sync answer separately, on purpose: their
     /// order and codes are public. Each state they disagree on is written here with its reason.
     @Test @MainActor func macBlockerAgreesWithEngineAdmission() async throws {
         let exceptions: [TerminalState: String] = [
             .expired: "the engine tries the run and reports the sign-in from it",
             .noCourse: "the engine admits a run with nothing selected",
-            .renaming: "today's defect: `doctor` says ready and `sync` refuses (step 6.2)",
-            .choosing: "today's defect: `doctor` says ready and `sync` refuses (step 6.2)",
         ]
         for state in TerminalState.allCases {
             let fixture = try await Fixture()
@@ -746,12 +761,12 @@ struct TerminalAPITests {
     running changes 0 {"incompleteRunIds":["00000000-0000-0000-0000-000000000001"],"items":[],"nextOffset":null,"schemaVersion":1,"total":0}
     running sync 1 {"outcome":"already_running","runId":"00000000-0000-0000-0000-000000000002","schemaVersion":1}
     renaming status 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"schemaVersion":1,"state":"idle"}
-    renaming doctor 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"ready":true,"schemaVersion":1,"state":"idle"}
+    renaming doctor 0 {"account":"connected","automaticSyncEnabled":false,"blocker":"unavailable","folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","nextAction":"BeepBar non ha potuto avviare la sincronizzazione.","pendingChoiceCount":0,"ready":false,"schemaVersion":1,"state":"idle"}
     renaming runs 0 {"items":[{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"}],"nextOffset":null,"retention":"app_session","schemaVersion":1,"total":1}
     renaming changes 0 {"incompleteRunIds":["00000000-0000-0000-0000-000000000001"],"items":[],"nextOffset":null,"schemaVersion":1,"total":0}
     renaming sync 1 {"error":{"code":"unavailable","message":"BeepBar non ha potuto avviare la sincronizzazione."},"schemaVersion":1}
     choosing status 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"schemaVersion":1,"state":"idle"}
-    choosing doctor 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"ready":true,"schemaVersion":1,"state":"idle"}
+    choosing doctor 0 {"account":"connected","automaticSyncEnabled":false,"blocker":"unavailable","folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","nextAction":"BeepBar non ha potuto avviare la sincronizzazione.","pendingChoiceCount":0,"ready":false,"schemaVersion":1,"state":"idle"}
     choosing runs 0 {"items":[{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"}],"nextOffset":null,"retention":"app_session","schemaVersion":1,"total":1}
     choosing changes 0 {"incompleteRunIds":["00000000-0000-0000-0000-000000000001"],"items":[],"nextOffset":null,"schemaVersion":1,"total":0}
     choosing sync 1 {"error":{"code":"unavailable","message":"BeepBar non ha potuto avviare la sincronizzazione."},"schemaVersion":1}

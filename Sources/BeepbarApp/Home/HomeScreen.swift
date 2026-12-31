@@ -595,6 +595,7 @@ private struct HomeContent: View {
         return pane {
             ComponentPaneHeader(title: layout.paneTitle, note: note) {
                 HStack(spacing: 0) {
+                    StudyTimerHomeButton(model: authentication.studyTimer)
                     IconButton(systemImage: "arrow.clockwise", label: tr("Aggiorna corsi", "Refresh courses")) { authentication.loadCourses() }
                         .disabled(authentication.accountState != .connected || authentication.isLoadingCourses || authentication.isSyncActive)
                     layoutPicker

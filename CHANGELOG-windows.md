@@ -10,6 +10,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 - `beepbar-cli.exe help` explains every command, and `capabilities` tells an assistant the version, the commands and whether agents are allowed. Both work with agents off.
 - The guided tour now starts with the look of the app and shows AI agents second. If you had already seen the tour, Home tells you once that an AI assistant can help with your course material.
 - The BeepBar repository includes a skill (`skills/beepbar`) that teaches AI assistants how to use BeepBar.
+- Study timer: a countdown (25, 50, 90 minutes or your own length), a stopwatch and a configurable Pomodoro, from the panel of the notification area icon and from Home. The time is in the icon's tooltip, and each end of a phase rings once (#951).
 
 ## 2026-12-29 (4.1.1)
 

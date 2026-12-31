@@ -44,6 +44,9 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
         return state.withLock { $0.authorizationReads += 1; return $0.authorization }
     }
     func requestAuthorization() async { state.withLock { $0.requests += 1; $0.authorization = $0.authorizationAfterRequest } }
+    func sendWithSound(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool {
+        await send(identifier: identifier, title: title, body: body, destination: destination)
+    }
     func send(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool {
         state.withLock { $0.sent.append(Sent(identifier: identifier, title: title, destination: destination)); $0.bodies.append(body) }
         await onSend?()
@@ -551,5 +554,26 @@ struct NotificationMappingTests {
         center.setAuthorization(.allowed)
         await controller.refreshNotificationAuthorization()
         #expect(controller.notificationAuthorization == .allowed)
+    }
+}
+
+/// The study timer's end does not depend on the sync notification switch (#951): the student started it.
+@MainActor struct StudyTimerNotificationTests {
+    @Test func theSyncSwitchDoesNotMuteATimer() async {
+        let suite = "study-timer-notification-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: NotificationPolicy.enabledKey)
+        let center = FakeNotificationCenter(authorization: .notDetermined)
+        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
+        await coordinator.requestStudyTimerAuthorizationIfNeeded()
+        #expect(center.requests == 1)
+        let alert = StudyTimerAlert(id: 1, kind: .countdownFinished, nextPhase: nil, at: Date(timeIntervalSince1970: 0))
+        #expect(await coordinator.deliverStudyTimer(alert))
+        #expect(center.sent.map(\.identifier) == ["beepbar-study-timer-1"])
+        // Refused by macOS: nothing is sent, and the model plays the one system sound.
+        center.setAuthorization(.denied)
+        #expect(await coordinator.deliverStudyTimer(alert) == false)
+        #expect(center.sent.count == 1)
     }
 }

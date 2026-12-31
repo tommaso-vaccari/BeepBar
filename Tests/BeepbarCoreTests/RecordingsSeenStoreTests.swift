@@ -11,6 +11,26 @@ struct RecordingsSeenStoreTests {
     private let empty = RecordingsSeenStore.Legacy(ids: [], baselines: [])
     private func cleanUp() { try? FileManager.default.removeItem(at: folder) }
 
+    @Test func erasingAbsentHistoryDoesNotCreateIt() throws {
+        defer { cleanUp() }
+        try store.erase(owner: 42)
+        try store.delete()
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
+#if !os(Windows)
+    /// A real metadata lookup error even when run as root. A Boolean existence probe would
+    /// silently report absence for this overlong component and drop the retry marker.
+    @Test func aFailedHistoryLookupIsNotProofOfErasure() throws {
+        defer { cleanUp() }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let invalid = folder.appendingPathComponent(String(repeating: "x", count: 512))
+        let history = RecordingsSeenStore { invalid }
+        #expect(throws: (any Error).self) { try history.erase(owner: 42) }
+        #expect(throws: (any Error).self) { try history.delete() }
+    }
+#endif
+
     /// Same ID in another course/year/account is unrelated; deleting another course from
     /// selection must not destroy its history. Query result includes only supplied IDs.
     @Test func scopesAndOnlyRequestedIDs() throws {

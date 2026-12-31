@@ -5,5 +5,6 @@
   "displayName": "Mario Rossi",
   "isAuthenticating": false,
   "feedback": null,
-  "userId": 4242
+  "userId": 4242,
+  "credentialCheck": null
 }

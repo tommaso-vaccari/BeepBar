@@ -129,7 +129,11 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     private MoodleSite? _site;
     private bool _loginFailed, _signOutHeld, _signInFailed, _picking, _blocked, _refreshHeld, _copied;
     private SettingsCommand? _command;
-    /// <summary>Why the engine refused the last university.</summary>
+    /// <summary>A check was asked for, and the engine has published nothing since: the outcome it still has is an older one.</summary>
+    private bool _asking;
+    /// <summary>The last check was seen on this page: its failure is worth saying. One from before says nothing about now.</summary>
+    private bool _verified;
+    /// <summary>Why the engine refused the last university or the last check.</summary>
     private int _siteRefused;
     private SyncStatusPhase? _phase;
     /// <summary>The engine's address as last seen, and what the field holds.</summary>
@@ -147,7 +151,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
 
     public void Open(Action<SettingsPage> draw)
     {
-        (_draw, _shown, _loginFailed, _signOutHeld, _siteRefused) = (draw, null, false, false, Status.Ok); // a sign-in may have failed before the page was there
+        (_draw, _shown, _loginFailed, _signOutHeld, _asking, _verified, _siteRefused) = (draw, null, false, false, false, false, Status.Ok); // a sign-in may have failed before the page was there
         _copied = false;
         ForgetPick();
         ForgetDraft();
@@ -191,9 +195,13 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
             return;
         }
         if (kind is not (EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.PendingChoices or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
-        if (kind == EngineEventKind.RunEnded) _signOutHeld = false;
+        if (kind == EngineEventKind.RunEnded)
+        {
+            _signOutHeld = false;
+            if (Read<SyncStatusModel>()?.RecentRuns is [.., { Outcome: SyncStatusRecentRunsItemOutcome.Completed }]) _verified = false; // the site answered after all
+        }
         if (kind is EngineEventKind.RunEnded or EngineEventKind.PendingChoices && _notTaken == FolderBusy) _notTaken = null;
-        if (kind == EngineEventKind.Account) (_signInFailed, _siteRefused) = (false, Status.Ok);
+        if (kind == EngineEventKind.Account) (_asking, _signInFailed, _siteRefused) = (false, false, Status.Ok);
         if (kind is EngineEventKind.Courses or EngineEventKind.RunEnded)
         {
             _refreshHeld = false;
@@ -216,7 +224,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
 
     public void Show(SettingsTab tab)
     {
-        (Tab, _loginFailed, _signOutHeld, _signInFailed, _siteRefused, _refreshHeld, _copied) = (tab, false, false, false, Status.Ok, false, false);
+        (Tab, _loginFailed, _signOutHeld, _signInFailed, _asking, _verified, _siteRefused, _refreshHeld, _copied) = (tab, false, false, false, false, false, Status.Ok, false, false);
         ForgetPick();
         ForgetDraft();
         _unconfirmed = false;
@@ -300,7 +308,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     /// <summary>From the panel too, before the page has read anything.</summary>
     public void SignIn()
     {
-        (_signInFailed, _siteRefused) = (false, Status.Ok);
+        (_signInFailed, _verified, _siteRefused) = (false, false, Status.Ok);
         ReadRoot();
         Refresh();
         if (_site is { } site) host.SignIn(site);
@@ -328,10 +336,19 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         Refresh();
     }
 
+    /// <summary>Asks the site if the sign-in still holds, and reads again one that this launch could not read. The engine publishes the account.</summary>
+    public void Verify()
+    {
+        int? status = engine()?.VerifySignIn();
+        (_asking, _signInFailed, _signOutHeld) = (status == Status.Ok, false, false); // the engine publishes the account however it goes
+        _siteRefused = status == Status.Busy ? Status.Busy : Status.Ok;
+        Refresh();
+    }
+
     /// <summary>The user said yes. The engine publishes the account when it is done.</summary>
     public void SignOut()
     {
-        _signOutHeld = engine()?.SignOut() == Status.Busy;
+        (_signOutHeld, _verified) = (engine()?.SignOut() == Status.Busy, false);
         Refresh();
     }
 
@@ -606,15 +623,26 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         try { engine()?.Read(0, out account); }
         catch (JsonException error) { Debug.WriteLine(error); }
         var state = account?.State ?? AccountState.NotConnected;
-        bool busy = account?.IsAuthenticating == true;
+        bool verifying = _asking || account?.CredentialCheck == AccountCredentialCheck.Running, busy = account?.IsAuthenticating == true || verifying;
+        if (verifying) _verified = true;
+        // A failed check never ends a sign-in: something newer did.
+        else if (state == AccountState.Expired && _shown?.Account?.State == AccountState.Connected && account!.CredentialCheck == AccountCredentialCheck.Failed) _verified = false;
         // The engine calls it not connected, but the credential is still on this PC and signing out is the way out of it (#829).
         // The next launch reads it again: nothing goes away before the user confirms.
         bool unreadable = state == AccountState.NotConnected && Read<SyncStatusModel>()?.Failure?.Kind == SyncStatusFailureKind.CredentialUnavailable;
-        string detail = busy ? Text("signing_in_d218b2")
+        string? outcome = !_verified ? null : account?.CredentialCheck switch
+        {
+            AccountCredentialCheck.Failed => Text(unreadable ? CredentialUnreadable : "the_platform_couldn_t_be_verified_try_again_late_0d0e99"),
+            AccountCredentialCheck.Rejected => Text("sign_in_expired_dd5e20"),
+            _ => null,
+        };
+        string detail = verifying ? Text("verifying_account_836698")
+            : busy ? Text("signing_in_d218b2")
             : _signOutHeld ? Text("wait_for_sync_to_finish_before_signing_out_b8e75b")
             : _siteRefused == Status.Busy ? Text("another_operation_is_running_on_the_folder_try_a_8fbae6")
             : _siteRefused == Status.State ? Text(CredentialUnreadable)
             : _signInFailed ? Text("SettingsSignInFailed")
+            : outcome is not null ? outcome // newer than the feedback of the last sign-in or sign-out
             : account?.Feedback is { Length: > 0 } feedback ? feedback // always something that went wrong, a sign-out included
             : unreadable ? Text(CredentialUnreadable)
             : Text(state switch { AccountState.Connected => "connected_726f71", AccountState.Expired => "sign_in_expired_dd5e20", _ => "no_account_connected_2b935b" });

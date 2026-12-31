@@ -74,7 +74,8 @@
     "isLoading": false,
     "isBusy": false,
     "problem": null,
-    "undo": null
+    "undo": null,
+    "excludedUpdates": []
   },
   "recordings": {
     "isEnabled": true,

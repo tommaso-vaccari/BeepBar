@@ -110,9 +110,12 @@ internal sealed partial class SettingsView : UserControl
         // And what became of the folder just picked.
         if (page.Tab == SettingsTab.General && before?.Tab == page.Tab && (before.Folder, before.FolderDetail) != (page.Folder, page.FolderDetail))
             FrameworkElementAutomationPeer.CreatePeerForElement(_choose!).RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, $"{page.Folder}. {page.FolderDetail}", "settings.folder");
+        // And how a check or a sign-in ended.
+        if (page.Account is { IsBusy: false } account && before?.Account is { IsBusy: true })
+            FrameworkElementAutomationPeer.CreatePeerForElement((Control)_tabs.SelectedItem).RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, $"{account.Name}. {account.Detail}", "settings.account");
         if (string.IsNullOrEmpty(id)) return;
         UpdateLayout();
-        var controls = Look.Below(_body).OfType<Control>().Where(control => control.IsEnabled).ToLookup(AutomationProperties.GetAutomationId);
+        var controls = Look.Below(_body).OfType<Control>().Where(control => control.IsEnabled || control.AllowFocusWhenDisabled).ToLookup(AutomationProperties.GetAutomationId);
         // Opening at login has two controls, and only one of them can be used.
         bool login = id is "settings.toggle[0]" or "settings.login.windows";
         var next = controls[id].Concat(login ? controls["settings.toggle[0]"].Concat(controls["settings.login.windows"]) : []).FirstOrDefault() ?? (Control)_tabs.SelectedItem;
@@ -248,14 +251,25 @@ internal sealed partial class SettingsView : UserControl
             AutomationProperties.SetAutomationId(signIn, "settings.account.signIn");
             signIn.Click += (_, _) => _session.SignIn();
         }
-        if (signOut is not null) signOut.IsEnabled = !account.IsBusy;
+        // What can be signed out of can be checked.
+        var verify = account.CanSignOut ? Button("verify_0b64a6", "settings.account.verify", _session.Verify) : null;
+        if (verify is not null)
+        {
+            verify.AllowFocusWhenDisabled = true; // it waits for its own answer: the keyboard stays on it
+            AutomationProperties.SetHelpText(verify, account.Detail);
+        }
+        foreach (var button in new[] { verify, signOut }) if (button is not null) button.IsEnabled = !account.IsBusy;
         var busy = account.IsBusy ? new ProgressRing { Width = 20, Height = 20, MinWidth = 0, MinHeight = 0 } : null;
         var dot = Look.Dot(8, _look.Brush(account.State switch { AccountState.Connected => "Ok", AccountState.Expired => "Warn", _ => "Tertiary" }));
         var picture = new PersonPicture { Width = 36, Height = 36, Initials = account.State == AccountState.NotConnected ? "" : ShellModelBuilder.Initials(account.Name) };
         AutomationProperties.SetAccessibilityView(picture, AccessibilityView.Raw);
         var ring = new Microsoft.UI.Xaml.Shapes.Ellipse();
         _look.Portrait(picture, ring);
-        Card(null, account.Detail, Look.Line(12, busy, signOut, signIn), account.Name, new Grid { Width = 40, Height = 40, Children = { ring, picture } }, dot);
+        var buttons = Look.Line(12, busy, verify, signOut, signIn);
+        foreach (var button in buttons.Children.OfType<Button>()) button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var card = Card(null, account.Detail, buttons, account.Name, new Grid { Width = 40, Height = 40, Children = { ring, picture } }, dot);
+        // One under the other when a small window or large text leaves too little room for the words. The ring is not counted: a check must not move them.
+        card.SizeChanged += (_, size) => buttons.Orientation = buttons.Children.OfType<Button>().Sum(part => part.DesiredSize.Width + buttons.Spacing) > size.NewSize.Width / 2 ? Orientation.Vertical : Orientation.Horizontal;
         if (lessons is not null && _shown!.Polimi is { } polimi) Polimi(lessons, polimi);
         if (_shown!.Leftovers is { } leftovers) Leftovers(leftovers);
     }

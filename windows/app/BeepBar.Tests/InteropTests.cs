@@ -22,8 +22,8 @@ public class InteropTests
     }
 
     [Theory]
-    [InlineData(0u, 6u)]          // major 0 requires the exact value: a newer minor is refused
-    [InlineData(0u, 4u)]          // and so is an older one
+    [InlineData(0u, 7u)]          // major 0 requires the exact value: a newer minor is refused
+    [InlineData(0u, 5u)]          // and so is an older one
     [InlineData(0u, 0u)]
     [InlineData(1u, 1u)]          // different major
     public void Abi_mismatch_is_refused(uint major, uint minor)

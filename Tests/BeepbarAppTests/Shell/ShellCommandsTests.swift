@@ -266,6 +266,19 @@ struct ShellCommandsTests {
         #expect(CourseAbbreviation.make("") == "")
     }
 
+    @Test func syncAllOfferedAfterLoginOnlyForAnUnfilteredConfirmedListWithoutSelections() {
+        func offered(_ freshness: CourseListFreshness = .current, query: String = "",
+                     enabled: Set<Int64> = [], pending: Set<Int64> = []) -> Bool {
+            ShellSidebar.offersSyncAll(freshness: freshness, query: query, enabled: enabled, pending: pending)
+        }
+        #expect(offered())
+        #expect(!offered(.unknown))
+        #expect(!offered(.saved(.distantPast)))
+        #expect(!offered(query: "DC22"))
+        #expect(!offered(enabled: [1]))
+        #expect(!offered(pending: [2]))
+    }
+
     /// Synced courses in «Corsi», the rest in «Non sincronizzati», in the given order, filtered
     /// by the query on either name; colours do not change when the query hides a course.
     @Test func sidebarGroups() {

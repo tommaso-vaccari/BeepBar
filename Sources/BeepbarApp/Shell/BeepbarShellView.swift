@@ -152,15 +152,14 @@ struct BeepbarShellView: View {
                 title: tr("Vuoi sincronizzare questo corso?", "Sync this course?"),
                 message: tr("I materiali del corso verranno scaricati nella cartella che hai scelto.", "The course materials will be downloaded to your chosen folder."),
                 symbol: "arrow.triangle.2.circlepath", confirmTitle: tr("Sincronizza", "Sync")) {
-                    // Recheck admission at the action: a saved list or a running sync cannot change scope.
+                    // Recheck admission at the action: a saved list cannot change scope (#98).
                     guard let id = router.syncingCourseID,
                           router.syncingCourseIdentity == authentication.courseMaterialsIdentity,
-                          CourseMenuPolicy.canSetSync(authentication, courseID: id),
+                          CourseMenuPolicy.canRequestSync(authentication, courseID: id),
                           let course = authentication.courses.first(where: { $0.id == id }) else { return }
-                    authentication.setCourse(course, enabled: true)
+                    authentication.requestCourseSync([course])
                     guard authentication.enabledCourseIDs.contains(id) else { return }
                     router.go(.course(id))
-                    authentication.synchronizeNow()
                 }
             .modifier(SignOutConfirmation(authentication: authentication, isPresented: $showSignOutConfirmation))
             .onAppear { [authentication] in

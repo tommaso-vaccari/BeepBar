@@ -139,6 +139,21 @@ struct ShellSidebar: View {
     }
     @State private var navigationCache = DerivedValueCache<NavigationInputs, (shortcuts: [Int64: String], order: [ShellPage])>()
 
+    /// Login can finish after onboarding. Offer a choice once Moodle confirms the full list
+    /// (#98), never infer consent from an empty selection or a filtered search result.
+    nonisolated static func offersSyncAll(freshness: CourseListFreshness, query: String,
+                                          enabled: Set<Int64>, pending: Set<Int64>) -> Bool {
+        freshness == .current && query.isEmpty && enabled.isEmpty && pending.isEmpty
+    }
+
+    private func canOfferSyncAll(query: String) -> Bool {
+        authentication.accountState == .connected && authentication.rootAuthorization == .authorized
+            && !authentication.recoveryBlocked && !authentication.isLoadingCourses
+            && authentication.renamingCourseID == nil
+            && Self.offersSyncAll(freshness: authentication.courseListFreshness, query: query,
+                                  enabled: authentication.enabledCourseIDs, pending: authentication.pendingCourseIDs)
+    }
+
     /// The pages the Up and Down arrows step through, in the order the rows are drawn: Home,
     /// Watchlist (when Recordings is on), Novità, then synced and unsynced courses.
     /// Unsynced destinations request confirmation without leaving the selected page.
@@ -206,6 +221,13 @@ struct ShellSidebar: View {
 #endif
                 }
                 if !groups.unsynced.isEmpty {
+                    if canOfferSyncAll(query: query) {
+                        ComponentButton(title: tr("Sincronizza tutti i corsi", "Sync all courses"),
+                                        systemImage: "icloud.and.arrow.down", kind: .primary) {
+                            authentication.requestCourseSync(authentication.courses)
+                        }
+                        .accessibilityIdentifier("sidebar-sync-all")
+                    }
                     Button {
                         unsyncedExpanded.toggle()
                     } label: {
@@ -228,9 +250,10 @@ struct ShellSidebar: View {
                         ForEach(groups.unsynced) { course in
                             // Keep the current page selected until the student confirms this course's sync.
                             SidebarItem(selected: false, cursor: selectionCursor, action: { open(.course(course.id)) }) {
-                                SidebarCourseRow(course: course, shortcut: nil, dimmed: true, selected: false)
+                                SidebarCourseRow(course: course, shortcut: nil, dimmed: true, queued: authentication.pendingCourseIDs.contains(course.id), selected: false)
                                     .equatable()
                             }
+                            .disabled(authentication.pendingCourseIDs.contains(course.id))
                             .id(ShellPage.course(course.id))
                             .contextMenu { CourseOrganizeScreen.unsyncedMenu(course: course, authentication: authentication, open: open) }
                         }
@@ -1053,6 +1076,7 @@ private struct SidebarCourseRow: View, Equatable {
     let course: ShellCourseLink
     let shortcut: String?
     var dimmed = false
+    var queued = false
     var selected = false
 
     /// `.th`'s `inset 0 0 0 .5px rgba(0,0,0,.16)`, on the course tile and on the unsynced one (`.th.off`).
@@ -1070,7 +1094,7 @@ private struct SidebarCourseRow: View, Equatable {
         HStack(spacing: ShellMetrics.rowGap) {
             if dimmed {
                 // `.th.off`: a crossed cloud (`.ic` 12 pt) on `--fill-2`.
-                Image(systemName: "icloud.slash")
+                Image(systemName: queued ? "clock" : "icloud.slash")
                     .resizable()
                     .scaledToFit()
                     .frame(width: ShellMetrics.offIconSize, height: ShellMetrics.offIconSize)
@@ -1093,10 +1117,10 @@ private struct SidebarCourseRow: View, Equatable {
             Spacer(minLength: 4)
             if course.newCount > 0 { CountBadge(count: course.newCount).popEntrance() }
         }
-        .help(shortcut.map { "\(course.name) (\($0))" } ?? course.name)
+        .help(queued ? tr("In coda", "Queued") : shortcut.map { "\(course.name) (\($0))" } ?? course.name)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(dimmed ? tr("Sincronizza \(course.name)", "Sync \(course.name)") : course.name)
-        .accessibilityValue(course.newCount > 0 ? tr("\(course.newCount) nuovi", "\(course.newCount) new") : "")
+        .accessibilityValue(queued ? tr("In coda", "Queued") : course.newCount > 0 ? tr("\(course.newCount) nuovi", "\(course.newCount) new") : "")
     }
 }
 

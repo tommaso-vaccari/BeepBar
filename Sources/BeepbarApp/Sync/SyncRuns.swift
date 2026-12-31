@@ -65,6 +65,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func refreshMenuBarSnapshot()
     func pruneExpiredCourseList()
     func requestNotificationPermissionIfNeeded() async
+    func drainCourseRequests()
     func runFinished()
 }
 
@@ -170,6 +171,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         Task {
             await app.engineHost.settle()
             pendingManualStarts -= 1
+            app.drainCourseRequests()
         }
         dataSaverPause = nil
         pruneExpiredCourseList()

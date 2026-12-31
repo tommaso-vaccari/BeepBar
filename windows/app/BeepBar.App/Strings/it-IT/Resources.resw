@@ -1085,6 +1085,7 @@
   <data name="progress_histogram_and_pie_623a0b" xml:space="preserve"><value>Avanzamento: istogramma e torta</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
   <data name="progress_unavailable_1ebaeb" xml:space="preserve"><value>Progresso non disponibile</value><comment>Mac: Sources/BeepbarApp/Player/LectureModel.swift</comment></data>
   <data name="put_it_back_from_the_trash_or_use_download_again_f5599f" xml:space="preserve"><value>Ripristinalo dal Cestino o usa «Scarica di nuovo».</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>
+  <data name="queued_979031" xml:space="preserve"><value>In coda</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSidebar.swift</comment></data>
   <data name="quick_look_6c4cab" xml:space="preserve"><value>Anteprima</value><comment>Mac: Sources/BeepbarApp/Home/HomeScreen.swift, Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="quick_look_space_6ee486" xml:space="preserve"><value>Anteprima (Spazio)</value><comment>Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="quit_beepbar_337fc3" xml:space="preserve"><value>Esci da BeepBar</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuBarPresenter.swift, Sources/BeepbarApp/Shell/ShellCommands.swift, Sources/BeepbarApp/Shell/ShellSidebar.swift</comment></data>
@@ -1316,6 +1317,7 @@
   <data name="sync_36d337" xml:space="preserve"><value>Sincronizza</value><comment>Mac: Sources/BeepbarApp/Shell/BeepbarShellView.swift</comment></data>
   <data name="sync_4e387c" xml:space="preserve"><value>Sincronizza {0}</value><comment>{0=course.name} Mac: Sources/BeepbarApp/Shell/ShellSidebar.swift</comment></data>
   <data name="sync_a_course_first_to_view_its_excluded_files_7838cd" xml:space="preserve"><value>Sincronizza prima un corso per consultarne i file esclusi.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
+  <data name="sync_all_courses_bdddd4" xml:space="preserve"><value>Sincronizza tutti i corsi</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSidebar.swift</comment></data>
   <data name="sync_and_check_the_status_from_terminal_beepbar_dc4350" xml:space="preserve"><value>Sincronizza e controlla lo stato dal Terminale: beepbar sync, beepbar status.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="sync_automatically_b3f468" xml:space="preserve"><value>Sincronizza automaticamente</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
   <data name="sync_finished_at_9f26a9" xml:space="preserve"><value>Sincronizzazione completata alle {0}</value><comment>{0=time} Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>

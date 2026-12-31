@@ -84,7 +84,7 @@ enum CourseOrganizeScreen {
         Button(tr("Sincronizza questo corso", "Sync This Course")) {
             open(.course(course.id))
         }
-        .disabled(!CourseMenuPolicy.canSetSync(authentication, courseID: course.id))
+        .disabled(!CourseMenuPolicy.canRequestSync(authentication, courseID: course.id))
         Button(openOnSiteTitle(authentication.selectedSite.platformName)) {
             NSWorkspace.shared.open(webURL(base: authentication.selectedSite.baseURL, courseID: course.id))
         }
@@ -103,6 +103,13 @@ enum CourseMenuPolicy {
         canChangeCourse(syncing: authentication.isSyncActive, loadingCourses: authentication.isLoadingCourses,
                         recoveryBlocked: authentication.recoveryBlocked, savedList: authentication.isShowingSavedCourseList)
             && !authentication.folderRefusesCourseChanges
+    }
+
+    // Only additions can wait. Removing a scope or renaming its folder still requires idle sync.
+    @MainActor static func canRequestSync(_ authentication: WeBeepAuthenticationController, courseID: Int64) -> Bool {
+        !authentication.isLoadingCourses && !authentication.needsRecovery && authentication.courseListFreshness == .current
+            && !authentication.folderRefusesCourseChanges && authentication.renamingCourseID != courseID
+            && !authentication.pendingCourseIDs.contains(courseID) && !authentication.enabledCourseIDs.contains(courseID)
     }
 
     @MainActor static func canSetSync(_ authentication: WeBeepAuthenticationController, courseID: Int64) -> Bool {

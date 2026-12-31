@@ -430,7 +430,11 @@ enum AccountState: Equatable {
     var courseMaterialsRevision = 0
     /// The active read, distinct from a missing cache entry or a completed empty listing.
     @Published var courseMaterialsLoadingCourseID: Int64?
-    @Published var courseMaterialsIdentity = UUID()
+    @Published var courseMaterialsIdentity = UUID() {
+        didSet { pendingCourseIDs.removeAll() }
+    }
+    @Published private(set) var pendingCourseIDs: Set<Int64> = []
+    private var pendingCourseEpoch: UInt64?
     @Published var courseMaterialsProblem: CourseMaterialsFailure?
     @Published var courseMaterialsBusy = false
     @Published var latestMaterialsUndo: CourseMaterialsUndo?
@@ -556,7 +560,10 @@ enum AccountState: Equatable {
         case .organize(let value): organizeSheet = value
         case .moduleFolders(let value): moduleFolders = value
         case .recoveryBlocked(false): recoveryLifted()
-        case .sync(let value): runs.apply(value)
+        case .sync(let value):
+            runs.apply(value)
+            // A short automatic run can end before the UI ever sees its active operation.
+            if value.activeOperationID == nil { drainCourseRequests() }
         case .fileNewsSeen(let value): fileNewsSeen = value
         case .choices(let value): choices.apply(value)
         case .notifications: notifications.deliver()
@@ -567,7 +574,10 @@ enum AccountState: Equatable {
         case .isLoadingCourses(let value):
             setLoadingCourses(value)
             // As after every 4.0.x refresh, ticked courses come first again.
-            if !value { applyCourses(engineHost.viewState.courses) }
+            if !value {
+                applyCourses(engineHost.viewState.courses)
+                drainCourseRequests()
+            }
         case .courseLoadError(let value): applyCourseLoadError(value)
         case .courseRenameErrors(let value):
             let errors = value.mapValues(\.text)
@@ -1234,6 +1244,41 @@ enum AccountState: Equatable {
         enabledCourseIDs.contains(course.id)
     }
 
+    // #1064. A transfer owns a fixed set of scopes. Keep additions separate from enabled IDs
+    // until the engine can accept them, including the gap before it publishes a start.
+    func requestCourseSync(_ requested: [RemoteCourseSummary]) {
+        guard !isTerminating, !isSigningOut, !needsRecovery, courseListFreshness == .current,
+              !folderRefusesCourseChanges, !isLoadingCourses else { return }
+        let epoch = engineAccountEpoch
+        if pendingCourseEpoch != epoch { pendingCourseIDs.removeAll() }
+        pendingCourseEpoch = epoch
+        let ids = Set(requested.map(\.id)).subtracting(enabledCourseIDs)
+        pendingCourseIDs.formUnion(ids)
+        drainCourseRequests()
+    }
+
+    func drainCourseRequests() {
+        guard !pendingCourseIDs.isEmpty, !isSyncActive, runs.pendingManualStarts == 0,
+              !isLoadingCourses, !engineHost.engine.snapshot().sync.isActive else { return }
+        let requested = pendingCourseIDs
+        pendingCourseIDs.removeAll()
+        guard pendingCourseEpoch == engineAccountEpoch, !isTerminating, !isSigningOut,
+              !needsRecovery, courseListFreshness == .current, !folderRefusesCourseChanges else { return }
+        // Resolve IDs against the current list again after a refresh (#98). Submit one
+        // run behind all enable commands so its snapshot includes every accepted course.
+        // Publish once for “Sync all”. Each publication also rebuilds menu inputs.
+        var selection = enabledCourseIDs
+        for course in courses where requested.contains(course.id) && !selection.contains(course.id) {
+            if renamingCourseID != course.id,
+               engineHost.submit(.setCourseEnabled(id: course.id, enabled: true)) == .ok {
+                selection.insert(course.id)
+            }
+        }
+        guard selection != enabledCourseIDs else { return }
+        enabledCourseIDs = selection
+        synchronizeNow()
+    }
+
     func setCourse(_ course: RemoteCourseSummary, enabled: Bool) {
         // A saved list is not Moodle's: its courses get no records until it is confirmed (#98).
         // A course whose folder is being renamed keeps its scope until the rename ends.
@@ -1357,6 +1402,7 @@ enum AccountState: Equatable {
     /// its cookies here and made every quit wait (see `prepareForMenuQuit()` for why waiting is
     /// dangerous on the menu path).
     func prepareForTermination() -> Task<Void, Never>? {
+        pendingCourseIDs.removeAll()
         isTerminating = true
         runs.invalidateSchedule()
         if isSyncActive { publishSyncState(.cancelling) }
@@ -1625,7 +1671,10 @@ extension WeBeepAuthenticationController: SyncRunsHost {
     private func startManualSync(requestNotificationPermission: Bool, onlyCourseID: Int64? = nil) {
         runs.startManual(requestNotificationPermission: requestNotificationPermission, onlyCourseID: onlyCourseID)
     }
-    func cancelSynchronization() { runs.cancel() }
+    func cancelSynchronization() {
+        pendingCourseIDs.removeAll()
+        runs.cancel()
+    }
     func configureBackgroundScheduler() { runs.configureBackgroundScheduler() }
     var lastRunEndGeneration: UInt64 { runs.lastRunEndGeneration }
     nonisolated static func skippedRunEnd(schedule: ScheduleSnapshot, lowPowerMode: Bool) -> MaterialsRunEnd {

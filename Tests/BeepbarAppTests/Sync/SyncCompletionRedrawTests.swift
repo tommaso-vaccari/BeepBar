@@ -76,6 +76,40 @@ import BeepbarCore
         #expect(published == [[2, 1]])
     }
 
+    @Test func issue1064AdditionsDuringTransferStartOneFollowUpWithTheNewCourse() async throws {
+        let (controller, runner, cleanup) = try await controllerWithLoadedCourses()
+        defer { cleanup() }
+        let alpha = try #require(controller.courses.first { $0.id == 2 })
+        let first = try #require(await controller.startRunForTesting(runner))
+        runner.setAutomaticResult(.success(Self.emptySummary))
+        #expect(CourseMenuPolicy.canRequestSync(controller, courseID: 2))
+        #expect(!CourseMenuPolicy.canSetSync(controller, courseID: 1))
+        controller.requestCourseSync([alpha])
+        controller.requestCourseSync([alpha])
+        #expect(controller.pendingCourseIDs == [2])
+        #expect(controller.enabledCourseIDs == [1])
+        #expect(!CourseMenuPolicy.canRequestSync(controller, courseID: 2))
+        await controller.finishRunForTesting(first)
+        await controller.settleRunsForTesting()
+        #expect(controller.pendingCourseIDs.isEmpty)
+        #expect(controller.enabledCourseIDs == [1, 2])
+        #expect(runner.requests.map { $0.targets.map(\.courseID).sorted() } == [[1], [1, 2]])
+    }
+
+    @Test func queuedCourseDoesNotCrossMaterialsIdentity() async throws {
+        let (controller, runner, cleanup) = try await controllerWithLoadedCourses()
+        defer { cleanup() }
+        let first = try #require(await controller.startRunForTesting(runner))
+        runner.setAutomaticResult(.success(Self.emptySummary))
+        controller.requestCourseSync(controller.courses)
+        #expect(controller.pendingCourseIDs == [2])
+        controller.courseMaterialsIdentity = UUID()
+        await controller.finishRunForTesting(first)
+        #expect(controller.pendingCourseIDs.isEmpty)
+        #expect(controller.enabledCourseIDs == [1])
+        #expect(runner.requests.count == 1)
+    }
+
     private static let emptySummary = SyncProgress(completed: 0, total: 0, installed: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0)
 
     /// A controller signed in to a local Moodle (see `MoodleRecordingProtocol`) whose course list

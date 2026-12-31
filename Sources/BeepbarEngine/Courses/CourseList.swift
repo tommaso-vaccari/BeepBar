@@ -509,6 +509,7 @@ extension BeepbarEngine {
         state.courses.rootError = nil
         // What the old account's runs showed or left to announce is not the new account's (#457, #410).
         state.sync.excludedUpdates = []
+        state.sync.reportedExcludedUpdates = []
         runtime.excludedStamp = nil
         // The old account's conflicts and changes are not the new account's.
         purgeChoices()

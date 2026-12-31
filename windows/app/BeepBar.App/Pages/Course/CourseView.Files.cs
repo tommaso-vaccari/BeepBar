@@ -49,7 +49,7 @@ internal sealed partial class CourseView
         list.DragItemsStarting += (_, _) => _hideButtons?.Invoke();
     }
 
-    private bool IsUnderDialog => VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(popup => popup.Child is ContentDialog);
+    private bool IsUnderDialog => Look.IsUnderDialog(XamlRoot);
 
     private bool Press(object row, VirtualKey key, VirtualKeyModifiers modifiers)
     {
@@ -85,35 +85,10 @@ internal sealed partial class CourseView
         if (row is not CourseFileRow { Id: not null } file) return null;
         bool canEdit = _shown?.CanEdit == true;
         var menu = new MenuFlyout();
-        if (file.IsAway)
-        {
-            Add(_text("download_again_480ba9"), "\uE896", () => _session.DownloadAgain(file), canEdit);
-            return menu;
-        }
-        bool isThere = _session.Find(file) is not null;
-        Add(_text("preview_5419f1"), "\uE890", () => Preview(file), isThere, _text("space_4492b2"));
-        Add(_text("open_50fe3c"), "\uE7C3", () => _session.OpenFile(file), isThere, _text("KeyEnter"));
-        Add(_text("ShellShowInExplorer"), "\uE838", () => _session.Reveal(file), isThere, "Ctrl+Alt+R");
-        menu.Items.Add(new MenuFlyoutSeparator());
-        Add(_text("rename_4133b8"), "\uE70F", () => Rename(file), canEdit, "F2");
-        if (_session.MoveTargets(file) is { Count: > 0 } folders)
-        {
-            menu.Items.Add(_look.MenuTitle(_text("move_to_21a374")));
-            foreach (var (path, name) in folders) Add(name, "\uE8B7", () => _session.Move(file, path), canEdit);
-        }
-        menu.Items.Add(new MenuFlyoutSeparator());
-        Add(_text("copy_path_9fac60"), "\uE71B", () => Copy(file), isThere, $"Ctrl+{_text("KeyShift")}+C");
-        var trash = Add(_text("move_to_trash_c226bf"), "\uE74D", () => _session.Trash(file), canEdit, _text("KeyDelete"));
-        if (canEdit && !_look.IsContrast) trash.Icon.Foreground = _look.Brush("Bad");
+        if (file.IsAway) FileMenu.Add(menu, _text("download_again_480ba9"), "\uE896", () => _session.DownloadAgain(file), canEdit);
+        else FileMenu.Fill(menu, _look, _text, isThere: _session.Find(file) is not null, canPreview: true, canEdit, _session.MoveTargets(file),
+            new(() => Preview(file), () => _session.OpenFile(file), () => _session.Reveal(file), () => Rename(file), folder => _session.Move(file, folder), () => Copy(file), () => _session.Trash(file)));
         return menu;
-
-        MenuFlyoutItem Add(string text, string glyph, Action click, bool enabled, string keys = "")
-        {
-            var item = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph }, IsEnabled = enabled, KeyboardAcceleratorTextOverride = keys };
-            item.Click += (_, _) => click();
-            menu.Items.Add(item);
-            return item;
-        }
     }
 
     internal void Rename(CourseFileRow file)
@@ -132,39 +107,12 @@ internal sealed partial class CourseView
 
     // ----- In the row -----
 
-    /// <summary>The name as a field: Enter renames, Esc leaves it as it was.</summary>
-    private TextBox Field(CourseFileRow file)
+    private TextBox Field(CourseFileRow file) => FileMenu.Field(_text, "course.materials.rename", file.Name, _session.RenameText, () =>
     {
-        var field = new TextBox { Text = _session.RenameText, Style = (Style)Application.Current.Resources["DefaultTextBoxStyle"], MinHeight = 28, Padding = new Thickness(7, 3, 7, 3), Margin = new Thickness(0, 4, 0, 4), VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetName(field, _text("new_name_dfca05"));
-        AutomationProperties.SetAutomationId(field, "course.materials.rename");
-        field.TextChanged += (_, _) => _session.RenameText = field.Text;
-        field.Loaded += (_, _) =>
-        {
-            // A name that comes back minutes later, after a sync, does not take the keyboard from something else.
-            bool isWanted = _wantsField || (_session.IsActive && IsInFiles(FocusManager.GetFocusedElement(XamlRoot)));
-            _wantsField = false;
-            if (!isWanted) return;
-            field.Focus(FocusState.Programmatic);
-            // As in Explorer: what is typed takes the place of the name and leaves the extension.
-            int dot = field.Text.LastIndexOf('.');
-            if (field.Text == file.Name && dot > 0) field.Select(0, dot);
-            else field.SelectAll();
-        };
-        field.KeyDown += (_, e) =>
-        {
-            // The list would move to another row and take the keyboard from the field.
-            e.Handled = e.Key is VirtualKey.Enter or VirtualKey.Escape or VirtualKey.Up or VirtualKey.Down or VirtualKey.Left or VirtualKey.Right or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Home or VirtualKey.End or VirtualKey.Space;
-            if (e.KeyStatus.WasKeyDown) return;
-            if (e.Key == VirtualKey.Enter)
-            {
-                _session.RenameText = field.Text; // TextChanged comes later than the key
-                _session.SubmitRename();
-            }
-            else if (e.Key == VirtualKey.Escape) _session.CancelRename();
-        };
-        return field;
-    }
+        bool isWanted = _wantsField || (_session.IsActive && IsInFiles(FocusManager.GetFocusedElement(XamlRoot)));
+        _wantsField = false;
+        return isWanted;
+    }, name => _session.RenameText = name, _session.SubmitRename, _session.CancelRename);
 
     private bool IsInFiles(object? element)
     {

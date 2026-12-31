@@ -86,6 +86,8 @@ internal sealed record CoursePage(CourseChoices Choices, CourseCover Cover,
     /// <summary>The engine takes an action on a file: one at a time.</summary>
     public bool CanEdit { get; init; }
     public CourseToast? Toast { get; init; }
+    /// <summary>Over the footer: the excluded files that the site has updated since.</summary>
+    public Values<string> ExcludedUpdates { get; init; } = new([]);
     /// <summary>From the course to the open folder, whose rows are <see cref="Files"/> too. Empty in every other view.</summary>
     public Values<CourseColumn> Columns { get; init; } = new([]);
     /// <summary>Over the lessons that are there: what the archive waits for.</summary>
@@ -155,6 +157,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
         {
             Columns = choices.ShownLayout == CourseFileLayout.Columns ? Columns(found, choices, edits.Renaming, rows) : new([]),
             CanEdit = model.Materials is { IsLoaded: true, IsBusy: false },
+            ExcludedUpdates = new(model.Materials.ExcludedUpdates.Select(update => text.Format("excluded_was_updated_on_df5363", update.Name, EngineText.Platform(source.Settings?.MoodleSite)))),
             LessonsNotice = model.Lessons.Length == 0 ? null : signedOut || signingIn ? text["sign_in_with_polimi_to_play_and_refresh_lessons_f5028c"]
                 : !archive.HasArchive && archive.IsEnabled ? text["the_course_s_name_on_webeep_doesn_t_carry_its_co_5efa54"] : null,
             LessonsProblem = lessonsProblem ?? archive.Problem,
@@ -164,9 +167,12 @@ internal sealed class CourseBuilder(EngineText text, string home)
         };
     }
 
-    private string? Problem(CourseMaterialsStatusProblem? problem, CourseEdits edits) => edits.Refused switch
+    private string? Problem(CourseMaterialsStatusProblem? problem, CourseEdits edits) => edits.Refused != Status.Ok ? Refusal(text, edits.Refused)
+        : problem is { Kind: CourseMaterialsStatusProblemKind.Failed } && problem != edits.Hidden && problem != edits.Old ? problem.Text : null;
+
+    /// <summary>Why the engine did not take a command on a file.</summary>
+    internal static string Refusal(EngineText text, int status) => status switch
     {
-        Status.Ok => problem is { Kind: CourseMaterialsStatusProblemKind.Failed } && problem != edits.Hidden && problem != edits.Old ? problem.Text : null,
         Status.NotFound => text["it_s_no_longer_where_beepbar_put_it_you_may_have_228011"],
         Status.NotSignedIn => text["ShellSignIn"],
         Status.State => text["choose_the_materials_folder_in_settings_91e53a"],
@@ -174,11 +180,13 @@ internal sealed class CourseBuilder(EngineText text, string home)
     };
 
     /// <summary>Where a file can go, as on the Mac: the folder of the course and every other one with files in it.</summary>
-    public IReadOnlyList<(string Path, string Name)> Folders(CourseModel model, string from) =>
+    public IReadOnlyList<(string Path, string Name)> Folders(CourseModel model, string from) => Folders(text, model, from);
+
+    internal static IReadOnlyList<(string Path, string Name)> Folders(EngineText text, CourseModel model, string from) =>
         [.. new[] { "" }.Concat(model.Files.Where(file => !IsExcluded(file) && !CourseFiles.IsClutter(file.Path)).Select(file => CourseFiles.Folder(file.Path)))
             .Distinct().Where(folder => folder != from).Select(folder => (folder, folder.Length == 0 ? text["course_folder_b6afcc"] : folder))];
 
-    private static bool IsExcluded(CourseMaterial file) => file.State is CourseMaterialState.Excluded or CourseMaterialState.Trashed;
+    internal static bool IsExcluded(CourseMaterial file) => file.State is CourseMaterialState.Excluded or CourseMaterialState.Trashed;
 
     // ----- The cover -----
 

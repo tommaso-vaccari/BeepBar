@@ -3,9 +3,10 @@
   "title": "ACCOUNT (schemaVersion 1)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "generation", "state", "displayName", "isAuthenticating", "feedback", "userId"],
+  "required": ["schemaVersion", "generation", "state", "displayName", "isAuthenticating", "feedback", "userId", "credentialCheck"],
   "properties": {
     "schemaVersion": {"type": "integer", "enum": [1]}, "generation": {"type": "integer", "minimum": 0},
-    "state": {"type": "string", "enum": ["connected", "notConnected", "expired"]}, "displayName": {"type": ["string", "null"]}, "isAuthenticating": {"type": "boolean"}, "feedback": {"type": ["string", "null"]}, "userId": {"type": ["integer", "null"]}
+    "state": {"type": "string", "enum": ["connected", "notConnected", "expired"]}, "displayName": {"type": ["string", "null"]}, "isAuthenticating": {"type": "boolean"}, "feedback": {"type": ["string", "null"]}, "userId": {"type": ["integer", "null"]},
+    "credentialCheck": {"type": ["string", "null"], "enum": ["running", "verified", "rejected", "failed", null]}
   }
 }

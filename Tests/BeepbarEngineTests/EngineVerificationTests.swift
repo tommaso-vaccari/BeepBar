@@ -278,6 +278,23 @@ struct EngineVerificationTests {
         #expect(app.engine.submit(.verifyCredential) == .notSignedIn)
     }
 
+    /// Another program holds the file, say: the account stays, and an older answer does not stand in for this one.
+    @Test func aCredentialThatCannotBeReadNowFailsTheCheck() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let app = await start(install)
+        await refresh(app)
+        await verify(app)
+        #expect(app.engine.snapshot().account.credentialCheck == .verified)
+        install.fakes.credentials.failLoads(with: .write)
+
+        #expect(app.engine.submit(.verifyCredential) == .ok)
+        await engines.until(app.engine, app.recorder) { $0.account.credentialCheck == .failed(nil) }
+
+        #expect(app.engine.snapshot().account.state == .connected)
+        install.fakes.credentials.failLoads(with: nil)
+    }
+
     @Test func anUnreadableCredentialForgetsTheAccount() async throws {
         let install = try await Install.make()
         defer { install.remove() }

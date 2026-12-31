@@ -203,6 +203,9 @@ public struct SyncStatusSnapshot: Sendable, Equatable {
     /// Excluded files Moodle updated, reported by the last accepted run and not yet acknowledged
     /// (`.acknowledgeExcludedUpdates`, #410).
     public internal(set) var excludedUpdates: [ExcludedUpdate] = []
+    /// The same report, acknowledged or not: the course page shows it until the next run of the course ends,
+    /// also when a notification was acknowledged before the page opened (#978).
+    public internal(set) var reportedExcludedUpdates: [ExcludedUpdate] = []
     /// The last runs that recorded an end, oldest first, at most `Self.recentRunLimit` (4.0.x keeps 32).
     public internal(set) var recentRuns: [RunEnd] = []
 

@@ -226,6 +226,19 @@ import Testing
         #expect(link.commands.count { $0 == .play(lessonID: identity, courseID: 1) } == 1)
     }
 
+    /// #918: «Copy link» and «Open in browser» end also when the engine drops the lookup without an answer.
+    @Test func aLinkLookupTheEngineDropsFreesTheRow() {
+        let controller = makeController()
+        ready()
+        controller.copyLink(lecture)
+        // Just after the click the engine holds no lookup yet: the row waits.
+        link.deliver { $0.email = nil }
+        #expect(controller.openingRecordingID == lecture.id)
+        link.deliver { $0.link = LessonLink(lessonID: identity) }
+        link.deliver { $0.link = nil }
+        #expect(controller.openingRecordingID == nil)
+    }
+
     // MARK: A lecture that left the player
 
     @Test func theLiveValuesGoWithTheLectureWhetherReplacedOrLeft() async {

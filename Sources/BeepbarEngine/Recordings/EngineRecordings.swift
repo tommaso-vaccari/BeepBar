@@ -90,6 +90,13 @@ struct RecordingsRuntime {
     var sessionChecked = false
     var studyDeletionFailed = false
     var unconfirmedErasures: Set<Int> = []
+    /// Recordings switched off and the settings not on the disk yet. Its own flag: no account is owed an erasure, so
+    /// `unconfirmedErasures` stays empty. Any write that succeeds clears it (#918).
+    var viewingErasureUnconfirmed = false
+    /// An added-lessons entry that could not be read, so its progress is still in it. Not a write owed: only reading
+    /// it again clears this (#918).
+    var addedProgressKept = false
+    var studyErasureShown: Bool { studyDeletionFailed || !unconfirmedErasures.isEmpty || viewingErasureUnconfirmed || addedProgressKept }
     var sessionDeletionFailed = false
     var historyID = RecordingsSnapshot.firstHistoryID
     var candidate: SessionCandidate?
@@ -131,7 +138,7 @@ extension BeepbarEngine {
             state.recordings.isEnabled = areRecordingsOn
             state.recordings.enhancedAudio = enhancedAudioChoice
             // Also signed out or switched off: what could not be deleted is still on the disk.
-            state.recordings.studyDeletionFailed = recordingsRuntime.studyDeletionFailed || !recordingsRuntime.unconfirmedErasures.isEmpty
+            state.recordings.studyDeletionFailed = recordingsRuntime.studyErasureShown
             state.recordings.sessionDeletionFailed = recordingsRuntime.sessionDeletionFailed
             state.recordings.historyID = recordingsRuntime.historyID
             state.recordings.isRefreshingAfterSync = !recordingsRuntime.synced.isEmpty || recordingsRuntime.isCheckingNetwork
@@ -326,6 +333,7 @@ extension BeepbarEngine {
         // Written before the deletions, which can fail or be cut off: nothing left behind is ever read again.
         platform.settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
         platform.settings.set(nil, for: RecordingsKey.expiryNotice)
+        platform.settings.set(.bool(true), for: RecordingsKey.listingsDeletionPending)
         // What the student here now said of the address outlives the traces of somebody else.
         if owner == nil || platform.settings.value(RecordingsKey.emailDeclined) == owner.map({ .int($0) }) {
             platform.settings.set(nil, for: RecordingsKey.emailDeclined)
@@ -333,7 +341,9 @@ extension BeepbarEngine {
         if owner == nil || recordingsRuntime.identity.map({ $0.owner == owner }) ?? true { forgetAddress() }
         // 4.0.x's older history names no account: only the session that goes now could say whose it is.
         dropLegacyHistory()
-        platform.settings.set(.bool(true), for: RecordingsKey.listingsDeletionPending)
+        // On the disk before the first file goes: a process cut off in between would read the old session again (#918).
+        // A failure does not stop the deletions, which have their own notice.
+        commitSettings()
         discardCachedListings()
         discardRecordingsSession()
     }
@@ -342,7 +352,7 @@ extension BeepbarEngine {
     /// notice says. The places, the Watchlists and the added lessons stay.
     private func forgetViewingState() {
         guard platform.recordings != nil else { return }
-        forgetAddedProgress(owner: recordingsOwner)
+        recordingsRuntime.addedProgressKept = !forgetAddedProgress(owner: recordingsOwner)
         let settings = platform.settings
         let parked = settings.keys(withPrefix: RecordingsKey.parkedPrefix(RecordingsKey.summaries)) ?? []
         for key in parked + [RecordingsKey.summaries] { settings.set(nil, for: key) }
@@ -404,7 +414,7 @@ extension BeepbarEngine {
         platform.settings.set(.bool(true), for: RecordingsKey.listingsDeletionPending)
         // Commit the owner-scoped removals and retry marker together before asynchronous cleanup.
         // The ordinary coalescing timer can outlive the process (#918).
-        flushErasureSettings()
+        commitSettings()
         discardCachedListings()
         eraseOwedAccounts(current)
     }
@@ -425,6 +435,9 @@ extension BeepbarEngine {
         recordingsRuntime.historyID = UUID()
         recordingsRuntime.checkpoints.forget() // part of what is forgotten
         dropLegacyHistory()
+        // The new name is on the disk before the old file goes (#918). If not, «Riprova» repeats the write only:
+        // repeating the erasure would take what was studied after the recordings came back on.
+        if !commitSettings() { recordingsRuntime.viewingErasureUnconfirmed = true }
         deleteObsoleteHistory(after: previous, keeping: current)
     }
 
@@ -485,19 +498,21 @@ extension BeepbarEngine {
                 engine.recordingsRuntime.unconfirmedErasures.formUnion(engine.accountsToErase)
                 engine.setAccountsToErase([])
                 // A stale marker would replay deletion on the next launch (#918).
-                engine.flushErasureSettings()
+                engine.commitSettings()
             }
             engine.sayStudyDeletion(failed: failed)
         }
     }
 
     // A successful replacement covers every owner in the same settings snapshot (#918).
-    private func flushErasureSettings() {
-        if platform.settings.flushForErasure() {
-            recordingsRuntime.unconfirmedErasures.removeAll()
-        } else {
+    @discardableResult private func commitSettings() -> Bool {
+        guard platform.settings.commit() else {
             recordingsRuntime.unconfirmedErasures.formUnion(accountsToErase)
+            return false
         }
+        recordingsRuntime.unconfirmedErasures.removeAll()
+        recordingsRuntime.viewingErasureUnconfirmed = false
+        return true
     }
 
     private struct PendingStudyErasure: Error {}
@@ -518,8 +533,8 @@ extension BeepbarEngine {
         // A success of one says nothing of the other.
         let stillFailed = failed || recordingsRuntime.studyDeletionFailed
             && (platform.settings.value(RecordingsKey.historyDeletionPending) == .bool(true) || !accountsToErase.isEmpty)
-        let visible = stillFailed || !recordingsRuntime.unconfirmedErasures.isEmpty
         recordingsRuntime.studyDeletionFailed = stillFailed
+        let visible = recordingsRuntime.studyErasureShown
         guard state.recordings.studyDeletionFailed != visible else { return }
         publish([.recordings], rejection: nil)
     }
@@ -611,7 +626,13 @@ extension BeepbarEngine {
         if command == .retryStudyDeletion {
             // Retry only the pending snapshot. Repeating forgetStudyData would target whoever
             // happens to be signed in now, and could erase new progress (#918).
-            if !recordingsRuntime.unconfirmedErasures.isEmpty { flushErasureSettings() }
+            // Read again only while the recordings are still off: once on, the progress in it may be new.
+            if recordingsRuntime.addedProgressKept, !areRecordingsOn {
+                recordingsRuntime.addedProgressKept = !forgetAddedProgress(owner: recordingsOwner)
+                if !commitSettings() { recordingsRuntime.viewingErasureUnconfirmed = true }
+            } else if !recordingsRuntime.unconfirmedErasures.isEmpty || recordingsRuntime.viewingErasureUnconfirmed {
+                commitSettings()
+            }
             if let history = recordingsHistory() {
                 deleteObsoleteHistory(after: nil, keeping: history)
                 if !accountsToErase.isEmpty { eraseOwedAccounts(history) }
@@ -1631,17 +1652,22 @@ extension BeepbarEngine {
     }
 
     /// Recordings switched off: the progress saved inside every account's added lessons, keeping the lessons (4.0.x
-    /// `forgetManualProgress`): it is not in the history whose namespace rotates. `owner`'s also where the store cannot list its keys. What can't be read stays.
-    private func forgetAddedProgress(owner: Int?) {
+    /// `forgetManualProgress`): it is not in the history whose namespace rotates. `owner`'s also where the store cannot list its keys. What can't be read stays:
+    /// it holds the lessons too. False then (#918).
+    private func forgetAddedProgress(owner: Int?) -> Bool {
+        var complete = true
         var keys = Set(platform.settings.keys(withPrefix: RecordingsKey.addedPrefix) ?? [])
         if let owner { keys.insert(RecordingsKey.added(owner)) }
         for key in keys {
-            guard case .data(let data)? = platform.settings.value(key),
-                  let saved = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) else { continue }
+            guard let value = platform.settings.value(key) else { continue }
+            guard case .data(let data) = value,
+                  let saved = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) else { complete = false; continue }
             let forgotten = saved.forgettingProgress()
-            guard forgotten != saved, let encoded = try? PropertyListEncoder().encode(forgotten) else { continue }
+            guard forgotten != saved else { continue }
+            guard let encoded = try? PropertyListEncoder().encode(forgotten) else { complete = false; continue }
             platform.settings.set(.data(encoded), for: key)
         }
+        return complete
     }
 }
 

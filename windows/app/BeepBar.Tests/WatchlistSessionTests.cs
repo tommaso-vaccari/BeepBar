@@ -67,6 +67,9 @@ public sealed class WatchlistSessionTests : IDisposable
         session.Published(EngineEventKind.Recordings);
     }
 
+    /// <summary>The engine ends a tick or an «Annulla».</summary>
+    private void Ended(string lesson, bool saved = true, bool canUndo = true) => HomeFixtures.Ticked(_documents, lesson, saved, canUndo);
+
     private static JsonObject Entry(JsonObject model, string id) => model["lessons"]!.AsArray().Select(node => node!.AsObject()).Single(entry => (string)entry["lesson"]!["id"]! == id);
     private static void Remove(JsonObject model, string id) => model["lessons"]!.AsArray().Remove(Entry(model, id));
 
@@ -128,6 +131,9 @@ public sealed class WatchlistSessionTests : IDisposable
         session.Tick(Row("l101-15"), Spot);
         Assert.Equal(["RecordingsSetDone l101-15 True True"], _asked);
         Assert.Null(Shown.Toast); // not before the engine has saved it
+        Publish(session, _ => { }); // another event: still not (#918 A14-F01)
+        Assert.Null(Shown.Toast);
+        Ended("l101-15");
         Publish(session, model => Remove(model, "l101-15"));
         Assert.Equal("Lezione 15 · Gradient descent and momentum segnata come fatta", Shown.Toast);
         session.Undo();
@@ -143,6 +149,7 @@ public sealed class WatchlistSessionTests : IDisposable
     {
         var session = Session();
         session.Tick(Row("l101-15"), Spot);
+        Ended("l101-15");
         Publish(session, model => Remove(model, "l101-15"));
         _answer = Status.State;
         session.Undo();
@@ -155,10 +162,31 @@ public sealed class WatchlistSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_tick_that_is_not_saved_says_so() // #918 A14-F01
+    {
+        var session = Session();
+        session.Tick(Row("l101-15"), Spot);
+        Ended("l101-15", saved: false, canUndo: false);
+        Publish(session, _ => { });
+        Assert.Equal(((string?)null, "Impossibile salvare lo stato della lezione. Riprova."), (Shown.Toast, Shown.Problem));
+    }
+
+    [Fact]
+    public void A_click_on_a_page_of_another_account_asks_nothing() // #918
+    {
+        var session = Session();
+        var row = Row("l101-15");
+        _documents[(Model.Ticks, 0)] = FixtureNative.NoTicks.Replace("\"since\":0,\"last\":0", "\"since\":5,\"last\":5");
+        session.Tick(row, Spot); // the engine has another history: the page on screen is not of it
+        Assert.Empty(_asked);
+    }
+
+    [Fact]
     public void The_second_click_of_a_double_click_does_not_tick_the_row_that_comes_after()
     {
         var session = Session();
         session.Tick(Row("l101-15"), Spot);
+        Ended("l101-15");
         Publish(session, model => Remove(model, "l101-15"));
         var next = Shown.Rows.First(row => row is { Id: not null, CanCheck: true });
         session.Tick(next, Spot);
@@ -193,10 +221,13 @@ public sealed class WatchlistSessionTests : IDisposable
         Assert.Equal(("Link Webex", (long?)null), (Row("webex-seminar").Course, Row("webex-seminar").Hue));
         session.Tick(Row("webex-seminar"), Spot);
         Assert.Equal(["RecordingsSetDone webex-seminar True False"], _asked);
+        Ended("webex-seminar");
         Publish(session, model => Entry(model, "webex-seminar")["lesson"]!["isDone"] = true);
         Assert.Equal((true, "Seminario: Scientific Machine Learning segnata come fatta"), (Row("webex-seminar").IsDone, Shown.Toast));
         session.Undo();
         Assert.Equal("RecordingsUndoDone webex-seminar", Assert.Single(_asked[1..]));
+        Ended("webex-seminar", canUndo: false);
+        Publish(session, model => { });
         session.Tick(Row("webex-seminar"), Spot);
         Assert.Equal("RecordingsSetDone webex-seminar False False", _asked[^1]);
     }

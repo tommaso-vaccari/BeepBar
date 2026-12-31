@@ -17,11 +17,14 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     /// <summary>As on the Mac, the order within a course; the newest lesson is the first until the user says otherwise.</summary>
     public bool OldestFirst { get; private set; }
     private WatchlistPage.Source _source = Nothing;
+    /// <summary>TICKS.since as read with <see cref="_source"/>.</summary>
+    private long _since;
     private Action<WatchlistPage>? _draw;
     public WatchlistPage? Shown { get; private set; }
     private string? _problem;
-    /// <summary>The lesson that was ticked here last, and whether the engine has saved it.</summary>
-    private (WatchlistRow Row, bool IsSaved)? _ticked;
+    private readonly TickWatch _ticks = new();
+    /// <summary>The row that was clicked last: its lesson may be off the list by the time it is saved.</summary>
+    private WatchlistRow? _clicked;
     private readonly LessonLists _lessons = new();
 
     /// <summary>Asks before a lesson that is only here is deleted. The answer is <see cref="Delete"/>.</summary>
@@ -38,6 +41,7 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     {
         _draw = draw;
         _lessons.Forget();
+        ForgetTicks(); // also when the engine started again
         ReadAll();
         AskForLessons();
         Refresh();
@@ -46,7 +50,8 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     public void Close()
     {
         links?.Quiet();
-        (_draw, Shown, _source, _problem, _ticked) = (null, null, Nothing, null, null);
+        (_draw, Shown, _source, _problem) = (null, null, Nothing, null);
+        ForgetTicks();
         _lessons.Forget();
     }
 
@@ -67,11 +72,19 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
         if (_draw is null || kind is not (EngineEventKind.Recordings or EngineEventKind.Courses or EngineEventKind.Account or EngineEventKind.Settings)) return;
         ReadAll();
         AskForLessons();
-        if (_ticked is { IsSaved: false } ticked && _source.Watchlist?.Lessons.FirstOrDefault(entry => entry.Lesson.Id == ticked.Row.Id)?.Lesson.IsDone != false) _ticked = ticked with { IsSaved = true };
         Refresh();
     }
 
-    private void ReadAll() => _source = new(Read<WatchlistModel>(), Read<CoursesModel>());
+    private void ReadAll()
+    {
+        // TICKS first: what is read after it is never older than the outcomes it brings.
+        var ticks = Read<TicksModel>();
+        _source = new(Read<WatchlistModel>(), Read<CoursesModel>());
+        _since = ticks?.Since ?? _since;
+        var error = _ticks.Error;
+        _ticks.Read(ticks, id => _source.Watchlist?.Lessons.FirstOrDefault(entry => entry.Lesson.Id == id)?.Lesson.IsDone);
+        if (_ticks.Error is not null && _ticks.Error != error) _problem = null; // the outcome of what was clicked last
+    }
 
     /// <summary>
     /// As the Mac's Watchlist (#933): the synced courses, and the courses of the saved lessons, also the ones that are not
@@ -128,25 +141,47 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     public void Tick(WatchlistRow row, PointerSpot? at)
     {
         if (row is not { Id: { } id, CanCheck: true } || clicks?.Counts(id, at) == false) return;
-        _ticked = row.IsDone ? null : (row, false);
-        if (!Ask(live => live.SetLessonDone(id, !row.IsDone, !row.IsDone && row.CanLeave))) _ticked = null;
+        bool done = !row.IsDone;
+        if (Click(id, done ? TickKind.Done : TickKind.NotDone, live => live.SetLessonDone(id, done, done && row.CanLeave)) == TickClick.Sent) _clicked = row;
         Refresh();
     }
 
     /// <summary>The lesson that was ticked last is as before the tick, and back on the list if that took it off: the engine's undo does both (#933).</summary>
     public void Undo()
     {
-        if (_ticked is not { IsSaved: true, Row: { Id: { } id } row }) return;
-        if (Ask(live => live.UndoLessonDone(id))) _ticked = null;
-        else _problem = builder["couldn_t_undo_the_lesson_stays_marked_as_done_e4d7b8"]; // the Mac's words; still on offer
+        if (_ticks.Offer is not { } offer) return;
+        Click(offer.LessonId, TickKind.Undo, live => live.UndoLessonDone(offer.LessonId));
         Refresh();
     }
 
     public void ForgetToast()
     {
-        _ticked = null;
+        _ticks.Dismiss();
         Refresh();
     }
+
+    /// <summary>Asks for a tick or its «Annulla». What the page says of it comes with its outcome, in TICKS (#918 A14-F01).</summary>
+    private TickClick Click(string lesson, TickKind kind, Func<Engine, int> command)
+    {
+        var click = _ticks.Click(lesson, kind, Read<TicksModel>(), () => engine() is { } live && command(live) == Status.Ok);
+        if (click != TickClick.Ignored) _problem = null;
+        return click;
+    }
+
+    private void ForgetTicks()
+    {
+        _ticks.Forget();
+        _clicked = null;
+    }
+
+    /// <summary>What did not happen to the lesson that was clicked. A refused undo uses the Mac's words.</summary>
+    private string? TickProblem => _ticks.Error switch
+    {
+        TickError.Refused => builder[Refused],
+        TickError.NotSaved => builder["couldn_t_save_the_lesson_status_try_again_f8727e"],
+        TickError.NotUndone => builder["couldn_t_undo_the_lesson_stays_marked_as_done_e4d7b8"],
+        _ => null,
+    };
 
     public void Remove(WatchlistRow row)
     {
@@ -181,10 +216,17 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     {
         bool taken = engine() is { } live && command(live) == Status.Ok;
         _problem = taken ? null : builder[Refused];
+        _ticks.ClearError();
         return taken;
     }
 
-    private void Refresh() => _draw?.Invoke(Shown = builder.Build(_source, _folded, OldestFirst, _problem, _ticked is { IsSaved: true } ticked ? builder.Done(ticked.Row) : null));
+    private void Refresh()
+    {
+        if (_draw is null) return;
+        var done = _ticks.Offer is { } offer && _clicked is { } row && row.Id == offer.LessonId ? builder.Done(row) : null;
+        _draw(Shown = builder.Build(_source, _folded, OldestFirst, _problem ?? TickProblem, done));
+        _ticks.Drawn(_since); // a click is answered only against the page that is on screen
+    }
 
     private T? Read<T>() where T : class, IReadModel
     {

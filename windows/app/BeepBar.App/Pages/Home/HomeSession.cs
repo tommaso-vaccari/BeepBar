@@ -10,16 +10,20 @@ namespace BeepBar.App;
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
 /// <param name="perform">Does what the button of a notice says, as in the tray panel.</param>
 /// <param name="make">Makes a page away from the UI thread (#858).</param>
-internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, Action<PanelCommand> perform, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null)
+internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, Action<PanelCommand> perform, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null, TimeProvider? clock = null)
 {
     private static readonly HomePage.Source Nothing = new(null, null, null, null, null);
 
     private HomePage.Source _source = Nothing;
     private Action<HomePage>? _draw;
     private HomePage? _shown;
+    private long? _drawnOwner;
     private HomeToast? _toast;
     /// <summary>The lesson that was marked last, which can be taken back.</summary>
     private string? _marked;
+    // Only the latest click can own the toast. Status.Ok accepts a tick before history is written (#918).
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private (string Id, HomeToast Done, long Started)? _pending;
     /// <summary>A page is being made, and since then something changed.</summary>
     private bool _isMaking, _isStale;
     private bool _isVisible = true;
@@ -50,7 +54,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         ReadAll();
         AskForLessons();
         _isStale = true;
-        Draw(builder.Build(_source, Layout)); // here: there is nothing else to show meanwhile
+        DrawPage(builder.Build(_source, Layout)); // here: there is nothing else to show meanwhile
     }
 
     /// <summary>False while the window is minimised: the engine then reads no files for the page.</summary>
@@ -69,6 +73,8 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     public void Close()
     {
         Tell(false);
+        _drawnOwner = null;
+        _pending = null;
         (_draw, _source, _shown, _toast, _marked) = (null, Nothing, null, null, null);
         _lessons.Forget();
     }
@@ -144,29 +150,35 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     {
         if (!lesson.CheckboxEnabled) return;
         if (!lesson.IsDone) { Mark(lesson.Id, builder.Marked(lesson)); return; }
-        bool taken = engine()?.SetLessonDone(lesson.Id, false, leavesWatchlist: false) == Status.Ok;
+        if (LessonEngine() is not { } running) return;
+        _pending = null;
+        bool taken = running.SetLessonDone(lesson.Id, false, leavesWatchlist: false) == Status.Ok;
         (_marked, _toast) = (null, taken ? null : builder.Refused);
         DrawToast();
     }
 
     private void Mark(string lesson, HomeToast done)
     {
-        bool taken = engine()?.SetLessonDone(lesson, true, leavesWatchlist: false) == Status.Ok;
-        (_marked, _toast) = taken ? (lesson, done) : (null, builder.Refused);
+        if (LessonEngine() is not { } running) return;
+        bool taken = running.SetLessonDone(lesson, true, leavesWatchlist: false) == Status.Ok;
+        _pending = taken ? (lesson, done, _clock.GetTimestamp()) : null;
+        (_marked, _toast) = (null, taken ? null : builder.Refused);
         DrawToast();
     }
 
     /// <summary>The Watchlist button of the Mac's row, here an item of its menu (#933).</summary>
     public void Watch(HomeLessonRow lesson)
     {
-        if (engine() is not { } running || running.SetLessonWatchlisted(lesson.Id, lesson.CourseId, !lesson.InWatchlist) == Status.Ok) return;
+        if (LessonEngine() is not { } running || running.SetLessonWatchlisted(lesson.Id, lesson.CourseId, !lesson.InWatchlist) == Status.Ok) return;
+        _pending = null;
         (_marked, _toast) = (null, builder.WatchlistRefused);
         DrawToast();
     }
 
     public void Undo()
     {
-        if (_marked is { } lesson && engine()?.UndoLessonDone(lesson) != Status.Ok)
+        if (_marked is not { } lesson || LessonEngine() is not { } running) { HideToast(); return; }
+        if (running.UndoLessonDone(lesson) != Status.Ok)
         {
             _toast = builder.NotUndone;
             DrawToast();
@@ -211,7 +223,36 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         _lessons.Ask(_source.Account?.UserId, loading, () => engine()?.RefreshRecordings(0, force: false) == Status.Ok);
     }
 
-    private void ReadAll() => _source = new(Read<HomeModel>(), Read<TrayModel>(), Read<CoursesModel>(), Read<SettingsModel>(), Read<AccountModel>());
+    // A WeBeep sign-in may expire while the engine still knows whose lessons these are.
+    // The engine decides whether that owner's recording data can be changed (#918).
+    private static long? LessonOwner(AccountModel? account) =>
+        account is { State: not AccountState.NotConnected } ? account.UserId : null;
+
+    private void ReadAll()
+    {
+        var owner = LessonOwner(_source.Account);
+        _source = new(Read<HomeModel>(), Read<TrayModel>(), Read<CoursesModel>(), Read<SettingsModel>(), Read<AccountModel>());
+        // An event can land between the five reads. Retry just the owner and lessons once,
+        // back to back. If they still disagree, wait for a fresh page before acting (#918).
+        if (_source is { Home: { } first, Account: { } last } && first.Generation != last.Generation)
+            _source = _source with { Home = Read<HomeModel>(), Account = Read<AccountModel>() };
+        if (LessonOwner(_source.Account) is not { } current || current != owner)
+        {
+            _drawnOwner = null;
+            (_pending, _marked, _toast) = (null, null, null);
+            return;
+        }
+        // Reads can straddle an account switch. Only pair a completion with the account from
+        // the same engine snapshot. An unrelated publication is no evidence of failure (#918).
+        if (_pending is not { } mark) return;
+        // HOME carries state, not a command receipt. Ignore late completions beyond one toast
+        // lifetime so a later playback cannot resurrect a failed click. No timer while idle.
+        if (_clock.GetElapsedTime(mark.Started) >= TimeSpan.FromSeconds(6)) _pending = null;
+        else if (_source.Home is { } home && _source.Account?.Generation == home.Generation && home.CompletedLessonIds.Contains(mark.Id))
+        {
+            (_pending, _marked, _toast) = (null, mark.Id, mark.Done);
+        }
+    }
 
     /// <summary>One page at a time: what changes meanwhile asks for one more, and the old one is not drawn.</summary>
     private async void Refresh()
@@ -226,10 +267,31 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
                 _isStale = false;
                 var (source, layout) = (_source, Layout);
                 var page = await (make ?? Task.Run)(() => builder.Build(source, layout));
-                if (!_isStale && _draw is not null) Draw(page);
+                if (!_isStale && _draw is not null) DrawPage(page);
             }
         }
         finally { _isMaking = false; }
+    }
+
+    private void DrawPage(HomePage page)
+    {
+        // A toast redraw still uses the old controls. Only a newly built page can accept the
+        // new owner's clicks, even when both students have exactly the same lessons (#918).
+        _drawnOwner = _source.Account?.Generation == _source.Home?.Generation ? LessonOwner(_source.Account) : null;
+        Draw(page);
+    }
+
+    private Engine? LessonEngine()
+    {
+        // The account publication may still be queued. Check the engine receiving the command
+        // rather than trusting the last event or the lesson ID, which another student can share.
+        if (_drawnOwner is not { } owner || engine() is not { } running) return null;
+        try
+        {
+            return running.Read<AccountModel>(0, out var account) == Status.Ok
+                && LessonOwner(account) == owner ? running : null;
+        }
+        catch (JsonException error) { Debug.WriteLine(error); return null; }
     }
 
     private void DrawToast()

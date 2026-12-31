@@ -239,7 +239,9 @@ struct ShellCommandsTests {
         #expect(rows.first { $0.commands == [.zoomIn, .zoomOut] }?.keys == ["⌘", "+", "−"])
         #expect(rows.first { $0.commands == [.shortcuts] }?.keys == ["⌘", "/"])
         let onSheet = Set(rows.flatMap(\.commands))
-        let menuOnly: Set<ShellCommand> = [.toggleNextLessons, .quit, .toggleSidebar, .closeWindow, .showInFinder, .nextLesson, .copyLessonLink, .openWithDefaultApp, .selectAllToWatch]
+        let menuOnly: Set<ShellCommand> = [.toggleNextLessons, .quit, .toggleSidebar, .closeWindow, .showInFinder, .nextLesson, .copyLessonLink, .openWithDefaultApp, .selectAllToWatch,
+                                          // Keys of the toolbar arrow and of the file menu: neither is a row of the mockup sheet (#918 A12-F01).
+                                          .forward, .copyPath]
         for command in ShellCommand.fixed where command.shortcut?.bindsInMenu == true {
             #expect(onSheet.contains(command) || menuOnly.contains(command), "\(command) has a ⌘ key but is not on the sheet")
         }

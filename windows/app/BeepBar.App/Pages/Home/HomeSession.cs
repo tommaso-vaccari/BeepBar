@@ -10,7 +10,7 @@ namespace BeepBar.App;
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
 /// <param name="perform">Does what the button of a notice says, as in the tray panel.</param>
 /// <param name="make">Makes a page away from the UI thread (#858).</param>
-internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, Action<PanelCommand> perform, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null)
+internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, Action<PanelCommand> perform, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null, TimeProvider? clock = null)
 {
     private static readonly HomePage.Source Nothing = new(null, null, null, null, null);
 
@@ -20,6 +20,9 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     private HomeToast? _toast;
     /// <summary>The lesson that was marked last, which can be taken back.</summary>
     private string? _marked;
+    // Only the latest click can own the toast. Status.Ok accepts a tick before history is written (#918).
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private (string Id, HomeToast Done, long Started)? _pending;
     /// <summary>A page is being made, and since then something changed.</summary>
     private bool _isMaking, _isStale;
     private bool _isVisible = true;
@@ -69,6 +72,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     public void Close()
     {
         Tell(false);
+        _pending = null;
         (_draw, _source, _shown, _toast, _marked) = (null, Nothing, null, null, null);
         _lessons.Forget();
     }
@@ -144,6 +148,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     {
         if (!lesson.CheckboxEnabled) return;
         if (!lesson.IsDone) { Mark(lesson.Id, builder.Marked(lesson)); return; }
+        _pending = null;
         bool taken = engine()?.SetLessonDone(lesson.Id, false, leavesWatchlist: false) == Status.Ok;
         (_marked, _toast) = (null, taken ? null : builder.Refused);
         DrawToast();
@@ -151,8 +156,10 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
 
     private void Mark(string lesson, HomeToast done)
     {
-        bool taken = engine()?.SetLessonDone(lesson, true, leavesWatchlist: false) == Status.Ok;
-        (_marked, _toast) = taken ? (lesson, done) : (null, builder.Refused);
+        bool taken = _source.Account is { State: AccountState.Connected, UserId: not null }
+            && engine()?.SetLessonDone(lesson, true, leavesWatchlist: false) == Status.Ok;
+        _pending = taken ? (lesson, done, _clock.GetTimestamp()) : null;
+        (_marked, _toast) = (null, taken ? null : builder.Refused);
         DrawToast();
     }
 
@@ -160,6 +167,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     public void Watch(HomeLessonRow lesson)
     {
         if (engine() is not { } running || running.SetLessonWatchlisted(lesson.Id, lesson.CourseId, !lesson.InWatchlist) == Status.Ok) return;
+        _pending = null;
         (_marked, _toast) = (null, builder.WatchlistRefused);
         DrawToast();
     }
@@ -211,7 +219,26 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         _lessons.Ask(_source.Account?.UserId, loading, () => engine()?.RefreshRecordings(0, force: false) == Status.Ok);
     }
 
-    private void ReadAll() => _source = new(Read<HomeModel>(), Read<TrayModel>(), Read<CoursesModel>(), Read<SettingsModel>(), Read<AccountModel>());
+    private void ReadAll()
+    {
+        var owner = _source.Account?.UserId;
+        _source = new(Read<HomeModel>(), Read<TrayModel>(), Read<CoursesModel>(), Read<SettingsModel>(), Read<AccountModel>());
+        if (_source.Account is not { State: AccountState.Connected, UserId: { } current } account || current != owner)
+        {
+            (_pending, _marked, _toast) = (null, null, null);
+            return;
+        }
+        // Reads can straddle an account switch. Only pair a completion with the account from
+        // the same engine snapshot. An unrelated publication is no evidence of failure (#918).
+        if (_pending is not { } mark) return;
+        // HOME carries state, not a command receipt. Ignore late completions beyond one toast
+        // lifetime so a later playback cannot resurrect a failed click. No timer while idle.
+        if (_clock.GetElapsedTime(mark.Started) >= TimeSpan.FromSeconds(6)) _pending = null;
+        else if (_source.Home is { } home && account.Generation == home.Generation && home.CompletedLessonIds.Contains(mark.Id))
+        {
+            (_pending, _marked, _toast) = (null, mark.Id, mark.Done);
+        }
+    }
 
     /// <summary>One page at a time: what changes meanwhile asks for one more, and the old one is not drawn.</summary>
     private async void Refresh()

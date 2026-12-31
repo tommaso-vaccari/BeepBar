@@ -37,8 +37,11 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         await Leads("home.newFiles.banner", new(ShellPageKind.News));
         if (Find("home.newFiles.all") is not null) await Leads("home.newFiles.all", new(ShellPageKind.News));
 
-        if (layout is HomeLayout.Column or HomeLayout.Mosaic) await Press("home.course.attendance[0]");
-        else await Press("home.toWatch.check[0]");
+        bool attendance = layout is HomeLayout.Column or HomeLayout.Mosaic;
+        var tick = attendance ? session.Page!.Cards[0].MarkTarget : session.Page!.Lessons[0].Id;
+        await Press(attendance ? "home.course.attendance[0]" : "home.toWatch.check[0]");
+        Expect(Find("home.toast") is not FrameworkElement { Visibility: Visibility.Visible }, "no success before the engine confirms the tick");
+        Change(home => home["completedLessonIds"] = new JsonArray(tick)); // the fixture accepts commands without saving them (#918)
         Expect(Find("home.toast") is FrameworkElement { Visibility: Visibility.Visible }, "«In aula» says what it did");
         await Press("home.toast.button");
         Expect(Find("home.toast") is not FrameworkElement { Visibility: Visibility.Visible }, "the message goes when the lesson is taken back");

@@ -24,8 +24,10 @@ extern "C" {
    change together, in the same PR as the first 0.2 export. 0.3 adds the agent CLI (#595),
    0.4 the cookies of the sign-in (#849).
    0.5 the undo of a done lesson and the file news looked at (#933).
-   0.7 the study timer (#951); 0.6 is taken by #978. */
-#define BEEPBAR_ABI_VERSION ((0u << 16) | 7u)
+   0.7 the study timer (#951); 0.6 was never released.
+   0.8 the updates of excluded files and the check of the sign-in (#978).
+   0.9 the outcome of each tick of a lesson (#918). */
+#define BEEPBAR_ABI_VERSION ((0u << 16) | 9u)
 uint32_t beepbar_abi_version(void);
 
 typedef void *beepbar_sync_t;
@@ -169,6 +171,10 @@ int32_t beepbar_account_complete_login_with_cookies(beepbar_engine_t engine, con
                                                     const char *cookies_json);
 /* E_BUSY while a sync runs. With no account: OK, and nothing changes. */
 int32_t beepbar_account_sign_out(beepbar_engine_t engine);
+/* 0.8. Asks Moodle about the stored sign-in, without a new one; ACCOUNT.credentialCheck has the outcome. Also reads
+   again a credential that this launch could not read. E_NOT_SIGNED_IN with none, E_BUSY during a sign-in, another
+   check or a move of folders. */
+int32_t beepbar_account_verify(beepbar_engine_t engine);
 /* Async: SETTINGS.rootPath shows the adopted folder, COURSES.rootError why one was refused.
    A folder whose ownership the user must confirm (such as a non-empty one with no recorded owner) is not
    adopted: rootPath does not change, rootError stays empty and ROOT has the question.
@@ -227,6 +233,10 @@ int32_t beepbar_file_trash(beepbar_engine_t engine, int64_t course_id, const cha
 int32_t beepbar_file_download_again(beepbar_engine_t engine, int64_t course_id, const char *file_id);
 /* Takes back the last action of this session; E_STATE when there is none. */
 int32_t beepbar_file_undo(beepbar_engine_t engine);
+/* 0.8. This entry of materials.excludedUpdates was on screen: later syncs do not report that revision again. The
+   entry stays in COURSE, no longer isPending, until the next sync of its course ends. OK without effect for one
+   that is not pending; E_BUSY while a sync runs: send it again when it ends. */
+int32_t beepbar_file_excluded_update_shown(beepbar_engine_t engine, const char *file_id, const char *revision);
 
 /* Organize the folders of a course. All async: ORGANIZE has the sheet, one at a time. Nothing moves before
    beepbar_organize_apply. While its step is "moving" every call here is E_BUSY: hide the sheet, do not
@@ -462,6 +472,11 @@ int32_t beepbar_timer_refresh(beepbar_engine_t engine);
 /* Minutes: study 1..180, short break 1..60, long break 1..90; a long break every 2..12 study phases. */
 int32_t beepbar_timer_set_pomodoro(beepbar_engine_t engine, int32_t study_minutes, int32_t short_break_minutes,
                                    int32_t long_break_minutes, int32_t long_break_every);
+/* 0.9. How each recordings_set_done and recordings_undo_done ended (#918): an accepted command is not a saved one.
+   {since, last, lessons:[{lessonId, serial, saved, canUndo}]}, the last outcome of each lesson. Read it again on
+   BEEPBAR_EVENT_RECORDINGS. Nothing asked before `since` gets an outcome: its history is gone. */
+#define BEEPBAR_MODEL_TICKS           19
+
 #ifdef __cplusplus
 }
 #endif

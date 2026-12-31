@@ -113,6 +113,9 @@ struct RecordingsRuntime {
     var unbookmarked: [String: RecordingsStudyState.Bookmark] = [:]
     /// By lesson, what the last tick replaced.
     var undos: [String: TickUndo] = [:]
+    var lastUndo: UInt64 = 0
+    /// The numbers of `TickResults`, never reset in this process: a host compares them across accounts.
+    var lastTick: UInt64 = 0
     /// Refreshes of that kind in a row that Polimi did not answer.
     var unanswered = 0
     /// The network is being asked whether an automatic refresh may go on.
@@ -185,6 +188,9 @@ extension BeepbarEngine {
         stopAudio()
         recordingsRuntime.audio.failed = []
         state.recordings = RecordingsSnapshot()
+        recordingsRuntime.lastTick += 1
+        state.recordings.ticks.since = recordingsRuntime.lastTick
+        state.recordings.ticks.last = recordingsRuntime.lastTick
         recordingsRuntime.playback = nil
         recordingsRuntime.checkpoints.forget() // never written for another account
         recordingsRuntime.links.removeAll()
@@ -327,7 +333,9 @@ extension BeepbarEngine {
 
     /// What must not outlive a sign-in: the Polimi session, the address, what was told about the session's end and
     /// the saved lists (read again at the next one).
-    private func leaveRecordingsAccount(_ owner: Int?) {
+    /// `turningOff`: the switch and what it erases go into the same write as the sign-out's own marks, before the
+    /// first file is deleted (#918).
+    private func leaveRecordingsAccount(_ owner: Int?, turningOff: Bool = false) {
         guard platform.recordings != nil else { return }
         recordingsRuntime.candidate = nil
         // Written before the deletions, which can fail or be cut off: nothing left behind is ever read again.
@@ -341,22 +349,34 @@ extension BeepbarEngine {
         if owner == nil || recordingsRuntime.identity.map({ $0.owner == owner }) ?? true { forgetAddress() }
         // 4.0.x's older history names no account: only the session that goes now could say whose it is.
         dropLegacyHistory()
-        // On the disk before the first file goes: a process cut off in between would read the old session again (#918).
-        // A failure does not stop the deletions, which have their own notice.
-        commitSettings()
+        var obsolete: ObsoleteHistory?
+        if turningOff {
+            obsolete = forgetViewingState()
+            // Last: a coalesced write that ran in between then never says off without the rest.
+            platform.settings.set(.bool(false), for: RecordingsKey.enabled)
+        }
+        // On the disk before the first file goes: a process cut off in between would read the old session again, or
+        // keep half of the erasure with nothing left to retry it (#918). A failure does not stop the deletions, which
+        // have their own notice.
+        let committed = commitSettings()
         discardCachedListings()
         discardRecordingsSession()
+        guard let obsolete else { return }
+        // «Riprova» then repeats the write only: repeating the erasure would take what was studied after the
+        // recordings came back on.
+        if !committed { recordingsRuntime.viewingErasureUnconfirmed = true }
+        deleteObsoleteHistory(after: obsolete.previous, keeping: obsolete.current)
     }
 
     /// Recordings switched off: what was seen, the progress and the counts go for every account, as the privacy
     /// notice says. The places, the Watchlists and the added lessons stay.
-    private func forgetViewingState() {
-        guard platform.recordings != nil else { return }
+    /// Writes the settings only; the caller commits them and then deletes what it returns.
+    private func forgetViewingState() -> ObsoleteHistory? {
         recordingsRuntime.addedProgressUnreadable = !forgetAddedProgress(owner: recordingsOwner)
         let settings = platform.settings
         let parked = settings.keys(withPrefix: RecordingsKey.parkedPrefix(RecordingsKey.summaries)) ?? []
         for key in parked + [RecordingsKey.summaries] { settings.set(nil, for: key) }
-        replaceHistory()
+        return replaceHistory()
     }
 
     /// The Mac's `forgetStudyData`: this account's only, also with the recordings switched off. The Polimi session and the address stay.
@@ -419,9 +439,12 @@ extension BeepbarEngine {
         eraseOwedAccounts(current)
     }
 
-    /// A new, empty file under a new name; the old one is deleted. A write still on its way finds its history gone.
-    private func replaceHistory() {
-        guard let recordings = platform.recordings else { return }
+    private typealias ObsoleteHistory = (previous: RecordingsSeenHistory?, current: RecordingsSeenHistory)
+
+    /// A new, empty file under a new name; the old one is for the caller to delete, also when the write of the name
+    /// fails. A write still on its way finds its history gone.
+    private func replaceHistory() -> ObsoleteHistory? {
+        guard let recordings = platform.recordings else { return nil }
         let settings = platform.settings
         let namespace = UUID()
         let previous = recordingsHistory()
@@ -435,10 +458,7 @@ extension BeepbarEngine {
         recordingsRuntime.historyID = UUID()
         recordingsRuntime.checkpoints.forget() // part of what is forgotten
         dropLegacyHistory()
-        // The new name is on the disk before the old file goes (#918). If not, «Riprova» repeats the write only:
-        // repeating the erasure would take what was studied after the recordings came back on.
-        if !commitSettings() { recordingsRuntime.viewingErasureUnconfirmed = true }
-        deleteObsoleteHistory(after: previous, keeping: current)
+        return (previous, current)
     }
 
     /// At launch: what a deletion that failed, or was cut off by the end of the process, left on the disk (4.0.x, #200).
@@ -480,7 +500,13 @@ extension BeepbarEngine {
                 failed = true
                 engine.platform.log.log(.error, "obsolete recording history not deleted")
             }
+            let copiesGone = engine.platform.settings.eraseSetAside()
             guard engine.recordingsRuntime.history === current else { return }
+            // Written also if it was not there: «Riprova» and the next launch come back here for the copies (#918).
+            if !copiesGone {
+                failed = true
+                engine.platform.settings.set(.bool(true), for: RecordingsKey.historyDeletionPending)
+            }
             if !failed { engine.platform.settings.set(nil, for: RecordingsKey.historyDeletionPending) }
             engine.sayStudyDeletion(failed: failed)
         }
@@ -493,14 +519,18 @@ extension BeepbarEngine {
                 failed = true
                 engine.platform.log.log(.error, "recording history of an account not erased")
             }
+            let copiesGone = engine.platform.settings.eraseSetAside()
             guard engine.recordingsRuntime.history === current else { return }
             if !failed {
                 engine.recordingsRuntime.unconfirmedErasures.formUnion(engine.accountsToErase)
                 engine.setAccountsToErase([])
-                // A stale marker would replay deletion on the next launch (#918).
-                engine.commitSettings()
             }
-            engine.sayStudyDeletion(failed: failed)
+            // A copy that stays is owed by the history's marker, never by the account's: that one refuses every list
+            // and tick of the account (`awaitErasure`), also after a restart (#918).
+            if !copiesGone { engine.platform.settings.set(.bool(true), for: RecordingsKey.historyDeletionPending) }
+            // A stale marker would replay deletion on the next launch (#918).
+            if !failed || !copiesGone { engine.commitSettings() }
+            engine.sayStudyDeletion(failed: failed || !copiesGone)
         }
     }
 
@@ -721,9 +751,9 @@ extension BeepbarEngine {
             return beginRecordingsSignIn()
         }
         leavePlayback(closes: true)
-        platform.settings.set(.bool(false), for: RecordingsKey.enabled)
-        leaveRecordingsAccount(recordingsOwner)
-        forgetViewingState()
+        // No platform, no recordings to leave: the switch is all there is.
+        if platform.recordings == nil { platform.settings.set(.bool(false), for: RecordingsKey.enabled) }
+        leaveRecordingsAccount(recordingsOwner, turningOff: true)
         reconcileRecordings()
         return CourseOutcome()
     }
@@ -1336,8 +1366,9 @@ extension BeepbarEngine {
 
     // MARK: Seen and done
 
-    private func writeHistory(_ write: @escaping @Sendable (isolated BeepbarEngine, RecordingsSeenHistory, Int) async -> Void) {
-        guard let history = recordingsHistory(), let owner = recordingsRuntime.identity?.owner else { return }
+    /// False: there is no history to write to, and `write` will not run.
+    @discardableResult private func writeHistory(_ write: @escaping @Sendable (isolated BeepbarEngine, RecordingsSeenHistory, Int) async -> Void) -> Bool {
+        guard let history = recordingsHistory(), let owner = recordingsRuntime.identity?.owner else { return false }
         let previous = recordingsRuntime.writes
         intake.beginWork()
         recordingsRuntime.writes = Task { [weak self, intake] in
@@ -1346,6 +1377,7 @@ extension BeepbarEngine {
             guard let self else { return }
             await write(self, history, owner)
         }
+        return true
     }
 
     /// Whether what `history` said may still be shown.
@@ -1388,13 +1420,17 @@ extension BeepbarEngine {
         if var lesson = addedLesson(identity) {
             recordingsRuntime.undos[identity] = nil
             forgetCrossing([identity])
-            return changeAdded(confirmed: true) { lessons in
+            var restored = false
+            let outcome = changeAdded(confirmed: true) { lessons in
                 // Done by playback meanwhile: that stays, and so does the lesson's place.
                 guard let entry = RecordingWatchProgress.restoreManual(lesson.progress, prior: undo.prior) else { return }
+                restored = true
                 lesson.progress = entry
                 if undo.leftWatchlist { lesson.isWatchlisted = true }
                 lessons.replace(lesson)
             }
+            if outcome.rejection != nil { restoreUndo(identity, ifStill: nil, previous: undo) } else { tickEnded(identity, saved: restored) }
+            return outcome
         }
         guard let recording = state.recordings.recording(identity) ?? undo.removed?.recording,
               let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) else { return .rejected(.notFound) }
@@ -1402,45 +1438,89 @@ extension BeepbarEngine {
         // Also calls off a removal still waiting for the tick to be saved.
         forgetCrossing([identity])
         // Behind the tick's own write, so that an undo pressed at once waits for it.
-        write([recording], in: key, event: .restoreManual(prior: undo.prior)) { engine in
-            guard let removed = undo.removed,
-                  engine.state.recordings.progress[identity]?.completed == (undo.prior ?? .untouched).completed else { return }
-            _ = engine.changeStudy(confirmed: true) { if !$0.contains(removed.recording) { $0.bookmarks.append(removed) } }
+        write([recording], in: key, event: .restoreManual(prior: undo.prior), ineffective: { engine in
+            engine.restoreUndo(identity, ifStill: nil, previous: undo)
+            engine.tickEnded(identity, saved: false)
+        }) { engine in
+            // Not what it was before: playback finished the lesson meanwhile, and that stays.
+            var saved = engine.state.recordings.progress[identity]?.completed == (undo.prior ?? .untouched).completed
+            if saved, let removed = undo.removed {
+                let outcome = engine.changeStudy(confirmed: true) { if !$0.contains(removed.recording) { $0.bookmarks.append(removed) } }
+                // The history is back and the bookmark is not: pressing again must still find it.
+                if outcome.rejection != nil {
+                    engine.restoreUndo(identity, ifStill: nil, previous: undo)
+                    saved = false
+                }
+            }
+            engine.tickEnded(identity, saved: saved)
         }
         return CourseOutcome()
     }
 
-    private func rememberTick(_ identity: String, _ undo: TickUndo) {
-        // Only the last few can be on screen with an «Annulla».
-        if recordingsRuntime.undos.count >= 20 { recordingsRuntime.undos = [:] }
+    /// The one place an outcome is written (#918). Every accepted `setDone` and `undoDone` ends here once, before it is
+    /// published, or its history is cleared (`clearRecordings`): a host waits for one of the two, with no clock.
+    func tickEnded(_ identity: String, saved: Bool) {
+        recordingsRuntime.lastTick += 1
+        state.recordings.ticks.last = recordingsRuntime.lastTick
+        state.recordings.ticks.lessons[identity] = .init(serial: recordingsRuntime.lastTick, saved: saved, canUndo: recordingsRuntime.undos[identity] != nil)
+    }
+
+    /// A command `perform` refused: it failed, whatever the reason.
+    func tickRefused(_ command: RecordingsCommand) {
+        switch command {
+        case .setDone(let id, _, _), .undoDone(let id): tickEnded(id, saved: false)
+        default: break
+        }
+    }
+
+    /// No limit: at most one small value for each lesson of the account, gone with it. Dropping them took the «Annulla»
+    /// off lessons still on screen (#918).
+    private func rememberTick(_ identity: String, _ undo: TickUndo) -> UInt64 {
+        recordingsRuntime.lastUndo += 1
+        var undo = undo
+        undo.serial = recordingsRuntime.lastUndo
         recordingsRuntime.undos[identity] = undo
+        return undo.serial
+    }
+
+    /// The command had no effect: the «Annulla» from before it is back, unless somebody changed it since. `expected`
+    /// is the serial the command left there, nil when it left none: two ticks of a lesson can be equal in all else.
+    private func restoreUndo(_ identity: String, ifStill expected: UInt64?, previous: TickUndo?) {
+        if recordingsRuntime.undos[identity]?.serial == expected { recordingsRuntime.undos[identity] = previous }
     }
 
     private func setDone(_ identity: String, _ done: Bool, leavesWatchlist: Bool) -> CourseOutcome {
         if !done {
             forgetCrossing([identity])
         }
+        let previous = recordingsRuntime.undos[identity]
         recordingsRuntime.undos[identity] = nil
         if let lesson = addedLesson(identity) {
-            if done {
-                rememberTick(identity, TickUndo(prior: lesson.progress, leftWatchlist: leavesWatchlist && lesson.courseID != nil && lesson.isWatchlisted))
-            }
-            return changeAdded(confirmed: true) { lessons in
+            let serial = done ? rememberTick(identity, TickUndo(prior: lesson.progress, leftWatchlist: leavesWatchlist && lesson.courseID != nil && lesson.isWatchlisted)) : nil
+            let outcome = changeAdded(confirmed: true) { lessons in
                 var lesson = lesson
                 lesson.progress = RecordingWatchProgress.setManual(lesson.progress, done: done)
                 if done, leavesWatchlist, lesson.courseID != nil { lesson.isWatchlisted = false }
                 lessons.replace(lesson)
             }
+            if outcome.rejection != nil { restoreUndo(identity, ifStill: serial, previous: previous) } else { tickEnded(identity, saved: true) }
+            return outcome
         }
         guard let recording = state.recordings.recording(identity),
-              let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) else { return .rejected(.notFound) }
-        let removal = done && leavesWatchlist ? planRemoval(identity) : nil
-        if done {
-            rememberTick(identity, TickUndo(prior: state.recordings.progress[identity],
-                                            removed: removal == nil ? nil : state.recordings.study.bookmarks.first { $0.id == identity }))
+              let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) else {
+            recordingsRuntime.undos[identity] = previous
+            return .rejected(.notFound)
         }
-        write([recording], in: key, event: .manual(done: done)) { engine in
+        let removal = done && leavesWatchlist ? planRemoval(identity) : nil
+        let serial = done ? rememberTick(identity, TickUndo(prior: state.recordings.progress[identity],
+                                                            removed: removal == nil ? nil : state.recordings.study.bookmarks.first { $0.id == identity })) : nil
+        write([recording], in: key, event: .manual(done: done), ineffective: { engine in
+            engine.restoreUndo(identity, ifStill: serial, previous: previous)
+            engine.tickEnded(identity, saved: false)
+        }) { engine in
             if let removal { engine.takeOffWatchlist(identity, removal) }
+            // Saved also when the bookmark stays: WATCHLIST says so.
+            engine.tickEnded(identity, saved: true)
         }
         return CourseOutcome()
     }
@@ -1454,12 +1534,14 @@ extension BeepbarEngine {
         write(recordings, in: key, event: .manual(done: done)) { engine in
             let ids = Set(engine.state.recordings.visibleLessons.recordings(courseID: courseID).map(\.id))
             guard !ids.isEmpty else { return }
-            _ = engine.changeAdded(confirmed: true) { lessons in
+            let outcome = engine.changeAdded(confirmed: true) { lessons in
                 for var lesson in lessons.lessons where ids.contains(lesson.id) {
                     lesson.progress = RecordingWatchProgress.setManual(lesson.progress, done: done)
                     lessons.replace(lesson)
                 }
             }
+            // No outcome in TICKS for «all»: the course says it, as when the archive's part is not saved (#918).
+            if outcome.rejection != nil { engine.state.recordings.listings[key, default: CourseRecordings()].problem = .historyUnavailable }
         }
         return CourseOutcome()
     }
@@ -1494,16 +1576,27 @@ extension BeepbarEngine {
         }
     }
 
-    /// `failed`: instead of showing it as a problem of the course.
-    func write(_ recordings: [RecmanRecording], in key: RecmanCourseKey, event: RecordingProgressEvent, failed: (@Sendable (isolated BeepbarEngine) -> Void)? = nil, then: @escaping @Sendable (isolated BeepbarEngine) -> Void) {
-        writeHistory { engine, history, owner in
+    /// `failed`: instead of showing it as a problem of the course. `ineffective`: nothing was written and the history
+    /// is still the one shown. Never after «Dimentica» or the account changed: what it would bring back was erased.
+    func write(_ recordings: [RecmanRecording], in key: RecmanCourseKey, event: RecordingProgressEvent, failed: (@Sendable (isolated BeepbarEngine) -> Void)? = nil,
+               ineffective: (@Sendable (isolated BeepbarEngine) -> Void)? = nil, then: @escaping @Sendable (isolated BeepbarEngine) -> Void) {
+        let started = writeHistory { engine, history, owner in
             let results: [RecordingProgressResult]
             do {
                 try await engine.awaitErasure(of: owner, in: history)
                 results = try await history.applyProgress(owner: owner, key: key, ids: recordings.map(\.id), event: event)
             } catch {
-                guard engine.isCurrent(history, owner), !(error is CancellationError) else { return }
+                guard engine.isCurrent(history, owner) else { return }
+                if error is CancellationError {
+                    // Nothing else publishes on this way out, and somebody waits for the outcome.
+                    if let ineffective {
+                        ineffective(engine)
+                        engine.publish([.recordings], rejection: nil)
+                    }
+                    return
+                }
                 if let failed { return failed(engine) }
+                ineffective?(engine)
                 engine.state.recordings.listings[key, default: CourseRecordings()].problem = .historyUnavailable
                 engine.publish([.recordings], rejection: nil)
                 return
@@ -1521,6 +1614,7 @@ extension BeepbarEngine {
             then(engine)
             engine.publish([.recordings], rejection: nil)
         }
+        if !started { ineffective?(self) }
     }
 
     private func updateSummary(_ key: RecmanCourseKey) {
@@ -1702,6 +1796,8 @@ extension BeepbarEngine {
 
 /// What a tick replaced: the lesson's progress, and its bookmark if the tick took it off the Watchlist.
 struct TickUndo {
+    /// Set when it is remembered.
+    var serial: UInt64 = 0
     var prior: RecordingWatchEntry?
     var removed: RecordingsStudyState.Bookmark?
     /// An added lesson's place on the Watchlist, taken by the tick.

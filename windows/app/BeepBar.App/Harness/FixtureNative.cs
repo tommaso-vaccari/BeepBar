@@ -92,6 +92,8 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int EngineNotificationsAck(nint engine, long upToId) => Status.Ok;
     public Func<int>? SignOut { get; set; }
     public int AccountSignOut(nint engine) => SignOut?.Invoke() ?? Status.Ok;
+    public Func<int>? Verify { get; set; }
+    public int AccountVerify(nint engine) => Verify?.Invoke() ?? Status.Ok;
     public int EngineSyncStart(nint engine, int scope, long courseId) => Folders?.Invoke(nameof(EngineSyncStart), [scope, courseId]) ?? Status.Ok;
     public int EngineSyncCancel(nint engine) => Status.Ok;
     public int ChoiceResolve(nint engine, string choiceId, int option) => Resolve?.Invoke(choiceId, option) ?? Status.Ok;
@@ -163,6 +165,7 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int FileTrash(nint engine, long courseId, string fileId) => Folders?.Invoke(nameof(FileTrash), [courseId, fileId]) ?? Status.Ok;
     public int FileDownloadAgain(nint engine, long courseId, string fileId) => Folders?.Invoke(nameof(FileDownloadAgain), [courseId, fileId]) ?? Status.Ok;
     public int FileUndo(nint engine) => Folders?.Invoke(nameof(FileUndo), []) ?? Status.Ok;
+    public int FileExcludedUpdateShown(nint engine, string fileId, string revision) => Folders?.Invoke(nameof(FileExcludedUpdateShown), [fileId, revision]) ?? Status.Ok;
     public int EngineHostTick(nint engine) => Status.Ok;
     public int EngineSetNetwork(nint engine, bool reachable, bool metered) => Status.Ok;
     public int EngineSetPower(nint engine, bool lowPower) => Status.Ok;

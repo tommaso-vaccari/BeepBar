@@ -463,6 +463,7 @@ extension BeepbarEngine {
         closeModuleFolders()
         // The old folder's result and announcements are not the new folder's (#457, #410).
         state.sync.excludedUpdates = []
+        state.sync.reportedExcludedUpdates = []
         runtime.excludedStamp = nil
         runtime.lastSaved = nil
         dropSyncResult()

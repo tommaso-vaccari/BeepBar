@@ -92,10 +92,10 @@ enum Fx {
     /// The tray's counts, as the saved summaries of these lessons would give them.
     static func count(_ inputs: inout PresentationInputs) {
         inputs.trayLessons = Dictionary(grouping: inputs.lessons, by: \.courseID).mapValues { lessons in
-            let ordered = lessons.sorted(by: ReadModels.lessonOrder)
-            let left = ordered.filter { !$0.isDone }
-            let next = left.first { $0.fraction > 0 } ?? left.first
-            return TrayLessons(toWatch: left.count, minutes: ReadModels.minutesLeft(ordered), new: left.count { $0.isNew },
+            let tally = CourseTally(lessons)
+            let left = tally.left
+            let next = tally.next
+            return TrayLessons(toWatch: left.count, minutes: tally.minutesLeft, new: left.count { $0.isNew },
                                nextID: next?.id, nextNumber: next?.number, nextTitle: next?.title)
         }
     }
@@ -281,6 +281,13 @@ enum Fx {
             s.materials.files[101] = excluded
             s.materials.undo = BilingualText("«lezione-1.pdf» nel Cestino · non verrà più scaricato", "“lezione-1.pdf” in Trash · will no longer be downloaded")
             s.materials.undoDepth = 2
+            // The one of another course is not this page's.
+            s.sync.reportedExcludedUpdates = [
+                ExcludedUpdate(remoteID: "f1", courseID: 101, fileName: "lezione-1.pdf", revision: "v2"),
+                ExcludedUpdate(remoteID: "f2", courseID: 101, fileName: "lezione-2.pdf", revision: "v5"),
+                ExcludedUpdate(remoteID: "f9", courseID: 102, fileName: "altro.pdf", revision: "v3"),
+            ]
+            s.sync.excludedUpdates = [s.sync.reportedExcludedUpdates[0], s.sync.reportedExcludedUpdates[2]]
         }, homeInputs))
         let organized = [material("f1", "Slide/Settimana 1/lezione-1.pdf"), material("f2", "Slide/Settimana 2/lezione-2.pdf"), material("f3", "Esercizi/Soluzioni/es1.zip")]
         out.append(entry(.course, "CourseOrganized", arg: 101, snapshot { $0.materials.files[101] = organized }, homeInputs))
@@ -341,6 +348,9 @@ enum Fx {
         var named = PresentationInputs()
         named.displayName = "Mario Rossi"
         out.append(entry(.account, "SettingsAccount", snapshot(), named))
+        let checks: [(String, CredentialCheck)] = [("CheckRunning", .running), ("CheckVerified", .verified), ("CheckFailed", .failed(.network(.offline)))]
+        for (name, check) in checks { out.append(entry(.account, name, snapshot { $0.account.credentialCheck = check }, named)) }
+        out.append(entry(.account, "CheckRejected", snapshot(account: .expired) { $0.account.credentialCheck = .failed(.invalidToken) }))
         out.append(entry(.account, "Onboarding1", snapshot(account: .notConnected, phase: .loginRequired)))
         out.append(entry(.account, "TrayWebeep", snapshot(account: .expired) { s in s.account.feedback = BilingualText("Accesso scaduto", "Sign-in expired") }))
         // SYNC_STATUS and TRAY share the MenuPanel / WinTray boards.
@@ -427,6 +437,13 @@ enum Fx {
             $0.step = .moving; $0.target = .week; $0.plan = organizePlan(); $0.planID = 3; $0.isLoading = true; $0.movedFiles = 2; $0.isCommitted = true
         }))
         out.append(entry(.organize, "Organize4", organize { $0.step = .done; $0.current = .week; $0.target = .week; $0.movedFiles = 5; $0.previous = .webeep }))
+        // TICKS (#918): one lesson saved, one failed whose «Annulla» can be pressed again.
+        out.append(entry(.ticks, "Ticks", snapshot { s in
+            s.recordings.ticks.since = 2
+            s.recordings.ticks.last = 4
+            s.recordings.ticks.lessons = ["2026:058167:a": .init(serial: 3, saved: true, canUndo: true), "2026:058167:b": .init(serial: 4, saved: false, canUndo: true)]
+        }))
+        out.append(entry(.ticks, "TicksNone", snapshot()))
         // WATCHLIST, and what the archive says on the course page (#488).
         out.append(entry(.watchlist, "Watchlist", recordings()))
         out.append(entry(.watchlist, "WatchlistEmpty", snapshot { ($0.recordings.isEnabled, $0.recordings.access, $0.recordings.canEditStudy, $0.recordings.canAddLessons) = (true, .ready, true, true) }))

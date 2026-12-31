@@ -217,13 +217,14 @@ struct BeepbarShellView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { notification in
                 guard let window = notification.object as? NSWindow, window === lectureFullscreenWindow else { return }
-                lectureFullscreenTransition = false
-                restoreLectureLayout()
-                lectureFullscreenWindow = nil
-                if lecturePendingNativeControls {
-                    lecturePendingNativeControls = false
-                    recordings.lecturePlayer?.presentNativeVideo()
-                }
+                lectureFullscreenEnded()
+            }
+            // Refused either way (#918 P2-5): the page takes the layout it has without full screen.
+            // After a refused exit the window stays full screen and the button enters the lecture
+            // layout again, since the style mask already says full screen.
+            .onReceive(NotificationCenter.default.publisher(for: .windowDidFailFullScreen)) { notification in
+                guard let window = notification.object as? NSWindow, window === lectureFullscreenWindow else { return }
+                lectureFullscreenEnded()
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
                 guard let window = notification.object as? NSWindow, window === lectureFullscreenWindow else { return }
@@ -397,6 +398,17 @@ struct BeepbarShellView: View {
         lectureFullscreen = false
         if let columns = lectureSavedColumns { router.columnVisibility = columns }
         lectureSavedColumns = nil
+    }
+
+    /// The window left the lecture's full screen, or could not change it.
+    private func lectureFullscreenEnded() {
+        lectureFullscreenTransition = false
+        restoreLectureLayout()
+        lectureFullscreenWindow = nil
+        if lecturePendingNativeControls {
+            lecturePendingNativeControls = false
+            recordings.lecturePlayer?.presentNativeVideo()
+        }
     }
 
     private func leaveLectureFullscreen() {

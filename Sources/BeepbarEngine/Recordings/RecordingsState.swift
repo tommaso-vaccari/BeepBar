@@ -78,6 +78,24 @@ public struct LessonLink: Sendable, Equatable {
     public internal(set) var problem: BilingualText?
 }
 
+/// How each tick and «Annulla» asked of the engine ended (#918, A14-F03): a command answers «accepted», not «done», and
+/// a host that guessed from the lists said «Fatta» of a tick that was never saved. TICKS of the C ABI; only lesson ids.
+public struct TickResults: Sendable, Equatable {
+    public struct Outcome: Sendable, Equatable {
+        public let serial: UInt64
+        public let saved: Bool
+        /// The lesson has an «Annulla» after this outcome.
+        public let canUndo: Bool
+    }
+
+    /// Raised whenever the history a tick belonged to is gone: nothing asked before this number gets an outcome.
+    public internal(set) var since: UInt64 = 0
+    /// The last number given: an outcome above the one read at a click is news for that click.
+    public internal(set) var last: UInt64 = 0
+    /// The last outcome of each lesson.
+    public internal(set) var lessons: [String: Outcome] = [:]
+}
+
 public struct RecordingsSnapshot: Sendable, Equatable {
     /// What a host holds before the engine's first one.
     public init() {}
@@ -87,6 +105,7 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     public internal(set) var access = RecordingsAccess.off
     /// The history or the Polimi session that should be gone could not be deleted: Settings offers to try again (#200).
     public internal(set) var studyDeletionFailed = false
+    public internal(set) var ticks = TickResults()
     public internal(set) var sessionDeletionFailed = false
     /// The lists a sync asked for are still being read, or about to be: a host that runs the sync inside a system
     /// background activity waits for this, with a bound of its own (#187).

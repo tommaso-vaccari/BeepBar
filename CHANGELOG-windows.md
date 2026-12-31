@@ -4,6 +4,11 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 
 ## Unreleased
 
+- A course picture that did not arrive is asked for again when the course list is next refreshed (#918).
+- Home left open past midnight moves to the new day, also after the computer slept (#918).
+- “Undo” after marking a lesson as done stays available when it, or the next change of that lesson, could not be saved, and no longer disappears after many lessons (#918).
+- “Forget study data” and turning Recordings off now also delete the copies BeepBar keeps of a damaged settings file, which can hold study data (#918).
+- Lecture recordings: a Polimi sign-in that has passed its ten days is no longer given ten more when BeepBar renews it on its own (#918).
 - Adding, removing or ticking a lesson and changing the Watchlist now say when they could not be saved, and leave things as they were (#918).
 - Turning Recordings off now writes the change immediately and offers a retry if it cannot be saved or if a list of added lessons cannot be read (#918).
 - The keyboard shortcuts list no longer shows Ctrl + click and Shift + click to select several files: they did nothing (#918).
@@ -15,6 +20,9 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 - Home no longer shows hidden personal files such as desktop.ini among recent files. Synced materials are unchanged (#918).
 - Study timer: a countdown (25, 50, 90 minutes or your own length), a stopwatch and a configurable Pomodoro, from the panel of the notification area icon and from Home. The time is in the icon's tooltip, and each end of a phase rings once (#951).
 - Forgetting study data now writes the change immediately and offers a retry if Windows cannot save it.
+- Home, as on the Mac: the menu of a file has preview, rename, move and Recycle Bin too, with the keys of the course page (Space, F2, Del), and what was done can be undone from the message or with Ctrl+Z.
+- The page of a course says when a file you excluded was updated on the site, as on the Mac.
+- Settings > Account has a “Verify” button: it asks the site if your sign-in still works, and tries again to read a saved sign-in that could not be read.
 
 ## 2026-12-29 (4.1.1)
 

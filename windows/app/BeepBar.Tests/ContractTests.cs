@@ -33,6 +33,7 @@ public class ContractTests
         Check<WatchlistModel>("watchlist");
         Check<SitesModel>("sites");
         Check<StudyTimerModel>("studyTimer");
+        Check<TicksModel>("ticks");
 
         Assert.Equal(Directory.GetFiles(FixtureRoot, "*.json", SearchOption.AllDirectories).Order(), checkedPaths.Order());
 
@@ -97,6 +98,7 @@ public class ContractTests
         Check<WatchlistModel>("watchlist");
         Check<SitesModel>("sites");
         Check<StudyTimerModel>("studyTimer");
+        Check<TicksModel>("ticks");
         Assert.True(accepted > 100 && rejected > 1000, $"{accepted} accepted, {rejected} rejected");
 
         void Check<T>(string folder) where T : IReadModel

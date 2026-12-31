@@ -36,10 +36,12 @@
                       ..\BeepBar.App\Pages\Course\CourseFiles.cs;
                       ..\BeepBar.App\Pages\Course\CourseModel.cs;
                       ..\BeepBar.App\Pages\Course\CourseSession.cs;
+                      ..\BeepBar.App\Pages\Course\FileAction.cs;
                       ..\BeepBar.App\Pages\Course\FilePreview.cs;
                       ..\BeepBar.App\Pages\Home\HomeLayouts.cs;
                       ..\BeepBar.App\Pages\Home\HomeModel.cs;
                       ..\BeepBar.App\Pages\Home\HomeSession.cs;
+                      ..\BeepBar.App\Pages\Home\HomeSession.Files.cs;
                       ..\BeepBar.App\Pages\Lecture\LectureModel.cs;
                       ..\BeepBar.App\Pages\Lecture\LectureSession.cs;
                       ..\BeepBar.App\Pages\Lecture\LessonLinks.cs;

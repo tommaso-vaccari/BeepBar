@@ -52,11 +52,14 @@ public sealed class HomeSessionTests : IDisposable
         return new ParityFixtures(json).Documents(board);
     }
 
+    private readonly FakeTimeProvider _night = new(new DateTimeOffset(2026, 12, 31, 23, 0, 0, TimeSpan.Zero));
+    private readonly FakeDispatcher _ui = new();
+
     private HomeSession Session(string language = "it", TimeProvider? time = null)
     {
         var texts = Texts(language);
         var builder = new HomeBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), time ?? new ParityClock()));
-        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), _did.Add, new LessonClicks(_time, DoubleClick), make => _make(make));
+        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), _did.Add, new LessonClicks(_time, DoubleClick), make => _make(make), _night, _ui);
         session.Open(_drawn.Add);
         return session;
     }
@@ -864,6 +867,36 @@ public sealed class HomeSessionTests : IDisposable
         _reads = 0;
         session.Published(EngineEventKind.SyncStatus);
         Assert.Equal((2, "27 da guardare · ~40 h"), (_reads, Shown.CoursesNote)); // the tray and Home
+    }
+
+    private void Sleep(TimeSpan time)
+    {
+        _night.Advance(time);
+        _ui.Pump();
+    }
+
+    [Fact]
+    public void Home_is_read_again_at_each_midnight_only_while_it_is_on_screen() // #918 A11-F05
+    {
+        var session = Session();
+        _reads = 0;
+        Sleep(TimeSpan.FromMinutes(59));
+        Assert.Equal(0, _reads);
+        Sleep(TimeSpan.FromMinutes(1));
+        Assert.Equal(5, _reads); // the five documents of the page
+        Sleep(TimeSpan.FromDays(1));
+        Assert.Equal(10, _reads);
+        session.Visible(false);
+        _reads = 0;
+        Sleep(TimeSpan.FromDays(2));
+        session.Resumed();
+        Assert.Equal(0, _reads);
+        session.Visible(true); // the day changed while nobody was looking
+        Assert.Equal(6, _reads); // the engine is told that Home is back, then the page is read
+        session.Close();
+        _reads = 0;
+        Sleep(TimeSpan.FromDays(1));
+        Assert.Equal(0, _reads);
     }
 
     [Fact]

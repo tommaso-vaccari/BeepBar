@@ -28,7 +28,7 @@ $run = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($
 $captures = Join-Path $run 'app'
 [IO.Directory]::CreateDirectory($captures) | Out-Null
 
-$unpaired = @('HomeWeek', 'HomeMosaic', 'HomeSemester', 'WinSidebarWide', 'WinTrayTimerChoice', 'WinTrayTimerChoiceDark',
+$unpaired = @('HomeWeek', 'HomeMosaic', 'HomeSemester', 'HomeFileMenu', 'HomeFileRename', 'WinSidebarWide', 'CourseExcludedUpdates', 'SettingsExpired', 'WinTrayTimerChoice', 'WinTrayTimerChoiceDark',
     'WinTrayTimerStopwatchChoice', 'WinTrayTimerPomodoroChoice', 'WinTrayTimerPomodoroChoiceDark', 'HomeTimer', 'HomeTimerDark',
     'HomeTimerFlyout', 'HomeTimerFlyoutDark') + @(foreach ($state in 'Countdown', 'Stopwatch', 'Study', 'Break', 'Waiting') { "WinTrayTimer$state"; "WinTrayTimer${state}Dark" }) # no mockup to compare them with
 if ($SelfTest) { $Boards = @('SelfTest') }

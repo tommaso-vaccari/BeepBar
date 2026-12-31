@@ -30,6 +30,7 @@ public unsafe interface IBeepbarNative
     int EnrolmentAnswer(nint engine, string id, bool confirmed, nint key);
     int AccountCompleteLogin(nint engine, string callbackUrl, string? cookiesJson);
     int AccountSignOut(nint engine);
+    int AccountVerify(nint engine);
     int RootSet(nint engine, string absolutePath);
     int CourseRefresh(nint engine);
     /// <summary>A list of courses is on screen: the engine shows the saved one, checks the folder and refreshes an old list.</summary>
@@ -112,6 +113,7 @@ public unsafe interface IBeepbarNative
     int FileTrash(nint engine, long courseId, string fileId);
     int FileDownloadAgain(nint engine, long courseId, string fileId);
     int FileUndo(nint engine);
+    int FileExcludedUpdateShown(nint engine, string fileId, string revision);
     int EngineHostTick(nint engine);
     int EngineSetNetwork(nint engine, bool reachable, bool metered);
     int EngineSetPower(nint engine, bool lowPower);

@@ -44,6 +44,7 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         Expect(Find("home.toast") is not FrameworkElement { Visibility: Visibility.Visible }, "the message goes when the lesson is taken back");
 
         await SwitchAsync();
+        if (layout == HomeLayout.Column) await FilesAsync();
         if (layout == HomeLayout.Mosaic)
         {
             var mark = (Button)Find("home.course.attendance[0]")!;
@@ -159,6 +160,40 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
             ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(button).GetPattern(PatternInterface.Invoke)).Invoke();
             await clicked.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
+    }
+
+    /// <summary>The menu of a file, its name as a field, and where the keyboard is meanwhile (#978).</summary>
+    private async Task FilesAsync()
+    {
+        const string row = "home.newFiles.row[0]", field = "home.files.rename";
+        var about = (Model.Course, 101L);
+        string before = context.Documents[about];
+        var file = session.Page!.Files[0];
+        var menu = new MenuFlyout();
+        Page().Fill(menu, file);
+        Expect(!CanRename(), "a file that the engine has not read cannot be renamed");
+        HomeFixtures.Files(context.Documents);
+        Page().Fill(menu, file);
+        Expect(CanRename(), "the menu of a file that is read offers to rename it");
+
+        await FocusAsync((Control)Find(row)!, FocusState.Keyboard);
+        Page().Rename(file);
+        view.UpdateLayout();
+        var name = (TextBox)Find(field)!;
+        var idle = new TaskCompletionSource();
+        view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, idle.SetResult);
+        await idle.Task; // the field selects when it is loaded
+        Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), name), "the field takes the keyboard from the row");
+        Expect(name.SelectedText == Path.GetFileNameWithoutExtension(file.Name), $"the name is selected without its extension, not «{name.SelectedText}»");
+        name.Select(2, 0);
+        Change(home => home["fileRows"]!.AsArray().RemoveAt(2));
+        Expect(ReferenceEquals(name, Find(field)) && name.SelectionStart == 2, "news of the files do not touch a name that is being typed");
+        session.CancelRename();
+        Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), Find(row)), "the row has the keyboard again");
+        Expect(session.Page!.Files.Count == Below(Find("home.pane[2]")!).OfType<Button>().Count(button => button.Tag is string tag && tag.StartsWith("file ", StringComparison.Ordinal)), "what arrived meanwhile is there");
+        context.Documents[about] = before;
+
+        bool CanRename() => menu.Items.OfType<MenuFlyoutItem>().Single(item => item.KeyboardAcceleratorTextOverride == "F2").IsEnabled;
     }
 
     /// <summary>What it takes to come to Home, and from one layout to the next.</summary>

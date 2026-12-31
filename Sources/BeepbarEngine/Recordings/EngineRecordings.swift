@@ -327,7 +327,9 @@ extension BeepbarEngine {
 
     /// What must not outlive a sign-in: the Polimi session, the address, what was told about the session's end and
     /// the saved lists (read again at the next one).
-    private func leaveRecordingsAccount(_ owner: Int?) {
+    /// `turningOff`: the switch and what it erases go into the same write as the sign-out's own marks, before the
+    /// first file is deleted (#918).
+    private func leaveRecordingsAccount(_ owner: Int?, turningOff: Bool = false) {
         guard platform.recordings != nil else { return }
         recordingsRuntime.candidate = nil
         // Written before the deletions, which can fail or be cut off: nothing left behind is ever read again.
@@ -341,22 +343,34 @@ extension BeepbarEngine {
         if owner == nil || recordingsRuntime.identity.map({ $0.owner == owner }) ?? true { forgetAddress() }
         // 4.0.x's older history names no account: only the session that goes now could say whose it is.
         dropLegacyHistory()
-        // On the disk before the first file goes: a process cut off in between would read the old session again (#918).
-        // A failure does not stop the deletions, which have their own notice.
-        commitSettings()
+        var obsolete: ObsoleteHistory?
+        if turningOff {
+            obsolete = forgetViewingState()
+            // Last: a coalesced write that ran in between then never says off without the rest.
+            platform.settings.set(.bool(false), for: RecordingsKey.enabled)
+        }
+        // On the disk before the first file goes: a process cut off in between would read the old session again, or
+        // keep half of the erasure with nothing left to retry it (#918). A failure does not stop the deletions, which
+        // have their own notice.
+        let committed = commitSettings()
         discardCachedListings()
         discardRecordingsSession()
+        guard let obsolete else { return }
+        // «Riprova» then repeats the write only: repeating the erasure would take what was studied after the
+        // recordings came back on.
+        if !committed { recordingsRuntime.viewingErasureUnconfirmed = true }
+        deleteObsoleteHistory(after: obsolete.previous, keeping: obsolete.current)
     }
 
     /// Recordings switched off: what was seen, the progress and the counts go for every account, as the privacy
     /// notice says. The places, the Watchlists and the added lessons stay.
-    private func forgetViewingState() {
-        guard platform.recordings != nil else { return }
+    /// Writes the settings only; the caller commits them and then deletes what it returns.
+    private func forgetViewingState() -> ObsoleteHistory? {
         recordingsRuntime.addedProgressUnreadable = !forgetAddedProgress(owner: recordingsOwner)
         let settings = platform.settings
         let parked = settings.keys(withPrefix: RecordingsKey.parkedPrefix(RecordingsKey.summaries)) ?? []
         for key in parked + [RecordingsKey.summaries] { settings.set(nil, for: key) }
-        replaceHistory()
+        return replaceHistory()
     }
 
     /// The Mac's `forgetStudyData`: this account's only, also with the recordings switched off. The Polimi session and the address stay.
@@ -419,9 +433,12 @@ extension BeepbarEngine {
         eraseOwedAccounts(current)
     }
 
-    /// A new, empty file under a new name; the old one is deleted. A write still on its way finds its history gone.
-    private func replaceHistory() {
-        guard let recordings = platform.recordings else { return }
+    private typealias ObsoleteHistory = (previous: RecordingsSeenHistory?, current: RecordingsSeenHistory)
+
+    /// A new, empty file under a new name; the old one is for the caller to delete, also when the write of the name
+    /// fails. A write still on its way finds its history gone.
+    private func replaceHistory() -> ObsoleteHistory? {
+        guard let recordings = platform.recordings else { return nil }
         let settings = platform.settings
         let namespace = UUID()
         let previous = recordingsHistory()
@@ -435,10 +452,7 @@ extension BeepbarEngine {
         recordingsRuntime.historyID = UUID()
         recordingsRuntime.checkpoints.forget() // part of what is forgotten
         dropLegacyHistory()
-        // The new name is on the disk before the old file goes (#918). If not, «Riprova» repeats the write only:
-        // repeating the erasure would take what was studied after the recordings came back on.
-        if !commitSettings() { recordingsRuntime.viewingErasureUnconfirmed = true }
-        deleteObsoleteHistory(after: previous, keeping: current)
+        return (previous, current)
     }
 
     /// At launch: what a deletion that failed, or was cut off by the end of the process, left on the disk (4.0.x, #200).
@@ -721,9 +735,9 @@ extension BeepbarEngine {
             return beginRecordingsSignIn()
         }
         leavePlayback(closes: true)
-        platform.settings.set(.bool(false), for: RecordingsKey.enabled)
-        leaveRecordingsAccount(recordingsOwner)
-        forgetViewingState()
+        // No platform, no recordings to leave: the switch is all there is.
+        if platform.recordings == nil { platform.settings.set(.bool(false), for: RecordingsKey.enabled) }
+        leaveRecordingsAccount(recordingsOwner, turningOff: true)
         reconcileRecordings()
         return CourseOutcome()
     }

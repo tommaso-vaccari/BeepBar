@@ -197,6 +197,50 @@ import Testing
     }
 
     /// What Settings and the account menu ask.
+    /// «Verifica» must not replace the last sync's result: it published `.readyUnchecked` and the new
+    /// files disappeared until the next sync; offline it put an error in the icon (#918, step 1).
+    @Test(arguments: [false, true]) func aCheckKeepsTheLastSyncResult(offline: Bool) async throws {
+        let token = MoodleRecordingProtocol.register(courses: Upgrade402Fixture.courses, userID: Upgrade402Fixture.accountID)
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let install = try Upgrade402Fixture.make(.signedIn, token: token)
+        defer { install.remove() }
+        let controller = try await launch(install) { token }
+        await controller.refreshOnWindowOpen().value
+        await settle(controller)
+        let summary = try #require(controller.lastSyncSummary)
+        let state = controller.syncState
+
+        MoodleRecordingProtocol.setOffline(token: token, offline)
+        await controller.validateConnection()?.value
+        await settle(controller)
+
+        #expect(controller.lastSyncSummary == summary)
+        #expect(controller.syncState == state)
+        #expect((controller.verificationMessage != nil) == offline)
+
+        // An error of the app is shown over the result without hiding it.
+        controller.publishSyncState(.failed(.local(WeBeepAuthenticationController.busyFolderMessage)))
+        #expect(controller.lastSyncSummary == summary)
+        controller.followEngine()
+        #expect(controller.syncState == state)
+    }
+
+    /// A sign-in that comes back while folders are moving ends, and says why (A09-F02).
+    @Test func aSignInDuringAFolderMoveDoesNotStayOpen() async throws {
+        let token = MoodleRecordingProtocol.register(courses: Upgrade402Fixture.courses, userID: Upgrade402Fixture.accountID)
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let install = try Upgrade402Fixture.make(.signedIn, token: token)
+        defer { install.remove() }
+        let controller = try await launch(install) { token }
+        controller.isAuthenticating = true
+        controller.setFoldersMovingForTesting(true)
+
+        _ = controller.completeLogin(.failure(.cancelled))
+
+        #expect(!controller.isAuthenticating)
+        #expect(controller.authenticationFeedback == WeBeepAuthenticationController.busyFolderMessage)
+    }
+
     private func offersSignOut(_ controller: WeBeepAuthenticationController) -> Bool {
         AccountPresentation.showsSignOut(hasStoredCredential: controller.hasStoredCredential, credentialUnreadable: controller.credentialUnreadable)
     }

@@ -1494,7 +1494,8 @@ enum AccountState: Equatable {
     nonisolated static var pendingFolderRenameMessage: BilingualText { CourseMessages.pendingRename }
 
     #if DEBUG
-
+    /// Here because `foldersMoving` is private to this file.
+    func setFoldersMovingForTesting(_ moving: Bool) { foldersMoving = moving }
     #endif
 
 }

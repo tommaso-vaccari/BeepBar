@@ -1,0 +1,13 @@
+name: Temporary lane C macOS check
+on:
+  push:
+    branches: [fix/918-c-8-5]
+jobs:
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: set -o pipefail; swift build --build-tests 2>&1 | tee build.log
+      - run: echo "warnings=$(grep -c 'warning:' build.log || true)"; grep 'warning:' build.log | sort -u | head -20 || true
+      - run: swift test --skip-build --filter 'RecordingsViewModelTests'

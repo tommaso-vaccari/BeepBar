@@ -197,10 +197,12 @@ import Foundation
 
     /// One visible action at a time; the engine owns the wait, every point-of-action check and Undo.
     /// Cancellation is forwarded to the engine rather than merely hiding its eventual result.
-    func perform(_ command: CourseMaterialsCommand, identity: UUID, courseID: Int64? = nil) async {
+    /// `false` when the command did not run: refused here, or the engine busy.
+    @discardableResult
+    func perform(_ command: CourseMaterialsCommand, identity: UUID, courseID: Int64? = nil) async -> Bool {
         let owner = host
         defer { withExtendedLifetime(owner) {} }
-        guard host.courseMaterialsIdentity == identity, !host.courseMaterialsBusy, !Task.isCancelled, canChange else { return }
+        guard host.courseMaterialsIdentity == identity, !host.courseMaterialsBusy, !Task.isCancelled, canChange else { return false }
         func change(_ file: CourseMaterialsFile, _ change: MaterialChange) -> EngineCommand? {
             let owner = courseID ?? host.courseMaterialsFiles.first { $0.value.contains { $0.id == file.id } }?.key
             return owner.map { .changeMaterial(courseID: $0, id: file.id, change) }
@@ -217,7 +219,7 @@ import Foundation
             let owner = courseID ?? host.courseMaterialsFiles.first { $0.value.contains { $0.id == id } }?.key
             request = owner.map { .changeMaterial(courseID: $0, id: id, .downloadAgain) }
         case .undo(let record):
-            guard record == host.latestMaterialsUndo else { return }
+            guard record == host.latestMaterialsUndo else { return false }
             request = .undoMaterialChange
         }
         host.courseMaterialsProblem = nil
@@ -225,7 +227,7 @@ import Foundation
         guard status == .ok else {
             if status == .notFound { host.courseMaterialsProblem = .local(.changed) }
             else if status != .busy { host.courseMaterialsProblem = .unavailable }
-            return
+            return status != .busy
         }
         host.courseMaterialsBusy = true
         // Listings are about to change.
@@ -235,20 +237,39 @@ import Foundation
         await withTaskCancellationHandler { await done.value } onCancel: {
             Task { @MainActor [engineHost] in engineHost.submit(.cancelMaterialChange) }
         }
-        guard host.courseMaterialsIdentity == identity else { return }
+        guard host.courseMaterialsIdentity == identity else { return true }
         apply(host.engineHost.viewState.materials)
         // A course that is not on screen is read again by the request `applyMaterials` just made.
         // A cancelled action does not wait for it: the read waits for the folder, which a sync may
         // still hold, and the page would stay busy until the sync ends.
         if !Task.isCancelled {
             await host.engineHost.finishMaterialsReads()
-            guard host.courseMaterialsIdentity == identity else { return }
+            guard host.courseMaterialsIdentity == identity else { return true }
             apply(host.engineHost.viewState.materials)
         }
         host.courseMaterialsBusy = mirroredMaterials?.isBusy == true
         host.courseMaterialsProblem = mirroredMaterials?.problem.map { CourseMaterialsFailure($0) }
         // A move, Undo or recovery may have moved an open conflict (#367). Refresh Activity.
         host.refreshConflicts()
+        return true
+    }
+
+    /// `perform` for a page that shows the failure itself (Home's file rows). The failure is returned
+    /// and taken off the course pages, which otherwise showed it at their next visit, on any course,
+    /// while Home said nothing (#918 A11-F01).
+    func performReportingFailure(_ command: CourseMaterialsCommand, identity: UUID, courseID: Int64? = nil) async -> CourseMaterialsFailure? {
+        let earlier = host.courseMaterialsProblem
+        guard await perform(command, identity: identity, courseID: courseID) else {
+            // Nothing ran (a cancelled task, a superseded Undo, the engine busy): another action's
+            // failure stays where it was.
+            if host.courseMaterialsIdentity == identity { host.courseMaterialsProblem = earlier }
+            return nil
+        }
+        // Home cancels its task when it goes away: it can no longer show the failure, so the course
+        // pages keep it.
+        guard !Task.isCancelled, host.courseMaterialsIdentity == identity, let problem = host.courseMaterialsProblem else { return nil }
+        host.courseMaterialsProblem = nil
+        return problem
     }
 
     /// A click on a file in Attività (`showInFinder` for the context menu's "Mostra nel Finder").

@@ -54,6 +54,7 @@ struct BeepbarShellView: View {
             .respectReducedMotion()
             .environment(\.locale, authentication.language.locale)
             .id(Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language, palette: paletteController.generation))
+            .modifier(FirstCoursePickerHost(authentication: authentication))
             .tourOverlay(authentication: authentication, router: router)
             .onChange(of: authentication.needsOnboarding) { _, needsOnboarding in
                 if needsOnboarding { leaveLectureFullscreen() }
@@ -821,5 +822,103 @@ struct ShellSearchField: NSViewRepresentable {
             }
             window?.makeFirstResponder(nil)
         }
+    }
+}
+
+/// Only the list the student first sees is preselected. A later refresh cannot silently
+/// expand a pending choice or restore a course the student unchecked (#1064).
+nonisolated struct FirstCourseSelection {
+    private(set) var selected: Set<Int64>
+
+    init(ids: [Int64]) { selected = Set(ids) }
+
+    mutating func set(_ id: Int64, enabled: Bool) {
+        if enabled { selected.insert(id) } else { selected.remove(id) }
+    }
+
+    mutating func setAll(_ enabled: Bool, ids: [Int64]) {
+        selected = enabled ? Set(ids) : []
+    }
+
+    mutating func reconcile(ids: [Int64]) { selected.formIntersection(ids) }
+}
+
+private struct FirstCoursePickerHost: ViewModifier {
+    let authentication: WeBeepAuthenticationController
+    @ObservedObject private var tour = TourController.shared
+
+    func body(content: Content) -> some View {
+        // Wait through both the welcome animation and the tour. The tour owns keyboard
+        // events during its scenes, including Escape, which also skips this sheet.
+        let identity = authentication.coursePickerIdentity
+        let visible = identity == authentication.courseMaterialsIdentity && !authentication.needsOnboarding
+            && !tour.isActive && !TourHost.isDue(authentication, tour: tour)
+        content
+            .disabled(visible)
+            .overlaySheet(isPresented: Binding(get: { visible }, set: { shown in
+                if !shown, let identity { authentication.finishCoursePicker(identity: identity, selected: []) }
+            }), top: nil, glass: true) {
+                if let identity {
+                    FirstCoursePicker(courses: authentication.courses) { selected in
+                        authentication.finishCoursePicker(identity: identity, selected: selected)
+                    }
+                    .id(identity)
+                }
+            }
+    }
+}
+
+private struct FirstCoursePicker: View {
+    let courses: [RemoteCourseSummary]
+    let finish: (Set<Int64>) -> Void
+    @State private var selection: FirstCourseSelection
+
+    init(courses: [RemoteCourseSummary], finish: @escaping (Set<Int64>) -> Void) {
+        self.courses = courses
+        self.finish = finish
+        _selection = State(initialValue: FirstCourseSelection(ids: courses.map(\.id)))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(tr("Quali corsi vuoi sincronizzare?", "Which courses do you want to sync?"))
+                .font(.title2.bold())
+            Text(tr("Puoi cambiare la scelta dalla barra laterale.", "You can change your selection in the sidebar."))
+                .foregroundStyle(.secondary)
+            Toggle(tr("Seleziona tutti", "Select all"), isOn: Binding(
+                get: { selection.selected.count == courses.count },
+                set: { selection.setAll($0, ids: courses.map(\.id)) }))
+                .fontWeight(.semibold)
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(courses) { course in
+                        Toggle(isOn: Binding(
+                            get: { selection.selected.contains(course.id) },
+                            set: { selection.set(course.id, enabled: $0) })) {
+                            Text(verbatim: course.displayName).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 3)
+            }
+            .frame(maxHeight: 240)
+            Divider()
+            HStack {
+                ComponentButton(title: tr("Salta", "Skip")) { finish([]) }
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                ComponentButton(title: tr("Avvia sincronizzazione", "Start syncing"), kind: .primary) {
+                    finish(selection.selected)
+                }
+                .disabled(selection.selected.isEmpty)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .toggleStyle(.checkbox)
+        .padding(22)
+        .frame(width: 460)
+        .onChange(of: courses) { selection.reconcile(ids: courses.map(\.id)) }
     }
 }

@@ -196,6 +196,8 @@ public struct EngineConfig: Sendable {
 
 /// Every platform dependency enters the engine here (ARCHITECTURE §4).
 public struct EnginePlatform: Sendable {
+    /// Hosts with a first-course picker defer the initial selection until confirmation (#1064).
+    public var offersCoursePicker = false
     public var clock: any EngineClock
     public var settings: any SettingsStore
     public var credentials: any CredentialStore

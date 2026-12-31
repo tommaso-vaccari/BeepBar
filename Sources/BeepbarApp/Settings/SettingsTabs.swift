@@ -55,7 +55,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
 enum SettingsFeature: String, CaseIterable, Sendable {
     case language, materialsFolder, openAtLogin, backgroundActivityLink
     case theme, palette, courseColors
-    case frequency, dataSaver, notifications, notificationsSystemSettingsLink
+    case frequency, syncNewCourses, dataSaver, notifications, notificationsSystemSettingsLink
     case recordings, polimiSignIn, polimiEmail, audioEnhancement, forgetStudyData
     case moodleSite, accountStatus, verify, signOut, signIn
     case retryStudyDeletion, retrySessionDeletion
@@ -66,7 +66,7 @@ enum SettingsFeature: String, CaseIterable, Sendable {
         switch self {
         case .language, .materialsFolder, .openAtLogin, .backgroundActivityLink: .general
         case .theme, .palette, .courseColors: .look
-        case .frequency, .dataSaver, .notifications, .notificationsSystemSettingsLink: .sync
+        case .frequency, .syncNewCourses, .dataSaver, .notifications, .notificationsSystemSettingsLink: .sync
         case .recordings, .audioEnhancement: .lessons
         case .polimiSignIn, .polimiEmail, .forgetStudyData, .moodleSite, .accountStatus, .verify, .signOut, .signIn,
              .retryStudyDeletion, .retrySessionDeletion: .account

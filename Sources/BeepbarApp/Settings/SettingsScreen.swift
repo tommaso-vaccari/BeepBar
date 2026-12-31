@@ -398,6 +398,10 @@ struct SettingsScreen: View {
                                        if change.automaticEnabled != authentication.automaticSyncEnabled { authentication.setAutomaticSync(enabled: change.automaticEnabled) }
                                    }))
             }.accessibilityIdentifier(SettingsFeature.frequency.rawValue)
+            toggle(.syncNewCourses, tr("Sincronizza automaticamente i nuovi corsi", "Automatically sync new courses"),
+                   tr("Include i nuovi corsi dalla prossima sincronizzazione.", "Include new courses in the next sync."),
+                   isOn: Binding(get: { authentication.syncNewCourses }, set: { authentication.setNewCourseSync($0) }))
+                .disabled(!authentication.canSetNewCourseSync)
             toggle(.dataSaver, tr("Risparmio dati", "Data Saver"),
                    tr("Su hotspot o rete a consumo aspetto il Wi-Fi per i file grandi.",
                       "On a hotspot or metered network I wait for Wi-Fi for large files."),

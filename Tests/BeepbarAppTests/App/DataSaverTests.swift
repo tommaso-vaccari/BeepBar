@@ -475,6 +475,27 @@ import Testing
         #expect(harness.controller.syncState == .synced(Self.lastResult))
     }
 
+    /// #1064. Enqueue before the automatic tick publishes a transfer. Even a skipped
+    /// tick has to wake the queue, since there is no run-end notification in that case.
+    @Test func courseRequestDuringAutomaticDecisionSurvivesSkippedTick() async throws {
+        let runner = ScriptedSyncRunner()
+        runner.setAutomaticResult(.success(ScriptedSyncRunner.progress()))
+        let harness = try await Harness(networks: [.hotspot], courses: Harness.twoCourses, runner: runner)
+        defer { harness.remove() }
+        await harness.setDataSaver(true)
+        let controller = harness.controller
+        harness.sequence.onRead(1) {
+            controller.requestCourseSync(controller.courses)
+            #expect(controller.pendingCourseIDs == [2])
+            #expect(controller.enabledCourseIDs == [1])
+        }
+        await controller.runAutomaticSyncForTesting()
+        await controller.settleRunsForTesting()
+        #expect(controller.pendingCourseIDs.isEmpty)
+        #expect(controller.enabledCourseIDs == [1, 2])
+        #expect(runner.requests.map { $0.targets.map(\.courseID).sorted() } == [[1, 2]])
+    }
+
     @Test func cancelledNetworkReadDoesNotStartAutomaticSync() async throws {
         let harness = try await Harness(networks: [nil])
         defer { harness.remove() }

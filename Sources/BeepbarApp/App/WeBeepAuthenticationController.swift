@@ -130,6 +130,9 @@ enum AccountState: Equatable {
     /// assignment of `courses` that changes its origin sets this in the same main-actor turn, so
     /// the label under "Corsi" never describes another list. A sync asks Moodle for the list
     /// first unless this is `.current`: saved enrollments never decide what is synced.
+    @Published private(set) var coursePickerIdentity: UUID?
+    @Published private(set) var syncNewCourses = false
+    private var enrollmentRefreshScheduled = false
     @Published var courseListFreshness: CourseListFreshness = .unknown
     /// The saved course list (`course-list.json` next to `sync.sqlite`), shared with the engine,
     /// which reads, writes and deletes it. The controller only peeks at it for Terminal and applies
@@ -431,10 +434,15 @@ enum AccountState: Equatable {
     /// The active read, distinct from a missing cache entry or a completed empty listing.
     @Published var courseMaterialsLoadingCourseID: Int64?
     @Published var courseMaterialsIdentity = UUID() {
-        didSet { pendingCourseIDs.removeAll() }
+        didSet {
+            clearCourseRequests()
+            coursePickerIdentity = nil
+            syncNewCourses = false
+        }
     }
     @Published private(set) var pendingCourseIDs: Set<Int64> = []
     private var pendingCourseEpoch: UInt64?
+    private var submittedCourseIDs: Set<Int64> = []
     @Published var courseMaterialsProblem: CourseMaterialsFailure?
     @Published var courseMaterialsBusy = false
     @Published var latestMaterialsUndo: CourseMaterialsUndo?
@@ -522,6 +530,14 @@ enum AccountState: Equatable {
     /// or decided otherwise (`EngineHost` withholds the older value until the command has run). The
     /// account of a sign-in or sign-out is applied by whoever asked for it, after `settle()`.
     private func engineChanged(_ change: EngineViewChange) {
+        // EngineHost delivers a snapshot field by field. Read the owner, root and courses
+        // together on the next actor turn, never on a progress tick (#1064).
+        switch change {
+        case .root, .userID, .accountState, .courses, .courseListFreshness, .isLoadingCourses,
+             .recoveryBlocked, .needsOnboarding, .courseLoadError:
+            scheduleEnrollmentRefresh()
+        default: break
+        }
         switch change {
         case .language(let value): if language != value { language = value; refreshMenuBarSnapshot() }
         case .needsOnboarding(let value): if needsOnboarding != value { needsOnboarding = value }
@@ -567,7 +583,9 @@ enum AccountState: Equatable {
         case .fileNewsSeen(let value): fileNewsSeen = value
         case .choices(let value): choices.apply(value)
         case .notifications: notifications.deliver()
-        case .enabledCourseIDs(let value): if enabledCourseIDs != value { enabledCourseIDs = value }
+        case .enabledCourseIDs(let value):
+            if enabledCourseIDs != value { enabledCourseIDs = value }
+            reconcileCourseRequests(value)
         case .courseFolders: applyCourseFolders()
         case .courses(let value): applyCourses(value)
         case .courseListFreshness(let value): applyCourseListFreshness(value)
@@ -592,6 +610,7 @@ enum AccountState: Equatable {
 
     /// The course list as the engine has it now, for a caller that just waited for it.
     func applyCourseState() {
+        defer { scheduleEnrollmentRefresh() }
         let state = engineHost.viewState
         applyCourseFolders()
         applyCourses(state.courses)
@@ -845,6 +864,8 @@ enum AccountState: Equatable {
             accountState = .notConnected
         }
         if AppPreferences.isUIPreview {
+            // The preview owns its in-memory course list. No engine refresh will confirm it.
+            courseListFreshness = .current
             needsOnboarding = false
             // The new shell's harness (issue #337): the prototype's five courses plus two not synced.
             if ProcessInfo.processInfo.arguments.contains("--shell-preview") {
@@ -1240,6 +1261,59 @@ enum AccountState: Equatable {
         needsOnboarding = false
     }
 
+    private var enrollmentKey: String? {
+        guard accountState == .connected, let user = siteInfo?.userID, let rootID,
+              rootAuthorization == .authorized, !isSigningOut,
+              engineHost.viewState.userID == user, engineHost.viewState.rootID == rootID else { return nil }
+        return EngineSettings.Key.courseEnrollment(site: selectedSite.id, user: user, root: rootID)
+    }
+
+    var canSetNewCourseSync: Bool {
+        enrollmentKey != nil && courseListFreshness == .current && !isLoadingCourses
+            && courseLoadError == nil && !needsRecovery && coursePickerIdentity == nil
+    }
+
+    private func scheduleEnrollmentRefresh() {
+        guard !enrollmentRefreshScheduled else { return }
+        enrollmentRefreshScheduled = true
+        Task { [weak self] in
+            guard let self else { return }
+            enrollmentRefreshScheduled = false
+            guard !isTerminating, let key = enrollmentKey else { return }
+            let defaults = engineHost.defaults
+            let automatic = defaults.stringArray(forKey: key) != nil
+            if syncNewCourses != automatic { syncNewCourses = automatic }
+            guard !isLoadingCourses, courseListFreshness == .current, !courses.isEmpty,
+                  courseLoadError == nil, !needsRecovery, defaults.string(forKey: key) == "pending" else { return }
+            guard enabledCourseIDs.isEmpty else {
+                defaults.removeObject(forKey: key)
+                coursePickerIdentity = nil
+                return
+            }
+            if coursePickerIdentity == nil { coursePickerIdentity = courseMaterialsIdentity }
+        }
+    }
+
+    func setNewCourseSync(_ enabled: Bool) {
+        guard canSetNewCourseSync, let key = enrollmentKey else { return }
+        // A course visible before opt-in may have no database record yet (#1064).
+        if enabled { engineHost.defaults.set(courses.map { String($0.id) }, forKey: key) }
+        else { engineHost.defaults.removeObject(forKey: key) }
+        syncNewCourses = enabled
+    }
+
+    func finishCoursePicker(identity: UUID, selected: Set<Int64>) {
+        guard identity == coursePickerIdentity, identity == courseMaterialsIdentity,
+              let key = enrollmentKey, !isLoadingCourses, !needsRecovery,
+              courseListFreshness == .current, courseLoadError == nil else { return }
+        let targets = courses.filter { selected.contains($0.id) }
+        coursePickerIdentity = nil
+        engineHost.defaults.removeObject(forKey: key)
+        guard !targets.isEmpty, enabledCourseIDs.isEmpty else { return }
+        setNewCourseSync(targets.count == courses.count)
+        requestCourseSync(targets)
+    }
+
     func isCourseEnabled(_ course: RemoteCourseSummary) -> Bool {
         enabledCourseIDs.contains(course.id)
     }
@@ -1250,16 +1324,38 @@ enum AccountState: Equatable {
         guard !isTerminating, !isSigningOut, !needsRecovery, courseListFreshness == .current,
               !folderRefusesCourseChanges, !isLoadingCourses else { return }
         let epoch = engineAccountEpoch
-        if pendingCourseEpoch != epoch { pendingCourseIDs.removeAll() }
+        if pendingCourseEpoch != epoch { clearCourseRequests() }
         pendingCourseEpoch = epoch
         let ids = Set(requested.map(\.id)).subtracting(enabledCourseIDs)
         pendingCourseIDs.formUnion(ids)
         drainCourseRequests()
     }
 
+    private func clearCourseRequests() {
+        pendingCourseIDs.removeAll()
+        submittedCourseIDs.removeAll()
+    }
+
+    private func reconcileCourseRequests(_ accepted: Set<Int64>) {
+        guard !submittedCourseIDs.isEmpty else { return }
+        // EngineHost releases this mirror only after the enable commands have run. A
+        // network-return tick can start inside the engine ahead of them (#1064). Retry
+        // missing IDs only for a competing transfer or refresh, never a permanent refusal.
+        let missing = submittedCourseIDs.subtracting(accepted)
+        submittedCourseIDs.removeAll()
+        guard !missing.isEmpty, pendingCourseEpoch == engineAccountEpoch else { return }
+        let state = engineHost.engine.snapshot()
+        guard state.sync.isActive || state.courses.isLoading ||
+              (state.sync.recentRuns.last?.generation ?? 0) > lastRunEndGeneration else { return }
+        pendingCourseIDs.formUnion(missing)
+        drainCourseRequests()
+    }
+
     func drainCourseRequests() {
         guard !pendingCourseIDs.isEmpty, !isSyncActive, runs.pendingManualStarts == 0,
-              !isLoadingCourses, !engineHost.engine.snapshot().sync.isActive else { return }
+              runs.pendingAutomaticStarts == 0, !isLoadingCourses else { return }
+        let state = engineHost.engine.snapshot()
+        guard !state.sync.isActive, !state.courses.isLoading else { return }
         let requested = pendingCourseIDs
         pendingCourseIDs.removeAll()
         guard pendingCourseEpoch == engineAccountEpoch, !isTerminating, !isSigningOut,
@@ -1269,8 +1365,15 @@ enum AccountState: Equatable {
         // Publish once for “Sync all”. Each publication also rebuilds menu inputs.
         var selection = enabledCourseIDs
         for course in courses where requested.contains(course.id) && !selection.contains(course.id) {
+#if DEBUG
+            if AppPreferences.isUIPreview {
+                selection.insert(course.id)
+                continue
+            }
+#endif
             if renamingCourseID != course.id,
                engineHost.submit(.setCourseEnabled(id: course.id, enabled: true)) == .ok {
+                submittedCourseIDs.insert(course.id)
                 selection.insert(course.id)
             }
         }
@@ -1286,7 +1389,10 @@ enum AccountState: Equatable {
               !folderRefusesCourseChanges,
               engineHost.submit(.setCourseEnabled(id: course.id, enabled: enabled)) == .ok else { return }
         if enabled { enabledCourseIDs.insert(course.id) }
-        else { enabledCourseIDs.remove(course.id) }
+        else {
+            submittedCourseIDs.remove(course.id)
+            enabledCourseIDs.remove(course.id)
+        }
         configureBackgroundScheduler()
     }
 
@@ -1402,7 +1508,7 @@ enum AccountState: Equatable {
     /// its cookies here and made every quit wait (see `prepareForMenuQuit()` for why waiting is
     /// dangerous on the menu path).
     func prepareForTermination() -> Task<Void, Never>? {
-        pendingCourseIDs.removeAll()
+        clearCourseRequests()
         isTerminating = true
         runs.invalidateSchedule()
         if isSyncActive { publishSyncState(.cancelling) }
@@ -1672,7 +1778,7 @@ extension WeBeepAuthenticationController: SyncRunsHost {
         runs.startManual(requestNotificationPermission: requestNotificationPermission, onlyCourseID: onlyCourseID)
     }
     func cancelSynchronization() {
-        pendingCourseIDs.removeAll()
+        clearCourseRequests()
         runs.cancel()
     }
     func configureBackgroundScheduler() { runs.configureBackgroundScheduler() }

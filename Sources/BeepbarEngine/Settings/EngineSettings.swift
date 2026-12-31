@@ -32,6 +32,11 @@ public struct EngineSettings: Sendable, Equatable {
         public static let rootPath = prefix + "root-path.v1"
         public static let rootID = prefix + "root-id.v1"
         public static let enabledCourses = prefix + "enabled-courses.v1"
+        /// #1064. "pending" asks for first selection. A string array opts into new courses,
+        /// excluding everything already listed at opt-in. Absent means manual selection.
+        public static func courseEnrollment(site: String, user: Int, root: UUID) -> String {
+            prefix + "course-enrollment.v1.\(site).\(user).\(root.uuidString)"
+        }
         public static let autoSync = prefix + "auto-sync.v1"
         public static let autoSyncInterval = prefix + "auto-sync-interval.v1"
         public static let dataSaver = prefix + "data-saver.v1"

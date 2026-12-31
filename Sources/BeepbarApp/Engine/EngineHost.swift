@@ -441,7 +441,7 @@ import Foundation
             let api = clients.api(site)
             return services.runner(apiClient: api, downloader: downloader(api))
         }
-        return EnginePlatform(
+        var platform = EnginePlatform(
             clock: dependencies.clock, settings: UserDefaultsSettingsStore(dependencies.defaults),
             credentials: dependencies.credentials ?? FileCredentialStore(directory: directory), network: dependencies.network, power: dependencies.power,
             log: dependencies.log, accountValidator: { clients.api($0) }, courseAPI: { clients.api($0) },
@@ -454,6 +454,8 @@ import Foundation
             watchesNetworkForSchedule: false,
             // The Mac never sends `.showHome`, and asks again for any listing the engine drops (#744).
             dropsListingsAfterRun: false)
+        platform.offersCoursePicker = true
+        return platform
     }
 }
 

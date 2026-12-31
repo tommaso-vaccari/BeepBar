@@ -300,6 +300,19 @@ struct EngineRunsTests {
         #expect(h.runner.requests.first?.targets == [SyncTarget(courseID: 1, localFolder: "Analisi I")])
     }
 
+    @Test func issue1064TransferShowsOnlyTheRequestedCourseUntilTheRunEnds() async throws {
+        let h = try await RunHarness.make(bothEnabled: true)
+        defer { h.remove() }
+        let gate = RunGate()
+        h.runner.script { _, _ in try await gate.wait(); return FakeSyncRunner.progress() }
+        #expect(h.engine.submit(.startSync(.course(2))) == .ok)
+        await h.waitForRunnerToStart()
+        #expect(h.snapshot.sync.transferringCourseIDs == [2])
+        gate.open()
+        await h.until { $0.sync.recentRuns.count == 1 }
+        #expect(h.snapshot.sync.transferringCourseIDs.isEmpty)
+    }
+
     @Test func aCourseThatIsNotSyncedCannotBeSyncedAlone() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
@@ -388,11 +401,13 @@ struct EngineRunsTests {
         await h.waitForRunnerToStart()
         await h.until { $0.sync.progress?.completed == 1 }
         #expect(h.phase == .syncing)
+        #expect(h.snapshot.sync.transferringCourseIDs == [1])
 
         #expect(h.engine.submit(.cancelSync) == .ok)
         await h.until { $0.sync.recentRuns.count == 1 }
         #expect(await h.events().contains { $0.phase == .cancelling }, "the cancellation was never shown")
         #expect(h.phase == .readyUnchecked && !h.snapshot.sync.isActive && h.snapshot.sync.progress == nil)
+        #expect(h.snapshot.sync.transferringCourseIDs.isEmpty)
         #expect(h.snapshot.sync.recentRuns[0].outcome == .cancelled && h.snapshot.sync.recentRuns[0].summary == nil)
         #expect(h.install.fakes.settings.value(h.summaryKey) == nil && h.install.fakes.settings.value(h.timeKey) == nil, "a cancelled run saved a result")
 

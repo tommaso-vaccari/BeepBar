@@ -384,8 +384,22 @@ extension BeepbarEngine {
         // folder stores the selection (below), as 4.0.x did, so an absent key means that nobody has chosen
         // yet, and neither an upgrade nor an emptied selection is ever filled.
         let isFirst = scopes.isEmpty && platform.settings.value(EngineSettings.Key.enabledCourses) == nil
-        let selection = isFirst ? CourseFolders.firstSelection(of: courses, now: platform.clock.now())
+        var selection = isFirst && !platform.offersCoursePicker
+            ? CourseFolders.firstSelection(of: courses, now: platform.clock.now())
             : CourseFolders.restoredEnabledCourseIDs(scopes: scopes, current: state.settings.enabledCourses, remoteIDs: remoteIDs)
+        // #1064. A stored scope, even disabled, wins over the new-course preference.
+        // Persist additions here so manual-only and Data Saver keep their normal scheduling.
+        var additions: Set<Int64> = []
+        if platform.offersCoursePicker, !courses.isEmpty,
+           let user = state.account.userID ?? ownership.identity.map({ Int($0.owner.userID) }) {
+            let key = EngineSettings.Key.courseEnrollment(site: courseSite.id, user: user, root: rootID)
+            if isFirst {
+                platform.settings.set(.string("pending"), for: key)
+            } else if case .strings(let baseline)? = platform.settings.value(key) {
+                additions = remoteIDs.subtracting(scopesByCourse.keys).subtracting(baseline.compactMap(Int64.init))
+                selection.formUnion(additions)
+            }
+        }
         var folders: [Int64: String] = [:]
         for course in courses {
             if let scope = scopesByCourse[course.id], !scope.localFolder.isEmpty {
@@ -420,13 +434,14 @@ extension BeepbarEngine {
             } else {
                 let folder = defaults[course.id] ?? LocalPathPolicy.defaultCourseFolder(course.displayName)
                 folders[course.id] = folder
-                if scopes.isEmpty {
+                if scopes.isEmpty || additions.contains(course.id) {
                     guard isCurrent(stamp) else { return false }
                     do {
                         try await store.upsertScope(SyncScope(
                             rootID: rootID, courseID: course.id, displayName: course.displayName, localFolder: folder,
                             enabled: selection.contains(course.id)))
                     } catch {
+                        if additions.contains(course.id) { selection.remove(course.id) }
                         state.courses.renameErrors[course.id] = CourseMessages.saveSelectionFailed
                     }
                 }

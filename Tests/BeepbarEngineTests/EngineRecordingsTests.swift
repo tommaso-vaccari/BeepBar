@@ -1524,6 +1524,10 @@ struct EngineRecordingsTests {
             await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil }
             #expect(shown(engine) == [RecmanPresentation.title(Self.lecture("a"))])
             #expect(engine.snapshot().recordings.added.lessons.count == 1, "hidden, not removed")
+            // What the pages hide, an agent is not given either (#918 A06-F01).
+            let listed = try cliObject(await agent(setup, engine, shown: ShownPlayer()).execute(["recordings"]))
+            #expect(listed["total"] as? Int == 1)
+            #expect((listed["items"] as? [[String: Any]])?.map { $0["source"] as? String } == ["archive"])
 
             #expect(await run(.setEnabled(false), engine, recorder) == nil)
             setup.runner.setLinks([1: RemoteCourseLinks(links: [link(3)], isComplete: true)])

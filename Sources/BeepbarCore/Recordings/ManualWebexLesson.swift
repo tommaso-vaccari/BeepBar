@@ -216,8 +216,8 @@ public struct ManualWebexLessons: Codable, Equatable, Sendable {
     public static let maxLinkedPerCourse = 500
     public static let maxLinkedTotal = 2_000
 
-    /// Adds the lessons of `found` that are new: not already in the list (by id or canonical
-    /// link), not deleted before and within the caps. Existing lessons are left as they are, so
+    /// Adds the lessons of `found` that are new: not already in the list (by id, by canonical link
+    /// among the same course's linked lessons, or among the hand-added ones), not deleted before and within the caps. Existing lessons are left as they are, so
     /// progress and the student's edits survive. `coursesRead` are the courses whose links were
     /// read in full this time: their deleted ids that no longer name a link are forgotten, so the
     /// deleted set can't outgrow the page. Returns whether the list changed.
@@ -236,7 +236,15 @@ public struct ManualWebexLessons: Codable, Equatable, Sendable {
         let ids = Set(lessons.map(\.id))
         let candidates = found.filter { !ids.contains($0.id) && !dismissedLinkedIDs.contains($0.id) }
         guard !candidates.isEmpty else { return changed }
-        var known = Set(lessons.compactMap { ManualWebexLesson.canonical($0.link) })
+        // A link the student added stands for every course; one taken from a course page only for
+        // that course, or the second course linking the same recording never shows it (#918 A04-F01).
+        var added: Set<URL> = []
+        var linked: [Int64: Set<URL>] = [:]
+        for lesson in lessons {
+            guard let canonical = ManualWebexLesson.canonical(lesson.link) else { continue }
+            if WeBeepLinkedRecordings.isLinked(id: lesson.id) { linked[lesson.courseID ?? 0, default: []].insert(canonical) }
+            else { added.insert(canonical) }
+        }
         var perCourse: [Int64: Int] = [:]
         var total = 0
         for lesson in lessons where WeBeepLinkedRecordings.isLinked(id: lesson.id) {
@@ -245,7 +253,8 @@ public struct ManualWebexLessons: Codable, Equatable, Sendable {
         }
         for lesson in candidates {
             guard total < Self.maxLinkedTotal, perCourse[lesson.courseID ?? 0, default: 0] < Self.maxLinkedPerCourse,
-                  let canonical = ManualWebexLesson.canonical(lesson.link), known.insert(canonical).inserted else { continue }
+                  let canonical = ManualWebexLesson.canonical(lesson.link), !added.contains(canonical),
+                  linked[lesson.courseID ?? 0, default: []].insert(canonical).inserted else { continue }
             lessons.append(lesson)
             total += 1
             perCourse[lesson.courseID ?? 0, default: 0] += 1

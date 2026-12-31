@@ -979,6 +979,7 @@ public actor BeepbarEngine {
                 }
             } else {
                 rejection = perform(command).rejection
+                if rejection != nil { tickRefused(command) }
                 // Signals say nothing by themselves: what they lead to is published when it is there.
                 switch command {
                 case .warmUp, .intent:

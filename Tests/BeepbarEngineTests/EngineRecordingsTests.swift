@@ -1304,6 +1304,8 @@ struct EngineRecordingsTests {
             var nothing = RecordingsSnapshot()
             nothing.canForgetStudyData = true // the Watchlist is still there
             nothing.historyID = engine.snapshot().recordings.historyID // the history was replaced
+            nothing.ticks = engine.snapshot().recordings.ticks // the numbers only grow (#918)
+            nothing.ticks.lessons = [:] // and no outcome stays
             nothing.ownerUserID = 1 // the account is still signed in
             #expect(engine.snapshot().recordings == nothing)
             #expect(setup.session.value == nil && setup.listings.value == nil)
@@ -1386,6 +1388,8 @@ struct EngineRecordingsTests {
             await engine.settleRecordings()
             var blank = RecordingsSnapshot()
             blank.historyID = engine.snapshot().recordings.historyID
+            blank.ticks = engine.snapshot().recordings.ticks // the numbers only grow (#918)
+            blank.ticks.lessons = [:] // and no outcome stays
             #expect(setup.session.value == nil && engine.snapshot().recordings == blank)
             #expect(engine.submit(.recordings(.signIn)) == .notSignedIn)
         }
@@ -2008,6 +2012,8 @@ struct EngineRecordingsTests {
             var blank = RecordingsSnapshot()
             blank.sessionDeletionFailed = true
             blank.historyID = engine.snapshot().recordings.historyID
+            blank.ticks = engine.snapshot().recordings.ticks // the numbers only grow (#918)
+            blank.ticks.lessons = [:] // and no outcome stays
             #expect(engine.snapshot().recordings == blank && setup.session.value != nil)
             #expect(engine.submit(.recordings(.setEmail(Self.address))) == .notSignedIn)
             #expect(engine.submit(.recordings(.showAccount)) == .notSignedIn)
@@ -2223,7 +2229,7 @@ struct EngineRecordingsTests {
 extension EngineRecordingsTests {
     private static let lessonLink = URL(string: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=def456")!
 
-    private func signOut(_ engine: BeepbarEngine, _ recorder: EventRecorder) async {
+    func signOut(_ engine: BeepbarEngine, _ recorder: EventRecorder) async {
         #expect(engine.submit(.signOut) == .ok)
         await until(engine, recorder) { $0.access == .off && !$0.canForgetStudyData }
         await engine.settleRecordings()

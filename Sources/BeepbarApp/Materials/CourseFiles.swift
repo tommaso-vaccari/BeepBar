@@ -251,6 +251,19 @@ import Foundation
         host.refreshConflicts()
     }
 
+    /// `perform` for a page that shows the failure itself (Home's file rows). The failure is returned
+    /// and taken off the course pages, which otherwise showed it at their next visit, on any course,
+    /// while Home said nothing (#918 A11-F01).
+    func performReportingFailure(_ command: CourseMaterialsCommand, identity: UUID, courseID: Int64? = nil) async -> CourseMaterialsFailure? {
+        // Nothing would run: the problem on the host is another action's, so it stays.
+        guard host.courseMaterialsIdentity == identity, !host.courseMaterialsBusy else { return nil }
+        host.courseMaterialsProblem = nil
+        await perform(command, identity: identity, courseID: courseID)
+        guard host.courseMaterialsIdentity == identity, let problem = host.courseMaterialsProblem else { return nil }
+        host.courseMaterialsProblem = nil
+        return problem
+    }
+
     /// A click on a file in Attività (`showInFinder` for the context menu's "Mostra nel Finder").
     /// The file is looked up by its remote id in the sync database now, not when the sync ran, so
     /// a file a later sync moved still opens. What is at that path is checked by `FileStore`,

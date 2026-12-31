@@ -10,6 +10,7 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 ### Fixed
 
+- Home says when renaming, moving, trashing or undoing a file fails, instead of saying nothing.
 - A lecture whose video cannot start opens in the browser again, instead of the player closing without a word.
 
 ## 2026-12-29 (4.1.1)

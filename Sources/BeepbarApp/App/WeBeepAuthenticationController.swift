@@ -1591,6 +1591,9 @@ extension WeBeepAuthenticationController: CourseFilesHost {
     func performCourseMaterials(_ command: CourseMaterialsCommand, identity: UUID, courseID: Int64? = nil) async {
         await courseFiles.perform(command, identity: identity, courseID: courseID)
     }
+    func performCourseMaterialsReportingFailure(_ command: CourseMaterialsCommand, identity: UUID, courseID: Int64? = nil) async -> CourseMaterialsFailure? {
+        await courseFiles.performReportingFailure(command, identity: identity, courseID: courseID)
+    }
     func openActivityItem(id: String, name: String, showInFinder: Bool) async {
         await courseFiles.open(id: id, name: name, showInFinder: showInFinder)
     }

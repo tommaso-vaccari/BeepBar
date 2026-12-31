@@ -375,6 +375,23 @@ private struct MaterialsWiringFixture: Sendable {
         await fixture.remove()
     }
 
+    /// #918 A11-F01: a failure of Home's rename comes back to Home, and is not left for whichever
+    /// course page is opened next.
+    @Test func homesFailureComesBackToHome() async throws {
+        let fixture = try await MaterialsWiringFixture.make()
+        let controller = await controller(fixture)
+        await controller.refreshCourseMaterials()
+        let file = try #require(controller.courseMaterialsFiles[1]?.first)
+        try await Task.detached {
+            try Data("personal".utf8).write(to: fixture.root.appendingPathComponent("Course/Slides/Other.pdf"))
+        }.value
+        let failure = await controller.performCourseMaterialsReportingFailure(
+            .rename(file, "Other.pdf"), identity: controller.courseMaterialsIdentity, courseID: 1)
+        #expect(failure == .local(.nameTaken))
+        #expect(controller.courseMaterialsProblem == nil)
+        await fixture.remove()
+    }
+
     /// A failed rename surfaces Core's display-ready nameTaken failure while preserving both
     /// files. The app must never implement rename through an overwriting filesystem shortcut.
     @Test func occupiedNamePreservesBothFiles() async throws {

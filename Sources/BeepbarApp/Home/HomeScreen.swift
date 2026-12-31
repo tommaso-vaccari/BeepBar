@@ -377,6 +377,8 @@ private struct HomeContent: View {
     @State private var newFileName = ""
     @FocusState private var renameFocused: Bool
     @State private var renameProblem: CourseMaterialsFailure?
+    /// The last file action's failure; the next action or another account or folder replaces it (#918 A11-F01).
+    @State private var fileProblem: CourseMaterialsFailure?
     @State private var confirmsFileExtension = false
     @State private var showAbandonConfirmation = false
     @State private var dismissedMarkID: UUID?
@@ -502,8 +504,8 @@ private struct HomeContent: View {
         .onChange(of: model, initial: true) { _, value in
             lessonPresentation.update(value.lessonRows, completed: value.completedLessonIDs, reduceMotion: reduceMotion, limit: HomeModel.lessonLimit)
         }
-        .onDisappear { lessonPresentation.cancel(); fileActions.disappear() }
-        .onChange(of: observed.materialsIdentity) { fileActions.invalidate(); renamingFile = nil; showsFileUndo = false; selectedFileID = nil }
+        .onDisappear { lessonPresentation.cancel(); fileActions.disappear(); fileProblem = nil }
+        .onChange(of: observed.materialsIdentity) { fileActions.invalidate(); renamingFile = nil; showsFileUndo = false; selectedFileID = nil; fileProblem = nil }
         .onChange(of: observed.undoDepth) { old, new in
             showsFileUndo = new > old
             fileUndoID = UUID()
@@ -602,6 +604,7 @@ private struct HomeContent: View {
                 }
             }
             if let failure = marks.saveFailure { RecordingsBanner(text: failure.text) }
+            if let fileProblem { RecordingsBanner(text: fileProblem.message) }
             // Keep the header and pane alive. Only the chosen course content gets a new identity.
             ZStack(alignment: .top) {
                 Group {
@@ -822,17 +825,25 @@ private struct HomeContent: View {
         return items
     }
 
+    /// Home's changes to files, with the failure shown here (#918 A11-F01).
+    private func mutateFile(_ command: CourseMaterialsCommand, courseID: Int64) {
+        let identity = authentication.courseMaterialsIdentity
+        fileActions.mutate(command) { command in
+            fileProblem = await authentication.performCourseMaterialsReportingFailure(command, identity: identity, courseID: courseID)
+        }
+    }
+
     private func moveFile(_ file: HomeFile, folder: String) {
         guard file.materialScope == authentication.courseMaterialsIdentity,
               let material = file.material, let rootPath = material.rootPath,
               let source = authentication.courseMaterialsSource(courseID: file.courseID), !source.busy,
-              let mutate = source.mutate else { return }
+              source.mutate != nil else { return }
         // Same destination recipe as CourseMaterialsContent: derive the course from the
         // validated listing identity, then let the owner re-check the action under its lease.
         let course = rootPath.components.dropLast(material.path.split(separator: "/").count)
         guard let destination = try? RelativePath((Array(course) + folder.split(separator: "/").map(String.init)).joined(separator: "/")) else { return }
         dismissedMarkID = marks.last?.id; showsFileUndo = false
-        fileActions.mutate(.move(material, destination), perform: mutate)
+        mutateFile(.move(material, destination), courseID: file.courseID)
     }
 
     /// The same point-of-action resolver and mutation owner as the course Finder; presentation
@@ -846,9 +857,9 @@ private struct HomeContent: View {
             guard source.mutate != nil else { return }
             renamingFile = file; newFileName = material.name; renameProblem = nil
         } else if action == .trash {
-            if !source.busy, let mutate = source.mutate {
+            if !source.busy, source.mutate != nil {
                 dismissedMarkID = marks.last?.id; showsFileUndo = false
-                fileActions.mutate(.trash(material), perform: mutate)
+                mutateFile(.trash(material), courseID: file.courseID)
             }
         } else {
             Task { @MainActor in await fileActions.perform(action, file: material, resolve: source.resolve) }
@@ -858,7 +869,9 @@ private struct HomeContent: View {
     private func undoFile(_ record: CourseMaterialsUndo) {
         guard !authentication.courseMaterialsBusy else { return }
         let identity = authentication.courseMaterialsIdentity
-        fileActions.mutate(.undo(record)) { command in await authentication.performCourseMaterials(command, identity: identity) }
+        fileActions.mutate(.undo(record)) { command in
+            fileProblem = await authentication.performCourseMaterialsReportingFailure(command, identity: identity)
+        }
         showsFileUndo = false
     }
 
@@ -869,9 +882,9 @@ private struct HomeContent: View {
         case .invalid(let problem): renameProblem = .local(.invalidName(problem))
         case .confirmExtension: confirmsFileExtension = true
         case .ready:
-            guard let source = authentication.courseMaterialsSource(courseID: file.courseID), !source.busy, let mutate = source.mutate else { return }
+            guard let source = authentication.courseMaterialsSource(courseID: file.courseID), !source.busy, source.mutate != nil else { return }
             dismissedMarkID = marks.last?.id; showsFileUndo = false
-            fileActions.mutate(.rename(material, newFileName, extensionConfirmed: confirmed), perform: mutate)
+            mutateFile(.rename(material, newFileName, extensionConfirmed: confirmed), courseID: file.courseID)
             renamingFile = nil; renameProblem = nil
         }
     }

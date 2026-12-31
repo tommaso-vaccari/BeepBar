@@ -17,8 +17,15 @@
     <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
     <!-- Compiled ahead for a published app: a third less time to the icon and to the panel's first frame (B1, B6). -->
     <PublishReadyToRun>true</PublishReadyToRun>
-    <!-- No trimming or AOT at first: WinUI 3 + XAML trimming is fragile (#440 section 8.1). -->
-    <PublishTrimmed>false</PublishTrimmed>
+    <!-- Only Microsoft.Windows.SDK.NET.dll is trimmed, see BbTrimOnlyWindowsSdk (#972). WinUI 3 + XAML trimming is fragile
+         (#440 section 8.1), so every other assembly is copied as it is, and the switches that trimming turns off stay on. -->
+    <!-- The second case is the build that scripts/windows/measure.ps1 measures: it has to be the app that ships. -->
+    <PublishTrimmed Condition="'$(Configuration)' != 'Debug' or '$(Optimize)' == 'true'">true</PublishTrimmed>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <CustomResourceTypesSupport>true</CustomResourceTypesSupport>
     <!-- Updates (#475, #976): the feed of the latest release. The key is SUPublicEDKey of App/Info.plist (checked by a test).
          A test build sets the feed to "none" and never updates itself; the update test overrides both. -->
     <BeepBarUpdateFeed Condition="'$(BeepBarUpdateFeed)' == ''">https://github.com/tommaso-vaccari/BeepBar/releases/latest/download/appcast-windows.xml</BeepBarUpdateFeed>
@@ -82,6 +89,12 @@
       <RuntimePackAsset Remove="@(_BbDebugging)" />
       <!-- The .NET SDK has already copied the list here too. -->
       <ReferenceCopyLocalPaths Remove="@(_BbDebugging)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="BbTrimOnlyWindowsSdk" AfterTargets="PrepareForILLink">
+    <ItemGroup>
+      <ManagedAssemblyToLink TrimMode="copy" IsTrimmable="true" Condition="'%(Filename)' != 'Microsoft.Windows.SDK.NET'" />
+      <ManagedAssemblyToLink TrimMode="link" IsTrimmable="true" Condition="'%(Filename)' == 'Microsoft.Windows.SDK.NET'" />
     </ItemGroup>
   </Target>
   <!-- dotnet publish of an unpackaged WinUI app (WindowsPackageType=None) leaves out BeepBar.pri and the .xbf files

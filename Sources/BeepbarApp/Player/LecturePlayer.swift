@@ -163,6 +163,11 @@ final class LectureTimeObservation: @unchecked Sendable {
         controller?.inlineHost?.events.dismissControls = dismiss
     }
 
+    /// Keyboard focus is on one of the chrome's buttons: Space then presses it (#918 A10-F03).
+    func controlsFocusChanged(_ focused: Bool) {
+        controller?.inlineHost?.events.controlFocused = focused
+    }
+
     func standaloneControlsNeedSpace(_ needed: Bool) {
         (controller?.window as? RecordingPlayerWindow)?.playerControlsNeedSpace = needed
     }
@@ -257,8 +262,16 @@ struct LecturePlayerChrome: View {
         }
         .onAppear { menuChanged(menu != nil) }
         .onChange(of: menu) { _, value in menuChanged(value != nil) }
-        .onChange(of: focusedControl) { _, value in controlFocusChanged(value != nil) }
-        .onDisappear { presentation.controlsMenuChanged(false); menuVisibility(false); controlFocusChanged(false) }
+        .onChange(of: focusedControl) { _, value in
+            presentation.controlsFocusChanged(value != nil)
+            controlFocusChanged(value != nil)
+        }
+        .onDisappear {
+            presentation.controlsMenuChanged(false)
+            presentation.controlsFocusChanged(false)
+            menuVisibility(false)
+            controlFocusChanged(false)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Controlli del video", "Video controls"))
     }
@@ -496,6 +509,7 @@ final class LectureInlineEvents: @unchecked Sendable {
     weak var host: LectureInlineHost?
     var zoomed = false
     var controlsOpen = false
+    var controlFocused = false
     var dismissControls: (@MainActor @Sendable () -> Void)?
     var isLectureFullscreen = false
     var fullscreenControlFrames: [CGRect] = []
@@ -544,6 +558,9 @@ final class LectureInlineEvents: @unchecked Sendable {
         if event.type == .keyDown {
             guard !controlsOpen, !(window.onMainThread.firstResponder is NSTextView), window.onMainThread.attachedSheet == nil,
                   let shortcut, let decision = RecordingPlayerPolicy.keyDecision(for: event) else { return event }
+            // Space presses the focused button, as in the separate window
+            // (`playerControlsNeedSpace`); the arrows and the other keys stay the player's.
+            if controlFocused, event.characters == " " { return event }
             if decision.perform { Task { @MainActor in shortcut(decision.shortcut) } }
             return nil
         }

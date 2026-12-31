@@ -331,6 +331,11 @@ final class StatusItemController: NSObject {
     }
 }
 
+extension Notification.Name {
+    /// The main window could not enter or leave full screen; `object` is the window.
+    static let windowDidFailFullScreen = Notification.Name("io.github.tvaccari.beepbar.windowDidFailFullScreen")
+}
+
 @MainActor final class ConfigurationWindowController: NSObject, NSWindowDelegate {
     static let shared = ConfigurationWindowController()
     private var window: NSWindow?
@@ -387,6 +392,18 @@ final class StatusItemController: NSObject {
         if UserDefaults.standard.string(forKey: Self.savedFrameKey) != value {
             UserDefaults.standard.set(value, forKey: Self.savedFrameKey)
         }
+    }
+
+    /// macOS refused to enter or leave full screen (#918 P2-5): no `didEnter` or `didExit`
+    /// notification follows, so the lecture page would wait for one with its full-screen button
+    /// dead. AppKit posts no notification of its own for this, only these delegate calls.
+    /// `nonisolated`, hop only: see `windowWillClose`.
+    nonisolated func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        Task { @MainActor in NotificationCenter.default.post(name: .windowDidFailFullScreen, object: window) }
+    }
+
+    nonisolated func windowDidFailToExitFullScreen(_ window: NSWindow) {
+        Task { @MainActor in NotificationCenter.default.post(name: .windowDidFailFullScreen, object: window) }
     }
 
     nonisolated func windowDidMove(_ notification: Notification) {

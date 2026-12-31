@@ -186,6 +186,8 @@ enum AccountState: Equatable {
     }
     @Published var hasStoredCredential: Bool {
         didSet {
+            // Another account must not read the previous one's.
+            verificationMessage = nil
             if !hasStoredCredential {
                 conflictChoiceFeedback = nil
                 authenticationFeedback = nil
@@ -200,9 +202,13 @@ enum AccountState: Equatable {
     }
     /// Refused or failed choices stay visible in Activity’s To resolve section until the next choice.
     @Published var conflictChoiceFeedback: BilingualText?
+    /// Why the last «Verifica» could not check the sign-in. Settings only: Home shows
+    /// `authenticationFeedback`, where this would stay.
+    @Published var verificationMessage: BilingualText?
     /// Login failures belong beside the sign-in button, including during onboarding.
     @Published var authenticationFeedback: BilingualText?
     @Published var status = tr("Avvio BeepBar…", "Starting BeepBar…")
+    /// What is shown: the engine's phase, or for a moment what the app lays over it (#918, step 1).
     @Published private(set) var syncState: AppSyncState = .starting {
         didSet {
             // Update on state transitions, never on a panel open (#347).
@@ -549,7 +555,7 @@ enum AccountState: Equatable {
             refreshMenuBarSnapshot()
         // Only the block: who lifts it is whoever recovered (`rootChanged`, `recoverAndReload`).
         case .recoveryBlocked(true):
-            if !recoveryBlocked { recoveryBlocked = true; publishSyncState(.recoveryBlocked) }
+            if !recoveryBlocked { recoveryBlocked = true; followEngine(.recoveryBlocked) }
         case .isMovingFolders(let value):
             // A finished move may have moved an open conflict (#367).
             if foldersMoving, !value { refreshConflicts() }
@@ -650,7 +656,7 @@ enum AccountState: Equatable {
         case .expired:
             guard accountState == .connected else { return }
             accountState = .expired
-            publishSyncState(.failed(.authenticationExpired))
+            followEngine(runs.engineSync.phase)
             configureBackgroundScheduler()
             Task { [engineHost] in await engineHost.credentialVault.invalidate() }
         case .connected:
@@ -671,7 +677,7 @@ enum AccountState: Equatable {
         accountState = .notConnected
         menu.clearIdentity()
         retireAccount()
-        publishSyncState(.loginRequired)
+        followEngine(runs.engineSync.phase)
         configureBackgroundScheduler()
     }
 
@@ -716,7 +722,7 @@ enum AccountState: Equatable {
             remoteChanges = []
         }
         // The engine shows the new folder's saved result when it has read it.
-        publishSyncState(runs.engineSync.phase)
+        followEngine(runs.engineSync.phase)
         configureBackgroundScheduler()
     }
 
@@ -726,11 +732,11 @@ enum AccountState: Equatable {
         guard !isSyncActive else { return }
         // "Action required" from the engine is not replaced by the folder's message, which Settings shows.
         if runs.engineSync.phase == .recoveryBlocked {
-            publishSyncState(.recoveryBlocked)
+            followEngine(.recoveryBlocked)
         } else if let value {
             publishSyncState(.failed(.local(value)))
         } else if let previous, syncState == .failed(.local(previous)) {
-            publishSyncState(runs.engineSync.phase)
+            followEngine(runs.engineSync.phase)
         }
     }
 
@@ -928,7 +934,7 @@ enum AccountState: Equatable {
         if !launching {
             accountState = .connected
             // As the end of the app's launch does.
-            publishSyncState(runs.engineSync.phase)
+            followEngine(runs.engineSync.phase)
         }
         loadMenuPanelPreferences()
         refreshMenuBarSnapshot()
@@ -1097,12 +1103,30 @@ enum AccountState: Equatable {
         activeOperationID != nil
     }
 
-    /// Publishing restored state must not encode and persist a result that is already saved.
-    func publishSyncState(_ newState: AppSyncState) {
-        let previousSummary = lastSyncSummary
-        syncState = newState
-        if lastSyncSummary != previousSummary { activityItemProblems = [:] }
-        status = newState.detail
+    /// The engine's phase as last followed. The app never writes over it: a successful «Verifica»
+    /// published `.readyUnchecked` and the new files of the last sync disappeared until the next one.
+    private var enginePhase: AppSyncState = .readyUnchecked
+    /// Start, quit, an error only the app knows, or a preview: shown over the phase until the app
+    /// follows the engine again.
+    private var overlay: AppSyncState? = .starting
+
+    /// Shows `value` over the engine's phase, until the next `followEngine`.
+    func publishSyncState(_ value: AppSyncState) { apply(phase: enginePhase, overlay: value) }
+
+    /// Back to the engine's phase, read from its snapshot when none is given.
+    func followEngine(_ phase: AppSyncState? = nil) {
+        apply(phase: phase ?? engineHost.engine.snapshot().sync.phase, overlay: nil)
+    }
+
+    /// The only writer of the three values. `syncState` goes last: its `didSet` updates the menu and
+    /// the icon from the other two.
+    private func apply(phase: AppSyncState, overlay value: AppSyncState?) {
+        let previous = lastSyncSummary
+        enginePhase = phase
+        overlay = value
+        syncState = value ?? phase
+        if lastSyncSummary != previous { activityItemProblems = [:] }
+        status = syncState.detail
     }
 
     /// What the student has opened of the last sync's file news (#384); the engine keeps it (#933).
@@ -1120,8 +1144,17 @@ enum AccountState: Equatable {
         }
     }
 
+    /// The result of the last sync. An error of the app is shown over it without hiding it; a preview
+    /// or a test lays a result of its own over the engine.
     var lastSyncSummary: SyncCompletionSummary? {
-        switch syncState {
+        switch overlay {
+        case nil, .failed: Self.summary(of: enginePhase)
+        case let value?: Self.summary(of: value)
+        }
+    }
+
+    private static func summary(of state: AppSyncState) -> SyncCompletionSummary? {
+        switch state {
         case .synced(let summary), .partial(let summary): return summary
         case .conflicts(_, let summary): return summary
         default: return nil
@@ -1563,7 +1596,7 @@ extension WeBeepAuthenticationController: LaunchTarget {
         hasStoredCredential = true
         // Written by the engine.
         accountState = engineHost.defaults.bool(forKey: AppPreferences.credentialExpiredKey) ? .expired : .connected
-        publishSyncState(engineHost.engine.snapshot().sync.phase)
+        followEngine()
         // What the engine already holds sends no change: choices and their rows.
         choices.apply(engineHost.engine.snapshot().choices)
         // Nor do the notifications a previous run of the app left queued.
@@ -1575,7 +1608,7 @@ extension WeBeepAuthenticationController: LaunchTarget {
         siteInfo = nil
         hasStoredCredential = false
         accountState = .notConnected
-        publishSyncState(engineHost.engine.snapshot().sync.phase)
+        followEngine()
         configureBackgroundScheduler()
     }
 

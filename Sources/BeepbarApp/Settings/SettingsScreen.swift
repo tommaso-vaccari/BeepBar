@@ -513,6 +513,8 @@ struct SettingsScreen: View {
     // MARK: Account
 
     @ViewBuilder private var account: some View {
+        // The message of a check belongs to this page's visit.
+        Color.clear.frame(width: 0, height: 0).onDisappear { authentication.verificationMessage = nil }
         ComponentSettingsGroup(title: tr("\(authentication.selectedSite.platformName) · materiali", "\(authentication.selectedSite.platformName) · materials")) {
             if !authentication.hasStoredCredential {
                 ComponentFormRow(title: tr("Università", "University"), subtitle: accountActionBlock, first: true) {
@@ -523,6 +525,9 @@ struct SettingsScreen: View {
             accountRow(first: authentication.hasStoredCredential)
             if let feedback = authentication.authenticationFeedback {
                 ComponentFormRow(title: feedback.text) { EmptyView() }
+            }
+            if let message = authentication.verificationMessage {
+                ComponentFormRow(title: message.text) { EmptyView() }
             }
         }
         if isPolimi {

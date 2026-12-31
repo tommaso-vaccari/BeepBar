@@ -62,6 +62,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     var terminal: TerminalService { get }
     var notifications: NotificationDelivery { get }
     func publishSyncState(_ newState: AppSyncState)
+    func followEngine(_ phase: AppSyncState?)
     func refreshMenuBarSnapshot()
     func pruneExpiredCourseList()
     func requestNotificationPermissionIfNeeded() async
@@ -150,7 +151,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             return
         }
 #endif
-        guard !recoveryBlocked else { publishSyncState(.recoveryBlocked); return }
+        guard !recoveryBlocked else { host.followEngine(.recoveryBlocked); return }
         guard activeOperationID == nil, !isLoadingCourses, !isSigningOut else { return }
         // A rename or a folder change runs in the engine, which the run must not overlap.
         guard renamingCourseID == nil else { publishSyncState(.failed(.local(WeBeepAuthenticationController.busyFolderMessage))); return }
@@ -328,7 +329,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         if let progress = sync.progress, progress != progressStore.progress { showProgress(progress) }
         // The phase before the run is cleared: the icon reads a new result under the running one.
-        if sync.phase != old.phase { publishSyncState(sync.phase) }
+        // A run that ends on the phase it started from still replaces an error of the app.
+        if sync.phase != old.phase || sync.recentRuns != old.recentRuns { host.followEngine(sync.phase) }
         if sync.activeOperationID == nil, activeOperationID != nil {
             activeOperationID = nil
             runFinished()

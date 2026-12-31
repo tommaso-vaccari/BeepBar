@@ -4,8 +4,18 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 ## Unreleased
 
+### Added
+
+- **Study timer:** a countdown (25, 50, 90 or your own minutes), a stopwatch and a Pomodoro, from the menu bar panel and from Home. The time shows beside the menu bar icon, and each end makes one sound.
+
+### Changed
+
 - Windows: BeepBar takes about 6 MB less on disk. Files that only developers use are no longer installed.
 - Windows: BeepBar takes about 54 MB less on disk and 11 MB less to download. It no longer carries the parts of a Windows library that it does not use.
+
+### Fixed
+
+- A lecture whose video cannot start opens in the browser again, instead of the player closing without a word.
 
 ## 2026-12-29 (4.1.1)
 

@@ -21,9 +21,18 @@ struct MenuPanelView: View {
     /// The course opened in place (`s.px` in the prototype). View state: the panel opens with every
     /// row closed, and a snapshot pushed while it is open keeps the row the student opened.
     @State private var openID: Int64?
+    /// The study timer's section (#951), under the header. It observes its own model: the snapshot stays
+    /// free of anything that changes by the second.
+    private let studyTimer: StudyTimerView?
+    /// The section changed height (opened, started): the window must follow.
+    private let onResize: (@Sendable () -> Void)?
+    @State private var timerHeight: CGFloat = 0
 
     init(snapshot: MenuPanelSnapshot, dispatch: @escaping @Sendable (MenuPanelAction) -> Void, maxCardsHeight: CGFloat = 560,
-         artwork: CourseArtworkCache? = nil, presentation: MenuPanelPresentation = .still, initiallyOpen: Int64? = nil) {
+         artwork: CourseArtworkCache? = nil, presentation: MenuPanelPresentation = .still, initiallyOpen: Int64? = nil,
+         studyTimer: StudyTimerView? = nil, onResize: (@Sendable () -> Void)? = nil) {
+        self.studyTimer = studyTimer
+        self.onResize = onResize
         self.snapshot = snapshot
         self.dispatch = dispatch
         self.maxCardsHeight = maxCardsHeight
@@ -49,6 +58,14 @@ struct MenuPanelView: View {
     private var panel: some View {
         VStack(alignment: .leading, spacing: PanelMetrics.panel.gap) {
             header.panelEntrance(delay: 0).tourTarget(.panelStatus)
+            if let studyTimer {
+                studyTimer
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
+                        timerHeight = height
+                        onResize?()
+                    }
+                    .panelEntrance(delay: 0.05)
+            }
             if let banner = snapshot.banner {
                 ComponentPanelBanner(title: banner.title, detail: banner.subtitle, actionTitle: banner.button) { dispatch(banner.action) }
                     .accessibilityIdentifier("menu-panel-banner")
@@ -146,7 +163,7 @@ struct MenuPanelView: View {
         if snapshot.cards.isEmpty {
             ComponentDoneSummary(title: snapshot.emptyText, muted: true)
         } else {
-            PanelCoursesView(snapshot: snapshot, openID: $openID, dispatch: dispatch, maxHeight: maxCardsHeight)
+            PanelCoursesView(snapshot: snapshot, openID: $openID, dispatch: dispatch, maxHeight: max(44, maxCardsHeight - (studyTimer == nil ? 0 : timerHeight + PanelMetrics.panel.gap)))
         }
     }
 

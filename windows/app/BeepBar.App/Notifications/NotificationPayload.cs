@@ -34,6 +34,11 @@ internal static class NotificationPayload
         return toast.ToString(SaveOptions.DisableFormatting);
     }
 
+    /// <summary>A study timer alert (#951): the engine's texts, and a click opens Home, where the timer is.</summary>
+    public static string Timer(string title, string body) =>
+        new XElement("toast", new XAttribute("launch", nameof(NotificationTarget.Home)),
+            new XElement("visual", new XElement("binding", new XAttribute("template", "ToastGeneric"), Text(title), Text(body)))).ToString(SaveOptions.DisableFormatting);
+
     /// <summary>A notification takes the place of the one with its tag, as on the Mac: only new files pile up. It also covers one shown again after a crash.</summary>
     public static string Tag(NotificationsItemsItem item) =>
         item.Kind == NotificationsItemsItemKind.NewMaterials ? $"{item.Kind}-{item.Id}" : item.Kind.ToString();

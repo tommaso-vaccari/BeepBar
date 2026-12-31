@@ -2,7 +2,7 @@ name: Windows build cache
 description: Restores the .build, vcpkg tree and clang module cache saved for this toolchain and these dependencies (docs/ci.md)
 
 # One definition of the key for every job that builds the Core: windows-core.yml saves under it, and the app
-# jobs restore it instead of compiling the DLL from nothing (#961).
+# jobs need it only for standalone dispatch. The full gate downloads the matching Core DLL (#961).
 inputs:
   arch:
     required: true

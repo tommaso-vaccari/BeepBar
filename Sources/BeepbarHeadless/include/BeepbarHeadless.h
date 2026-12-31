@@ -23,8 +23,9 @@ extern "C" {
    0.2 since #463 slice 1: this value and @_cdecl("beepbar_abi_version") in Headless.swift
    change together, in the same PR as the first 0.2 export. 0.3 adds the agent CLI (#595),
    0.4 the cookies of the sign-in (#849).
-   0.5 the undo of a done lesson and the file news looked at (#933). */
-#define BEEPBAR_ABI_VERSION ((0u << 16) | 5u)
+   0.5 the undo of a done lesson and the file news looked at (#933).
+   0.7 the study timer (#951); 0.6 is taken by #978. */
+#define BEEPBAR_ABI_VERSION ((0u << 16) | 7u)
 uint32_t beepbar_abi_version(void);
 
 typedef void *beepbar_sync_t;
@@ -436,6 +437,31 @@ int32_t beepbar_host_page_answer(beepbar_engine_t engine, uint64_t request, cons
 #define BEEPBAR_PAGE_ASK_NEW_WINDOW    3  /* value = 1 when the page named a frame; yes = load it here */
 int32_t beepbar_host_page_decide(beepbar_engine_t engine, int32_t question, uint64_t command, const char *url,
                                  int32_t value);
+
+/* 0.7. The study timer (#951): a countdown, a stopwatch or a Pomodoro, one session at most, with or without an
+   account. All async; model STUDY_TIMER has the state. BEEPBAR_EVENT_TIMER: read it again. BEEPBAR_EVENT_TIMER_ALERT:
+   a deadline passed, play `alert` once for each `alert.id`. */
+#define BEEPBAR_MODEL_STUDY_TIMER     18
+#define BEEPBAR_EVENT_TIMER           13
+#define BEEPBAR_EVENT_TIMER_ALERT     14
+#define BEEPBAR_TIMER_COUNTDOWN        0  /* minutes 1..600 */
+#define BEEPBAR_TIMER_STOPWATCH        1  /* minutes 0 */
+#define BEEPBAR_TIMER_POMODORO         2  /* minutes 0: the saved lengths */
+/* E_BUSY while a session is running, paused or waiting: ask the user, then beepbar_timer_replace. */
+int32_t beepbar_timer_start(beepbar_engine_t engine, int32_t mode, int32_t minutes);
+int32_t beepbar_timer_replace(beepbar_engine_t engine, int32_t mode, int32_t minutes);
+int32_t beepbar_timer_pause(beepbar_engine_t engine);
+/* Also starts the study phase of a Pomodoro that waits (`awaitingStart`). */
+int32_t beepbar_timer_resume(beepbar_engine_t engine);
+/* Pomodoro: ends the phase now, without an alert. */
+int32_t beepbar_timer_skip(beepbar_engine_t engine);
+/* Cancel or reset. OK also when idle. */
+int32_t beepbar_timer_stop(beepbar_engine_t engine);
+/* Call after the system wakes and when its clock changes (WM_POWERBROADCAST resume, WM_TIMECHANGE). */
+int32_t beepbar_timer_refresh(beepbar_engine_t engine);
+/* Minutes: study 1..180, short break 1..60, long break 1..90; a long break every 2..12 study phases. */
+int32_t beepbar_timer_set_pomodoro(beepbar_engine_t engine, int32_t study_minutes, int32_t short_break_minutes,
+                                   int32_t long_break_minutes, int32_t long_break_every);
 #ifdef __cplusplus
 }
 #endif

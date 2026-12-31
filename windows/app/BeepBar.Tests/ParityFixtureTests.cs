@@ -41,6 +41,7 @@ public class ParityFixtureTests
                     Model.Watchlist => ContractJson.Parse<WatchlistModel>(json),
                     Model.Playback => ContractJson.Parse<PlaybackModel>(json),
                     Model.Notifications => ContractJson.Parse<NotificationsModel>(json),
+                    Model.StudyTimer => ContractJson.Parse<StudyTimerModel>(json),
                     _ => throw new InvalidOperationException($"Check model {model} here."),
                 };
     }

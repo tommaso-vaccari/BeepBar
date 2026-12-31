@@ -49,6 +49,29 @@ internal sealed partial class WindowsNotifications
         return await _registered && await Task.Run(() => Show(item));
     }
 
+    /// <summary>
+    /// The toast of a study timer alert (#951), with the sound of Windows. False when nothing was shown, and the caller then
+    /// sounds by itself: each alert gets exactly one sound. Apart from <see cref="NotificationDelivery"/>: these belong to
+    /// no account, are not switched off with the sync notifications and are not the engine's to acknowledge.
+    /// </summary>
+    public async Task<bool> ShowTimerAsync(string title, string body)
+    {
+        if (!await _registered) await (_registered = Task.Run(Register));
+        return await _registered && await Task.Run(() =>
+        {
+            try
+            {
+                var manager = AppNotificationManager.Default;
+                if (manager.Setting is not (AppNotificationSetting.Enabled or AppNotificationSetting.Unsupported)) return false;
+                // The same tag each time: the next phase takes the place of the one before, and is shown and heard again.
+                var notification = new AppNotification(NotificationPayload.Timer(title, body)) { Tag = "StudyTimer" };
+                manager.Show(notification);
+                return notification.Id != 0;
+            }
+            catch (Exception error) { Debug.WriteLine(error); return false; }
+        });
+    }
+
     /// <summary>Takes away every notification of BeepBar that Windows still shows.</summary>
     public async Task ClearAsync()
     {

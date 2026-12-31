@@ -12,7 +12,9 @@ nonisolated struct HomeLesson: Equatable, Identifiable {
     let id: String
     let courseID: Int64
     /// The lesson's place in its course, oldest first, as students count them («L16»).
-    let number: Int
+    /// Nil for a lesson added by hand (`RecmanPresentation.numbers`, #918): every text then uses
+    /// the title alone. Never write `number ?? 0` into a text: it compiles and reads «L0».
+    let number: Int?
     let title: String
     let date: Date
     let minutes: Int?
@@ -35,6 +37,7 @@ nonisolated struct HomeLesson: Equatable, Identifiable {
     /// «Lezione 24 · Graph neural networks» (`.lrow` title): the number first, as students say it.
     var rowTitle: String {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let number else { return name }
         return name.isEmpty ? tr("Lezione \(number)", "Lesson \(number)") : tr("Lezione \(number) · \(name)", "Lesson \(number) · \(name)")
     }
 
@@ -170,7 +173,7 @@ nonisolated struct HomeCard: Equatable, Identifiable {
     var doneCount: Int { total - toWatch }
 
     /// The play button's label (`ctaTitle`): «L16 · title».
-    var nextTitle: String? { next.map { "L\($0.number) · \($0.title)" } }
+    var nextTitle: String? { next.map { lesson in lesson.number.map { "L\($0) · \(lesson.title)" } ?? lesson.title } }
 }
 
 /// One line of «Da guardare».
@@ -240,7 +243,7 @@ nonisolated struct HomeModel: Equatable {
         var completed: Set<String> = []
         var newFiles: [(file: HomeFile, link: ShellCourseLink)] = []
         for course in courses {
-            let ordered = course.lessons.sorted { ($0.date, $0.number) < ($1.date, $1.number) }
+            let ordered = course.lessons.sorted { ($0.date, $0.number ?? 0, $0.id) < ($1.date, $1.number ?? 0, $1.id) }
             completed.formUnion(ordered.filter(\.isDone).map(\.id))
             let left = ordered.filter { !$0.isDone }
             let started = left.first { $0.fraction > 0 }
@@ -266,7 +269,7 @@ nonisolated struct HomeModel: Equatable {
         if !needle.isEmpty {
             newFiles = newFiles.filter { matches($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name) }
         }
-        allLeft.sort { ($0.lesson.date, $0.lesson.number) > ($1.lesson.date, $1.lesson.number) }
+        allLeft.sort { ($0.lesson.date, $0.lesson.number ?? 0, $0.lesson.id) > ($1.lesson.date, $1.lesson.number ?? 0, $1.lesson.id) }
         newFiles.sort { $0.file.when > $1.file.when }
         let recentLimit = newFilesTotal == 0 ? (toResolve > 0 ? 5 : 6) : (needle.isEmpty ? max(0, 5 - min(fileLimit, newFiles.count)) : 0)
         var recentFiles: [(file: HomeFile, link: ShellCourseLink)] = []
@@ -471,13 +474,20 @@ nonisolated struct HomeModel: Equatable {
 
     /// The banner's sentence.
     static func bannerText(_ mark: Mark) -> String {
-        tr("Lezione \(mark.lesson.number) segnata come fatta", "Lesson \(mark.lesson.number) marked as done")
+        guard let number = mark.lesson.number else {
+            return tr("\(mark.lesson.title) segnata come fatta", "\(mark.lesson.title) marked as done")
+        }
+        return tr("Lezione \(number) segnata come fatta", "Lesson \(number) marked as done")
     }
 
     /// What the banner says when «Annulla» could not be saved.
     static func failureText(_ mark: Mark) -> String {
-        tr("Non è stato possibile annullare: la lezione \(mark.lesson.number) resta segnata come fatta",
-           "Couldn't undo: lesson \(mark.lesson.number) stays marked as done")
+        guard let number = mark.lesson.number else {
+            return tr("Non è stato possibile annullare: \(mark.lesson.title) resta segnata come fatta",
+                      "Couldn't undo: \(mark.lesson.title) stays marked as done")
+        }
+        return tr("Non è stato possibile annullare: la lezione \(number) resta segnata come fatta",
+                  "Couldn't undo: lesson \(number) stays marked as done")
     }
 }
 

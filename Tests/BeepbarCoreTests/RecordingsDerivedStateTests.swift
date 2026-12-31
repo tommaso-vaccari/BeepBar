@@ -119,6 +119,19 @@ struct RecordingsDerivedStateTests {
         #expect(inputs(list, timeZone: tokyo, now: "2026-10-05T21:30:00Z") == inputs(list, timeZone: tokyo, now: "2026-10-05T22:30:00Z"))
     }
 
+    // MARK: Lesson numbers
+
+    /// The October example of #918: archive lessons on 1, 3 and 8 October and a link dated the 5th.
+    /// Numbers count the archive only, so the last lesson is the 3rd on every page. Red if a linked
+    /// lesson takes a number (Home and News then called the 8 October one "4").
+    @Test func lessonsAddedByHandTakeNoNumber() {
+        let linked = ManualWebexLesson(id: "manual-x", title: "Linked", courseName: "C",
+                                       link: URL(string: "https://politecnicomilano.webex.com/ldr.php?RCID=x")!,
+                                       addedAt: ISO8601DateFormatter().date(from: "2026-10-05T10:00:00Z")!).recording
+        let archive = [recording("a", "2026-10-01T10:00:00Z"), recording("b", "2026-10-03T10:00:00Z"), recording("c", "2026-10-08T10:00:00Z")]
+        #expect(RecmanPresentation.numbers(archive + [linked]) == ["a": 1, "b": 2, "c": 3])
+    }
+
     // MARK: Course list derivation
 
     /// What the pane shows comes from the derivation: search filters the rows, sections follow

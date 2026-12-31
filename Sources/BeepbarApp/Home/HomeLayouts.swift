@@ -109,7 +109,7 @@ nonisolated struct HomeLayoutCourse: Equatable, Identifiable {
 
     init(card: HomeCard, lessons: [HomeLesson], calendar: Calendar) {
         self.card = card
-        self.lessons = lessons.sorted { ($0.date, $0.number) < ($1.date, $1.number) }
+        self.lessons = lessons.sorted { ($0.date, $0.number ?? 0, $0.id) < ($1.date, $1.number ?? 0, $1.id) }
         self.weekdays = HomeLayoutMath.lectureWeekdays(self.lessons, calendar: calendar)
     }
 }
@@ -250,7 +250,10 @@ nonisolated enum HomeGo: Equatable {
         /// «Il più indietro · ~17 h».
         let why: String
         var eyebrow: String { tr("Parti da \(abbreviation)", "Start from \(abbreviation)") }
-        var title: String { "L\(lesson.number)" + (lesson.title.isEmpty ? "" : " · \(lesson.title)") }
+        var title: String {
+            guard let number = lesson.number else { return lesson.title }
+            return "L\(number)" + (lesson.title.isEmpty ? "" : " · \(lesson.title)")
+        }
         var button: String {
             polimi ? tr("Accedi", "Sign in") : lesson.fraction > 0 ? tr("Riprendi", "Resume") : tr("Inizia", "Start")
         }
@@ -381,9 +384,14 @@ nonisolated struct HomeWeekPlan: Equatable {
             else { kind = key < todayKey ? .wait : key == todayKey ? .today : .next }
             let line: String
             switch kind {
-            case .done: line = tr("L\(lesson?.number ?? 0) · Fatta", "L\(lesson?.number ?? 0) · Done")
-            case .todo: line = "L\(lesson?.number ?? 0) · " + (lesson?.minutes.map(HomeFormat.hm) ?? "")
-            case .part: line = "L\(lesson?.number ?? 0) · \(Int(((lesson?.fraction ?? 0) * 100).rounded()))%"
+            // A lesson added by hand has no number (#918): its slot says only the state.
+            case .done: line = lesson?.number.map { tr("L\($0) · Fatta", "L\($0) · Done") } ?? tr("Fatta", "Done")
+            case .todo:
+                let length = lesson?.minutes.map(HomeFormat.hm) ?? ""
+                line = lesson?.number.map { "L\($0) · " + length } ?? length
+            case .part:
+                let watched = "\(Int(((lesson?.fraction ?? 0) * 100).rounded()))%"
+                line = lesson?.number.map { "L\($0) · " + watched } ?? watched
             case .wait: line = tr("In arrivo", "Coming")
             case .today: line = tr("Oggi in aula", "In class today")
             case .next, .past: line = ""

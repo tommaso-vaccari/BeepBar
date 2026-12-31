@@ -100,6 +100,13 @@ nonisolated enum NewsModel {
         return days.keys.sorted(by: >).map { NewsGroup(id: $0, items: days[$0] ?? []) }
     }
 
+    /// «Lezione 3 · Title»; the title alone for a lesson added by hand, which has no number (#918).
+    static func lessonTitle(_ recording: RecmanRecording, number: Int?) -> String {
+        let name = RecmanPresentation.title(recording)
+        guard let number else { return name }
+        return tr("Lezione \(number) · \(name)", "Lesson \(number) · \(name)")
+    }
+
     /// File badge follows the board: new/updated materials, excluding failure and move notices.
     static func fileCount(_ items: [NewsItem]) -> Int {
         items.filter { !$0.isLesson && ($0.change == .new || $0.change == .updated) }.count

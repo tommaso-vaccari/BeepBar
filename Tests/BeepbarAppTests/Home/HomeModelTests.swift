@@ -636,6 +636,32 @@ import BeepbarEngine
         #expect(home.lessonRows.contains { $0.lesson.title == "Linked" })
     }
 
+    /// The October example of #918: archive lessons on 1, 3 and 8 October and a link dated the 5th.
+    /// Home numbers the archive only (the 8th is lesson 3, as on the course page) and calls the
+    /// linked lesson by its title alone, never "Lesson 0", "L0" or "Optional".
+    @Test func linkedLessonsHaveNoNumberOnHome() throws {
+        let formatter = ISO8601DateFormatter()
+        func recording(_ id: String, _ day: Int) -> RecmanRecording {
+            RecmanRecording(id: id, courseCode: "058167", academicYear: 2026, title: "Archive \(id)",
+                            recordedAt: formatter.date(from: "2026-10-0\(day)T10:00:00Z")!, kind: "Lezione",
+                            duration: "60 min", size: nil, previewURL: URL(string: "https://onlineservices.polimi.it/")!)
+        }
+        var webex = ManualWebexLessons()
+        _ = try webex.add(link: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=abc123", title: "Linked", courseName: "C", courseID: 1,
+                          now: formatter.date(from: "2026-10-05T10:00:00Z")!).get()
+        let lessons = HomeLive.lessons(courseID: 1, recordings: [recording("a", 1), recording("b", 3), recording("c", 8)] + webex.recordings(courseID: 1),
+                                       values: RecordingsPresentation.WatchValues(RecordingsWatchProgressModel(), canEdit: true),
+                                       isNew: { _ in false }, study: RecordingsStudyState(), manual: webex)
+        #expect(lessons.map(\.number) == [1, 2, 3, nil])
+        let linked = lessons[3]
+        #expect(linked.rowTitle == "Linked")
+        let mark = HomeMarkCoordinator.Mark(lesson: linked, scope: .init(account: 1, site: "s"), prior: nil)
+        #expect(HomeMarkCoordinator.bannerText(mark) == "Linked segnata come fatta")
+        #expect(HomeMarkCoordinator.failureText(mark) == "Non è stato possibile annullare: Linked resta segnata come fatta")
+        let only = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessons: [linked])], toResolve: 0).cards[0]
+        #expect(only.nextTitle == "Linked")
+    }
+
     /// Cards share the pane (4 in 688 pt come to about 160 pt, as the board), never below their
     /// rows' need and never above the CSS cap of 176. Red if the cap, the floor or the gaps change.
     @Test func cardHeightSharesThePane() {

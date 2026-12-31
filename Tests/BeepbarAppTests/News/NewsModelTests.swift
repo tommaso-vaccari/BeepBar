@@ -71,6 +71,15 @@ struct NewsModelTests {
     }
 
     /// Status badges count only actual new/updated files, while the list still includes errors.
+    /// News names a lesson added by hand by its title alone (#918): it has no number to show.
+    @Test func aLessonWithoutANumberIsItsTitle() {
+        let recording = RecmanRecording(id: "a", courseCode: "058167", academicYear: 2026, title: "Linked",
+                                        recordedAt: Date(timeIntervalSince1970: 0), kind: "Lezione", duration: "", size: nil,
+                                        previewURL: URL(string: "https://onlineservices.polimi.it/")!)
+        #expect(NewsModel.lessonTitle(recording, number: nil) == "Linked")
+        #expect(NewsModel.lessonTitle(recording, number: 3) == "Lezione 3 · Linked")
+    }
+
     @Test func fileBadgeExcludesProblemAndMoveNotices() {
         let items = NewsModel.materials(summary: summary(), courseNames: [:], platform: "WeBeep")
         #expect(NewsModel.fileCount(items) == 3)

@@ -149,8 +149,7 @@ private struct NewsContent: View {
             return list.filter { recordings.isNew($0) }.map { recording in
                 let identity = RecordingsStudyState.identity(recording)
                 return (NewsItem(id: "lesson/\(identity)", courseID: course.id,
-                    title: tr("Lezione \(numbers[recording.id] ?? 0) · \(RecmanPresentation.title(recording))",
-                              "Lesson \(numbers[recording.id] ?? 0) · \(RecmanPresentation.title(recording))"),
+                    title: NewsModel.lessonTitle(recording, number: numbers[recording.id]),
                     subtitle: recording.recordedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(BeepbarStyle.locale)),
                     date: recording.recordedAt, activity: nil, lessonID: identity), recording)
             }

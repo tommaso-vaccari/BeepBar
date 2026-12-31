@@ -136,6 +136,22 @@ import BeepbarCore
         #expect(current.days[1].slots.isEmpty)                 // Tuesday: no lecture
     }
 
+    /// A lesson added by hand has no number (#918): the grid slot and «Parti da qui» show its
+    /// title or length instead. Red if they write "L0" (`number ?? 0` still compiles).
+    @Test func unnumberedLessonsNeverReadAsLessonZero() throws {
+        func linked(_ id: String, _ d: Int, done: Bool = false, fraction: Double = 0) -> HomeLesson {
+            HomeLesson(id: id, courseID: 1, number: nil, title: "Linked", date: date(11, d), minutes: 90,
+                       fraction: done ? 1 : fraction, isDone: done, isNew: false, canEdit: true, inWatchlist: false, recording: nil)
+        }
+        let c = course(1, [linked("done", 23, done: true), linked("part", 25, fraction: 0.5), linked("todo", 30)])
+        let ctx = HomeLayoutContext(now: date(12, 2, 10), calendar: cal)
+        let weeks = HomeWeekPlan.make(courses: [c], context: ctx).weeks
+        let lines = weeks.flatMap(\.days).flatMap(\.slots).filter { $0.lesson != nil }.map(\.line)
+        #expect(lines == ["1 h 30", "Fatta", "50%"])
+        guard case .play(let play) = HomeGo.make(courses: [c], context: ctx) else { Issue.record("expected a lesson"); return }
+        #expect(play.title == "Linked")
+    }
+
     /// Lessons older than last week form the backlog bar, in hours, per course; done ones do not count.
     @Test func olderBacklogCountsOnlyUndoneBeforeLastWeek() {
         let lessons = [lesson(1, 1, date(11, 9), minutes: 60), lesson(1, 2, date(11, 11), done: true), lesson(1, 3, date(11, 16), minutes: 120), lesson(1, 4, date(11, 25))]

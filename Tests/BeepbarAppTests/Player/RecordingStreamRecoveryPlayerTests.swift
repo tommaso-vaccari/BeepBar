@@ -1,6 +1,7 @@
 import AppKit
 @preconcurrency import AVFoundation
 import Foundation
+import Network
 import os
 import Testing
 import BeepbarCore
@@ -17,6 +18,29 @@ final class StallablePlayer: AVPlayer, @unchecked Sendable {
         willChangeValue(forKey: "timeControlStatus")
         forced.withLock { $0 = status }
         didChangeValue(forKey: "timeControlStatus")
+    }
+}
+
+/// `StallablePlayer` that can also keep a seek from ever landing, which a local file never does.
+final class SeekHoldingPlayer: AVPlayer, @unchecked Sendable {
+    private let state = OSAllocatedUnfairLock(initialState: (forced: AVPlayer.TimeControlStatus?.none, holds: false))
+
+    override var timeControlStatus: AVPlayer.TimeControlStatus { state.withLock { $0.forced } ?? super.timeControlStatus }
+
+    func force(_ status: AVPlayer.TimeControlStatus?) {
+        willChangeValue(forKey: "timeControlStatus")
+        state.withLock { $0.forced = status }
+        didChangeValue(forKey: "timeControlStatus")
+    }
+
+    var holdsSeeks: Bool {
+        get { state.withLock { $0.holds } }
+        set { state.withLock { $0.holds = newValue } }
+    }
+
+    override func seek(to time: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime, completionHandler: @escaping @Sendable (Bool) -> Void) {
+        if holdsSeeks { return }
+        super.seek(to: time, toleranceBefore: toleranceBefore, toleranceAfter: toleranceAfter, completionHandler: completionHandler)
     }
 }
 
@@ -343,7 +367,7 @@ struct RecordingStreamRecoveryPlayerTests {
         rig.controller.close()
     }
 
-    private static func waitUntil(seconds: Double = 20, _ condition: @MainActor () -> Bool) async throws {
+    fileprivate static func waitUntil(seconds: Double = 20, _ condition: @MainActor () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             if Date() > deadline { Issue.record("Condition not met in time"); return }
@@ -353,5 +377,191 @@ struct RecordingStreamRecoveryPlayerTests {
 
     private static func settle() async {
         await drainMainQueue()
+    }
+}
+
+/// The 30 s wait for a lecture to start, or to reach the place it was sent to (#918 P2-4). Apart
+/// from the stall tests: its waits are recorded on their own, and nothing here waits on a clock.
+@MainActor
+@Suite(.serialized)
+struct RecordingStartWatchPlayerTests {
+    private struct Rig {
+        let controller: RecordingPlayerController
+        let player: SeekHoldingPlayer
+        let starts: RecordedSleeps
+        let failures: Failures
+    }
+
+    @MainActor final class Failures { var all: [RecordingPlaybackFailure] = [] }
+
+    private func makeRig() -> Rig {
+        let player = SeekHoldingPlayer()
+        let starts = RecordedSleeps()
+        let stalls = RecordedSleeps()
+        let failures = Failures()
+        let controller = RecordingPlayerController(
+            present: { _ in }, makePlayerView: { FakePlayerView() }, makePlayer: { player },
+            activationPolicy: ActivationPolicyControl(current: { .regular }, set: { _ in }),
+            frameAutosaveName: nil, defaults: PlayerTestDefaults.throwaway(),
+            sleep: { try await stalls.sleep($0) }, startSleep: { try await starts.sleep($0) },
+            toggleFullScreen: { _ in }, nowPlaying: SilentNowPlaying(),
+            liftSleep: { _ in throw CancellationError() })
+        controller.onFailure = { _, failure in
+            failures.all.append(failure)
+            player.force(nil)
+        }
+        return Rig(controller: controller, player: player, starts: starts, failures: failures)
+    }
+
+    private func play(_ rig: Rig, url: URL? = nil, startAt: TimeInterval? = nil) async throws {
+        var media = url
+        if media == nil { media = try await TestMedia.shared.url() }
+        rig.controller.play(media!, title: "Lezione", cookies: [], startAt: startAt, recordingID: "a", metadata: nil)
+    }
+
+    private func playing(_ rig: Rig) async throws {
+        try await play(rig)
+        try await Self.waitUntil { rig.player.timeControlStatus == .playing && rig.controller.isStartSettled }
+        await drainMainQueue()
+    }
+
+    private func isStalled(_ failure: RecordingPlaybackFailure?) -> Bool {
+        if case .duringPlayback(let error, _)? = failure { return (error as? RecordingStreamError) == .stalled }
+        return false
+    }
+
+    /// A server that accepts and says nothing: after the wait the lecture is reported as failed
+    /// before it was ready, the path that opens the browser (#998).
+    @Test func aStreamThatNeverLoadsIsReportedBeforeReady() async throws {
+        let server = try await SilentServer.start()
+        defer { server.stop() }
+        let rig = makeRig()
+        try await play(rig, url: server.url)
+        try await Self.waitUntil { rig.starts.asked == [RecordingStreamPolicy.startThreshold] }
+        #expect(rig.failures.all.isEmpty)
+        rig.starts.release()
+        try await Self.waitUntil { rig.failures.all.count == 1 }
+        guard case .beforeReady(let error)? = rig.failures.all.first else { Issue.record("not before ready"); return }
+        #expect((error as? RecordingStreamError) == .stalled)
+        #expect(!rig.controller.isOpen)
+    }
+
+    /// Ready, waiting, and never a first frame.
+    @Test func aReadyStreamThatNeverMovesIsReported() async throws {
+        let rig = makeRig()
+        try await play(rig)
+        rig.player.force(.waitingToPlayAtSpecifiedRate)
+        try await Self.waitUntil { rig.controller.isStartSettled }
+        rig.starts.release()
+        try await Self.waitUntil { rig.failures.all.count == 1 }
+        #expect(isStalled(rig.failures.all.first))
+        rig.controller.close()
+    }
+
+    /// A resume whose seek never lands holds the player paused for ever.
+    @Test func aResumeThatIsNeverReachedIsReported() async throws {
+        let rig = makeRig()
+        rig.player.holdsSeeks = true
+        try await play(rig, startAt: 20)
+        try await Self.waitUntil { rig.starts.asked.count == 1 && rig.controller.isCurrentItemReady }
+        rig.starts.release()
+        try await Self.waitUntil { rig.failures.all.count == 1 }
+        #expect(isStalled(rig.failures.all.first))
+        rig.controller.close()
+    }
+
+    /// Pausing ends the wait; playing again starts a new one.
+    @Test func aPauseEndsTheWaitAndPlayStartsANewOne() async throws {
+        let rig = makeRig()
+        try await play(rig)
+        rig.player.force(.waitingToPlayAtSpecifiedRate)
+        try await Self.waitUntil { rig.starts.asked.count == 1 }
+        rig.player.force(.paused)
+        try await Self.waitUntil { rig.starts.cancelled == 1 }
+        rig.player.force(.waitingToPlayAtSpecifiedRate)
+        try await Self.waitUntil { rig.starts.asked.count == 2 }
+        #expect(rig.failures.all.isEmpty)
+        rig.controller.close()
+        try await Self.waitUntil { rig.starts.cancelled == 2 }
+    }
+
+    /// A started lecture waits for nothing; each seek that has not landed gets its own wait, and
+    /// one that never lands is reported.
+    @Test func eachSeekGetsItsOwnWait() async throws {
+        let rig = makeRig()
+        try await playing(rig)
+        try await Self.waitUntil { rig.starts.cancelled == rig.starts.asked.count }
+        let before = rig.starts.asked.count
+        rig.player.holdsSeeks = true
+        rig.controller.skip(by: 10)
+        try await Self.waitUntil { rig.starts.asked.count == before + 1 }
+        rig.controller.skip(by: 10)
+        try await Self.waitUntil { rig.starts.asked.count == before + 2 && rig.starts.cancelled == before + 1 }
+        #expect(rig.failures.all.isEmpty)
+        rig.starts.release()
+        try await Self.waitUntil { rig.failures.all.count == 1 }
+        #expect(isStalled(rig.failures.all.first))
+        rig.controller.close()
+    }
+
+    /// `.playing` can be reported before the item is ready: that is a start, not a missing one.
+    @Test func playingReportedBeforeReadyIsAStart() async throws {
+        let rig = makeRig()
+        try await play(rig)
+        rig.player.force(.playing)
+        try await Self.waitUntil { rig.controller.isStartSettled }
+        try await Self.waitUntil { rig.starts.cancelled == rig.starts.asked.count }
+        rig.starts.release()
+        await drainMainQueue()
+        #expect(rig.failures.all.isEmpty)
+        rig.controller.close()
+    }
+
+    private static func waitUntil(_ condition: @MainActor () -> Bool) async throws {
+        try await RecordingStreamRecoveryPlayerTests.waitUntil(condition)
+    }
+}
+
+/// A loopback server that accepts connections and never answers.
+private final class SilentServer: Sendable {
+    let url: URL
+    private let listener: NWListener
+    private let connections: OSAllocatedUnfairLock<[NWConnection]>
+
+    private init(listener: NWListener, connections: OSAllocatedUnfairLock<[NWConnection]>, port: UInt16) {
+        self.listener = listener
+        self.connections = connections
+        url = URL(string: "http://127.0.0.1:\(port)/silent.m3u8")!
+    }
+
+    static func start() async throws -> SilentServer {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        let connections = OSAllocatedUnfairLock(initialState: [NWConnection]())
+        listener.newConnectionHandler = { connection in
+            connections.withLock { $0.append(connection) }
+            connection.start(queue: .global())
+        }
+        let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
+            listener.stateUpdateHandler = { [weak listener] state in
+                switch state {
+                case .ready:
+                    listener?.stateUpdateHandler = nil
+                    continuation.resume(returning: listener?.port?.rawValue ?? 0)
+                case .failed(let error):
+                    listener?.stateUpdateHandler = nil
+                    continuation.resume(throwing: error)
+                default: break
+                }
+            }
+            listener.start(queue: .global())
+        }
+        return SilentServer(listener: listener, connections: connections, port: port)
+    }
+
+    func stop() {
+        listener.cancel()
+        connections.withLock { $0.forEach { $0.cancel() } }
     }
 }

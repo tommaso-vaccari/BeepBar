@@ -29,6 +29,12 @@ public enum RecordingStreamPolicy {
     /// quietly); 15 s is longer than a normal rebuffer on a slow connection and short enough that
     /// the student is not left staring at a frozen picture.
     public static let stallThreshold: TimeInterval = 15
+    /// How long a lecture that is meant to be playing may take to start, or to reach the place it
+    /// was sent to (#918 P2-4, Tom's choice of 30 s). `stallThreshold` covers only a lecture that
+    /// was already playing: a stream that never loads, or a seek that never lands, otherwise kept
+    /// the student on a spinner with no end. Twice the stall wait, because a first load also opens
+    /// the playlist and fills the first buffer. Windows keeps its own copy in `LectureSession`.
+    public static let startThreshold: TimeInterval = 30
     /// How many fresh streams one failure episode may ask for before the banner and the browser.
     /// The first is immediate (as before #241); the others wait (`delays`).
     public static let maximumAttempts = 4

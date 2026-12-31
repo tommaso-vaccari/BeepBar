@@ -52,6 +52,7 @@
                       ..\BeepBar.App\Pages\Organize\OrganizeModel.cs;
                       ..\BeepBar.App\Pages\Organize\OrganizeSession.cs;
                       ..\BeepBar.App\Pages\Settings\SettingsSession.cs;
+                      ..\BeepBar.App\Pages\TickWatch.cs;
                       ..\BeepBar.App\Pages\Watchlist\WatchlistModel.cs;
                       ..\BeepBar.App\Pages\Watchlist\WatchlistSession.cs;
                       ..\BeepBar.App\PreferenceFile.cs;

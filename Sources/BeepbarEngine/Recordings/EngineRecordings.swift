@@ -1557,21 +1557,31 @@ extension BeepbarEngine {
         if case .data(let data)? = platform.settings.value(RecordingsKey.added(owner)) {
             if let saved = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) { state.recordings.added = saved } else {
                 recordingsRuntime.addedUnreadable = true
-                state.recordings.studyProblem = BilingualText("Le lezioni aggiunte con un link Webex non sono leggibili. I dati originali sono stati conservati.", "The lessons added with a Webex link couldn't be read. The original data has been preserved.")
             }
         }
         if case .data(let data)? = platform.settings.value(RecordingsKey.study(owner)) {
             if let saved = try? PropertyListDecoder().decode(RecordingsStudyState.self, from: data) { state.recordings.study = saved } else {
                 recordingsRuntime.studyUnreadable = true
-                state.recordings.studyProblem = BilingualText("La watchlist salvata non è leggibile. I dati originali sono stati conservati.", "The saved watchlist couldn't be read. The original data has been preserved.")
             }
         }
         if let data = RecordingsAccountSlot.data(RecordingsKey.summaries, owner: owner, read: settingsData),
            let saved = try? PropertyListDecoder().decode(StoredWatchSummaries.self, from: data) {
             state.recordings.summaries = saved.summaries
         }
+        if let notice = unreadableNotice { state.recordings.studyProblem = notice }
         state.recordings.canEditStudy = !recordingsRuntime.studyUnreadable
         state.recordings.canAddLessons = !recordingsRuntime.studyUnreadable && !recordingsRuntime.addedUnreadable
+    }
+
+    /// Of a saved list that could not be read, the Watchlist's first; nil when both were.
+    private var unreadableNotice: BilingualText? {
+        if recordingsRuntime.studyUnreadable {
+            return BilingualText("La watchlist salvata non è leggibile. I dati originali sono stati conservati.", "The saved watchlist couldn't be read. The original data has been preserved.")
+        }
+        if recordingsRuntime.addedUnreadable {
+            return BilingualText("Le lezioni aggiunte con un link Webex non sono leggibili. I dati originali sono stati conservati.", "The lessons added with a Webex link couldn't be read. The original data has been preserved.")
+        }
+        return nil
     }
 
     private static let watchlistNotSaved = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.")
@@ -1588,8 +1598,8 @@ extension BeepbarEngine {
             state.recordings.studyProblem = Self.watchlistNotSaved
             return false
         }
-        // Only its own notice: an unreadable file is still unreadable.
-        if state.recordings.studyProblem == Self.watchlistNotSaved { state.recordings.studyProblem = nil }
+        // Only its own notice goes. It had taken the place of an unreadable list's, which is still unreadable.
+        if state.recordings.studyProblem == Self.watchlistNotSaved { state.recordings.studyProblem = unreadableNotice }
         return true
     }
 

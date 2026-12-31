@@ -148,9 +148,9 @@ public final class JSONSettingsStore: SettingsStore, @unchecked Sendable {
         lock.unlock()
     }
 
-    public func flush() { _ = flushForErasure() }
+    public func flush() { _ = commit() }
 
-    public func flushForErasure() -> Bool {
+    public func commit() -> Bool {
         let pending = lock.withLock { () -> Task<Void, Never>? in
             defer { timer = nil }
             return timer?.task

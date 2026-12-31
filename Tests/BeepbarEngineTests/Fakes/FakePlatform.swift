@@ -15,9 +15,12 @@ final class FakeSettingsStore: SettingsStore, @unchecked Sendable {
         lock.withLock { successfulErasureWritesLeft = blocked ? successes : nil }
     }
 
-    func flushForErasure() -> Bool {
+    /// What a process that dies now would find at the next launch: only what was confirmed.
+    func committed(_ key: String) -> SettingValue? { lock.withLock { saved[key] } }
+
+    func commit() -> Bool {
         lock.withLock {
-            guard let left = successfulErasureWritesLeft else { return true }
+            guard let left = successfulErasureWritesLeft else { saved = values; return true }
             guard left > 0 else { return false }
             saved = values
             successfulErasureWritesLeft = left - 1

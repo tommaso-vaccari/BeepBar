@@ -107,7 +107,7 @@ enum CourseMenuPolicy {
 
     // Only additions can wait. Removing a scope or renaming its folder still requires idle sync.
     @MainActor static func canRequestSync(_ authentication: WeBeepAuthenticationController, courseID: Int64) -> Bool {
-        !authentication.isLoadingCourses && !authentication.needsRecovery && authentication.courseListFreshness == .current
+        !authentication.needsRecovery && authentication.courseListFreshness == .current
             && !authentication.folderRefusesCourseChanges && authentication.renamingCourseID != courseID
             && !authentication.pendingCourseIDs.contains(courseID) && !authentication.enabledCourseIDs.contains(courseID)
     }

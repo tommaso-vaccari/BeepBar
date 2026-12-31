@@ -391,8 +391,8 @@ extension BeepbarEngine {
         // Persist additions here so manual-only and Data Saver keep their normal scheduling.
         var additions: Set<Int64> = []
         if platform.offersCoursePicker, !courses.isEmpty,
-           let user = state.account.userID ?? ownership.identity.map({ Int($0.owner.userID) }) {
-            let key = EngineSettings.Key.courseEnrollment(site: courseSite.id, user: user, root: rootID)
+           let owner = validatedIdentity?.owner {
+            let key = EngineSettings.Key.courseEnrollment(site: owner.siteID, user: Int(owner.userID), root: rootID)
             if isFirst {
                 platform.settings.set(.string("pending"), for: key)
             } else if case .strings(let baseline)? = platform.settings.value(key) {

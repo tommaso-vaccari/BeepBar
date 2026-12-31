@@ -1176,6 +1176,7 @@
   <data name="select_all_lessons_to_watch_3028ac" xml:space="preserve"><value>Select All Lessons to Watch</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="select_several_files_b29040" xml:space="preserve"><value>Select several files</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="select_several_lessons_1de0b6" xml:space="preserve"><value>Select several lessons</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
+  <data name="selecting_all_courses_also_syncs_future_courses_dbfc17" xml:space="preserve"><value>Selecting all courses also syncs future courses. You can change this in Settings.</value><comment>Mac: Sources/BeepbarApp/Shell/BeepbarShellView.swift</comment></data>
   <data name="seminar_scientific_machine_learning_80fd7d" xml:space="preserve"><value>Seminar: Scientific Machine Learning</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistAddSheet.swift</comment></data>
   <data name="server_error_834829" xml:space="preserve"><value>Server error ({0}).</value><comment>{0=status} Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="session_deletion_failed_cookies_and_email_may_st_e8dd00" xml:space="preserve"><value>Session deletion failed: cookies and email may still be on disk. Turn Recordings off and retry.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
@@ -1599,7 +1600,6 @@ If loading fails, close and try again, or press Reload.</value><comment>{0=site.
   <data name="you_are_signed_out_eed2dd" xml:space="preserve"><value>You are signed out</value><comment>Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="you_aren_t_enrolled_in_this_course_3e7b1e" xml:space="preserve"><value>You aren't enrolled in this course.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="you_can_change_it_later_in_settings_2d5054" xml:space="preserve"><value>You can change it later in Settings.</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
-  <data name="you_can_change_your_selection_in_the_sidebar_230ede" xml:space="preserve"><value>You can change your selection in the sidebar.</value><comment>Mac: Sources/BeepbarApp/Shell/BeepbarShellView.swift</comment></data>
   <data name="you_can_close_this_window_and_keep_using_beepbar_95761f" xml:space="preserve"><value>You can close this window and keep using BeepBar.</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="you_can_only_move_it_to_another_folder_of_the_sa_2ac2c1" xml:space="preserve"><value>You can only move it to another folder of the same course.</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>
   <data name="you_can_recover_it_from_the_trash_e0c15a" xml:space="preserve"><value>You can recover it from the Trash</value><comment>Mac: Sources/BeepbarApp/News/NewsModel.swift</comment></data>

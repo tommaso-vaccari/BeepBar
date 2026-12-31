@@ -851,7 +851,8 @@ private struct FirstCoursePickerHost: ViewModifier {
         // Wait through both the welcome animation and the tour. The tour owns keyboard
         // events during its scenes, including Escape, which also skips this sheet.
         let identity = authentication.coursePickerIdentity
-        let visible = identity == authentication.courseMaterialsIdentity && !authentication.needsOnboarding
+        let visible = authentication.canShowCoursePicker && identity == authentication.courseMaterialsIdentity
+            && !authentication.needsOnboarding
             && !tour.isActive && !TourHost.isDue(authentication, tour: tour)
         content
             .disabled(visible)
@@ -859,7 +860,7 @@ private struct FirstCoursePickerHost: ViewModifier {
                 if !shown, let identity { authentication.finishCoursePicker(identity: identity, selected: []) }
             }), top: nil, glass: true) {
                 if let identity {
-                    FirstCoursePicker(courses: authentication.courses) { selected in
+                    FirstCoursePicker(courses: authentication.courses, loading: authentication.isLoadingCourses) { selected in
                         authentication.finishCoursePicker(identity: identity, selected: selected)
                     }
                     .id(identity)
@@ -870,11 +871,13 @@ private struct FirstCoursePickerHost: ViewModifier {
 
 private struct FirstCoursePicker: View {
     let courses: [RemoteCourseSummary]
+    let loading: Bool
     let finish: (Set<Int64>) -> Void
     @State private var selection: FirstCourseSelection
 
-    init(courses: [RemoteCourseSummary], finish: @escaping (Set<Int64>) -> Void) {
+    init(courses: [RemoteCourseSummary], loading: Bool, finish: @escaping (Set<Int64>) -> Void) {
         self.courses = courses
+        self.loading = loading
         self.finish = finish
         _selection = State(initialValue: FirstCourseSelection(ids: courses.map(\.id)))
     }
@@ -883,7 +886,8 @@ private struct FirstCoursePicker: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(tr("Quali corsi vuoi sincronizzare?", "Which courses do you want to sync?"))
                 .font(.title2.bold())
-            Text(tr("Puoi cambiare la scelta dalla barra laterale.", "You can change your selection in the sidebar."))
+            Text(tr("Se selezioni tutti i corsi, sincronizzeremo anche quelli nuovi. Puoi cambiare questa scelta in Impostazioni.",
+                    "Selecting all courses also syncs future courses. You can change this in Settings."))
                 .foregroundStyle(.secondary)
             Toggle(tr("Seleziona tutti", "Select all"), isOn: Binding(
                 get: { selection.selected.count == courses.count },
@@ -912,7 +916,7 @@ private struct FirstCoursePicker: View {
                 ComponentButton(title: tr("Avvia sincronizzazione", "Start syncing"), kind: .primary) {
                     finish(selection.selected)
                 }
-                .disabled(selection.selected.isEmpty)
+                .disabled(loading || selection.selected.isEmpty)
                 .keyboardShortcut(.defaultAction)
             }
         }

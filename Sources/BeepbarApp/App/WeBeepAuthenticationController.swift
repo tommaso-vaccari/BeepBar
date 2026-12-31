@@ -125,14 +125,14 @@ enum AccountState: Equatable {
             recordingMenuInputsChanged()
         }
     }
+    @Published private(set) var coursePickerIdentity: UUID?
+    @Published private(set) var syncNewCourses = false
+    private var enrollmentRefreshScheduled = false
     /// Where `courses` comes from (#98): `.saved` while the window shows the list saved at an
     /// earlier launch and Moodle has not confirmed it in this one, `.current` once it has. Every
     /// assignment of `courses` that changes its origin sets this in the same main-actor turn, so
     /// the label under "Corsi" never describes another list. A sync asks Moodle for the list
     /// first unless this is `.current`: saved enrollments never decide what is synced.
-    @Published private(set) var coursePickerIdentity: UUID?
-    @Published private(set) var syncNewCourses = false
-    private var enrollmentRefreshScheduled = false
     @Published var courseListFreshness: CourseListFreshness = .unknown
     /// The saved course list (`course-list.json` next to `sync.sqlite`), shared with the engine,
     /// which reads, writes and deletes it. The controller only peeks at it for Terminal and applies
@@ -618,6 +618,7 @@ enum AccountState: Equatable {
         setLoadingCourses(state.isLoadingCourses)
         applyCourseLoadError(state.courseLoadError)
         if enabledCourseIDs != state.enabledCourseIDs { enabledCourseIDs = state.enabledCourseIDs }
+        drainCourseRequests()
     }
 
     private func applyCourses(_ value: [RemoteCourseSummary]) {
@@ -1264,8 +1265,19 @@ enum AccountState: Equatable {
     private var enrollmentKey: String? {
         guard accountState == .connected, let user = siteInfo?.userID, let rootID,
               rootAuthorization == .authorized, !isSigningOut,
-              engineHost.viewState.userID == user, engineHost.viewState.rootID == rootID else { return nil }
+              engineHost.viewState.selectedSite.id == selectedSite.id else { return nil }
+        // A replaced token can leave the display ID stale until the account refresh (#1064).
+        let snapshot = engineHost.engine.snapshot()
+        guard snapshot.account.validatedUserID == user, snapshot.settings.rootID == rootID,
+              snapshot.root.state == .authorized else { return nil }
         return EngineSettings.Key.courseEnrollment(site: selectedSite.id, user: user, root: rootID)
+    }
+
+    // Keep an open picker mounted during refresh to preserve unchecked rows. A failed
+    // refresh must release the shell so the user can retry or restore access (#1064).
+    var canShowCoursePicker: Bool {
+        coursePickerIdentity != nil && enrollmentKey != nil && enabledCourseIDs.isEmpty
+            && courseListFreshness == .current && !courses.isEmpty && courseLoadError == nil && !needsRecovery
     }
 
     var canSetNewCourseSync: Bool {
@@ -1304,8 +1316,8 @@ enum AccountState: Equatable {
 
     func finishCoursePicker(identity: UUID, selected: Set<Int64>) {
         guard identity == coursePickerIdentity, identity == courseMaterialsIdentity,
-              let key = enrollmentKey, !isLoadingCourses, !needsRecovery,
-              courseListFreshness == .current, courseLoadError == nil else { return }
+              canShowCoursePicker, let key = enrollmentKey,
+              selected.isEmpty || !isLoadingCourses else { return }
         let targets = courses.filter { selected.contains($0.id) }
         coursePickerIdentity = nil
         engineHost.defaults.removeObject(forKey: key)
@@ -1322,7 +1334,7 @@ enum AccountState: Equatable {
     // until the engine can accept them, including the gap before it publishes a start.
     func requestCourseSync(_ requested: [RemoteCourseSummary]) {
         guard !isTerminating, !isSigningOut, !needsRecovery, courseListFreshness == .current,
-              !folderRefusesCourseChanges, !isLoadingCourses else { return }
+              !folderRefusesCourseChanges else { return }
         let epoch = engineAccountEpoch
         if pendingCourseEpoch != epoch { clearCourseRequests() }
         pendingCourseEpoch = epoch

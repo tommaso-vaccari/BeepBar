@@ -223,6 +223,32 @@ import Testing
         #expect(controller.lastSyncSummary == summary)
         controller.followEngine()
         #expect(controller.syncState == state)
+
+        // A file's warning belongs to the result on screen: it stays with the same one and goes with another.
+        controller.activityItemProblems = ["file": .unavailable]
+        controller.followEngine()
+        #expect(!controller.activityItemProblems.isEmpty)
+
+        // The next sync takes an error of the app off the screen (#918, step 1).
+        MoodleRecordingProtocol.setOffline(token: token, false)
+        controller.publishSyncState(.failed(.local(WeBeepAuthenticationController.busyFolderMessage)))
+        await controller.runAutomaticSyncForTesting()
+        await controller.waitForSyncForTesting()
+        await settle(controller)
+        if case .failed(let failure) = controller.syncState { Issue.record("the app's error survived a sync: \(failure)") }
+
+        controller.followEngine(.readyUnchecked)
+        #expect(controller.activityItemProblems.isEmpty)
+
+        // Nothing said about one account's check reaches the next one.
+        MoodleRecordingProtocol.setOffline(token: token, true)
+        await controller.validateConnection()?.value
+        await settle(controller)
+        #expect(controller.verificationMessage != nil)
+        await controller.signOut()
+        await settle(controller)
+        #expect(controller.verificationMessage == nil)
+        if case .failed(let failure) = controller.syncState { Issue.record("an error survived the sign-out: \(failure)") }
     }
 
     /// A sign-in that comes back while folders are moving ends, and says why (A09-F02).

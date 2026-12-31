@@ -79,6 +79,14 @@ public unsafe interface IBeepbarNative
     int RecordingsUndoDone(nint engine, string lessonId);
     /// <summary>0: What's New.</summary>
     int NewsMarkSeen(nint engine, long courseId);
+    int TimerStart(nint engine, TimerMode mode, int minutes);
+    int TimerReplace(nint engine, TimerMode mode, int minutes);
+    int TimerPause(nint engine);
+    int TimerResume(nint engine);
+    int TimerSkip(nint engine);
+    int TimerStop(nint engine);
+    int TimerRefresh(nint engine);
+    int TimerSetPomodoro(nint engine, int studyMinutes, int shortBreakMinutes, int longBreakMinutes, int longBreakEvery);
     int RecordingsSetAllDone(nint engine, long courseId, bool done);
     int RecordingsSetWatchlisted(nint engine, string lessonId, long courseId, bool on);
     /// <summary>0: without a course, in the Watchlist only. Busy: the link is already there.</summary>

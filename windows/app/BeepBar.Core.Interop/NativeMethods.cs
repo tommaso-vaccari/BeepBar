@@ -96,6 +96,14 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_recordings_undo_done(nint engine, string lessonId);
     [LibraryImport(Dll)] internal static partial int beepbar_news_mark_seen(nint engine, long courseId);
+    [LibraryImport(Dll)] internal static partial int beepbar_timer_start(nint engine, int mode, int minutes);
+    [LibraryImport(Dll)] internal static partial int beepbar_timer_replace(nint engine, int mode, int minutes);
+    [LibraryImport(Dll)] internal static partial int beepbar_timer_pause(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_timer_resume(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_timer_skip(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_timer_stop(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_timer_refresh(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_timer_set_pomodoro(nint engine, int studyMinutes, int shortBreakMinutes, int longBreakMinutes, int longBreakEvery);
     [LibraryImport(Dll)] internal static partial int beepbar_recordings_set_all_done(nint engine, long courseId, int done);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_recordings_set_watchlisted(nint engine, string lessonId, long courseId, int on);

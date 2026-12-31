@@ -53,6 +53,9 @@ internal sealed partial class ShellView : UserControl
     private OrganizeView? _organizeView;
     private ModuleFoldersView? _modulesView;
 
+    /// <summary>Makes the study timer's button of a Home page (#951).</summary>
+    internal Func<UIElement>? HomeTimer { get; init; }
+
     /// <summary>The dialog in the window itself instead of above it, for a capture of the window.</summary>
     internal ContentDialogPlacement DialogPlacement { get; init; } = ContentDialogPlacement.Popup;
 
@@ -650,7 +653,7 @@ internal sealed partial class ShellView : UserControl
     /// <summary>The pages are their own issues (#481 to #486); each replaces its line here.</summary>
     private FrameworkElement Page(ShellPage page) => page.Kind switch
     {
-        ShellPageKind.Home => new HomeView(_homePage, _text, _layout, ShowLayout, AddLesson) { CanAdd = _content?.Model.CanAddLesson == true },
+        ShellPageKind.Home => new HomeView(_homePage, _text, _layout, ShowLayout, AddLesson) { CanAdd = _content?.Model.CanAddLesson == true, Timer = HomeTimer?.Invoke() },
         ShellPageKind.Watchlist => new WatchlistView(_watched, _text, AddLesson),
         ShellPageKind.News => new NewsView(_news, _text),
         ShellPageKind.Settings => new SettingsView(_settings, _text, StartTour),

@@ -88,3 +88,11 @@ beepbar_sync_destroy
 beepbar_sync_set_observer
 beepbar_sync_start
 beepbar_sync_state
+beepbar_timer_pause
+beepbar_timer_refresh
+beepbar_timer_replace
+beepbar_timer_resume
+beepbar_timer_set_pomodoro
+beepbar_timer_skip
+beepbar_timer_start
+beepbar_timer_stop

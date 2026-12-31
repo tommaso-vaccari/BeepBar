@@ -30,13 +30,15 @@ internal sealed class TrayPanel
     private readonly Border _footer = new() { Margin = new Thickness(0, 16, 0, 0), MinHeight = 56, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 0, 16, 0) };
     private TextBlock _subtitle = new();
     private PanelContent? _shown;
+    private readonly TimerView? _timer;
     private Look _look;
 
     public FrameworkElement Root => _root;
     /// <summary>A section was made again, so the height may have changed.</summary>
     public event Action? Redrawn;
 
-    public TrayPanel(PanelSession session, Func<string, string> text, ElementTheme theme = ElementTheme.Default)
+    /// <param name="timer">The study timer (#951), first under the header.</param>
+    public TrayPanel(PanelSession session, Func<string, string> text, ElementTheme theme = ElementTheme.Default, TimerView? timer = null)
     {
         _root.RequestedTheme = theme; // before the first Look below
         (_session, _text) = (session, text);
@@ -48,6 +50,12 @@ internal sealed class TrayPanel
             Content = new StackPanel { Spacing = 12, Margin = new Thickness(16, 0, 16, 0), Children = { _banner, _hero, _coursesHeader, _courses } },
         };
         Grid.SetRow(_scroll, 1);
+        if (timer is not null)
+        {
+            ((StackPanel)_scroll.Content).Children.Insert(0, timer);
+            timer.SizeChanged += (_, _) => Redrawn?.Invoke(); // the panel takes its height from its content
+            (_timer = timer).Margin = new Thickness(0);
+        }
         Grid.SetRow(_footer, 2);
         _root.Children.Add(_header);
         _root.Children.Add(_scroll);
@@ -87,6 +95,7 @@ internal sealed class TrayPanel
     /// <summary>The panel is about to show: from the top, whatever was scrolled and focused the last time.</summary>
     public void Opening()
     {
+        _timer?.Fold();
         _scroll.ChangeView(null, 0, null, disableAnimation: true);
         if (FocusedId() is not null) Focus("tray.sync", FocusState.Programmatic);
     }

@@ -97,6 +97,15 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
     public int RecordingsRefresh(nint engine, long courseId, bool force) => Guard(() => NativeMethods.beepbar_recordings_refresh(engine, courseId, force ? 1 : 0));
     public int RecordingsUndoDone(nint engine, string lessonId) => Guard(() => NativeMethods.beepbar_recordings_undo_done(engine, lessonId));
     public int NewsMarkSeen(nint engine, long courseId) => Guard(() => NativeMethods.beepbar_news_mark_seen(engine, courseId));
+    public int TimerStart(nint engine, TimerMode mode, int minutes) => Guard(() => NativeMethods.beepbar_timer_start(engine, (int)mode, minutes));
+    public int TimerReplace(nint engine, TimerMode mode, int minutes) => Guard(() => NativeMethods.beepbar_timer_replace(engine, (int)mode, minutes));
+    public int TimerPause(nint engine) => Guard(() => NativeMethods.beepbar_timer_pause(engine));
+    public int TimerResume(nint engine) => Guard(() => NativeMethods.beepbar_timer_resume(engine));
+    public int TimerSkip(nint engine) => Guard(() => NativeMethods.beepbar_timer_skip(engine));
+    public int TimerStop(nint engine) => Guard(() => NativeMethods.beepbar_timer_stop(engine));
+    public int TimerRefresh(nint engine) => Guard(() => NativeMethods.beepbar_timer_refresh(engine));
+    public int TimerSetPomodoro(nint engine, int studyMinutes, int shortBreakMinutes, int longBreakMinutes, int longBreakEvery) =>
+        Guard(() => NativeMethods.beepbar_timer_set_pomodoro(engine, studyMinutes, shortBreakMinutes, longBreakMinutes, longBreakEvery));
     public int RecordingsMarkSeen(nint engine, long courseId) => Guard(() => NativeMethods.beepbar_recordings_mark_seen(engine, courseId));
     public int RecordingsSetDone(nint engine, string lessonId, bool done, bool leavesWatchlist) => Guard(() => NativeMethods.beepbar_recordings_set_done(engine, lessonId, done ? 1 : 0, leavesWatchlist ? 1 : 0));
     public int RecordingsSetAllDone(nint engine, long courseId, bool done) => Guard(() => NativeMethods.beepbar_recordings_set_all_done(engine, courseId, done ? 1 : 0));

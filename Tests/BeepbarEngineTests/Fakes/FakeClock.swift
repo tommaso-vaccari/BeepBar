@@ -25,6 +25,9 @@ final class FakeClock: EngineClock, @unchecked Sendable {
     /// Every deadline passed to `sleep(until:)`, in call order, including those already due.
     var requestedDeadlines: [Date] { lock.withLock { requested } }
 
+    /// How many sleeps are waiting now; a cancelled one leaves at once.
+    var sleeperCount: Int { lock.withLock { sleepers.count } }
+
     func sleep(until deadline: Date) async throws {
         let id = lock.withLock { () -> Int in nextID += 1; return nextID }
         try await withTaskCancellationHandler {
@@ -53,6 +56,9 @@ final class FakeClock: EngineClock, @unchecked Sendable {
             sleeper?.continuation.resume(throwing: CancellationError())
         }
     }
+
+    /// Moves time and wakes nobody: the moment between a deadline and its sleeping task.
+    func jump(by interval: TimeInterval) { lock.withLock { current = current.addingTimeInterval(interval) } }
 
     /// Moves time forward and wakes every sleeper whose deadline is reached.
     func advance(by interval: TimeInterval) {

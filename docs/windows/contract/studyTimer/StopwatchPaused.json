@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "state": "paused",
+  "mode": "stopwatch",
+  "phase": null,
+  "durationSeconds": null,
+  "endsAt": null,
+  "remainingSeconds": null,
+  "countsFrom": null,
+  "elapsedSeconds": 754,
+  "completedStudies": 0,
+  "alert": null,
+  "countdownMinutes": 25,
+  "presetMinutes": [
+    25,
+    50,
+    90
+  ],
+  "pomodoro": {
+    "studyMinutes": 25,
+    "shortBreakMinutes": 5,
+    "longBreakMinutes": 15,
+    "longBreakEvery": 4
+  },
+  "limits": {
+    "countdownMinutes": {
+      "min": 1,
+      "max": 600
+    },
+    "studyMinutes": {
+      "min": 1,
+      "max": 180
+    },
+    "shortBreakMinutes": {
+      "min": 1,
+      "max": 60
+    },
+    "longBreakMinutes": {
+      "min": 1,
+      "max": 90
+    },
+    "longBreakEvery": {
+      "min": 2,
+      "max": 12
+    }
+  }
+}

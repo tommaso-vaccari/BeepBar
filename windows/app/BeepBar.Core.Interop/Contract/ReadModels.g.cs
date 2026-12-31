@@ -575,6 +575,63 @@ public sealed record SitesUniversity(
     string Name,
     SitesSite[] Sites);
 
+public enum StudyTimerState { Idle, Running, Paused, Finished, AwaitingStart }
+
+public enum StudyTimerMode { Countdown, Stopwatch, Pomodoro }
+
+public enum StudyTimerPhase { Study, ShortBreak, LongBreak }
+
+public enum StudyTimerAlertKind { CountdownFinished, StudyFinished, BreakFinished }
+
+public enum StudyTimerAlertNextPhase { Study, ShortBreak, LongBreak }
+
+public sealed record StudyTimerAlert(
+    long Id,
+    StudyTimerAlertKind Kind,
+    StudyTimerAlertNextPhase? NextPhase,
+    string Title,
+    string Body,
+    DateTimeOffset At);
+
+public sealed record StudyTimerPomodoro(
+    long StudyMinutes,
+    long ShortBreakMinutes,
+    long LongBreakMinutes,
+    long LongBreakEvery);
+
+public sealed record StudyTimerLimits(
+    StudyTimerRange CountdownMinutes,
+    StudyTimerRange StudyMinutes,
+    StudyTimerRange ShortBreakMinutes,
+    StudyTimerRange LongBreakMinutes,
+    StudyTimerRange LongBreakEvery);
+
+public sealed record StudyTimerModel(
+    int SchemaVersion,
+    ulong Generation,
+    StudyTimerState State,
+    StudyTimerMode? Mode,
+    StudyTimerPhase? Phase,
+    long? DurationSeconds,
+    DateTimeOffset? EndsAt,
+    long? RemainingSeconds,
+    DateTimeOffset? CountsFrom,
+    long? ElapsedSeconds,
+    long CompletedStudies,
+    StudyTimerAlert? Alert,
+    long CountdownMinutes,
+    long[] PresetMinutes,
+    StudyTimerPomodoro Pomodoro,
+    StudyTimerLimits Limits) : IReadModel
+{
+    public static int ModelId => Model.StudyTimer;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.StudyTimerModel(json);
+}
+
+public sealed record StudyTimerRange(
+    long Min,
+    long Max);
+
 public enum SyncStatusPhase { Starting, LoginRequired, NeedsFolder, Ready, Checking, Syncing, Cancelling, Synced, Conflicts, Partial, Failed, RecoveryBlocked }
 
 public sealed record SyncStatusProgress(
@@ -1533,6 +1590,91 @@ internal static partial class ReadModelReader
         Text(json.GetProperty("id"u8)),
         Text(json.GetProperty("name"u8)),
         Items(json.GetProperty("sites"u8), SitesSite));
+
+    private static StudyTimerState StudyTimerState(JsonElement json) => Text(json) switch
+    {
+        "idle" => Contract.StudyTimerState.Idle,
+        "running" => Contract.StudyTimerState.Running,
+        "paused" => Contract.StudyTimerState.Paused,
+        "finished" => Contract.StudyTimerState.Finished,
+        "awaitingStart" => Contract.StudyTimerState.AwaitingStart,
+        _ => throw new JsonException("unknown StudyTimerState value"),
+    };
+
+    private static StudyTimerMode StudyTimerMode(JsonElement json) => Text(json) switch
+    {
+        "countdown" => Contract.StudyTimerMode.Countdown,
+        "stopwatch" => Contract.StudyTimerMode.Stopwatch,
+        "pomodoro" => Contract.StudyTimerMode.Pomodoro,
+        _ => throw new JsonException("unknown StudyTimerMode value"),
+    };
+
+    private static StudyTimerPhase StudyTimerPhase(JsonElement json) => Text(json) switch
+    {
+        "study" => Contract.StudyTimerPhase.Study,
+        "shortBreak" => Contract.StudyTimerPhase.ShortBreak,
+        "longBreak" => Contract.StudyTimerPhase.LongBreak,
+        _ => throw new JsonException("unknown StudyTimerPhase value"),
+    };
+
+    private static StudyTimerAlertKind StudyTimerAlertKind(JsonElement json) => Text(json) switch
+    {
+        "countdownFinished" => Contract.StudyTimerAlertKind.CountdownFinished,
+        "studyFinished" => Contract.StudyTimerAlertKind.StudyFinished,
+        "breakFinished" => Contract.StudyTimerAlertKind.BreakFinished,
+        _ => throw new JsonException("unknown StudyTimerAlertKind value"),
+    };
+
+    private static StudyTimerAlertNextPhase StudyTimerAlertNextPhase(JsonElement json) => Text(json) switch
+    {
+        "study" => Contract.StudyTimerAlertNextPhase.Study,
+        "shortBreak" => Contract.StudyTimerAlertNextPhase.ShortBreak,
+        "longBreak" => Contract.StudyTimerAlertNextPhase.LongBreak,
+        _ => throw new JsonException("unknown StudyTimerAlertNextPhase value"),
+    };
+
+    internal static StudyTimerAlert StudyTimerAlert(JsonElement json) => new(
+        Long(json.GetProperty("id"u8)),
+        StudyTimerAlertKind(json.GetProperty("kind"u8)),
+        json.GetProperty("nextPhase"u8) is { ValueKind: not JsonValueKind.Null } nextPhaseValue ? StudyTimerAlertNextPhase(nextPhaseValue) : null,
+        Text(json.GetProperty("title"u8)),
+        Text(json.GetProperty("body"u8)),
+        Date(json.GetProperty("at"u8)));
+
+    internal static StudyTimerPomodoro StudyTimerPomodoro(JsonElement json) => new(
+        Long(json.GetProperty("studyMinutes"u8)),
+        Long(json.GetProperty("shortBreakMinutes"u8)),
+        Long(json.GetProperty("longBreakMinutes"u8)),
+        Long(json.GetProperty("longBreakEvery"u8)));
+
+    internal static StudyTimerLimits StudyTimerLimits(JsonElement json) => new(
+        StudyTimerRange(json.GetProperty("countdownMinutes"u8)),
+        StudyTimerRange(json.GetProperty("studyMinutes"u8)),
+        StudyTimerRange(json.GetProperty("shortBreakMinutes"u8)),
+        StudyTimerRange(json.GetProperty("longBreakMinutes"u8)),
+        StudyTimerRange(json.GetProperty("longBreakEvery"u8)));
+
+    internal static StudyTimerModel StudyTimerModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        StudyTimerState(json.GetProperty("state"u8)),
+        json.GetProperty("mode"u8) is { ValueKind: not JsonValueKind.Null } modeValue ? StudyTimerMode(modeValue) : null,
+        json.GetProperty("phase"u8) is { ValueKind: not JsonValueKind.Null } phaseValue ? StudyTimerPhase(phaseValue) : null,
+        json.GetProperty("durationSeconds"u8) is { ValueKind: not JsonValueKind.Null } durationSecondsValue ? Long(durationSecondsValue) : null,
+        json.GetProperty("endsAt"u8) is { ValueKind: not JsonValueKind.Null } endsAtValue ? Date(endsAtValue) : null,
+        json.GetProperty("remainingSeconds"u8) is { ValueKind: not JsonValueKind.Null } remainingSecondsValue ? Long(remainingSecondsValue) : null,
+        json.GetProperty("countsFrom"u8) is { ValueKind: not JsonValueKind.Null } countsFromValue ? Date(countsFromValue) : null,
+        json.GetProperty("elapsedSeconds"u8) is { ValueKind: not JsonValueKind.Null } elapsedSecondsValue ? Long(elapsedSecondsValue) : null,
+        Long(json.GetProperty("completedStudies"u8)),
+        json.GetProperty("alert"u8) is { ValueKind: not JsonValueKind.Null } alertValue ? StudyTimerAlert(alertValue) : null,
+        Long(json.GetProperty("countdownMinutes"u8)),
+        Items(json.GetProperty("presetMinutes"u8), Long),
+        StudyTimerPomodoro(json.GetProperty("pomodoro"u8)),
+        StudyTimerLimits(json.GetProperty("limits"u8)));
+
+    internal static StudyTimerRange StudyTimerRange(JsonElement json) => new(
+        Long(json.GetProperty("min"u8)),
+        Long(json.GetProperty("max"u8)));
 
     private static SyncStatusPhase SyncStatusPhase(JsonElement json) => Text(json) switch
     {

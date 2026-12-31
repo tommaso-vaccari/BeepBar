@@ -92,10 +92,10 @@ enum Fx {
     /// The tray's counts, as the saved summaries of these lessons would give them.
     static func count(_ inputs: inout PresentationInputs) {
         inputs.trayLessons = Dictionary(grouping: inputs.lessons, by: \.courseID).mapValues { lessons in
-            let ordered = lessons.sorted(by: ReadModels.lessonOrder)
-            let left = ordered.filter { !$0.isDone }
-            let next = left.first { $0.fraction > 0 } ?? left.first
-            return TrayLessons(toWatch: left.count, minutes: ReadModels.minutesLeft(ordered), new: left.count { $0.isNew },
+            let tally = CourseTally(lessons)
+            let left = tally.left
+            let next = tally.next
+            return TrayLessons(toWatch: left.count, minutes: tally.minutesLeft, new: left.count { $0.isNew },
                                nextID: next?.id, nextNumber: next?.number, nextTitle: next?.title)
         }
     }

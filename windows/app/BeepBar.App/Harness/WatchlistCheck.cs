@@ -30,6 +30,7 @@ internal sealed class WatchlistCheck(ShellView view, WatchlistSession session, P
         await QueueAsync();
         Expect(asked.SequenceEqual(["RecordingsSetDone l102-17 True True"]), $"a tick asks the engine: {string.Join(", ", asked)}");
         Expect(check.IsChecked == false && Find("watchlist.toast") is FrameworkElement { Visibility: Visibility.Collapsed }, "nothing changes before the engine has saved it");
+        HomeFixtures.Ticked(context.Documents, "l102-17");
         Publish(model => model["lessons"]!.AsArray().RemoveAt(1));
         Expect(Find("watchlist.toast.button") is Button, "a lesson that is done can be taken back");
         Expect(FocusManager.GetFocusedElement(view.XamlRoot) is ListViewItem next && AutomationProperties.GetAutomationId(next).StartsWith("watchlist.", StringComparison.Ordinal), "the keyboard stays in the list");

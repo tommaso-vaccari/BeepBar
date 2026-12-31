@@ -37,8 +37,15 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         await Leads("home.newFiles.banner", new(ShellPageKind.News));
         if (Find("home.newFiles.all") is not null) await Leads("home.newFiles.all", new(ShellPageKind.News));
 
+        string? ticked = null;
+        context.Folders = (name, arguments) => { if (name == "RecordingsSetDone") ticked = (string)arguments[0]!; return Status.Ok; };
         if (layout is HomeLayout.Column or HomeLayout.Mosaic) await Press("home.course.attendance[0]");
         else await Press("home.toWatch.check[0]");
+        context.Folders = null;
+        // The message comes with the outcome, not with the click (#918).
+        HomeFixtures.Ticked(context.Documents, ticked ?? "");
+        session.Published(EngineEventKind.Recordings);
+        context.Documents[Home] = before;
         Expect(Find("home.toast") is FrameworkElement { Visibility: Visibility.Visible }, "«In aula» says what it did");
         await Press("home.toast.button");
         Expect(Find("home.toast") is not FrameworkElement { Visibility: Visibility.Visible }, "the message goes when the lesson is taken back");

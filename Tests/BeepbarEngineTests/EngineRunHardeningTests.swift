@@ -259,12 +259,29 @@ struct EngineRunHardeningTests {
         h.runner.script { _, _ in FakeSyncRunner.progress(excluded: [one, two]) }
         await h.runToEnd(ends: 1)
         #expect(h.snapshot.sync.excludedUpdates == [one, two])
+        await h.run(.acknowledgeExcludedUpdates([two]))
+        #expect(h.snapshot.sync.excludedUpdates == [one] && h.snapshot.sync.reportedExcludedUpdates == [one, two], "an acknowledged update left the page")
         h.runner.script { _, _ in FakeSyncRunner.progress(excluded: [newer]) }
         await h.runToEnd(.course(1), ends: 2)
-        #expect(h.snapshot.sync.excludedUpdates == [two, newer], "a course run dropped or kept the wrong updates")
+        #expect(h.snapshot.sync.excludedUpdates == [newer] && h.snapshot.sync.reportedExcludedUpdates == [two, newer], "a course run dropped or kept the wrong updates")
         h.runner.script { _, _ in FakeSyncRunner.progress() }
         await h.runToEnd(.course(2), ends: 3)
-        #expect(h.snapshot.sync.excludedUpdates == [newer])
+        #expect(h.snapshot.sync.excludedUpdates == [newer] && h.snapshot.sync.reportedExcludedUpdates == [newer])
+    }
+
+    @Test func aFolderChangeForgetsTheReportedUpdates() async throws {
+        let h = try await RunHarness.make(withAccess: true)
+        defer { h.remove() }
+        let one = update("a", course: 1)
+        h.runner.script { _, _ in FakeSyncRunner.progress(excluded: [one]) }
+        await h.runToEnd(ends: 1)
+        #expect(h.snapshot.sync.reportedExcludedUpdates == [one])
+        let other = FileManager.default.temporaryDirectory.appendingPathComponent("EngineExcluded-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: other) }
+        #expect(h.engine.submit(.setRoot(other.path)) == .ok)
+        await h.until { $0.settings.rootPath == other.path }
+        #expect(h.snapshot.sync.excludedUpdates.isEmpty && h.snapshot.sync.reportedExcludedUpdates.isEmpty)
     }
 
     // MARK: L4 coalescing

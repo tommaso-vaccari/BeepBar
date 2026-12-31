@@ -8,6 +8,8 @@ namespace BeepBar.Core.Interop.Contract;
 
 public enum AccountState { Connected, NotConnected, Expired }
 
+public enum AccountCredentialCheck { Running, Verified, Rejected, Failed }
+
 public sealed record AccountModel(
     int SchemaVersion,
     ulong Generation,
@@ -15,7 +17,8 @@ public sealed record AccountModel(
     string? DisplayName,
     bool IsAuthenticating,
     string? Feedback,
-    long? UserId) : IReadModel
+    long? UserId,
+    AccountCredentialCheck? CredentialCheck) : IReadModel
 {
     public static int ModelId => Model.Account;
     static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.AccountModel(json);
@@ -78,7 +81,14 @@ public sealed record CourseMaterialsStatus(
     bool IsLoading,
     bool IsBusy,
     CourseMaterialsStatusProblem? Problem,
-    CourseMaterialsStatusUndo? Undo);
+    CourseMaterialsStatusUndo? Undo,
+    CourseExcludedUpdate[] ExcludedUpdates);
+
+public sealed record CourseExcludedUpdate(
+    string Id,
+    string Name,
+    string Revision,
+    bool IsPending);
 
 public sealed record CourseCourseCard(
     long Id,
@@ -851,6 +861,15 @@ internal static partial class ReadModelReader
         _ => throw new JsonException("unknown AccountState value"),
     };
 
+    private static AccountCredentialCheck AccountCredentialCheck(JsonElement json) => Text(json) switch
+    {
+        "running" => Contract.AccountCredentialCheck.Running,
+        "verified" => Contract.AccountCredentialCheck.Verified,
+        "rejected" => Contract.AccountCredentialCheck.Rejected,
+        "failed" => Contract.AccountCredentialCheck.Failed,
+        _ => throw new JsonException("unknown AccountCredentialCheck value"),
+    };
+
     internal static AccountModel AccountModel(JsonElement json) => new(
         Int(json.GetProperty("schemaVersion"u8)),
         Unsigned(json.GetProperty("generation"u8)),
@@ -858,7 +877,8 @@ internal static partial class ReadModelReader
         json.GetProperty("displayName"u8) is { ValueKind: not JsonValueKind.Null } displayNameValue ? Text(displayNameValue) : null,
         Flag(json.GetProperty("isAuthenticating"u8)),
         json.GetProperty("feedback"u8) is { ValueKind: not JsonValueKind.Null } feedbackValue ? Text(feedbackValue) : null,
-        json.GetProperty("userId"u8) is { ValueKind: not JsonValueKind.Null } userIdValue ? Long(userIdValue) : null);
+        json.GetProperty("userId"u8) is { ValueKind: not JsonValueKind.Null } userIdValue ? Long(userIdValue) : null,
+        json.GetProperty("credentialCheck"u8) is { ValueKind: not JsonValueKind.Null } credentialCheckValue ? AccountCredentialCheck(credentialCheckValue) : null);
 
     private static CourseCountsStatus CourseCountsStatus(JsonElement json) => Text(json) switch
     {
@@ -932,7 +952,14 @@ internal static partial class ReadModelReader
         Flag(json.GetProperty("isLoading"u8)),
         Flag(json.GetProperty("isBusy"u8)),
         json.GetProperty("problem"u8) is { ValueKind: not JsonValueKind.Null } problemValue ? CourseMaterialsStatusProblem(problemValue) : null,
-        json.GetProperty("undo"u8) is { ValueKind: not JsonValueKind.Null } undoValue ? CourseMaterialsStatusUndo(undoValue) : null);
+        json.GetProperty("undo"u8) is { ValueKind: not JsonValueKind.Null } undoValue ? CourseMaterialsStatusUndo(undoValue) : null,
+        Items(json.GetProperty("excludedUpdates"u8), CourseExcludedUpdate));
+
+    internal static CourseExcludedUpdate CourseExcludedUpdate(JsonElement json) => new(
+        Text(json.GetProperty("id"u8)),
+        Text(json.GetProperty("name"u8)),
+        Text(json.GetProperty("revision"u8)),
+        Flag(json.GetProperty("isPending"u8)));
 
     internal static CourseCourseCard CourseCourseCard(JsonElement json) => new(
         Long(json.GetProperty("id"u8)),

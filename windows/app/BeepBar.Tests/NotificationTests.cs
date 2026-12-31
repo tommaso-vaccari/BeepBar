@@ -26,7 +26,7 @@ public sealed class NotificationTests
 
     private void PublishAccount(string state, long? userId = null) => _native.ModelJson = JsonSerializer.Serialize(new
     {
-        schemaVersion = 1, generation = 7, state, displayName = (string?)null, isAuthenticating = false, feedback = (string?)null, userId,
+        schemaVersion = 1, generation = 7, state, displayName = (string?)null, isAuthenticating = false, feedback = (string?)null, userId, credentialCheck = (string?)null,
     });
 
     [Fact]

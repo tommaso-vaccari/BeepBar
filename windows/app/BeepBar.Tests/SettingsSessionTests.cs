@@ -973,6 +973,158 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.Equal((false, "no_account_connected_2b935b"), (Shown.Account.CanSignOut, Shown.Account.Detail));
     }
 
+    private const string NotVerified = "the_platform_couldn_t_be_verified_try_again_late_0d0e99";
+
+    private void Check(string? result, string state = "connected", string? feedback = null)
+    {
+        Account(state, feedback: feedback);
+        Change(Model.Account, "credentialCheck", result);
+    }
+
+    [Theory]
+    [InlineData("verified", "connected", "connected_726f71")]
+    [InlineData("rejected", "expired", "sign_in_expired_dd5e20")]
+    [InlineData("failed", "expired", "the_platform_couldn_t_be_verified_try_again_late_0d0e99")]
+    [InlineData(null, "connected", "connected_726f71")]
+    public void Verify_asks_the_site_and_says_how_it_went(string? result, string state, string detail)
+    {
+        Account(state);
+        int calls = 0;
+        _native.Verify = () => { calls++; return Status.Ok; };
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        session.Verify();
+        Check("running", state);
+        session.Published(EngineEventKind.Account);
+        Assert.Equal((1, true, "verifying_account_836698"), (calls, Shown.Account!.IsBusy, Shown.Account.Detail));
+        Check(result, state);
+        session.Published(EngineEventKind.Account);
+        Assert.Equal((false, detail), (Shown.Account.IsBusy, Shown.Account.Detail));
+    }
+
+    [Fact]
+    public void An_older_failed_check_is_not_said_again()
+    {
+        Check("failed");
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        Assert.Equal("connected_726f71", Shown.Account!.Detail);
+        session.Verify(); // the engine has not started yet
+        Assert.Equal((true, "verifying_account_836698"), (Shown.Account.IsBusy, Shown.Account.Detail));
+        session.Published(EngineEventKind.Account); // it failed at once: the start was never seen
+        Assert.Equal((false, NotVerified), (Shown.Account.IsBusy, Shown.Account.Detail));
+        RunEnded(session, "completed"); // a sync that went well knows better
+        Assert.Equal("connected_726f71", Shown.Account.Detail);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_check_that_fails_is_said_also_after_a_sync_ended_or_the_page_changed_during_it(bool sync)
+    {
+        Account("connected");
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        session.Verify();
+        Check("running");
+        session.Published(EngineEventKind.Account);
+        if (sync) RunEnded(session, "completed");
+        else
+        {
+            session.Show(SettingsTab.General);
+            session.Show(SettingsTab.Account);
+        }
+        Assert.Equal("verifying_account_836698", Shown.Account!.Detail);
+        Check("failed");
+        session.Published(EngineEventKind.Account);
+        Assert.Equal(NotVerified, Shown.Account.Detail);
+    }
+
+    private void RunEnded(SettingsSession session, string outcome)
+    {
+        Change(Model.SyncStatus, "recentRuns", JsonNode.Parse($$"""[{"operationId":"1","trigger":"manual","outcome":"{{outcome}}"}]"""));
+        session.Published(EngineEventKind.RunEnded);
+    }
+
+    [Theory]
+    [InlineData("serviceFailure")]
+    [InlineData("cancelled")]
+    public void A_sync_that_did_not_get_through_leaves_the_failed_check(string outcome)
+    {
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        session.Verify();
+        Check("failed");
+        session.Published(EngineEventKind.Account);
+        RunEnded(session, outcome);
+        Assert.Equal(NotVerified, Shown.Account!.Detail);
+    }
+
+    [Theory]
+    [InlineData("failed", NotVerified)]
+    [InlineData("rejected", "sign_in_expired_dd5e20")]
+    public void A_check_says_its_own_outcome_and_not_an_older_failure(string result, string detail)
+    {
+        const string older = "Il token ricevuto non è valido.";
+        Account("expired", feedback: older);
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        Assert.Equal(older, Shown.Account!.Detail);
+        session.Verify();
+        Check(result, "expired", older);
+        session.Published(EngineEventKind.Account);
+        Assert.Equal(detail, Shown.Account.Detail);
+        session.SignOut(); // what goes wrong now is newer than the check
+        session.Published(EngineEventKind.Account);
+        Assert.Equal(older, Shown.Account.Detail);
+    }
+
+    [Fact]
+    public void A_sign_in_that_expires_after_a_failed_check_says_so()
+    {
+        Account("connected");
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        session.Verify();
+        Check("failed");
+        session.Published(EngineEventKind.Account);
+        Check("failed", "expired");
+        session.Published(EngineEventKind.Account);
+        Assert.Equal("sign_in_expired_dd5e20", Shown.Account!.Detail);
+    }
+
+    [Fact]
+    public void Verify_reads_again_a_credential_that_could_not_be_read()
+    {
+        Account("notConnected");
+        Change(Model.SyncStatus, "phase", "failed");
+        Change(Model.SyncStatus, "failure", JsonNode.Parse("""{"kind":"credentialUnavailable","message":null}"""));
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        session.Verify();
+        Check("failed", "notConnected"); // still not readable
+        session.Published(EngineEventKind.Account);
+        Assert.Equal((true, "beepbar_can_t_save_or_read_the_local_credential_3d29dd"), (Shown.Account!.CanSignOut, Shown.Account.Detail));
+
+        session.Verify();
+        Check("verified");
+        Change(Model.SyncStatus, "phase", "ready");
+        Change(Model.SyncStatus, "failure", null);
+        session.Published(EngineEventKind.Account);
+        Assert.Equal((true, "connected_726f71"), (Shown.Account.CanSignOut, Shown.Account.Detail));
+    }
+
+    [Fact]
+    public void A_check_refused_during_a_move_of_folders_says_so()
+    {
+        Account("connected");
+        _native.Verify = () => Status.Busy;
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        session.Verify();
+        Assert.Equal("another_operation_is_running_on_the_folder_try_a_8fbae6", Shown.Account!.Detail);
+    }
+
     [Fact]
     public void A_refused_sign_in_shows_until_the_next_one()
     {

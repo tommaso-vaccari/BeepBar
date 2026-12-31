@@ -508,7 +508,7 @@ public sealed class NewsSessionTests : IDisposable
         var document = JsonNode.Parse(_documents[(Model.Course, 101)])!.AsObject();
         document["generation"] = generation ?? (ulong)_generation;
         (document["course"]!["id"], document["course"]!["folder"]) = (101, "NAML");
-        document["materials"] = new JsonObject { ["isLoaded"] = !isLoading, ["isLoading"] = isLoading, ["isBusy"] = false, ["problem"] = failed ? new JsonObject { ["kind"] = "failed", ["text"] = "x" } : null, ["undo"] = null };
+        document["materials"] = new JsonObject { ["isLoaded"] = !isLoading, ["isLoading"] = isLoading, ["isBusy"] = false, ["problem"] = failed ? new JsonObject { ["kind"] = "failed", ["text"] = "x" } : null, ["undo"] = null, ["excludedUpdates"] = new JsonArray() };
         document["files"] = state is null ? [] : new JsonArray(new JsonObject
         {
             ["id"] = "r/9", ["path"] = path, ["name"] = "lezione.pdf", ["folder"] = "Slide", ["extension"] = "pdf", ["iconKey"] = "pdf",

@@ -107,10 +107,10 @@ internal sealed partial class ShellView
         });
 
     /// <summary>False when another dialog is open: the name goes back to its field.</summary>
-    private bool AskExtension(string name)
+    private bool AskExtension(Func<bool> can, Func<bool> yes, Func<bool> isAsking)
     {
         if (IsDialogOpen) return false;
-        Ask(_text("change_the_file_extension_640640"), _text("the_file_may_open_in_a_different_app_or_stop_ope_3d9707"), "change_extension_4219bf", () => _course.Shown?.CanEdit == true, () => _course.ConfirmExtension() || !_course.IsAsking, () => !_course.IsAsking);
+        Ask(_text("change_the_file_extension_640640"), _text("the_file_may_open_in_a_different_app_or_stop_ope_3d9707"), "change_extension_4219bf", can, () => yes() || !isAsking(), () => !isAsking());
         return true;
     }
 

@@ -2325,6 +2325,38 @@ extension EngineRecordingsTests {
         }
     }
 
+    /// #918: the erase intent reached disk but its removal did not. Even the first listing
+    /// can write a baseline that the stale marker would erase on restart.
+    @Test func anUnconfirmedMarkerRemovalBlocksOnlyItsOwner() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let settings = setup.install.fakes.settings
+            settings.blockErasureWrites(true, after: 1)
+            #expect(await run(.forgetStudyData, engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.studyDeletionFailed)
+            #expect(settings.value(RecordingsKey.accountErasurePending) == nil)
+            #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.listings[Self.key]?.problem == .historyUnavailable)
+
+            await signIn("B", userID: 22, setup, engine, recorder)
+            let id = Self.identity("c")
+            #expect(await run(.setDone(lessonID: id, true, leavesWatchlist: false), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.progress[id]?.isCompleted == true)
+
+            // Reopen with the last acknowledged marker. A's cleanup must leave B's new tick alone.
+            settings.blockErasureWrites(false)
+            settings.restoreLastErasureWrite()
+            #expect(settings.value(RecordingsKey.accountErasurePending) == .strings(["1"]))
+            let (second, events) = await setup.launch(refreshes: false)
+            await signIn("B", userID: 22, setup, second, events)
+            #expect(settings.value(RecordingsKey.accountErasurePending) == nil)
+            #expect(second.snapshot().recordings.progress[id]?.isCompleted == true)
+        }
+    }
+
     /// A file that cannot be written: the erasure is owed, nothing of that account is read meanwhile, and the next
     /// launch does it.
     @Test func anErasureThatFailsIsDoneAtTheNextLaunchBeforeAnythingIsRead() async throws {

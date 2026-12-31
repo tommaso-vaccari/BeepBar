@@ -148,13 +148,15 @@ public final class JSONSettingsStore: SettingsStore, @unchecked Sendable {
         lock.unlock()
     }
 
-    public func flush() {
+    public func flush() { _ = flushForErasure() }
+
+    public func flushForErasure() -> Bool {
         let pending = lock.withLock { () -> Task<Void, Never>? in
             defer { timer = nil }
             return timer?.task
         }
         pending?.cancel()
-        write()
+        return write()
     }
 
     private func timerFired(_ id: Int) {
@@ -166,7 +168,8 @@ public final class JSONSettingsStore: SettingsStore, @unchecked Sendable {
         if mine { write() }
     }
 
-    private func write() {
+    @discardableResult
+    private func write() -> Bool {
         writeLock.lock()
         defer { writeLock.unlock() }
         let snapshot = lock.withLock { () -> [String: JSONValue]? in
@@ -174,14 +177,17 @@ public final class JSONSettingsStore: SettingsStore, @unchecked Sendable {
             dirty = false
             return values
         }
-        guard let snapshot else { return }
+        // A failed read can hide keys we were asked to erase, even if set(nil) saw no change (#918).
+        guard let snapshot else { return !diskReadOnly }
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
             try file.replace(with: try encoder.encode(snapshot))
+            return true
         } catch {
             lock.withLock { dirty = true }
             log.log(.error, "could not write the settings file: \(error)")
+            return false
         }
     }
 }

@@ -89,6 +89,7 @@ struct RecordingsRuntime {
     /// Whether this identity's saved session was looked for.
     var sessionChecked = false
     var studyDeletionFailed = false
+    var unconfirmedErasures: Set<Int> = []
     var sessionDeletionFailed = false
     var historyID = RecordingsSnapshot.firstHistoryID
     var candidate: SessionCandidate?
@@ -130,7 +131,7 @@ extension BeepbarEngine {
             state.recordings.isEnabled = areRecordingsOn
             state.recordings.enhancedAudio = enhancedAudioChoice
             // Also signed out or switched off: what could not be deleted is still on the disk.
-            state.recordings.studyDeletionFailed = recordingsRuntime.studyDeletionFailed
+            state.recordings.studyDeletionFailed = recordingsRuntime.studyDeletionFailed || !recordingsRuntime.unconfirmedErasures.isEmpty
             state.recordings.sessionDeletionFailed = recordingsRuntime.sessionDeletionFailed
             state.recordings.historyID = recordingsRuntime.historyID
             state.recordings.isRefreshingAfterSync = !recordingsRuntime.synced.isEmpty || recordingsRuntime.isCheckingNetwork
@@ -401,6 +402,9 @@ extension BeepbarEngine {
         recordingsRuntime.checkpoints.forget() // part of what is forgotten
         dropLegacyHistory()
         platform.settings.set(.bool(true), for: RecordingsKey.listingsDeletionPending)
+        // Commit the owner-scoped removals and retry marker together before asynchronous cleanup.
+        // The ordinary coalescing timer can outlive the process (#918).
+        flushErasureSettings()
         discardCachedListings()
         eraseOwedAccounts(current)
     }
@@ -477,8 +481,35 @@ extension BeepbarEngine {
                 engine.platform.log.log(.error, "recording history of an account not erased")
             }
             guard engine.recordingsRuntime.history === current else { return }
-            if !failed { engine.setAccountsToErase([]) }
+            if !failed {
+                engine.recordingsRuntime.unconfirmedErasures.formUnion(engine.accountsToErase)
+                engine.setAccountsToErase([])
+                // A stale marker would replay deletion on the next launch (#918).
+                engine.flushErasureSettings()
+            }
             engine.sayStudyDeletion(failed: failed)
+        }
+    }
+
+    // A successful replacement covers every owner in the same settings snapshot (#918).
+    private func flushErasureSettings() {
+        if platform.settings.flushForErasure() {
+            recordingsRuntime.unconfirmedErasures.removeAll()
+        } else {
+            recordingsRuntime.unconfirmedErasures.formUnion(accountsToErase)
+        }
+    }
+
+    private struct PendingStudyErasure: Error {}
+
+    /// A read can also write a baseline. Until the on-disk marker is cleared a restart could
+    /// erase new rows, even after SQLite succeeded. Only the affected account waits (#918).
+    private func awaitErasure(of owner: Int, in history: RecordingsSeenHistory) async throws {
+        guard accountsToErase.contains(owner) || recordingsRuntime.unconfirmedErasures.contains(owner) else { return }
+        await recordingsRuntime.cleanup?.value
+        guard recordingsRuntime.history === history else { throw CancellationError() }
+        if accountsToErase.contains(owner) || recordingsRuntime.unconfirmedErasures.contains(owner) {
+            throw PendingStudyErasure()
         }
     }
 
@@ -487,8 +518,9 @@ extension BeepbarEngine {
         // A success of one says nothing of the other.
         let stillFailed = failed || recordingsRuntime.studyDeletionFailed
             && (platform.settings.value(RecordingsKey.historyDeletionPending) == .bool(true) || !accountsToErase.isEmpty)
-        guard recordingsRuntime.studyDeletionFailed != stillFailed else { return }
+        let visible = stillFailed || !recordingsRuntime.unconfirmedErasures.isEmpty
         recordingsRuntime.studyDeletionFailed = stillFailed
+        guard state.recordings.studyDeletionFailed != visible else { return }
         publish([.recordings], rejection: nil)
     }
 
@@ -577,6 +609,9 @@ extension BeepbarEngine {
         if command == .cancelSyncRefresh { cancelSyncRefresh(); return CourseOutcome() }
         // From Settings, also with nobody signed in.
         if command == .retryStudyDeletion {
+            // Retry only the pending snapshot. Repeating forgetStudyData would target whoever
+            // happens to be signed in now, and could erase new progress (#918).
+            if !recordingsRuntime.unconfirmedErasures.isEmpty { flushErasureSettings() }
             if let history = recordingsHistory() {
                 deleteObsoleteHistory(after: nil, keeping: history)
                 if !accountsToErase.isEmpty { eraseOwedAccounts(history) }
@@ -1249,6 +1284,7 @@ extension BeepbarEngine {
             var revision: UInt64
             repeat {
                 revision = recordingsRuntime.revision
+                try await awaitErasure(of: identity.owner, in: history)
                 read = try await history.seenAndProgress(owner: identity.owner, key: key, ids: recordings.map(\.id), legacy: legacy ?? .init(ids: [], baselines: []))
                 guard epoch == recordingsRuntime.epoch else { return }
             } while revision != recordingsRuntime.revision
@@ -1305,6 +1341,7 @@ extension BeepbarEngine {
         writeHistory { engine, history, owner in
             let legacy = await engine.legacyHistory(owner: owner)
             do {
+                try await engine.awaitErasure(of: owner, in: history)
                 try await history.acknowledge(owner: owner, key: key, ids: new, legacy: legacy ?? .init(ids: [], baselines: []))
                 if legacy != nil, engine.isCurrent(history, owner) { engine.dropLegacyHistory() }
             } catch {
@@ -1438,7 +1475,10 @@ extension BeepbarEngine {
     func write(_ recordings: [RecmanRecording], in key: RecmanCourseKey, event: RecordingProgressEvent, failed: (@Sendable (isolated BeepbarEngine) -> Void)? = nil, then: @escaping @Sendable (isolated BeepbarEngine) -> Void) {
         writeHistory { engine, history, owner in
             let results: [RecordingProgressResult]
-            do { results = try await history.applyProgress(owner: owner, key: key, ids: recordings.map(\.id), event: event) } catch {
+            do {
+                try await engine.awaitErasure(of: owner, in: history)
+                results = try await history.applyProgress(owner: owner, key: key, ids: recordings.map(\.id), event: event)
+            } catch {
                 guard engine.isCurrent(history, owner), !(error is CancellationError) else { return }
                 if let failed { return failed(engine) }
                 engine.state.recordings.listings[key, default: CourseRecordings()].problem = .historyUnavailable

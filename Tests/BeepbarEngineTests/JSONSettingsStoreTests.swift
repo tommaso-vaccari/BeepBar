@@ -112,10 +112,24 @@ struct JSONSettingsStoreTests {
         #expect(failing.attemptCount == 2)
     }
 
+    /// #918: reopen the bytes after each attempt without a shutdown flush or advancing the timer.
+    @Test func erasureAcknowledgesOnlyAReplacementThatSurvivesReopening() {
+        let file = CountingSettingsFile(Data(#"{"A":1,"B":2}"#.utf8))
+        let store: any SettingsStore = makeStore(FailingSettingsFile(wrapping: file, failures: 1))
+        store.set(nil, for: "A")
+        #expect(!store.flushForErasure())
+        #expect(makeStore(file).value("A") == .int(1))
+        #expect(store.flushForErasure())
+        let reopened = makeStore(file)
+        #expect(reopened.value("A") == nil)
+        #expect(reopened.value("B") == .int(2))
+    }
+
     @Test func unreadableFileIsNeverOverwritten() {
         let inner = CountingSettingsFile(Data(#"{"old":1}"#.utf8))
         let log = FakeEngineLog()
         let store = makeStore(FailingSettingsFile(wrapping: inner, failures: 0, failReads: true), log: log)
+        #expect(!store.flushForErasure(), "an unreadable key cannot be confirmed absent (#918)")
         store.set(.int(2), for: "new")
         store.flush()
         store.flush()

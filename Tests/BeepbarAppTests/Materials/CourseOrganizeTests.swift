@@ -1,5 +1,7 @@
+import AppKit
 import Combine
 import Foundation
+import SwiftUI
 import Testing
 @testable import BeepbarEngine
 @testable import BeepbarApp
@@ -408,7 +410,7 @@ import Testing
                      trackedCount: 1, waitingCount: 0, keptEditedCount: 0, datesDoNotSeparateWeeks: false)
     }
 
-    private static func waitUntil(_ condition: @MainActor () -> Bool) async throws {
+    static func waitUntil(_ condition: @MainActor () -> Bool) async throws {
         for _ in 0..<300 where !condition() { try await Task.sleep(for: .milliseconds(50)) }
         try #require(condition())
     }
@@ -475,6 +477,34 @@ import Testing
 }
 
 /// The engine's sheet, played by the test: every answer is released by it, in the order it chooses.
+/// Hosted in a window, so serialized.
+@Suite(.serialized) @MainActor struct ModuleDestinationsSheetTests {
+    /// #918 C2: an account or folder change closes the folders sheet in the engine. The view must
+    /// leave with it; it showed «Caricamento moduli Moodle…» for ever.
+    @Test(.timeLimit(.minutes(1))) func theSheetLeavesWhenTheEngineClosesIt() async throws {
+        let install = try await CourseOrganizeTests.Install.make(files: ["a.pdf"])
+        defer { install.remove() }
+        let controller = install.controller
+        await controller.loadEngineCoursesForTesting()
+        let course = RemoteCourseSummary(id: 1, shortName: "C", displayName: "Course", isVisible: true, startDate: nil, endDate: nil)
+        var dismissed = false
+        let host = NSHostingView(rootView: ModuleDestinationsSheet(authentication: controller, course: course)
+            .environment(\.overlayDismiss, { dismissed = true }))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.alphaValue = 0
+        window.orderFront(nil)
+        defer { window.close() }
+        try await CourseOrganizeTests.waitUntil { controller.moduleFolders?.isLoading == false }
+        #expect(!dismissed)
+
+        await controller.signOut()
+        try #require(controller.moduleFolders == nil)
+        try await CourseOrganizeTests.waitUntil { dismissed }
+    }
+}
+
 @MainActor private final class FakeOrganizeService: CourseOrganizeService {
     let platformName = "WeBeep"
     var rootID: UUID? = UUID()

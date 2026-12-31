@@ -480,7 +480,13 @@ extension BeepbarEngine {
                 failed = true
                 engine.platform.log.log(.error, "obsolete recording history not deleted")
             }
+            let copiesGone = engine.platform.settings.eraseSetAside()
             guard engine.recordingsRuntime.history === current else { return }
+            // Written also if it was not there: «Riprova» and the next launch come back here for the copies (#918).
+            if !copiesGone {
+                failed = true
+                engine.platform.settings.set(.bool(true), for: RecordingsKey.historyDeletionPending)
+            }
             if !failed { engine.platform.settings.set(nil, for: RecordingsKey.historyDeletionPending) }
             engine.sayStudyDeletion(failed: failed)
         }
@@ -493,14 +499,18 @@ extension BeepbarEngine {
                 failed = true
                 engine.platform.log.log(.error, "recording history of an account not erased")
             }
+            let copiesGone = engine.platform.settings.eraseSetAside()
             guard engine.recordingsRuntime.history === current else { return }
             if !failed {
                 engine.recordingsRuntime.unconfirmedErasures.formUnion(engine.accountsToErase)
                 engine.setAccountsToErase([])
-                // A stale marker would replay deletion on the next launch (#918).
-                engine.commitSettings()
             }
-            engine.sayStudyDeletion(failed: failed)
+            // A copy that stays is owed by the history's marker, never by the account's: that one refuses every list
+            // and tick of the account (`awaitErasure`), also after a restart (#918).
+            if !copiesGone { engine.platform.settings.set(.bool(true), for: RecordingsKey.historyDeletionPending) }
+            // A stale marker would replay deletion on the next launch (#918).
+            if !failed || !copiesGone { engine.commitSettings() }
+            engine.sayStudyDeletion(failed: failed || !copiesGone)
         }
     }
 

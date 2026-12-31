@@ -648,7 +648,7 @@ import BeepbarEngine
         }
         var webex = ManualWebexLessons()
         _ = try webex.add(link: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=abc123", title: "Linked", courseName: "C", courseID: 1,
-                          now: formatter.date(from: "2026-10-05T10:00:00Z")!).get()
+                          now: formatter.date(from: "2026-10-05T10:00:00Z")!)
         let lessons = HomeLive.lessons(courseID: 1, recordings: [recording("a", 1), recording("b", 3), recording("c", 8)] + webex.recordings(courseID: 1),
                                        values: RecordingsPresentation.WatchValues(RecordingsWatchProgressModel(), canEdit: true),
                                        isNew: { _ in false }, study: RecordingsStudyState(), manual: webex)

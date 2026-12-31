@@ -2,7 +2,7 @@
 name: Temporary lane B
 on:
   push:
-    branches: [fix/918-b-lessons]
+    branches: [fix/918-b-lessons, fix/918-b-mac-tally]
 permissions:
   contents: read
 jobs:
@@ -16,4 +16,4 @@ jobs:
           swift build --build-tests 2>&1 | tee build.log
           bash scripts/checks/check-warnings.sh build.log
       - name: Targeted tests
-        run: swift test --skip-build --filter 'HomeModelTests|HomeLayoutsTests|NewsModelTests|RecordingsDerivedState|RecordingsPresentationTests|CourseLessons|ReadModel'
+        run: swift test --skip-build --filter 'HomeModelTests|HomeLayoutsTests|NewsModelTests|RecordingsDerivedState|RecordingsPresentationTests|CourseLessons|CoursesPage|CourseMaterialsWiring|NewUIStyle|CourseTally|EngineHomeMaterials|ReadModel'

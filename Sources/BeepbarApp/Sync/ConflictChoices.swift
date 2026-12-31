@@ -18,7 +18,6 @@ import Foundation
     var recoveryBlocked: Bool { get }
     var isSyncActive: Bool { get }
     var engineHost: EngineHost { get }
-    var status: String { get set }
     func publishSyncState(_ newState: AppSyncState)
 }
 
@@ -71,10 +70,6 @@ import Foundation
     private var recoveryBlocked: Bool { host.recoveryBlocked }
     private var isSyncActive: Bool { host.isSyncActive }
     private var engineHost: EngineHost { host.engineHost }
-    private var status: String {
-        get { host.status }
-        set { host.status = newValue }
-    }
 
     /// The rows the views show, matched to the engine's choices by id. Read only over a folder the
     /// engine confirmed; a newer read or identity drops an older one.
@@ -130,16 +125,14 @@ import Foundation
     func resolve(_ conflict: ConflictRecord, with resolution: ConflictResolution) {
         guard beginChoice(PendingChoice.conflictID(conflict.id), option: resolution.rawValue) else { return }
         resolvingConflictID = conflict.id
-        finishChoice(PendingChoice.conflictID(conflict.id), success: resolution == .keepLocal
-            ? BilingualText("Conflitto risolto: la modifica locale è stata mantenuta.", "Conflict resolved: the local change was kept.")
-            : BilingualText("Conflitto risolto: la versione remota è stata installata.", "Conflict resolved: the remote version was installed."))
+        finishChoice()
     }
 
     /// Carries out a choice about a file Moodle moved or removed; the engine checks the file again first.
     func resolve(_ change: RemoteChange, with action: RemoteChangeAction) {
         guard beginChoice(PendingChoice.changeID(change.id), option: action.rawValue) else { return }
         resolvingRemoteChangeID = change.id
-        finishChoice(PendingChoice.changeID(change.id), success: nil)
+        finishChoice()
     }
 
     /// Only the option the user picked reaches the engine, as its index in the choice.
@@ -154,8 +147,7 @@ import Foundation
     }
 
     /// `.ok` from `submit` is not the choice done: the engine can still refuse it, and then it stays pending.
-    private func finishChoice(_ id: String, success: BilingualText?) {
-        let account = engineHost.engine.snapshot().account.accountEpoch
+    private func finishChoice() {
         Task { [weak self] in
             guard let self else { return }
             let owner = self.host
@@ -168,8 +160,6 @@ import Foundation
             if let feedback = snapshot.choices.feedback {
                 // Also when unchanged since a previous refusal, which no change would deliver again.
                 self.conflictChoiceFeedback = feedback
-            } else if let success, snapshot.account.accountEpoch == account, !snapshot.choices.items.contains(where: { $0.id == id }) {
-                self.status = success.text
             }
             await self.reload()?.value
         }

@@ -27,12 +27,10 @@ import Foundation
     var recoveryBlocked: Bool { get }
     var rootURL: URL? { get }
     var database: SyncDatabase? { get }
-    var status: String { get set }
     var engineHost: EngineHost { get }
     var notificationCoordinator: SyncNotificationCoordinator { get }
     var isSigningOut: Bool { get set }
     var bootstrapTask: Task<Void, Never>? { get }
-    var syncState: AppSyncState { get }
     func publishSyncState(_ newState: AppSyncState)
     func followEngine(_ phase: AppSyncState?)
     var verificationMessage: BilingualText? { get set }
@@ -150,10 +148,6 @@ import Foundation
     private var recoveryBlocked: Bool { host.recoveryBlocked }
     private var rootURL: URL? { host.rootURL }
     private var database: SyncDatabase? { host.database }
-    private var status: String {
-        get { host.status }
-        set { host.status = newValue }
-    }
     private var credentialVault: CredentialVault { engineHost.credentialVault }
     private var engineHost: EngineHost { host.engineHost }
     private var notificationCoordinator: SyncNotificationCoordinator { host.notificationCoordinator }
@@ -162,7 +156,6 @@ import Foundation
         set { host.isSigningOut = newValue }
     }
     private var bootstrapTask: Task<Void, Never>? { host.bootstrapTask }
-    private var syncState: AppSyncState { host.syncState }
     private func publishSyncState(_ newState: AppSyncState) { host.publishSyncState(newState) }
     private func configureBackgroundScheduler() { host.configureBackgroundScheduler() }
     private func setLoadingCourses(_ loading: Bool) { host.setLoadingCourses(loading) }
@@ -232,7 +225,7 @@ import Foundation
     func startLogin() {
         guard !isAuthenticating, !isVerifying, !organizeMoveInProgress, !isSigningOut else { return }
         authenticationFeedback = nil
-        isAuthenticating = true; status = tr("Autenticazione \(selectedSite.displayName) in corso…", "Signing in to \(selectedSite.displayName)…")
+        isAuthenticating = true
 #if DEBUG
         if isTestController { return }
 #endif
@@ -283,15 +276,11 @@ import Foundation
     @discardableResult func validateConnection() -> Task<Void, Never>? {
         guard !AppPreferences.isUIPreview, !isVerifying, !isAuthenticating, !organizeMoveInProgress, !isSigningOut else { return nil }
         host.verificationMessage = nil
-        isVerifying = true; status = tr("Verifica connessione \(selectedSite.platformName) in corso…", "Checking the \(selectedSite.platformName) connection…")
+        isVerifying = true
         let account = engineAccountEpoch
-        let checking = status
         return Task { [weak self] in
-            defer {
-                // A refused or dropped check publishes nothing: what was on screen before comes back.
-                if let self, self.status == checking { self.publishSyncState(self.syncState) }
-                self?.isVerifying = false
-            }
+            // A refused or dropped check writes nothing: the screen already shows what it showed.
+            defer { self?.isVerifying = false }
             do {
                 guard let self else { return }
                 let owner = self.host

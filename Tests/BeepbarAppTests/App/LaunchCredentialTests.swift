@@ -110,7 +110,6 @@ import Testing
 
         await controller.validateConnection()?.value
         #expect(controller.syncState == .failed(.credentialUnavailable))
-        #expect(controller.status == controller.syncState.detail)
 
         readable.withLock { $0 = true }
         await controller.validateConnection()?.value
@@ -120,7 +119,6 @@ import Testing
         #expect(controller.accountState == .connected)
         #expect(controller.syncState != .failed(.credentialUnavailable))
         #expect(!controller.credentialUnreadable)
-        #expect(controller.status == controller.syncState.detail)
         #expect(controller.courses.map(\.id).sorted() == [1, 2, 3])
     }
 

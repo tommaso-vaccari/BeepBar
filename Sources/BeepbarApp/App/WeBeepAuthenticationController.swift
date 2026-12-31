@@ -207,7 +207,6 @@ enum AccountState: Equatable {
     @Published var verificationMessage: BilingualText?
     /// Login failures belong beside the sign-in button, including during onboarding.
     @Published var authenticationFeedback: BilingualText?
-    @Published var status = tr("Avvio BeepBar…", "Starting BeepBar…")
     /// What is shown: the engine's phase, or for a moment what the app lays over it (#918, step 1).
     @Published private(set) var syncState: AppSyncState = .starting {
         didSet {
@@ -800,7 +799,6 @@ enum AccountState: Equatable {
         needsOnboarding = settings.needsOnboarding
         language = settings.language
         AppLanguage.current = settings.language
-        status = tr("Avvio BeepBar…", "Starting BeepBar…")
         enabledCourseIDs = settings.enabledCourseIDs
         automaticSyncEnabled = settings.automaticSyncEnabled
         automaticSyncInterval = settings.automaticSyncInterval
@@ -1126,7 +1124,6 @@ enum AccountState: Equatable {
         overlay = value
         syncState = value ?? phase
         if lastSyncSummary != previous { activityItemProblems = [:] }
-        status = syncState.detail
     }
 
     /// What the student has opened of the last sync's file news (#384); the engine keeps it (#933).

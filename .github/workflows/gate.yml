@@ -38,12 +38,15 @@ jobs:
       - name: Cache package dependencies
         uses: actions/cache@v6
         with:
+          # workspace-state.json says the checkouts and binaries are already there: without it SwiftPM
+          # fetches and unpacks them again, about 10 s of the longest job (#960).
           path: |
             .build/artifacts
             .build/checkouts
             .build/repositories
+            .build/workspace-state.json
             build/SourcePackages
-          key: packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Beepbar.xcodeproj/project.pbxproj', 'Beepbar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: packages-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Beepbar.xcodeproj/project.pbxproj', 'Beepbar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Verify tests
         run: bash scripts/ci-local.sh release tests
 

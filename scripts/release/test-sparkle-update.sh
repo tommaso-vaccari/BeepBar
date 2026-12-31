@@ -37,6 +37,8 @@ build_app() {
   rm -rf build
   xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build ARCHS=arm64 \
     CODE_SIGNING_ALLOWED=NO "CURRENT_PROJECT_VERSION=$version" | tail -5
+  # The published app must also find the next local update. Patch before signing.
+  /usr/libexec/PlistBuddy -c "Set :SUFeedURL http://127.0.0.1:$PORT/appcast.xml" "build/Release/Beepbar.app/Contents/Info.plist"
   codesign --force --deep --sign - --identifier "$IDENTIFIER" build/Release/Beepbar.app
   codesign --verify --deep --strict build/Release/Beepbar.app
 }
@@ -56,8 +58,6 @@ cmd_install() {
   build_app "$version"
   rm -rf "$TEST_DIR/Beepbar-current.app"
   cp -R build/Release/Beepbar.app "$TEST_DIR/Beepbar-current.app"
-  /usr/libexec/PlistBuddy -c "Set :SUFeedURL http://127.0.0.1:$PORT/appcast.xml" "$TEST_DIR/Beepbar-current.app/Contents/Info.plist"
-  codesign --force --deep --sign - --identifier "$IDENTIFIER" "$TEST_DIR/Beepbar-current.app"
   xattr -dr com.apple.quarantine "$TEST_DIR/Beepbar-current.app"
   serve
   echo "launching Beepbar-current.app (version $version)…"

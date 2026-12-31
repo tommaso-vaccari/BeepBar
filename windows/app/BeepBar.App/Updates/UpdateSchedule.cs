@@ -13,6 +13,10 @@ internal enum UpdateStep
 /// <summary>When BeepBar looks for updates by itself.</summary>
 internal static class UpdateSchedule
 {
+    /// Recheck both preferences after downloading. Disabling checks retains the installation
+    /// preference for later, but Settings shows unattended installation as off meanwhile (#918).
+    public static bool CanInstallAlone(ShellPreferences current) => current.ChecksForUpdates && current.InstallsUpdates;
+
     /// <summary>The Mac's SUScheduledCheckInterval.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromHours(8);
     /// <summary>A check says nothing when it fails, for example without a network: this is when to see whether it left its time.</summary>

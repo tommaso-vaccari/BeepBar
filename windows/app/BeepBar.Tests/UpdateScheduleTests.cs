@@ -35,6 +35,17 @@ public sealed class UpdateScheduleTests
         Assert.Equal((UpdateStep)step, UpdateSchedule.Next(offered is null ? null : Version.Parse(offered), new Version(4, 1, 0), tried, isIdle, isSeen, wasPutOff, UpdateSchedule.IsOverdue(hoursAgo is { } ago ? Now.AddHours(-ago) : null, Now)));
 
     [Fact]
+    public void Disabling_checks_during_a_download_revokes_unattended_installation()
+    {
+        var before = new ShellPreferences(ChecksForUpdates: true, InstallsUpdates: true);
+        Assert.True(UpdateSchedule.CanInstallAlone(before));
+        var after = before with { ChecksForUpdates = false };
+        Assert.False(UpdateSchedule.CanInstallAlone(after));
+        Assert.True(UpdateSchedule.CanInstallAlone(after with { ChecksForUpdates = true }));
+        Assert.False(UpdateSchedule.CanInstallAlone(before with { InstallsUpdates = false }));
+    }
+
+    [Fact]
     public void An_installer_that_will_not_be_installed_is_deleted()
     {
         string folder = Directory.CreateTempSubdirectory().FullName;

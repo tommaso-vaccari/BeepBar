@@ -319,8 +319,8 @@ public enum ReadModels {
         ])
     }
 
-        // Port of `CourseLessonsModel.make` (counts, target, markTarget); the filter, search, weeks and sort
-    // are the view's. Counts exist only when every lesson's stored state is known.
+    // Counts, target and markTarget are `CourseTally`'s, as on the Mac's course page; the filter, search,
+    // weeks and sort are the view's. Counts exist only when every lesson's stored state is known.
     static func course(_ id: Int64, _ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON? {
         guard let c = s.courses.courses.first(where: { $0.id == id }) else { return nil }
         let tally = CourseTally(inputs.lessons.filter { $0.courseID == id })

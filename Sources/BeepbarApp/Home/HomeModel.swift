@@ -7,7 +7,7 @@ import Foundation
 // and draws the result with the wave 1b components.
 
 /// One lesson of a synced course, as Home needs it.
-nonisolated struct HomeLesson: Equatable, Identifiable {
+nonisolated struct HomeLesson: Equatable, Identifiable, CountedLesson {
     /// The study-state identity (`RecordingsStudyState.identity`), unique across courses.
     let id: String
     let courseID: Int64
@@ -222,16 +222,6 @@ nonisolated struct HomeModel: Equatable {
             && lhs.fileRows.map(\.file) == rhs.fileRows.map(\.file) && lhs.newFilesTotal == rhs.newFilesTotal && lhs.toResolve == rhs.toResolve && lhs.completedLessonIDs == rhs.completedLessonIDs && lhs.otherFileRows.map(\.file) == rhs.otherFileRows.map(\.file) && lhs.isSearching == rhs.isSearching && lhs.matchingNewFilesTotal == rhs.matchingNewFilesTotal
     }
 
-    /// The remaining watch time of `lessons`, in minutes: a lesson in progress counts what is left.
-    nonisolated static func minutesLeft(_ lessons: [HomeLesson]) -> Int {
-        lessons.filter { !$0.isDone }.reduce(0) { $0 + Int((Double($1.minutes ?? 0) * (1 - min(max($1.fraction, 0), 1))).rounded()) }
-    }
-
-    /// Minutes as the page writes hours: rounded, never 0 while something is left.
-    nonisolated static func hours(fromMinutes minutes: Int) -> Int {
-        minutes <= 0 ? 0 : max(1, Int((Double(minutes) / 60).rounded()))
-    }
-
     /// `excluding` leaves the given lessons out of «Da guardare»/«Da recuperare» (Settimana shows
     /// some of them in its grid and the right column must not repeat them).
     static func make(courses: [HomeCourseInput], toResolve: Int, query: String = "", excluding: Set<String> = []) -> HomeModel {
@@ -243,13 +233,13 @@ nonisolated struct HomeModel: Equatable {
         var completed: Set<String> = []
         var newFiles: [(file: HomeFile, link: ShellCourseLink)] = []
         for course in courses {
-            let ordered = course.lessons.sorted { ($0.date, $0.number ?? 0, $0.id) < ($1.date, $1.number ?? 0, $1.id) }
+            let tally = CourseTally(course.lessons)
+            let ordered = tally.ordered
             completed.formUnion(ordered.filter(\.isDone).map(\.id))
-            let left = ordered.filter { !$0.isDone }
-            let started = left.first { $0.fraction > 0 }
+            let left = tally.left
             // Until the list arrives the saved counts stand in for it; the list wins once loaded.
             let saved = course.lessonsState == .loaded ? nil : course.summary.flatMap { $0.total > 0 ? $0 : nil }
-            let leftMinutes = saved?.remainingMinutes ?? minutesLeft(ordered)
+            let leftMinutes = saved?.remainingMinutes ?? tally.minutesLeft
             minutes += leftMinutes
             allLeft += left.map { HomeLessonRow(lesson: $0, link: course.link) }
             newFiles += course.newFiles.map { ($0, course.link) }
@@ -257,10 +247,10 @@ nonisolated struct HomeModel: Equatable {
             let total = saved?.total ?? ordered.count
             let toWatch = saved.map { max(0, $0.total - $0.done) } ?? left.count
             cards.append(HomeCard(
-                link: course.link, total: total, toWatch: toWatch, hoursLeft: hours(fromMinutes: leftMinutes),
+                link: course.link, total: total, toWatch: toWatch, hoursLeft: CourseTime.hours(fromMinutes: leftMinutes),
                 newLessons: left.filter(\.isNew).count, newFiles: course.newFiles.count,
-                histogram: ordered.map(\.progress), status: ProgressStatus.status(toWatch: toWatch, total: total),
-                next: saved == nil ? started ?? left.first : nil, markTarget: saved == nil ? left.last : nil,
+                histogram: ordered.map(\.progress), status: ProgressStatus.of(toWatch: toWatch, total: total),
+                next: saved == nil ? tally.next : nil, markTarget: saved == nil ? tally.markTarget : nil,
                 hasLessons: total > 0, needsPlaySignIn: course.needsPlaySignIn, lastFileName: latestFile?.name,
                 lessonsState: course.lessonsState))
         }
@@ -269,7 +259,7 @@ nonisolated struct HomeModel: Equatable {
         if !needle.isEmpty {
             newFiles = newFiles.filter { matches($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name) }
         }
-        allLeft.sort { ($0.lesson.date, $0.lesson.number ?? 0, $0.lesson.id) > ($1.lesson.date, $1.lesson.number ?? 0, $1.lesson.id) }
+        allLeft.sort { CourseTally.precedes($1.lesson, $0.lesson) }
         newFiles.sort { $0.file.when > $1.file.when }
         let recentLimit = newFilesTotal == 0 ? (toResolve > 0 ? 5 : 6) : (needle.isEmpty ? max(0, 5 - min(fileLimit, newFiles.count)) : 0)
         var recentFiles: [(file: HomeFile, link: ShellCourseLink)] = []
@@ -291,7 +281,7 @@ nonisolated struct HomeModel: Equatable {
         let shownFiles = newFilesTotal == 0 ? recentFiles : Array(newFiles.prefix(fileLimit))
         let otherFiles = newFilesTotal > 0 ? recentFiles : []
         return HomeModel(
-            cards: cards, toWatchTotal: cards.reduce(0) { $0 + $1.toWatch }, hoursTotal: hours(fromMinutes: minutes),
+            cards: cards, toWatchTotal: cards.reduce(0) { $0 + $1.toWatch }, hoursTotal: CourseTime.hours(fromMinutes: minutes),
             lessonRows: Array(allLeft.prefix(lessonLimit)), moreLessons: max(0, allLeft.count - lessonLimit),
             fileRows: shownFiles, newFilesTotal: newFilesTotal, toResolve: toResolve, completedLessonIDs: completed, otherFileRows: otherFiles, isSearching: !needle.isEmpty, matchingNewFilesTotal: newFiles.count)
     }

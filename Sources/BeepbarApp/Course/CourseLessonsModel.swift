@@ -7,7 +7,7 @@ import Foundation
 // draws the result with the wave 1b components.
 
 /// One lesson of the course, archive or added by Webex link, as the page needs it.
-nonisolated struct CourseLesson: Equatable, Identifiable {
+nonisolated struct CourseLesson: Equatable, Identifiable, CountedLesson {
     /// The recording's own id (Recman's transfer id, or the linked lesson's): the controller
     /// calls look the recording up by it.
     let id: String
@@ -141,10 +141,10 @@ nonisolated struct CourseLessonsModel: Equatable {
     /// vanish under the pointer (the prototype keeps them too). `sort` is the student's choice of date order, `nil` the filter's default.
     static func make(lessons: [CourseLesson], filter: CourseLessonFilter, query: String = "", pinned: Set<String> = [], sort: CourseLessonSort? = nil,
                      hueIndex: Int, calendar: Calendar, locale: Locale) -> CourseLessonsModel {
-        let ordered = lessons.sorted { ($0.date, $0.number ?? 0, $0.id) < ($1.date, $1.number ?? 0, $1.id) }
+        let tally = CourseTally(lessons)
+        let ordered = tally.ordered
         let known = ordered.allSatisfy(\.known)
-        let left = ordered.filter { !$0.isDone }
-        let leftMinutes = left.reduce(0) { $0 + Int((Double($1.minutes ?? 0) * (1 - min(max($1.fraction, 0), 1))).rounded()) }
+        let left = tally.left
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var shown = ordered.filter { lesson in
             let passes = filter == .all || !(lesson.known && lesson.isDone) || pinned.contains(lesson.id)
@@ -169,16 +169,12 @@ nonisolated struct CourseLessonsModel: Equatable {
             return CourseWeek(id: week.id, title: week.title, note: note,
                               rows: group.map { CourseLessonsFormat.row($0, hueIndex: hueIndex, calendar: calendar, locale: locale) })
         }
-        let started = left.first { $0.isStarted }
         return CourseLessonsModel(
             weeks: built, total: ordered.count, countsKnown: known && !ordered.isEmpty, done: ordered.count - left.count, toWatch: left.count,
-            hoursLeft: Self.hours(fromMinutes: leftMinutes), status: ProgressStatus.status(toWatch: left.count, total: ordered.count),
-            target: known ? (started ?? left.first) : nil, markTarget: known ? left.last : nil,
+            hoursLeft: CourseTime.hours(fromMinutes: tally.minutesLeft), status: ProgressStatus.of(toWatch: left.count, total: ordered.count),
+            target: known ? tally.next : nil, markTarget: known ? tally.markTarget : nil,
             shownCount: shown.count, shownIDs: shown.map(\.id), byID: Dictionary(ordered.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
     }
-
-    /// Minutes as the page writes hours: rounded, never 0 while something is left.
-    static func hours(fromMinutes minutes: Int) -> Int { minutes <= 0 ? 0 : max(1, Int((Double(minutes) / 60).rounded())) }
 
     // MARK: Header words
 

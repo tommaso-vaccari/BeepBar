@@ -109,7 +109,7 @@ nonisolated struct HomeLayoutCourse: Equatable, Identifiable {
 
     init(card: HomeCard, lessons: [HomeLesson], calendar: Calendar) {
         self.card = card
-        self.lessons = lessons.sorted { ($0.date, $0.number ?? 0, $0.id) < ($1.date, $1.number ?? 0, $1.id) }
+        self.lessons = lessons.sorted(by: CourseTally.precedes)
         self.weekdays = HomeLayoutMath.lectureWeekdays(self.lessons, calendar: calendar)
     }
 }

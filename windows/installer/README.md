@@ -13,7 +13,7 @@ The smoke test installs, launches, upgrades and uninstalls for real. Run it on a
 - Only the Italian and English language folders of the Windows App SDK are packaged.
 - The MSI does not start BeepBar after installing.
 - A running BeepBar is closed by the Restart Manager.
-- Uninstall removes the program, the Start menu shortcut and the "open at login" item. It deletes the saved sign-ins (`%LOCALAPPDATA%\BeepBar\credential.dpapi`, `recordings-session.dpapi` and their temporaries); an upgrade keeps them. Settings, the sync database and the logs stay.
+- Uninstall removes the program, the Start menu shortcut and the "open at login" item. It deletes the saved sign-ins (`%LOCALAPPDATA%\BeepBar\credential.dpapi`, `recordings-session.dpapi` and their temporaries); an upgrade keeps them. If another program holds one of the `.dpapi` files open, Windows deletes it once at the next logon (`RunOnce`), and an install removes that pending deletion. Settings, the sync database and the logs stay.
 - `.github/workflows/windows-installer.yml` produces CI artifacts only. It never creates a tag or a release.
 
 ## Updates (#475)

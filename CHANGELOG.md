@@ -10,6 +10,9 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 ### Fixed
 
+- “Undo” after “In class” in the menu bar panel puts the lesson back as it was, with its Watchlist place, instead of unticking it for good.
+- “Undo” of a lesson marked as done stays available when it could not be saved, and no longer disappears after many lessons.
+- “Copy link” and “Open in browser” on a lecture no longer spin for ever when the search for the link is dropped, for example by closing the window.
 - Turning Recordings off says when the progress of your added lessons could not be erased because their list cannot be read, instead of saying nothing.
 - **Mac menus and shortcuts:** ⌘⌫, ⌘↓, ⌥⌘R, ⌥⌘C and ⌘] now work, and Quick Look, Rename, Trash, the audio modes, Next lesson, Webex, Copy link, Show excluded and Show BeepBar panel in the menu bar are no longer always greyed out. The shortcuts list no longer shows the ⌘-click selection of several files, which did nothing.
 - Home says when renaming, moving, trashing or undoing a file fails, instead of saying nothing.

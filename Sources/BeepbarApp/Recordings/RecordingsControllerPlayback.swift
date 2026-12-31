@@ -289,6 +289,9 @@ extension RecordingsController {
     func applyPlayback(_ next: RecordingsSnapshot, previous: RecordingsSnapshot) {
         applyPrepared(next.prepared)
         takeLink(settled: false)
+        // The engine took the lookup away (window closed, News opened, «Dimentica»): nothing will answer it, and the
+        // row would spin with its button off (#918). `previous`: just after the click the value is still nil.
+        if next.link == nil, previous.link?.lessonID == deck.link?.lessonID { endLink() }
         guard let shown = next.playback else {
             guard previous.playback != nil else { return }
             if opening?.action == .play { opening = nil }

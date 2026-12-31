@@ -10,7 +10,8 @@ namespace BeepBar.App;
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
 /// <param name="perform">Does what the button of a notice says, as in the tray panel.</param>
 /// <param name="make">Makes a page away from the UI thread (#858).</param>
-internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, Action<PanelCommand> perform, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null)
+internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, Action<PanelCommand> perform, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null,
+    TimeProvider? time = null, IUiDispatcher? ui = null)
 {
     private static readonly HomePage.Source Nothing = new(null, null, null, null, null);
 
@@ -26,6 +27,9 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     /// <summary>What the engine knows.</summary>
     private bool _told;
     private readonly LessonLists _lessons = new();
+    /// <summary>The next midnight, while the page can be seen: «oggi» and «questa settimana» change there (#918 A11-F05).</summary>
+    private ITimer? _midnight;
+    private DateTime _day;
 
     /// <summary>What is on screen.</summary>
     public HomePage? Page => _shown;
@@ -51,6 +55,8 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         AskForLessons();
         _isStale = true;
         Draw(builder.Build(_source, Layout)); // here: there is nothing else to show meanwhile
+        _day = default;
+        WatchMidnight();
     }
 
     /// <summary>False while the window is minimised: the engine then reads no files for the page.</summary>
@@ -59,6 +65,32 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         _isVisible = visible;
         Tell(visible && _draw is not null);
         AskForLessons(); // what came up while nobody was looking
+        WatchMidnight();
+    }
+
+    /// <summary>The computer woke up: a timer stands still while it sleeps.</summary>
+    public void Resumed() => WatchMidnight();
+
+    /// <summary>Reads again if the day changed since the last look, and waits for the next one. Nothing waits for a page nobody sees.</summary>
+    private void WatchMidnight()
+    {
+        _midnight?.Dispose();
+        _midnight = null;
+        if (time is null || ui is null || _draw is null || !_isVisible) return;
+        var now = time.GetLocalNow();
+        var tomorrow = now.Date.AddDays(1);
+        bool isNewDay = _day != default && _day != now.Date;
+        _day = now.Date;
+        if (isNewDay)
+        {
+            ReadAll();
+            Refresh();
+        }
+        // Its own offset: the night the clocks change is an hour longer or shorter.
+        var wait = new DateTimeOffset(tomorrow, time.LocalTimeZone.GetUtcOffset(tomorrow)) - now;
+        ITimer? timer = null;
+        timer = time.CreateTimer(_ => ui.TryEnqueue(() => { if (ReferenceEquals(timer, _midnight)) WatchMidnight(); }), null, wait > TimeSpan.Zero ? wait : TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+        _midnight = timer;
     }
 
     private void Tell(bool shown)
@@ -68,6 +100,8 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
 
     public void Close()
     {
+        _midnight?.Dispose();
+        _midnight = null;
         Tell(false);
         (_draw, _source, _shown, _toast, _marked) = (null, Nothing, null, null, null);
         _lessons.Forget();

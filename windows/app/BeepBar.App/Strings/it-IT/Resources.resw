@@ -348,13 +348,14 @@
   <data name="before_last_week_80fc76" xml:space="preserve"><value>prima della settimana scorsa</value><comment>Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="behind_78b327" xml:space="preserve"><value>Indietro</value><comment>Mac: Sources/BeepbarApp/Course/ProgressStatus.swift</comment></data>
   <data name="blue_is_reserved_for_new_status_colours_always_c_083876" xml:space="preserve"><value>Il blu è riservato a «Nuovo»; i colori di stato hanno sempre pallino e parola.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
+  <data name="break_is_over_fd229d" xml:space="preserve"><value>Pausa terminata</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift, Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
   <data name="buttons_and_toolbar_ca2378" xml:space="preserve"><value>Pulsanti e barra degli strumenti</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
   <data name="by_module_03cd4d" xml:space="preserve"><value>Per modulo</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="by_module_af3b5e" xml:space="preserve"><value>per modulo</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="by_week_514958" xml:space="preserve"><value>per settimana</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="by_week_8029b1" xml:space="preserve"><value>Per settimana</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="can_t_find_c34382" xml:space="preserve"><value>Non trovo {0}</value><comment>{0=folder} Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
-  <data name="cancel_60cfce" xml:space="preserve"><value>Annulla</value><comment>Mac: Sources/BeepbarApp/App/RootPromptDialog.swift, Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Debug/StyleGallery.swift +6</comment></data>
+  <data name="cancel_60cfce" xml:space="preserve"><value>Annulla</value><comment>Mac: Sources/BeepbarApp/App/RootPromptDialog.swift, Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Debug/StyleGallery.swift +7</comment></data>
   <data name="cancel_sync_f3e686" xml:space="preserve"><value>Annulla sincronizzazione</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuBarPresenter.swift</comment></data>
   <data name="cancelling_9f2282" xml:space="preserve"><value>Annullamento in corso</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
   <data name="cannot_launch_beepbar_7d5659" xml:space="preserve"><value>Impossibile avviare BeepBar</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalTransport.swift</comment></data>
@@ -402,7 +403,7 @@
   <data name="click_4ba126" xml:space="preserve"><value>clic</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="click_to_try_again_239852" xml:space="preserve"><value>Fai clic per riprovare.</value><comment>Mac: Sources/BeepbarApp/Player/AudioEnhancer.swift</comment></data>
   <data name="close_976731" xml:space="preserve"><value>Chiudi {0} · {1}</value><comment>{0=card.abbreviation; 1=card.meta} Mac: Sources/BeepbarApp/MenuBar/MenuPanelRows.swift</comment></data>
-  <data name="close_c35e5c" xml:space="preserve"><value>Chiudi</value><comment>Mac: Sources/BeepbarApp/Components/ComponentFrames.swift, Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift, Sources/BeepbarApp/Onboarding/OnboardingView.swift +1</comment></data>
+  <data name="close_c35e5c" xml:space="preserve"><value>Chiudi</value><comment>Mac: Sources/BeepbarApp/Components/ComponentFrames.swift, Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift, Sources/BeepbarApp/Onboarding/OnboardingView.swift +2</comment></data>
   <data name="close_esc_602ea8" xml:space="preserve"><value>Chiudi (esc)</value><comment>Mac: Sources/BeepbarApp/Components/ComponentSurfaces.swift</comment></data>
   <data name="collapsed_8a8383" xml:space="preserve"><value>Compresso</value><comment>Mac: Sources/BeepbarApp/Components/ComponentSurfaces.swift, Sources/BeepbarApp/Shell/ShellSidebar.swift, Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
   <data name="colour_397c5f" xml:space="preserve"><value>Colore</value><comment>Mac: Sources/BeepbarApp/Course/CourseContextMenu.swift, Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
@@ -501,6 +502,7 @@
   <data name="credential_unavailable_999fe6" xml:space="preserve"><value>Credenziale non disponibile</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
   <data name="credential_unreadable_8f1a42" xml:space="preserve"><value>Credenziale non leggibile</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
   <data name="current_182a1b" xml:space="preserve"><value>Adesso</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
+  <data name="custom_669437" xml:space="preserve"><value>Personalizzato</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="custom_f460a6" xml:space="preserve"><value>Personalizzata</value><comment>Mac: Sources/BeepbarApp/Design/AppPalette.swift</comment></data>
   <data name="custom_palette_96d114" xml:space="preserve"><value>{0}: palette personalizzata</value><comment>{0=custom.name} Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
   <data name="customize_7f5418" xml:space="preserve"><value>Personalizza</value><comment>Mac: Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift</comment></data>
@@ -538,9 +540,11 @@
   <data name="duration_b2919a" xml:space="preserve"><value>durata {0}</value><comment>{0=total} Mac: Sources/BeepbarApp/Player/LectureModel.swift</comment></data>
   <data name="edit_247dba" xml:space="preserve"><value>Modifica</value><comment>Mac: Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift, Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="edit_3d4a15" xml:space="preserve"><value>Modifica…</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
+  <data name="edit_lengths_d4a5ea" xml:space="preserve"><value>Modifica durate</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="edit_the_palette_8df564" xml:space="preserve"><value>Modifica la palette</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
   <data name="edited_by_you_228724" xml:space="preserve"><value>Modificato da te</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsModel.swift</comment></data>
   <data name="edited_on_mac_edb7a2" xml:space="preserve"><value>Modificato sul Mac</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
+  <data name="elapsed_f950da" xml:space="preserve"><value>{0} trascorsi</value><comment>{0=time} Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="en_8c4e02" xml:space="preserve"><value>EN</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="enable_a_course_in_beepbar_7b972d" xml:space="preserve"><value>Attiva un corso in BeepBar.</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalService.swift</comment></data>
   <data name="enable_at_least_one_course_31d303" xml:space="preserve"><value>Attiva almeno un corso</value><comment>Mac: Sources/BeepbarApp/Shell/BeepbarShellView.swift</comment></data>
@@ -707,6 +711,7 @@
   <data name="lecture_preview_283f20" xml:space="preserve"><value>Lezione · Anteprima</value><comment>Mac: Sources/BeepbarApp/Debug/LectureSample.swift</comment></data>
   <data name="lecture_recordings_c74540" xml:space="preserve"><value>Registrazioni delle lezioni</value><comment>Mac: Sources/BeepbarApp/Course/LessonPresentation.swift, Sources/BeepbarApp/Debug/OnboardingSample.swift, Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="lecture_rhythm_only_f3f21f" xml:space="preserve"><value>solo il ritmo delle lezioni</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
+  <data name="left_120022" xml:space="preserve"><value>{0} rimanenti</value><comment>{0=time} Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="left_8e5ef6" xml:space="preserve"><value>{0} rimasti</value><comment>{0=left} Mac: Sources/BeepbarApp/Player/LectureModel.swift</comment></data>
   <data name="left_to_watch_d230f3" xml:space="preserve"><value> · {0} ancora da guardare</value><comment>{0=$0} Mac: Sources/BeepbarApp/MenuBar/MenuPanelModel.swift</comment></data>
   <data name="legibility_158113" xml:space="preserve"><value>Leggibilità</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
@@ -764,6 +769,8 @@
   <data name="local_recovery_not_completed_9d296e" xml:space="preserve"><value>Recupero locale non completato</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuBarPresenter.swift</comment></data>
   <data name="local_recovery_wasn_t_completed_retry_from_the_m_7f4b55" xml:space="preserve"><value>Il recupero locale non è stato completato. Riprova dal menu o scegli un'altra cartella.</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
   <data name="locally_modified_files_are_moved_without_being_o_f3a762" xml:space="preserve"><value>I file modificati localmente vengono spostati senza essere sovrascritti. Le destinazioni occupate bloccano l’operazione.</value><comment>Mac: Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift</comment></data>
+  <data name="long_break_5416ae" xml:space="preserve"><value>Pausa lunga</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
+  <data name="long_break_every_ad671b" xml:space="preserve"><value>Pausa lunga ogni</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="looking_for_recordings_in_polimi_s_archive_29f58d" xml:space="preserve"><value>Cerco le registrazioni nell'archivio del Politecnico…</value><comment>Mac: Sources/BeepbarApp/Course/CourseLessonsStates.swift</comment></data>
   <data name="low_data_mode_is_on_8b5e8f" xml:space="preserve"><value>Modalità dati ridotti attiva</value><comment>Mac: Sources/BeepbarEngine/Runs/Schedule.swift</comment></data>
   <data name="low_data_mode_is_on_for_this_network_beepbar_pic_500003" xml:space="preserve"><value>Su questa rete è attiva la Modalità dati ridotti: BeepBar riprende da sola quando passi a un'altra rete o la disattivi. «Sincronizza ora» scarica subito.</value><comment>Mac: Sources/BeepbarEngine/Runs/Schedule.swift</comment></data>
@@ -795,8 +802,10 @@
   <data name="materials_updated_a912f6" xml:space="preserve"><value>{0} materiali aggiornati.</value><comment>{0=u} Mac: Sources/BeepbarEngine/Runs/Summary.swift</comment></data>
   <data name="materials_view_5650e9" xml:space="preserve"><value>Vista dei materiali</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsViews.swift</comment></data>
   <data name="menu_bar_panel_91bd54" xml:space="preserve"><value>Pannello nella barra dei menu</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
-  <data name="min_b05282" xml:space="preserve"><value>{0} min</value><comment>{0=minutes} Mac: Sources/BeepbarApp/Watchlist/WatchlistModel.swift</comment></data>
+  <data name="min_b05282" xml:space="preserve"><value>{0} min</value><comment>{0=minutes} Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift, Sources/BeepbarApp/Watchlist/WatchlistModel.swift</comment></data>
+  <data name="minutes_961ec3" xml:space="preserve"><value>Minuti</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="missing_value_712ab7" xml:space="preserve"><value>Valore mancante{0}.</value><comment>{0=token} Mac: Sources/BeepbarEngine/CLI/CLIArgumentError.swift</comment></data>
+  <data name="mode_41c8b2" xml:space="preserve"><value>Modalità</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="modified_e62fac" xml:space="preserve"><value>Modificato</value><comment>Mac: Sources/BeepbarApp/Components/ComponentMaterials.swift, Sources/BeepbarApp/Components/ComponentSurfaces.swift, Sources/BeepbarApp/Materials/CourseMaterialsModel.swift +1</comment></data>
   <data name="module_folders_c81e73" xml:space="preserve"><value>Cartelle dei moduli…</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="module_no_longer_available_id_64e295" xml:space="preserve"><value>Modulo non più disponibile · ID {0}</value><comment>{0=rule.moduleID} Mac: Sources/BeepbarCore/Sync/ModulePathMigrator.swift</comment></data>
@@ -877,6 +886,7 @@
   <data name="new_name_dfca05" xml:space="preserve"><value>Nuovo nome</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsScreen.swift</comment></data>
   <data name="new_recording_863859_one" xml:space="preserve"><value>{0} nuove registrazioni</value><comment>{0=newCount} Mac: Sources/BeepbarCore/Domain/NotificationPolicy.swift</comment></data>
   <data name="new_recording_863859_other" xml:space="preserve"><value>{0} nuove registrazioni</value><comment>{0=newCount} Mac: Sources/BeepbarCore/Domain/NotificationPolicy.swift</comment></data>
+  <data name="new_session_1be8ee" xml:space="preserve"><value>Nuova sessione</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="newest_first_8f020a" xml:space="preserve"><value>Più recenti prima</value><comment>Mac: Sources/BeepbarApp/Course/CourseLessonsScreen.swift, Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
   <data name="newest_first_f13590" xml:space="preserve"><value>dalla più recente</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="news_184d3f" xml:space="preserve"><value>Novità</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayoutViews.swift</comment></data>
@@ -1017,7 +1027,8 @@
   <data name="palette_name_5668a0" xml:space="preserve"><value>Nome della palette</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
   <data name="paste_the_link_of_a_politecnico_webex_recording_bda0a7" xml:space="preserve"><value>Incolla il link di una registrazione Webex del Politecnico (politecnicomilano.webex.com).</value><comment>Mac: Sources/BeepbarApp/Recordings/RecordingsControllerRules.swift</comment></data>
   <data name="pastel_b21d9f" xml:space="preserve"><value>Pastello</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
-  <data name="pause_400251" xml:space="preserve"><value>Pausa</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Player/LectureModel.swift, Sources/BeepbarApp/Player/RecordingPlayerControls.swift</comment></data>
+  <data name="pause_400251" xml:space="preserve"><value>Pausa</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Player/LectureModel.swift, Sources/BeepbarApp/Player/RecordingPlayerControls.swift +1</comment></data>
+  <data name="paused_337f86" xml:space="preserve"><value>In pausa</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="paused_by_data_saver_d5c5b9" xml:space="preserve"><value>In pausa per Risparmio dati</value><comment>Mac: Sources/BeepbarEngine/Runs/Schedule.swift</comment></data>
   <data name="paused_data_saver_6018c6" xml:space="preserve"><value>In pausa · Risparmio dati</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="pending_choices_could_not_be_read_e20f41" xml:space="preserve"><value>Impossibile leggere le scelte in sospeso.</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalCatalog.swift</comment></data>
@@ -1049,6 +1060,7 @@
   <data name="polimi_sign_in_needed_b3b265" xml:space="preserve"><value>Serve l'accesso al Politecnico</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="polimi_sign_in_needed_lessons_stay_but_to_play_t_1bad45" xml:space="preserve"><value>Serve l'accesso al Politecnico. Le lezioni restano, ma per riprodurle devi accedere di nuovo.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="politecnico_di_milano_dc14ad" xml:space="preserve"><value>Politecnico di Milano</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
+  <data name="pomodoro_450028" xml:space="preserve"><value>Pomodoro</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="position_312a16" xml:space="preserve"><value>Posizione</value><comment>Mac: Sources/BeepbarApp/Components/ComponentMedia.swift</comment></data>
   <data name="position_unavailable_da2d21" xml:space="preserve"><value>Posizione non disponibile</value><comment>Mac: Sources/BeepbarApp/Player/LectureModel.swift</comment></data>
   <data name="preparing_ebe91c" xml:space="preserve"><value>Preparazione…</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuBarPresenter.swift</comment></data>
@@ -1069,7 +1081,7 @@
   <data name="problem_set_8_pdf_in_the_trash_it_won_t_be_downl_9e9e5d" xml:space="preserve"><value>«Problem set 8.pdf» nel Cestino · non verrà più scaricato</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
   <data name="problem_set_8_pdf_in_trash_will_no_longer_be_dow_069e43" xml:space="preserve"><value>«Problem set 8.pdf» nel Cestino · non verrà più scaricato</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsScreen.swift</comment></data>
   <data name="problems_1ac54f" xml:space="preserve"><value>Problemi</value><comment>Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>
-  <data name="progress_bd7c8a" xml:space="preserve"><value>Avanzamento</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift, Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
+  <data name="progress_bd7c8a" xml:space="preserve"><value>Avanzamento</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift, Sources/BeepbarApp/Settings/SettingsScreen.swift, Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="progress_histogram_and_pie_623a0b" xml:space="preserve"><value>Avanzamento: istogramma e torta</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
   <data name="progress_unavailable_1ebaeb" xml:space="preserve"><value>Progresso non disponibile</value><comment>Mac: Sources/BeepbarApp/Player/LectureModel.swift</comment></data>
   <data name="put_it_back_from_the_trash_or_use_download_again_f5599f" xml:space="preserve"><value>Ripristinalo dal Cestino o usa «Scarica di nuovo».</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>
@@ -1115,10 +1127,13 @@
   <data name="renamed_to_stays_synced_db02bd" xml:space="preserve"><value>Rinominato in «{0}» · resta sincronizzato</value><comment>{0=name} Mac: Sources/BeepbarEngine/Courses/Materials.swift</comment></data>
   <data name="reopen_beepbar_to_retry_preparing_local_storage_cf7c2c" xml:space="preserve"><value>Riapri BeepBar per riprovare a preparare lo stato locale.</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalService.swift</comment></data>
   <data name="reopening_the_lecture_fb25d1" xml:space="preserve"><value>Riapro la lezione…</value><comment>Mac: Sources/BeepbarApp/Recordings/RecordingsControllerPlayback.swift</comment></data>
+  <data name="replace_3287e3" xml:space="preserve"><value>Sostituisci</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
+  <data name="replace_the_current_session_681e39" xml:space="preserve"><value>Sostituire la sessione in corso?</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="replace_the_new_copy_with_my_version_22c052" xml:space="preserve"><value>Sostituisci la copia nuova con la mia versione</value><comment>Mac: Sources/BeepbarApp/News/NewsModel.swift</comment></data>
   <data name="replaces_the_local_copy_3401ff" xml:space="preserve"><value>Sostituisce la copia locale</value><comment>Mac: Sources/BeepbarApp/Debug/NewsSample.swift, Sources/BeepbarApp/News/NewsModel.swift</comment></data>
   <data name="report_a_problem_225de5" xml:space="preserve"><value>Segnala un problema…</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourOverlay.swift, Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="request_a_smaller_page_02d709" xml:space="preserve"><value>Richiedi una pagina più piccola.</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalTransport.swift</comment></data>
+  <data name="reset_bc10cc" xml:space="preserve"><value>Azzera</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="reset_e880b1" xml:space="preserve"><value>Ripristina</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
   <data name="reset_to_the_palette_s_colours_29f373" xml:space="preserve"><value>Ripristina i colori della palette</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
   <data name="resolve_ef1029" xml:space="preserve"><value>Risolvi</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
@@ -1126,7 +1141,7 @@
   <data name="resolve_the_open_conflicts_for_this_module_first_d03116" xml:space="preserve"><value>Risolvi prima i conflitti aperti per questo modulo.</value><comment>Mac: Sources/BeepbarCore/Sync/ModulePathMigrator.swift</comment></data>
   <data name="restore_b3e6c2" xml:space="preserve"><value>Ripristina</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsModel.swift, Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="restore_moodle_layout_380009" xml:space="preserve"><value>Ripristina layout Moodle</value><comment>Mac: Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift</comment></data>
-  <data name="resume_2f25ef" xml:space="preserve"><value>Riprendi</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Debug/StyleGallery.swift, Sources/BeepbarApp/Home/HomeLayouts.swift +1</comment></data>
+  <data name="resume_2f25ef" xml:space="preserve"><value>Riprendi</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Debug/StyleGallery.swift, Sources/BeepbarApp/Home/HomeLayouts.swift +2</comment></data>
   <data name="resume_e7115f" xml:space="preserve"><value>Riprendi «{0}»</value><comment>{0=target.title} Mac: Sources/BeepbarApp/Course/CourseLessonsModel.swift</comment></data>
   <data name="resume_e8522e" xml:space="preserve"><value>Riprendi {0}</value><comment>{0=next.title} Mac: Sources/BeepbarApp/Home/HomeLayoutViews.swift, Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
   <data name="resume_lesson_15_3aa8bc" xml:space="preserve"><value>Riprendi la lezione 15</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
@@ -1164,6 +1179,7 @@
   <data name="settings_b7f911" xml:space="preserve"><value>Impostazioni…</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift, Sources/BeepbarApp/Shell/ShellSidebar.swift</comment></data>
   <data name="settings_ddf20b" xml:space="preserve"><value>Impostazioni (⌘,)</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuPanelModel.swift, Sources/BeepbarApp/Shell/ShellSidebar.swift</comment></data>
   <data name="sheet_ee4863" xml:space="preserve"><value>Foglio</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
+  <data name="short_break_e197a5" xml:space="preserve"><value>Pausa breve</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="shortcuts_236c1e" xml:space="preserve"><value>Scorciatoie (⌘/)</value><comment>Mac: Sources/BeepbarApp/Player/LecturePlayer.swift</comment></data>
   <data name="show_8f0232" xml:space="preserve"><value>Mostra…</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="show_actions_6e4014" xml:space="preserve"><value>Mostra le azioni di {0} · {1}</value><comment>{0=card.abbreviation; 1=card.meta} Mac: Sources/BeepbarApp/MenuBar/MenuPanelRows.swift</comment></data>
@@ -1230,7 +1246,7 @@
   <data name="since_the_last_sync_3bfdfd" xml:space="preserve"><value>{0} dall’ultima sincronizzazione</value><comment>{0=changes} Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>
   <data name="since_yesterday_03aa0e" xml:space="preserve"><value>{0} da ieri</value><comment>{0=matchingNewFilesTotal} Mac: Sources/BeepbarApp/Home/HomeModel.swift</comment></data>
   <data name="size_378b8a" xml:space="preserve"><value>Dimensione</value><comment>Mac: Sources/BeepbarApp/Components/ComponentMaterials.swift, Sources/BeepbarApp/Components/ComponentSurfaces.swift, Sources/BeepbarApp/Materials/CourseMaterialsModel.swift +1</comment></data>
-  <data name="skip_48b3ff" xml:space="preserve"><value>Salta</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourOverlay.swift</comment></data>
+  <data name="skip_48b3ff" xml:space="preserve"><value>Salta</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourOverlay.swift, Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="skip_with_a1fc71" xml:space="preserve"><value>Salti con ← →</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="slides_3_1_mb_f25032" xml:space="preserve"><value>Slide · 3,1 MB</value><comment>Mac: Sources/BeepbarApp/Debug/LectureSample.swift</comment></data>
   <data name="slower_4d32b3" xml:space="preserve"><value>Più lenta</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
@@ -1250,7 +1266,9 @@
   <data name="speed_and_levelled_voice_a77024" xml:space="preserve"><value>Velocità e voce livellata</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="splits_files_into_the_sections_of_the_course_pag_f0ed89" xml:space="preserve"><value>{0} divide i file nelle sezioni della pagina del corso. Puoi tenerli così o riordinarli in un modo che segue lo studio. In ogni caso i file restano sincronizzati: quando arriva un file nuovo finisce nella cartella giusta.</value><comment>{0=flow.platform} Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="start_3abbe1" xml:space="preserve"><value>Inizia</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
+  <data name="start_421474" xml:space="preserve"><value>Avvia</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="start_423827" xml:space="preserve"><value>Inizia {0}</value><comment>{0=next.title} Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
+  <data name="start_again_44f184" xml:space="preserve"><value>Ricomincia</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="start_ee3066" xml:space="preserve"><value>Inizia «{0}»</value><comment>{0=target.title} Mac: Sources/BeepbarApp/Course/CourseLessonsModel.swift</comment></data>
   <data name="start_from_219b3c" xml:space="preserve"><value>Parti da {0}</value><comment>{0=abbreviation} Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
   <data name="start_from_8e7340" xml:space="preserve"><value>Parti da</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
@@ -1259,6 +1277,8 @@
   <data name="start_from_the_notification_area_18ace4" xml:space="preserve"><value>Parti dall’area di notifica</value><comment>Mac: Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="start_here_b20cae" xml:space="preserve"><value>Parti da qui</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayoutViews.swift</comment></data>
   <data name="start_lesson_9c7339" xml:space="preserve"><value>Inizia la lezione {0}</value><comment>{0=number} Mac: Sources/BeepbarApp/Course/CourseLessonsModel.swift</comment></data>
+  <data name="start_studying_761956" xml:space="preserve"><value>Avvia lo studio</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
+  <data name="start_studying_when_you_are_ready_89e930" xml:space="preserve"><value>Avvia lo studio quando vuoi.</value><comment>Mac: Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
   <data name="start_the_tour_e35cb0" xml:space="preserve"><value>Inizia il giro</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="start_using_beepbar_efc798" xml:space="preserve"><value>Inizia a usare BeepBar</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="starting_4b4240" xml:space="preserve"><value>Avvio</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
@@ -1271,6 +1291,7 @@
   <data name="stays_on_your_mac_as_your_own_file_6cee9e" xml:space="preserve"><value>Resta sul Mac come file tuo</value><comment>Mac: Sources/BeepbarApp/News/NewsModel.swift</comment></data>
   <data name="step_of_7_b5d1c9" xml:space="preserve"><value>Passo {0} di 7: {1}</value><comment>{0=state.step; 1=step.title} Mac: Sources/BeepbarApp/Onboarding/TourOverlay.swift</comment></data>
   <data name="step_of_b4d0f9" xml:space="preserve"><value>Passo {0} di {1}</value><comment>{0=index; 1=lastNumberedStep} Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
+  <data name="stop_510798" xml:space="preserve"><value>Termina</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="stop_68c1f4" xml:space="preserve"><value>Ferma (⌘.)</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuPanelModel.swift, Sources/BeepbarApp/Shell/BeepbarShellView.swift</comment></data>
   <data name="stop_syncing_296b92" xml:space="preserve"><value>Non sincronizzare più…</value><comment>Mac: Sources/BeepbarApp/Course/CourseLessonsScreen.swift, Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="stop_syncing_31717b" xml:space="preserve"><value>Non sincronizzare</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Debug/StyleGallery.swift, Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
@@ -1281,7 +1302,15 @@
   <data name="stop_syncing_c77b44" xml:space="preserve"><value>Non sincronizzare più {0}?</value><comment>{0=course.abbreviation} Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="stop_syncing_naml_02072e" xml:space="preserve"><value>Non sincronizzare più NAML?</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
   <data name="stop_syncing_naml_a27109" xml:space="preserve"><value>Non sincronizzare più «NAML»?</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
+  <data name="stopwatch_1e7b75" xml:space="preserve"><value>Cronometro</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="study_data_c28b6d" xml:space="preserve"><value>Dati di studio</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
+  <data name="study_ec2e3e" xml:space="preserve"><value>Studio</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
+  <data name="study_min_break_min_min_long_break_every_b949f7" xml:space="preserve"><value>Studio {0} min · pausa {1} min · pausa lunga di {2} min ogni {3}</value><comment>{0=study; 1=short; 2=long; 3=every} Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
+  <data name="study_of_6d2781" xml:space="preserve"><value>Studio {0} di {1}</value><comment>{0=current; 1=total} Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
+  <data name="study_phases_5f8536" xml:space="preserve"><value>{0} studi</value><comment>{0=count} Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
+  <data name="study_time_is_over_14e60a" xml:space="preserve"><value>Studio terminato</value><comment>Mac: Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
+  <data name="study_timer_1d9836" xml:space="preserve"><value>Timer di studio: {0}, {1}</value><comment>{0=what; 1=time} Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
+  <data name="study_timer_35deec" xml:space="preserve"><value>Timer di studio</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="subtle_0930ff" xml:space="preserve"><value>Tenue</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
   <data name="sync_1ea3b9" xml:space="preserve"><value>Sincronizzazione</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Settings/SettingsTabs.swift, Sources/BeepbarApp/Shell/ShellNavigation.swift</comment></data>
   <data name="sync_36d337" xml:space="preserve"><value>Sincronizza</value><comment>Mac: Sources/BeepbarApp/Shell/BeepbarShellView.swift</comment></data>
@@ -1360,6 +1389,7 @@
   <data name="the_lessons_you_want_to_watch_from_all_your_cour_95523b" xml:space="preserve"><value>Le lezioni che vuoi vedere, da tutti i corsi</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
   <data name="the_list_came_back_incomplete_try_again_shortly_058269" xml:space="preserve"><value>L'elenco è arrivato incompleto. Riprova tra poco.</value><comment>Mac: Sources/BeepbarCore/Recordings/RecordingsProblem.swift</comment></data>
   <data name="the_local_file_changed_in_the_meantime_the_confl_b73326" xml:space="preserve"><value>Il file locale è cambiato nel frattempo: conflitto lasciato aperto.</value><comment>Mac: Sources/BeepbarEngine/Runs/Choices.swift</comment></data>
+  <data name="the_long_break_starts_now_dead4f" xml:space="preserve"><value>Inizia la pausa lunga.</value><comment>Mac: Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
   <data name="the_materials_folder_can_t_be_reached_it_may_be_5d06a4" xml:space="preserve"><value>La cartella dei materiali non è raggiungibile: forse è su un disco scollegato o è stata spostata.</value><comment>Mac: Sources/BeepbarApp/News/NewsFileActions.swift</comment></data>
   <data name="the_module_is_back_on_moodle_refresh_the_list_an_cdeb19" xml:space="preserve"><value>Il modulo è di nuovo presente su Moodle; aggiorna l’elenco e riprova.</value><comment>Mac: Sources/BeepbarCore/Sync/ModulePathMigrator.swift</comment></data>
   <data name="the_module_is_no_longer_available_on_moodle_3ef8d7" xml:space="preserve"><value>Il modulo non è più disponibile su Moodle.</value><comment>Mac: Sources/BeepbarCore/Sync/ModulePathMigrator.swift</comment></data>
@@ -1386,6 +1416,7 @@
   <data name="the_saved_watchlist_couldn_t_be_read_the_origina_4670cd" xml:space="preserve"><value>La watchlist salvata non è leggibile. I dati originali sono stati conservati.</value><comment>Mac: Sources/BeepbarEngine/Recordings/EngineRecordings.swift</comment></data>
   <data name="the_sections_of_the_course_page_797108" xml:space="preserve"><value>Le sezioni della pagina del corso</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="the_semester_39ce9f" xml:space="preserve"><value>Il semestre</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
+  <data name="the_short_break_starts_now_30fa77" xml:space="preserve"><value>Inizia la pausa breve.</value><comment>Mac: Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
   <data name="the_site_doesn_t_offer_or_isn_t_serving_this_75316b" xml:space="preserve"><value>Il sito non offre o non sta fornendo questo servizio.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="the_site_lists_it_but_does_not_give_it_error_bee_bcf2a3" xml:space="preserve"><value>Il sito lo elenca ma non lo dà (errore {0}). BeepBar riprova a ogni sincronizzazione.</value><comment>{0=status} Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="the_site_s_page_couldn_t_be_opened_71014a" xml:space="preserve"><value>Impossibile aprire la pagina del sito.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
@@ -1393,6 +1424,9 @@
   <data name="the_watchlist_can_t_be_changed_right_now_sign_in_d0806b" xml:space="preserve"><value>La watchlist non si può modificare ora. Accedi con il tuo account WeBeep e riprova.</value><comment>Mac: Sources/BeepbarApp/Recordings/RecordingsControllerRules.swift</comment></data>
   <data name="theme_11ef4f" xml:space="preserve"><value>Tema</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsLookTab.swift</comment></data>
   <data name="theme_and_palette_f71d1f" xml:space="preserve"><value>Tema e palette</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
+  <data name="then_min_long_break_starts_by_itself_4bba29" xml:space="preserve"><value>Poi: pausa lunga di {0} min, parte da sola</value><comment>{0=minutes} Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
+  <data name="then_min_short_break_starts_by_itself_b6cec5" xml:space="preserve"><value>Poi: pausa breve di {0} min, parte da sola</value><comment>{0=minutes} Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
+  <data name="then_study_when_you_start_it_678461" xml:space="preserve"><value>Poi: studio, lo avvii tu</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="there_is_already_something_else_at_and_beepbar_w_b1681b" xml:space="preserve"><value>In «{0}» c'è già un altro elemento e BeepBar non lo sovrascrive. Spostalo o rinominalo, poi riprova.</value><comment>{0=path} Mac: Sources/BeepbarEngine/Courses/Organize.swift</comment></data>
   <data name="there_is_no_rule_to_remove_ccb523" xml:space="preserve"><value>Non è presente una regola da eliminare.</value><comment>Mac: Sources/BeepbarCore/Sync/ModulePathMigrator.swift</comment></data>
   <data name="these_shortcuts_01f09c" xml:space="preserve"><value>Queste scorciatoie</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
@@ -1414,8 +1448,11 @@
   <data name="this_name_is_reserved_by_the_system_7f3e38" xml:space="preserve"><value>Questo nome è riservato dal sistema.</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>
   <data name="this_run_is_outside_the_retained_history_for_thi_5cff61" xml:space="preserve"><value>Questa sincronizzazione non è nella cronologia disponibile per questo account e questa cartella.</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalService.swift</comment></data>
   <data name="this_week_7f2590" xml:space="preserve"><value>Questa settimana</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Home/HomeLayouts.swift, Sources/BeepbarCore/Recordings/RecmanPresentation.swift</comment></data>
+  <data name="this_will_stop_20a89f" xml:space="preserve"><value>Verrà terminata: {0}.</value><comment>{0=current} Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="three_things_to_remember_798f15" xml:space="preserve"><value>Tre cose da ricordare:</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="thu_3_dec_lecture_8c5a6a" xml:space="preserve"><value>gio 3 dic · Lezione</value><comment>Mac: Sources/BeepbarApp/Debug/StyleGallery.swift</comment></data>
+  <data name="time_is_up_ccfe50" xml:space="preserve"><value>Tempo scaduto</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift, Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
+  <data name="timer_330437" xml:space="preserve"><value>Timer</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="title_244663" xml:space="preserve"><value>Titolo</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Watchlist/WatchlistAddSheet.swift</comment></data>
   <data name="title_optional_ea4932" xml:space="preserve"><value>Titolo (facoltativo)</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistAddSheet.swift</comment></data>
   <data name="to_c9158a" xml:space="preserve"><value>in “{0}”</value><comment>{0=folder} Mac: Sources/BeepbarApp/News/NewsModel.swift, Sources/BeepbarEngine/Presentation/SyncNewsModel.swift</comment></data>
@@ -1576,6 +1613,7 @@ Se il caricamento non va a buon fine, chiudi e riprova, oppure premi Ricarica.</
   <data name="your_files_stay_where_you_put_them_anyway_ffca29" xml:space="preserve"><value>«I tuoi file» restano comunque dove li hai messi.</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="your_lessons_stay_here_aa1b3b" xml:space="preserve"><value>le lezioni restano qui</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="your_mac_is_using_your_phone_s_hotspot_beepbar_p_f41a91" xml:space="preserve"><value>Il Mac usa l'hotspot del telefono: BeepBar riprende da sola quando torni sul Wi-Fi, così non consuma i tuoi dati. «Sincronizza ora» scarica subito.</value><comment>Mac: Sources/BeepbarEngine/Runs/Schedule.swift</comment></data>
+  <data name="your_timer_has_ended_2b2e7f" xml:space="preserve"><value>Il timer è terminato.</value><comment>Mac: Sources/BeepbarEngine/StudyTimer/StudyTimer.swift</comment></data>
   <data name="your_version_took_the_new_copys_place_the_new_co_89530b" xml:space="preserve"><value>La tua versione ha preso il posto della copia nuova, che è nel Cestino.</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncCopy.swift</comment></data>
   <data name="your_watchlist_is_empty_6df499" xml:space="preserve"><value>La watchlist è vuota</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
   <data name="your_watchlist_is_saved_sign_in_with_polimi_to_p_fbac0f" xml:space="preserve"><value>La watchlist è salvata. Accedi con Polimi per riprodurre e aggiornare le lezioni.</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>

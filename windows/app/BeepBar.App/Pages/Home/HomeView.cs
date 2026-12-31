@@ -68,6 +68,9 @@ internal sealed partial class HomeView : UserControl
     private readonly Action<HomeLayout> _choose;
     private readonly Action _add;
     private HomeLayoutSwitch? _layouts;
+    private readonly StackPanel _beside = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    /// <summary>The study timer's button (#951), left of the layouts.</summary>
+    public UIElement? Timer { get; init; }
     private Look _look;
     /// <summary>The user's text size, 1 to 2.25: what has a height of its own grows with it.</summary>
     private double _scale = 1;
@@ -186,7 +189,12 @@ internal sealed partial class HomeView : UserControl
             _look = Look.Of(this);
             _scale = new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
             foreach (var pane in new[] { _courses, _lessons, _files }) pane.Color(_look);
-            _courses.Trailing.Content = _layouts = new HomeLayoutSwitch(_text, _choose); // WinUI reads the brushes of a button once
+            _layouts = new HomeLayoutSwitch(_text, _choose); // WinUI reads the brushes of a button once
+            // The timer's button stays the same: only the switch is made again.
+            if (_beside.Children.Count > (Timer is null ? 0 : 1)) _beside.Children.RemoveAt(_beside.Children.Count - 1);
+            else if (Timer is not null) _beside.Children.Add(Timer);
+            _beside.Children.Add(_layouts);
+            _courses.Trailing.Content = _beside;
         }
         if (redraw) DrawAdd();
         if (redraw || !before!.Notices.Equals(page.Notices)) DrawNotices(page);

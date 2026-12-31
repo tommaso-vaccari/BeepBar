@@ -521,7 +521,12 @@ extension RecordingsController {
         guard deck.recording?.id == id else { return }
         // Also a lecture closed before it was ready, which sends no `.closed` checkpoint.
         if snapshot.playback?.phase == .ready { report(.closed, position: -1, duration: nil) }
-        cancelEnhancedSwitch(reason: "closed", stopSession: false)
+        releaseLecture(reason: "closed")
+    }
+
+    /// The player no longer shows the lecture: the filter ends with it and its reports stop counting.
+    private func releaseLecture(reason: String) {
+        cancelEnhancedSwitch(reason: reason, stopSession: false)
         deck.enhancer?.stop()
         deck.enhancedInUse = nil
         deck.recording = nil
@@ -585,6 +590,9 @@ extension RecordingsController {
         PlaybackDiagnostics.log.notice("play: player failed phase=\(position == nil ? "before-ready" : "during-playback", privacy: .public) error=\(PlaybackDiagnostics.errorName(error), privacy: .public)")
         // A recovery is not a Play from the click: its first frame would be counted into a Play's total.
         PlaybackTimeline.shared.cancel()
+        // Never ready: the player has closed its window without `onClose`, so the lecture leaves here. No `.closed`
+        // report, which would end the engine's playback before it can fall back to the browser.
+        if position == nil { releaseLecture(reason: "failed") }
         engine.submit(.recordings(.playbackFailed(cause, streamID: deck.streamID, position: position)))
     }
 

@@ -8,6 +8,7 @@ One topic, one document. Open the line that matches your task. Plans, task notes
 |---|---|
 | [sync-behavior.en.md](sync-behavior.en.md) | what BeepBar does with files: sync, conflicts, recovery, folders, recordings (the contract) |
 | [cli.md](cli.md) | `beepbar` terminal commands and their JSON |
+| [study-timer.md](study-timer.md) | the study timer: countdown, stopwatch, Pomodoro transitions |
 | [universities.md](universities.md) | which universities BeepBar connects to |
 | [privacy-notice.md](privacy-notice.md) | privacy notice, Italian and English (also bundled in the app) |
 

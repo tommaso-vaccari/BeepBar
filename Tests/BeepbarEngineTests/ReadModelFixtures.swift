@@ -373,6 +373,31 @@ enum Fx {
         out.append(entry(.tour, "TourEnglish", snapshot(language: .english)))
         // SITES: the catalogue itself, so a new university shows up in the review of its fixture.
         out.append(entry(.sites, "Sites", snapshot()))
+        // STUDY_TIMER (#951): one state each of the three modes, with the alert a deadline leaves.
+        func timer(_ state: String, language: AppLanguage = .italian, _ edit: (inout StudyTimerSnapshot) -> Void) {
+            out.append(entry(.studyTimer, state, snapshot(language: language) { edit(&$0.studyTimer) }))
+        }
+        timer("Idle") { _ in }
+        timer("CountdownRunning") {
+            $0.session = StudyTimerSession(mode: .countdown, status: .running, duration: 3_000)
+            $0.session?.endsAt = t0.addingTimeInterval(1_800)
+            $0.countdownMinutes = 50
+        }
+        timer("StopwatchPaused") {
+            $0.session = StudyTimerSession(mode: .stopwatch, status: .paused)
+            $0.session?.elapsed = 754
+        }
+        timer("PomodoroBreak", language: .english) {
+            $0.session = StudyTimerSession(mode: .pomodoro, status: .running, phase: .longBreak, duration: 900)
+            $0.session?.endsAt = t0.addingTimeInterval(900)
+            $0.session?.completedStudies = 4
+            $0.alert = StudyTimerAlert(id: 7, kind: .studyFinished, nextPhase: .longBreak, at: t0)
+        }
+        timer("PomodoroAwaiting") {
+            $0.session = StudyTimerSession(mode: .pomodoro, status: .awaitingStart, phase: .study, duration: 1_500)
+            $0.session?.remaining = 1_500
+            $0.session?.completedStudies = 1
+        }
         // NOTIFICATIONS (#462): empty, pending, multiple, acknowledged. WinNotifica is the toast board.
         out.append(entry(.notifications, "Empty", snapshot()))
         let first = notification(1, .newMaterials, "3 nuovi file in NAML", "3 new files in NAML")

@@ -28,6 +28,7 @@ internal sealed partial class AppHost
     private readonly ContrastWatch _contrast;
     private readonly TrayHost _tray;
     private readonly PanelSession _panel;
+    private readonly TimerSession _timer;
     private readonly CourseListVisibility _courseList;
     private readonly FolderSession _folder;
     private readonly EnrolmentSession _enrolment;
@@ -107,7 +108,13 @@ internal sealed partial class AppHost
 
         _look = ShellPreferences.Load(LookFile);
         _strings = new AppText(_look.Language ?? AppText.OfWindows);
-        _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit, () => _folder!.MenuLine, () => Perform(new PanelAction(PanelCommand.AnswerFolder))) { KeepInSight = OpenTaskbar };
+        _timer = new TimerSession(() => LiveEngine, _strings.GetString, Ring, TimeProvider.System, new DispatcherQueueDispatcher(_queue));
+        // The engine sleeps to its next deadline, and that sleep may not count a suspension or a new time of day.
+        _hostWindow.Resumed += _timer.ClockMoved;
+        _hostWindow.ClockChanged += _timer.ClockMoved;
+        _hostWindow.Locked += _timer.SetLocked;
+        _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit, () => _folder!.MenuLine, () => Perform(new PanelAction(PanelCommand.AnswerFolder))) { KeepInSight = OpenTaskbar, Timer = () => _timer.Tooltip };
+        _timer.Changed += _tray.UpdateTip;
         _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
         Look.Use(_look.Palette, _look.Custom);
         _contrast = new ContrastWatch(_hostWindow, _queue);
@@ -124,6 +131,7 @@ internal sealed partial class AppHost
         _tray.PanelShown += shown => _courseList.Show(CourseSurface.TrayPanel, shown);
         _tray.PanelOpening += _panel.Open;
         _tray.PanelClosed += _panel.Close;
+        _tray.PanelShown += _timer.SetPanelShown;
         _tray.PanelIdle += ReleaseMemory;
         if (_tray.IsVisible) StartupLog.Reached("startup-to-tray");
         _notifications = new WindowsNotifications(_strings.GetString, target =>
@@ -186,14 +194,15 @@ internal sealed partial class AppHost
                 _enrolment.Activated(active);
             };
             // Minimised counts as gone, as for Home.
-            _main.VisibilityChanged += (_, e) => { _home?.Visible(e.Visible); _courseList.Show(CourseSurface.Window, e.Visible); };
+            _main.VisibilityChanged += (_, e) => { _home?.Visible(e.Visible); _courseList.Show(CourseSurface.Window, e.Visible); _timer.SetWindowShown(e.Visible); };
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { var shell = Shell; _main = null; _courseList.Show(CourseSurface.Window, false); shell?.AbandonTour(); _folder.WindowClosed(); CloseSessions(); _enrolment.WindowClosed(); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
+            _main.Closed += (_, _) => { var shell = Shell; _main = null; _courseList.Show(CourseSurface.Window, false); _timer.SetWindowShown(false); shell?.AbandonTour(); _folder.WindowClosed(); CloseSessions(); _enrolment.WindowClosed(); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
         }
         if (page is { } target) _shell!.Go(target);
         if (page is not null || then is not null) Shell?.EndTour(back: false); // something else was asked for
         Front(_main);
         _courseList.Show(CourseSurface.Window, true);
+        _timer.SetWindowShown(true);
         _folder.WindowShown();
         then?.Invoke();
         if (page is null && then is null) OfferTour();
@@ -281,6 +290,7 @@ internal sealed partial class AppHost
         _menus = new CourseMenuSession(() => LiveEngine, _strings.GetString, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ShowFile, address => Start(new ProcessStartInfo(address) { UseShellExecute = true }));
         var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _enrolment, _strings.GetString, Perform, _look, SetLayout, _lecture, player.Show)
         {
+            HomeTimer = () => new TimerHomeButton(_timer, _strings.GetString),
             SidebarResized = width => { _look = _look with { Sidebar = width }; _look.Save(LookFile); },
             TourHost = new TourHost { Read = ReadTour, Opened = TourOpened, Demo = DemoPalette, OpenTaskbar = OpenTaskbar, Ui = new DispatcherQueueDispatcher(_queue) },
         };
@@ -405,12 +415,18 @@ internal sealed partial class AppHost
 
     private Engine? LiveEngine => !_quitting && _engine is { IsCompletedSuccessfully: true, Result: { } engine } ? engine.Engine : null;
 
+    /// <summary>One sound for each alert of the study timer (#951): the toast's, or a system sound when there is no toast.</summary>
+    private async void Ring(StudyTimerAlert alert)
+    {
+        if (!await _notifications.ShowTimerAsync(alert.Title, alert.Body)) _ = MessageBeep(0x40 /* MB_ICONASTERISK */);
+    }
+
     // A refusal shows up as state, like every outcome of the engine.
     private void SyncNow() => LiveEngine?.SyncAll();
 
     private FrameworkElement BuildPanel(TrayHost tray)
     {
-        var panel = new TrayPanel(_panel, _strings.GetString, _look.Theme.ToElementTheme());
+        var panel = new TrayPanel(_panel, _strings.GetString, _look.Theme.ToElementTheme(), new TimerView(_timer, _strings.GetString, folds: true));
         panel.Redrawn += tray.Resize;
         tray.PanelOpening += panel.Opening;
         _recolourPanel = panel.Recolour;
@@ -897,6 +913,7 @@ internal sealed partial class AppHost
         host.Published += kind => CourseArtwork.Photos?.Published(kind);
         host.Published += _folder.Published; // before the panel, which shows its notice
         host.Published += _panel.Published;
+        host.Published += _timer.Published;
         host.Published += kind => _shell?.Published(kind);
         host.Published += kind => _home?.Published(kind);
         host.Published += kind => _links?.Published(kind);
@@ -925,6 +942,7 @@ internal sealed partial class AppHost
             _courseList.EngineStarted();
             _folder.Published(EngineEventKind.Settings);
             _panel.Published(EngineEventKind.Settings);
+            _timer.EngineStarted(); // an alert of the launch may already be there
             _shell?.EngineStarted();
             _home?.EngineStarted();
             _watchlist?.EngineStarted();
@@ -994,6 +1012,8 @@ internal sealed partial class AppHost
     [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int RegisterApplicationRestart(string commandLine, uint flags);
 
+    [LibraryImport("user32.dll")]
+    private static partial int MessageBeep(uint type);
     [LibraryImport("kernel32.dll")]
     private static partial int SetProcessWorkingSetSize(nint process, nint minimum, nint maximum);
 

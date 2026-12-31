@@ -38,12 +38,15 @@ jobs:
       - name: Cache package dependencies
         uses: actions/cache@v6
         with:
+          # workspace-state.json says the checkouts and binaries are already there: without it SwiftPM
+          # fetches and unpacks them again, about 10 s of the longest job (#960).
           path: |
             .build/artifacts
             .build/checkouts
             .build/repositories
+            .build/workspace-state.json
             build/SourcePackages
-          key: packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Beepbar.xcodeproj/project.pbxproj', 'Beepbar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: packages-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Beepbar.xcodeproj/project.pbxproj', 'Beepbar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Verify tests
         run: bash scripts/ci-local.sh release tests
 
@@ -75,13 +78,15 @@ jobs:
       - name: Verify Release app
         run: bash scripts/ci-local.sh release app
 
-  windows-core:
-    name: Windows Core
-    uses: ./.github/workflows/windows-core.yml
-
-  windows-app:
-    name: Windows App
-    uses: ./.github/workflows/windows-app.yml
+  windows:
+    name: Windows ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    uses: ./.github/workflows/windows-gate.yml
+    with:
+      arch: ${{ matrix.arch }}
 
   windows-parity:
     name: Windows screens
@@ -108,7 +113,7 @@ jobs:
   # leaves no record.
   record:
     name: Record the tree that passed
-    needs: [mac-tests, mac-app, windows-core, windows-app, windows-parity, scripts]
+    needs: [mac-tests, mac-app, windows, windows-parity, scripts]
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     steps:

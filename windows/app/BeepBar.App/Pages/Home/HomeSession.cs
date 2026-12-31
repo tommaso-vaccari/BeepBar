@@ -10,7 +10,7 @@ namespace BeepBar.App;
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
 /// <param name="perform">Does what the button of a notice says, as in the tray panel.</param>
 /// <param name="make">Makes a page away from the UI thread (#858).</param>
-internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, Action<PanelCommand> perform, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null)
+internal sealed partial class HomeSession(Func<Engine?> engine, HomeBuilder builder, Action<ShellPage> go, Action<string, bool> show, Action<PanelCommand> perform, LessonClicks? clicks = null, Func<Func<HomePage>, Task<HomePage>>? make = null)
 {
     private static readonly HomePage.Source Nothing = new(null, null, null, null, null);
 
@@ -69,6 +69,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     public void Close()
     {
         Tell(false);
+        ForgetFiles();
         (_draw, _source, _shown, _toast, _marked) = (null, Nothing, null, null, null);
         _lessons.Forget();
     }
@@ -83,7 +84,9 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     public void Activated(bool active)
     {
         IsActive = active;
-        if (active) Refresh();
+        if (!active) return;
+        ShowFilesAsTheyAre();
+        Refresh();
     }
 
     /// <summary>False while another window has the keyboard, which a redraw must not take.</summary>
@@ -102,10 +105,16 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
                 _source = _source with { Tray = tray };
                 break;
             // Signing out forgets the courses and publishes the account alone.
-            case EngineEventKind.Account or EngineEventKind.Courses or EngineEventKind.News or EngineEventKind.PendingChoices or EngineEventKind.RunEnded or EngineEventKind.Settings or EngineEventKind.Recordings: ReadAll(); AskForLessons(); break;
+            case EngineEventKind.Account or EngineEventKind.Courses or EngineEventKind.News or EngineEventKind.PendingChoices or EngineEventKind.RunEnded or EngineEventKind.Settings or EngineEventKind.Recordings:
+                var last = _source;
+                ReadAll();
+                FollowFiles(last, kind);
+                AskForLessons();
+                break;
             default: return;
         }
         Refresh();
+        AskIfWanted();
     }
 
     /// <summary>What «Parti da qui» does.</summary>
@@ -145,27 +154,30 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         if (!lesson.CheckboxEnabled) return;
         if (!lesson.IsDone) { Mark(lesson.Id, builder.Marked(lesson)); return; }
         bool taken = engine()?.SetLessonDone(lesson.Id, false, leavesWatchlist: false) == Status.Ok;
-        (_marked, _toast) = (null, taken ? null : builder.Refused);
-        DrawToast();
+        Say(taken ? null : builder.Refused);
     }
 
     private void Mark(string lesson, HomeToast done)
     {
         bool taken = engine()?.SetLessonDone(lesson, true, leavesWatchlist: false) == Status.Ok;
-        (_marked, _toast) = taken ? (lesson, done) : (null, builder.Refused);
-        DrawToast();
+        Say(taken ? done : builder.Refused, taken ? lesson : null);
     }
 
     /// <summary>The Watchlist button of the Mac's row, here an item of its menu (#933).</summary>
     public void Watch(HomeLessonRow lesson)
     {
         if (engine() is not { } running || running.SetLessonWatchlisted(lesson.Id, lesson.CourseId, !lesson.InWatchlist) == Status.Ok) return;
-        (_marked, _toast) = (null, builder.WatchlistRefused);
-        DrawToast();
+        Say(builder.WatchlistRefused);
     }
 
+    /// <summary>The button of the message, or Ctrl+Z: what was done last.</summary>
     public void Undo()
     {
+        if (_fileDone is not null)
+        {
+            UndoFile();
+            return;
+        }
         if (_marked is { } lesson && engine()?.UndoLessonDone(lesson) != Status.Ok)
         {
             _toast = builder.NotUndone;
@@ -175,9 +187,13 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         HideToast();
     }
 
-    public void HideToast()
+    public void HideToast() => Say(null);
+
+    /// <summary>One message at a time, about what was done last: Undo is about that too.</summary>
+    /// <param name="marked">The lesson that Undo takes back.</param>
+    private void Say(HomeToast? toast, string? marked = null)
     {
-        (_marked, _toast) = (null, null);
+        (_toast, _marked, _fileDone) = (toast, marked, null);
         DrawToast();
     }
 
@@ -199,8 +215,10 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     }
 
     /// <summary>The full path of a file, null for one that is not in the folder of its course.</summary>
-    public string? PathOf(HomeFileRow file) =>
-        CourseFiles.Find(_source.Settings?.RootPath, _source.Courses?.Courses.FirstOrDefault(course => course.Id == file.CourseId)?.Folder, file.Path);
+    public string? PathOf(HomeFileRow file) => PathOf(file.CourseId, file.Path);
+
+    private string? PathOf(long course, string path) =>
+        CourseFiles.Find(_source.Settings?.RootPath, _source.Courses?.Courses.FirstOrDefault(item => item.Id == course)?.Folder, path);
 
     /// <summary>Without this a course says «loading» until the next sync (#925). The engine skips the fresh lists and opens no window.</summary>
     private void AskForLessons()
@@ -239,7 +257,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
 
     private void Draw(HomePage page)
     {
-        page = page with { Toast = _toast };
+        page = page with { Toast = _toast, Renaming = _renaming is { } file ? (file.CourseId, file.Id) : null };
         if (_draw is null || page == _shown) return;
         _shown = page;
         _draw(page);

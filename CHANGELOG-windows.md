@@ -10,6 +10,8 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 - Study timer: a countdown (25, 50, 90 minutes or your own length), a stopwatch and a configurable Pomodoro, from the panel of the notification area icon and from Home. The time is in the icon's tooltip, and each end of a phase rings once (#951).
 - Forgetting study data now writes the change immediately and offers a retry if Windows cannot save it.
 
+- Home now waits for the current account’s lesson to be marked as done before showing confirmation and Undo (#918).
+
 ## 2026-12-29 (4.1.1)
 
 ### In short

@@ -52,11 +52,11 @@ public sealed class HomeSessionTests : IDisposable
         return new ParityFixtures(json).Documents(board);
     }
 
-    private HomeSession Session(string language = "it", TimeProvider? time = null)
+    private HomeSession Session(string language = "it", TimeProvider? time = null, Action<int>? beforeRead = null)
     {
         var texts = Texts(language);
         var builder = new HomeBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), time ?? new ParityClock()));
-        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), _did.Add, new LessonClicks(_time, DoubleClick), make => _make(make));
+        var session = new HomeSession(() => { _reads++; beforeRead?.Invoke(_reads); return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)), _did.Add, new LessonClicks(_time, DoubleClick), make => _make(make), _time);
         session.Open(_drawn.Add);
         return session;
     }
@@ -71,6 +71,12 @@ public sealed class HomeSessionTests : IDisposable
     }
 
     private void Card(int index, Action<JsonObject> change) => Change(Model.Home, home => change(home["cards"]![index]!.AsObject()));
+
+    private void Confirm(HomeSession session, string id)
+    {
+        Change(Model.Home, home => home["completedLessonIds"] = new JsonArray(id));
+        session.Published(EngineEventKind.Recordings);
+    }
 
     // ----- Courses -----
 
@@ -172,6 +178,7 @@ public sealed class HomeSessionTests : IDisposable
         var lessons = Shown.Week!.Last.Days.SelectMany(day => day.Slots).Select(slot => slot.Lesson).OfType<HomeLesson>().ToArray();
         var left = lessons.First(lesson => !lesson.IsDone);
         session.Toggle(left);
+        Confirm(session, left.Id);
         Assert.True(Shown.Toast!.CanUndo);
         session.Toggle(left with { IsDone = true });
         Assert.Null(Shown.Toast);
@@ -781,6 +788,7 @@ public sealed class HomeSessionTests : IDisposable
         var session = Session();
         var lesson = Shown.Lessons[0];
         session.Tick(lesson, Spot);
+        Confirm(session, lesson.Id);
         Assert.Equal(($"{lesson.Title} segnata come fatta", true), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
         session.Undo();
         Assert.Null(Shown.Toast);
@@ -790,10 +798,58 @@ public sealed class HomeSessionTests : IDisposable
     }
 
     [Fact]
+    public void An_expired_sign_in_keeps_the_identified_owners_lesson_actions() // #918
+    {
+        Change(Model.Account, account => account["state"] = "expired");
+        var session = Session();
+        var lesson = Shown.Lessons[0];
+        session.Tick(lesson, null);
+        Confirm(session, lesson.Id);
+        Assert.True(Shown.Toast?.CanUndo);
+        session.Undo();
+        session.Watch(lesson);
+        Assert.Equal([$"RecordingsSetDone {lesson.Id} True False", $"RecordingsUndoDone {lesson.Id}",
+            $"RecordingsSetWatchlisted {lesson.Id} {lesson.CourseId} {!lesson.InWatchlist}"], _asked);
+    }
+
+    [Theory]
+    [InlineData("expired", null)]
+    [InlineData("notConnected", 1)]
+    public void An_unknown_lesson_owner_cannot_receive_the_click(string state, int? id) // #918
+    {
+        Change(Model.Account, account => (account["state"], account["userId"]) = (state, id));
+        var session = Session();
+        session.Mark(Shown.Cards[0], null);
+        Assert.Empty(_asked);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_publication_between_home_and_account_reads_gets_one_retry(bool settles) // #918
+    {
+        bool publishing = false;
+        var session = Session(beforeRead: read =>
+        {
+            if (!publishing || read != 2) return; // the first Home read of the event has just returned
+            Change(Model.Account, account => account["generation"] = 1234);
+            if (settles) Change(Model.Home, home => home["generation"] = 1234);
+        });
+        publishing = true;
+        _reads = 0;
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal(7, _reads); // five models and one fresh Home/Account pair
+        session.Mark(Shown.Cards[0], null);
+        if (settles) Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
+        else Assert.Empty(_asked);
+    }
+
+    [Fact]
     public void A_refused_undo_says_so_and_stays_on_offer()
     {
         var session = Session();
         session.Tick(Shown.Lessons[0], Spot);
+        Confirm(session, Shown.Lessons[0].Id);
         _answer = Status.State;
         session.Undo();
         Assert.Equal(("Impossibile annullare: la lezione resta segnata come fatta", true), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
@@ -809,9 +865,81 @@ public sealed class HomeSessionTests : IDisposable
         var session = Session();
         session.Mark(Shown.Cards[0], Spot);
         Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
+        Assert.Null(Shown.Toast);
+        Confirm(session, "l101-24");
         Assert.Equal("Lezione 24 segnata come fatta", Shown.Toast?.Text);
         session.HideToast();
         Assert.Null(Shown.Toast);
+    }
+
+    [Fact]
+    public void An_accepted_tick_without_a_saved_completion_has_no_success_or_undo() // #918
+    {
+        var session = Session();
+        session.Mark(Shown.Cards[0], Spot);
+        session.Published(EngineEventKind.Recordings); // history write failed, lesson unchanged
+        Assert.Null(Shown.Toast);
+        session.Undo();
+        Assert.Single(_asked);
+    }
+
+    [Fact]
+    public void A_later_completion_does_not_revive_an_old_click() // #918
+    {
+        var session = Session();
+        session.Mark(Shown.Cards[0], Spot);
+        _time.Advance(TimeSpan.FromSeconds(6));
+        Confirm(session, "l101-24");
+        Assert.Null(Shown.Toast);
+        session.Undo();
+        Assert.Single(_asked);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Another_account_inherits_neither_a_pending_tick_nor_its_undo(bool alreadySaved) // #918
+    {
+        var session = Session();
+        session.Mark(Shown.Cards[0], Spot);
+        if (alreadySaved) Confirm(session, "l101-24");
+        Change(Model.Account, account => account["userId"] = 2);
+        session.Published(EngineEventKind.Account);
+        Confirm(session, "l101-24");
+        Assert.Null(Shown.Toast);
+        session.Undo();
+        Assert.Single(_asked);
+    }
+
+    [Fact]
+    public void Clicks_on_the_old_page_are_ignored_until_the_new_account_is_drawn() // #918
+    {
+        var waiting = Held();
+        var session = Session();
+        var card = Shown.Cards[0];
+        Change(Model.Account, account => account["userId"] = 2);
+        session.Mark(card, null); // the account event has not arrived yet
+        session.Published(EngineEventKind.Account);
+        session.Mark(card, null); // the event arrived, but the old page is still visible
+        session.HideToast(); // drawing an old page must not give it the new owner
+        session.Tick(Shown.Lessons[0], null);
+        Assert.Empty(_asked);
+        waiting.Dequeue()();
+        session.Mark(Shown.Cards[0], null); // same lesson ID, now on the right page
+        Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
+    }
+
+    [Fact]
+    public void Undo_checks_the_account_even_before_the_account_event_arrives() // #918
+    {
+        var session = Session();
+        session.Mark(Shown.Cards[0], null);
+        Confirm(session, "l101-24");
+        Assert.True(Shown.Toast!.CanUndo);
+        Change(Model.Account, account => account["userId"] = 2);
+        session.Undo();
+        Assert.Null(Shown.Toast);
+        Assert.Single(_asked);
     }
 
     [Fact]
@@ -821,7 +949,7 @@ public sealed class HomeSessionTests : IDisposable
         session.Mark(Shown.Cards[0], Spot);
         string after = "";
         Card(0, card => card["markTargetLessonId"] = after = (string)card["lessons"]!.AsArray().First(lesson => (string)lesson!["id"]! != "l101-24")!["id"]!);
-        session.Published(EngineEventKind.Recordings);
+        Confirm(session, "l101-24");
         session.Mark(Shown.Cards[0], Spot);
         Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
         Assert.Equal("Lezione 24 segnata come fatta", Shown.Toast?.Text);
@@ -984,14 +1112,16 @@ public sealed class HomeSessionTests : IDisposable
     }
 
     [Fact]
-    public void What_was_done_to_a_lesson_does_not_wait_and_stays_on_the_page_that_comes()
+    public void A_confirmed_tick_survives_a_refresh_already_under_way()
     {
         var waiting = Held();
         var session = Session();
         Change(Model.Home, home => home["toResolve"] = 9);
         session.Published(EngineEventKind.News);
         session.Mark(Shown.Cards[0], Spot);
-        Assert.True(Shown.Toast!.CanUndo);
+        Assert.Null(Shown.Toast);
+        Confirm(session, "l101-24");
+        waiting.Dequeue()(); // stale page
         Assert.Single(waiting);
         waiting.Dequeue()();
         Assert.StartsWith("9 ", Shown.ToResolve);

@@ -50,6 +50,7 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
         ? NativeMethods.beepbar_account_complete_login(engine, callbackUrl)
         : NativeMethods.beepbar_account_complete_login_with_cookies(engine, callbackUrl, cookiesJson));
     public int AccountSignOut(nint engine) => Guard(() => NativeMethods.beepbar_account_sign_out(engine));
+    public int AccountVerify(nint engine) => Guard(() => NativeMethods.beepbar_account_verify(engine));
     public int RootSet(nint engine, string absolutePath) => Guard(() => NativeMethods.beepbar_root_set(engine, absolutePath));
     public int CourseRefresh(nint engine) => Guard(() => NativeMethods.beepbar_course_refresh(engine));
     public int CourseSetListVisible(nint engine, bool visible) => Guard(() => NativeMethods.beepbar_course_set_list_visible(engine, visible ? 1 : 0));

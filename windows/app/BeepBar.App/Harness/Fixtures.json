@@ -172,7 +172,7 @@
       "schedule": {"isWanted": true, "intervalSeconds": 3600, "retryPending": false, "pause": null},
       "recentRuns": []
     },
-    "account": {"schemaVersion": 1, "generation": 1, "state": "connected", "displayName": "Fabio Zorloni", "isAuthenticating": false, "feedback": null, "userId": 1},
+    "account": {"schemaVersion": 1, "generation": 1, "state": "connected", "displayName": "Fabio Zorloni", "isAuthenticating": false, "feedback": null, "userId": 1, "credentialCheck": null},
     "courses": {
       "schemaVersion": 1, "generation": 1, "freshness": "current", "savedAt": null, "isLoading": false, "loadError": null, "renamingCourseId": null,
       "renameErrors": [], "recoveryBlocked": false, "rootError": null,
@@ -447,6 +447,7 @@
     "TimerWaiting": {"studyTimer": {"state": "awaitingStart", "mode": "pomodoro", "phase": "study", "durationSeconds": 1500, "remainingSeconds": 1500, "completedStudies": 2}},
     "SelfTest": {"tray": {"icon": "syncing", "shellState": "syncing", "canStop": true, "progress": 0.5}},
     "WinTray": {},
+    "SettingsExpired": {"like": "WinHome", "account": {"state": "expired"}},
     "WinSettingsSignedOut": {"like": "WinHome", "account": {"state": "notConnected", "displayName": null, "userId": null}, "settings": {"moodleSite": "unito-medicina"}},
     "WinHome": {
       "tray": {"icon": "needsYou", "shellState": "pending", "pendingChoices": 3},

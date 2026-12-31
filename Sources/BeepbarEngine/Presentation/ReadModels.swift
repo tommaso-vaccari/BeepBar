@@ -98,12 +98,20 @@ public enum ReadModels {
         case .notConnected: "notConnected"
         case .expired: "expired"
         }
+        let check: String? = switch s.account.credentialCheck {
+        case nil: nil
+        case .running: "running"
+        case .verified: "verified"
+        case .failed(.invalidToken?): "rejected"
+        case .failed: "failed"
+        }
         return .document(generation: s.generation, [
             ("state", .string(state)),
             ("displayName", .string(inputs.displayName ?? s.account.displayName)),
             ("isAuthenticating", .bool(s.account.isAuthenticating)),
             ("feedback", .string(s.account.feedback?.text(for: s.language))),
             ("userId", .int((s.account.userID ?? s.account.recordedUserID).map(Int64.init))),
+            ("credentialCheck", .string(check)),
         ])
     }
 

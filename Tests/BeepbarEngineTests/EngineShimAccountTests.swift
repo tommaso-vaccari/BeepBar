@@ -33,6 +33,10 @@ struct EngineShimAccountTests {
         #expect(harness.fakes.credentials.stored == "fake-token")
         #expect(harness.read(engine, .account)?["userId"] as? Int == 7)
         #expect(harness.read(engine, .account)?["displayName"] as? String == "Mario Rossi")
+        #expect(harness.read(engine, .account)?["credentialCheck"] is NSNull)
+
+        #expect(beepbarAccountVerify(engine) == ok)
+        try await harness.until(engine, events, .account) { $0["credentialCheck"] as? String == "verified" }
 
         #expect(beepbarAccountSignOut(engine) == ok)
         try await harness.until(engine, events, .account) { $0["state"] as? String == "notConnected" }
@@ -102,7 +106,8 @@ struct EngineShimAccountTests {
         let invalid = EngineStatus.invalidArgument.rawValue
 
         #expect(beepbarAccountCompleteLogin(nil, callback) == invalid)
-        #expect(beepbarAccountSignOut(nil) == invalid)
+        #expect(beepbarAccountSignOut(nil) == invalid && beepbarAccountVerify(nil) == invalid)
+        #expect(beepbarAccountVerify(engine) == EngineStatus.notSignedIn.rawValue)
         #expect(beepbarAccountCompleteLogin(engine, nil) == invalid)
         #expect(beepbarAccountCompleteLogin(engine, "") == invalid)
         let malformed: [CChar] = [CChar(bitPattern: 0xFF), 0]

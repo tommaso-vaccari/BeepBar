@@ -88,7 +88,7 @@ struct ReadModelContractTests {
 
     @Test func absentValuesAreNullAndNeverOmitted() throws {
         let json = Fx.entry(.account, "x", Fx.snapshot(account: .notConnected)).json.compact()
-        #expect(json == "{\"schemaVersion\":1,\"generation\":7,\"state\":\"notConnected\",\"displayName\":null,\"isAuthenticating\":false,\"feedback\":null,\"userId\":null}")
+        #expect(json == "{\"schemaVersion\":1,\"generation\":7,\"state\":\"notConnected\",\"displayName\":null,\"isAuthenticating\":false,\"feedback\":null,\"userId\":null,\"credentialCheck\":null}")
     }
 
     @Test func stringsAreEscaped() {

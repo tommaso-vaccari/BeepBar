@@ -80,6 +80,8 @@ public sealed unsafe class Engine : IDisposable
     public int CompleteLogin(string callbackUrl, string? cookiesJson = null) => _disposed ? Status.State : _native.AccountCompleteLogin(_handle.DangerousGetHandle(), callbackUrl, cookiesJson);
     /// <summary>Forgets the token. E_BUSY while a sync runs.</summary>
     public int SignOut() => _disposed ? Status.State : _native.AccountSignOut(_handle.DangerousGetHandle());
+    /// <summary>Asks Moodle about the stored sign-in. The outcome is <see cref="AccountModel.CredentialCheck"/>.</summary>
+    public int VerifySignIn() => _disposed ? Status.State : _native.AccountVerify(_handle.DangerousGetHandle());
     /// <summary>Asks for another courses folder. E_BUSY while a sync runs. SETTINGS shows the folder once it is adopted, COURSES why it was not.</summary>
     public int SetRoot(string absolutePath) => _disposed ? Status.State : _native.RootSet(_handle.DangerousGetHandle(), absolutePath);
     /// <summary>Reads the list of courses again. COURSES shows it, or why it could not be read.</summary>

@@ -8,6 +8,8 @@ namespace BeepBar.Core.Interop.Contract;
 
 public enum AccountState { Connected, NotConnected, Expired }
 
+public enum AccountCredentialCheck { Running, Verified, Rejected, Failed }
+
 public sealed record AccountModel(
     int SchemaVersion,
     ulong Generation,
@@ -15,7 +17,8 @@ public sealed record AccountModel(
     string? DisplayName,
     bool IsAuthenticating,
     string? Feedback,
-    long? UserId) : IReadModel
+    long? UserId,
+    AccountCredentialCheck? CredentialCheck) : IReadModel
 {
     public static int ModelId => Model.Account;
     static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.AccountModel(json);
@@ -858,6 +861,15 @@ internal static partial class ReadModelReader
         _ => throw new JsonException("unknown AccountState value"),
     };
 
+    private static AccountCredentialCheck AccountCredentialCheck(JsonElement json) => Text(json) switch
+    {
+        "running" => Contract.AccountCredentialCheck.Running,
+        "verified" => Contract.AccountCredentialCheck.Verified,
+        "rejected" => Contract.AccountCredentialCheck.Rejected,
+        "failed" => Contract.AccountCredentialCheck.Failed,
+        _ => throw new JsonException("unknown AccountCredentialCheck value"),
+    };
+
     internal static AccountModel AccountModel(JsonElement json) => new(
         Int(json.GetProperty("schemaVersion"u8)),
         Unsigned(json.GetProperty("generation"u8)),
@@ -865,7 +877,8 @@ internal static partial class ReadModelReader
         json.GetProperty("displayName"u8) is { ValueKind: not JsonValueKind.Null } displayNameValue ? Text(displayNameValue) : null,
         Flag(json.GetProperty("isAuthenticating"u8)),
         json.GetProperty("feedback"u8) is { ValueKind: not JsonValueKind.Null } feedbackValue ? Text(feedbackValue) : null,
-        json.GetProperty("userId"u8) is { ValueKind: not JsonValueKind.Null } userIdValue ? Long(userIdValue) : null);
+        json.GetProperty("userId"u8) is { ValueKind: not JsonValueKind.Null } userIdValue ? Long(userIdValue) : null,
+        json.GetProperty("credentialCheck"u8) is { ValueKind: not JsonValueKind.Null } credentialCheckValue ? AccountCredentialCheck(credentialCheckValue) : null);
 
     private static CourseCountsStatus CourseCountsStatus(JsonElement json) => Text(json) switch
     {

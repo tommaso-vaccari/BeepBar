@@ -348,6 +348,9 @@ enum Fx {
         var named = PresentationInputs()
         named.displayName = "Mario Rossi"
         out.append(entry(.account, "SettingsAccount", snapshot(), named))
+        let checks: [(String, CredentialCheck)] = [("CheckRunning", .running), ("CheckVerified", .verified), ("CheckFailed", .failed(.network(.offline)))]
+        for (name, check) in checks { out.append(entry(.account, name, snapshot { $0.account.credentialCheck = check }, named)) }
+        out.append(entry(.account, "CheckRejected", snapshot(account: .expired) { $0.account.credentialCheck = .failed(.invalidToken) }))
         out.append(entry(.account, "Onboarding1", snapshot(account: .notConnected, phase: .loginRequired)))
         out.append(entry(.account, "TrayWebeep", snapshot(account: .expired) { s in s.account.feedback = BilingualText("Accesso scaduto", "Sign-in expired") }))
         // SYNC_STATUS and TRAY share the MenuPanel / WinTray boards.

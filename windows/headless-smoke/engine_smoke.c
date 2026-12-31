@@ -93,7 +93,7 @@ static void *const exported[] = {
     (void *)beepbar_settings_set_agent_downloads,
     (void *)beepbar_engine_create, (void *)beepbar_engine_destroy, (void *)beepbar_engine_set_observer,
     (void *)beepbar_engine_request_shutdown, (void *)beepbar_engine_read, (void *)beepbar_string_free,
-    (void *)beepbar_account_complete_login, (void *)beepbar_account_complete_login_with_cookies, (void *)beepbar_account_sign_out, (void *)beepbar_root_set,
+    (void *)beepbar_account_complete_login, (void *)beepbar_account_complete_login_with_cookies, (void *)beepbar_account_sign_out, (void *)beepbar_account_verify, (void *)beepbar_root_set,
     (void *)beepbar_course_refresh, (void *)beepbar_course_set_enabled, (void *)beepbar_course_rename_folder,
     (void *)beepbar_course_set_color, (void *)beepbar_course_reset_colors, (void *)beepbar_course_set_list_visible,
     (void *)beepbar_course_load_image, (void *)beepbar_course_take_image,
@@ -209,6 +209,8 @@ int main(int argc, char **argv) {
     CHECK(beepbar_account_complete_login_with_cookies(engine, NULL, "[]") == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_account_complete_login_with_cookies(engine, "moodlemobile://token=", "{") == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_account_sign_out(engine) == BEEPBAR_OK);
+    CHECK(beepbar_account_verify(NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_account_verify(engine) == BEEPBAR_E_NOT_SIGNED_IN);
 
     /* Courses and root: argument and account checks come before any work. */
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_COURSES, 0, &json) == BEEPBAR_OK && json != NULL);

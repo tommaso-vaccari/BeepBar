@@ -2,6 +2,7 @@ beepbar_abi_version
 beepbar_account_complete_login
 beepbar_account_complete_login_with_cookies
 beepbar_account_sign_out
+beepbar_account_verify
 beepbar_choice_resolve
 beepbar_cli_execute
 beepbar_course_load_image

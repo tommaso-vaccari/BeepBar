@@ -25,7 +25,7 @@ extern "C" {
    0.4 the cookies of the sign-in (#849).
    0.5 the undo of a done lesson and the file news looked at (#933).
    0.7 the study timer (#951); 0.6 was never released.
-   0.8 the updates of excluded files (#978). */
+   0.8 the updates of excluded files and the check of the sign-in (#978). */
 #define BEEPBAR_ABI_VERSION ((0u << 16) | 8u)
 uint32_t beepbar_abi_version(void);
 
@@ -170,6 +170,10 @@ int32_t beepbar_account_complete_login_with_cookies(beepbar_engine_t engine, con
                                                     const char *cookies_json);
 /* E_BUSY while a sync runs. With no account: OK, and nothing changes. */
 int32_t beepbar_account_sign_out(beepbar_engine_t engine);
+/* 0.8. Asks Moodle about the stored sign-in, without a new one; ACCOUNT.credentialCheck has the outcome. Also reads
+   again a credential that this launch could not read. E_NOT_SIGNED_IN with none, E_BUSY during a sign-in, another
+   check or a move of folders. */
+int32_t beepbar_account_verify(beepbar_engine_t engine);
 /* Async: SETTINGS.rootPath shows the adopted folder, COURSES.rootError why one was refused.
    A folder whose ownership the user must confirm (such as a non-empty one with no recorded owner) is not
    adopted: rootPath does not change, rootError stays empty and ROOT has the question.

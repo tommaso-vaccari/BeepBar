@@ -32,7 +32,7 @@ public struct FailedSyncItem: Sendable, Equatable, Codable, Identifiable, Hashab
     public let id: String
     public let name: String
     public let reason: String
-    /// The site lists the file and does not give it (404, 410): shown and tried again at every sync, but no
+    /// The site lists the file and does not give it (404, 410 or an isolated 403): shown and tried again at every sync, but no
     /// failure of the sync, which nobody here could repair. Nil when false: a saved summary keeps its bytes.
     public let refused: Bool?
 
@@ -254,6 +254,8 @@ public actor ManualSyncRun {
     /// The one of a coordinator's run, already used by its metadata phase. Nil for a run started on its own:
     /// each start then has a fresh one, so that a reused actor asks the server again (#906).
     private let sharedRefusal: ServerRefusal?
+    /// Standalone runs have no way to verify a 403 and retain the original fail-closed policy.
+    private let authorizationClient: WeBeepAPIClient?
     /// Tests only: awaited before (`false`) and after (`true`) the next file is handed to a worker.
     private let aroundNextRequest: (@Sendable (_ queued: Bool) async -> Void)?
 
@@ -262,8 +264,9 @@ public actor ManualSyncRun {
     }
 
     /// `refusal` is shared with the metadata phase of the same run.
-    init(rootID: UUID, database: SyncDatabase, fileStore: FileStore, gate: RootOperationGate, downloader: RemoteDownloader, networkAccess: NetworkAccess, maximumConcurrentDownloads: Int, refusal: ServerRefusal?, aroundNextRequest: (@Sendable (_ queued: Bool) async -> Void)? = nil) {
+    init(rootID: UUID, database: SyncDatabase, fileStore: FileStore, gate: RootOperationGate, downloader: RemoteDownloader, networkAccess: NetworkAccess, maximumConcurrentDownloads: Int, refusal: ServerRefusal?, authorizationClient: WeBeepAPIClient? = nil, aroundNextRequest: (@Sendable (_ queued: Bool) async -> Void)? = nil) {
         sharedRefusal = refusal
+        self.authorizationClient = authorizationClient
         self.aroundNextRequest = aroundNextRequest
         self.rootID = rootID
         self.database = database
@@ -309,6 +312,7 @@ public actor ManualSyncRun {
         var perCourseFolder: [Int64: String] = [:]
         var perCourseItems: [Int64: [SyncedItem]] = [:]
         var perCourseFailures: [Int64: [FailedSyncItem]] = [:]
+        var sawForbidden = false
         var serviceFailures = 0
         var firstServiceStatus: Int?
         let transferProgress = TransferProgressCounters()
@@ -335,9 +339,9 @@ public actor ManualSyncRun {
                         // downloader has already recorded it (#907).
                         case .throttled(let throttle):
                             throw WeBeepAPIError.throttled(throttle)
-                        case .transport(let status) where status == 401 || status == 403:
-                            throw SyncDownloadError.authorizationRejected(status)
-                        case .transport(let status) where status == 404 || status == 410:
+                        case .transport(let status) where status == 401:
+                            return .item(item, nil, nil, status)
+                        case .transport(let status) where status == 403 || status == 404 || status == 410:
                             return .item(item, nil, tr("Il sito lo elenca ma non lo dà (errore \(status)). BeepBar riprova a ogni sincronizzazione.",
                                                        "The site lists it but does not give it (error \(status)). BeepBar tries again at every sync."), status)
                         case .transport(let status) where status >= 500:
@@ -374,6 +378,24 @@ public actor ManualSyncRun {
                     }
                     group.addTask { try await Task.sleep(for: .milliseconds(200)); return .tick }
                     continue
+                }
+                // Only the group consumer validates, before scheduling a replacement request.
+                // A second denial is not isolated. Never walk a whole blocked site (#983).
+                if serviceStatus == 401 {
+                    if sawForbidden { throw WeBeepAPIError.transport(401) }
+                    throw SyncDownloadError.authorizationRejected(401)
+                }
+                if serviceStatus == 403 {
+                    guard let authorizationClient else { throw SyncDownloadError.authorizationRejected(403) }
+                    guard !sawForbidden else { throw WeBeepAPIError.transport(403) }
+                    try refusal.check()
+                    do { _ = try await authorizationClient.validateToken(token) }
+                    catch WeBeepAPIError.throttled(let throttle) {
+                        refusal.record(.throttled(throttle))
+                        throw WeBeepAPIError.throttled(throttle)
+                    }
+                    try Task.checkCancellation()
+                    sawForbidden = true
                 }
                 completed += 1
                 let courseID = item.remote.courseID
@@ -412,6 +434,8 @@ public actor ManualSyncRun {
             }
         }
         try Task.checkCancellation()
+        // Local skips and unchanged files do not prove download access.
+        if sawForbidden && added == 0 && updated == 0 { throw WeBeepAPIError.transport(403) }
         if !items.isEmpty, serviceFailures == items.count { throw WeBeepAPIError.transport(firstServiceStatus ?? 503) }
         return SyncProgress(completed: completed, total: items.count, added: added, updated: updated, preservedLocal: preservedLocal, unchanged: unchanged, conflicts: conflicts, failures: failures, perCourse: Self.snapshotPerCourse(added: perCourseAdded, updated: perCourseUpdated, folders: perCourseFolder, items: perCourseItems, failures: perCourseFailures))
     }

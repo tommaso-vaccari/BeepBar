@@ -134,7 +134,7 @@ public actor SyncCoordinator {
                 .addingMovedItems(moved, folders: courseFolders)
                 .addingExcludedUpdates(reportExcludedUpdates(prepared))
         }
-        let runner = ManualSyncRun(rootID: rootID, database: database, fileStore: fileStore, gate: gate, downloader: downloader, networkAccess: networkAccess, maximumConcurrentDownloads: mode.downloadConcurrency, refusal: refusal, aroundNextRequest: aroundNextRequest)
+        let runner = ManualSyncRun(rootID: rootID, database: database, fileStore: fileStore, gate: gate, downloader: downloader, networkAccess: networkAccess, maximumConcurrentDownloads: mode.downloadConcurrency, refusal: refusal, authorizationClient: apiClient, aroundNextRequest: aroundNextRequest)
         do {
             let result = try await runner.startWithinLease(items: work, token: token, progress: progress)
             // Files first downloaded by this run get the placement they were downloaded with, so a

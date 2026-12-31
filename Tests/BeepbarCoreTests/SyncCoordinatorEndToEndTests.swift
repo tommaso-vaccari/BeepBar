@@ -799,9 +799,42 @@ private let courseFiles = 5
         #expect(fixture.upstream.downloadCount == 0)
     }
 
+    @Test func oneForbiddenDownloadDoesNotStarveTheOtherCourse() async throws {
+        let fixture = try await Fixture(courses: 2, filesPerCourse: 20)
+        defer { fixture.remove() }
+        fixture.upstream.setStatus(course: 1, file: 0, status: 403)
+        let result = try await fixture.synchronize()
+        #expect(result.added == 39 && result.failures == 0)
+        #expect(result.perCourse.flatMap { $0.failedItems }.filter { $0.refused == true }.count == 1)
+        #expect(fixture.upstream.validationCount == 1)
+
+        // No other file needs a download now. There is no evidence of access on this run.
+        await #expect(throws: WeBeepAPIError.transport(403)) { try await fixture.synchronize() }
+        fixture.upstream.setStatus(course: 1, file: 0, status: 200)
+        let recovered = try await fixture.synchronize()
+        #expect(recovered.added == 1)
+    }
+
+    @Test func anUnauthorizedDownloadAlwaysStopsTheRunEvenAlongsideAForbiddenFile() async throws {
+        let fixture = try await Fixture(courses: 1, filesPerCourse: 2)
+        defer { fixture.remove() }
+        fixture.upstream.setStatus(course: 1, file: 0, status: 403)
+        fixture.upstream.setStatus(course: 1, file: 1, status: 401)
+        await #expect(throws: WeBeepAPIError.transport(401)) { try await fixture.synchronize() }
+        #expect(fixture.upstream.validationCount == 1)
+    }
+
+    @Test func repeatedForbiddenDownloadsStopTheRun() async throws {
+        let fixture = try await Fixture(courses: 1, filesPerCourse: 8)
+        defer { fixture.remove() }
+        for index in 0..<8 { fixture.upstream.setStatus(course: 1, file: index, status: 403) }
+        await #expect(throws: WeBeepAPIError.transport(403)) { try await fixture.synchronize() }
+        #expect(fixture.upstream.validationCount == 1)
+    }
+
     @Test(arguments: [401, 403])
     func validatesTokenOnceBeforeClassifyingDownloadAuthorizationFailure(_ status: Int) async throws {
-        let fixture = try await Fixture()
+        let fixture = try await Fixture(courses: 1, filesPerCourse: 1)
         defer { fixture.remove() }
         fixture.upstream.setStatus(course: 1, file: 0, status: status)
 
@@ -811,10 +844,10 @@ private let courseFiles = 5
         #expect(fixture.upstream.validationCount == 1)
     }
 
-    @Test func reportsExpiredTokenAfterDownloadAuthorizationFailure() async throws {
+    @Test(arguments: [401, 403]) func reportsExpiredTokenAfterDownloadAuthorizationFailure(_ status: Int) async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
-        fixture.upstream.setStatus(course: 1, file: 0, status: 401)
+        fixture.upstream.setStatus(course: 1, file: 0, status: status)
         fixture.upstream.tokenIsValid = false
 
         await #expect(throws: WeBeepAPIError.invalidToken) {

@@ -9,6 +9,7 @@ typedef struct {
     int32_t directory;
     int32_t created;
     int32_t exact_spelling;
+    int32_t hidden;
 } beepbar_ntfs_identity;
 
 enum {

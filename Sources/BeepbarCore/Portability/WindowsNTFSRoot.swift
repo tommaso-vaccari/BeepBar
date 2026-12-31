@@ -9,6 +9,7 @@ final class WindowsNTFSRoot {
     struct Entry {
         let identity: DirectoryIdentity
         let isDirectory: Bool
+        let isHidden: Bool
         let created: Bool
     }
 
@@ -135,7 +136,7 @@ final class WindowsNTFSRoot {
                     if recursive, path.components.count < 64 { pending.append((path, childRaw)) }
                 } else if size >= 0 {
                     found.append(LocalFileEntry(path: path, identity: entry.identity, size: size,
-                                                modified: times?.modified, changed: times?.changed))
+                                                modified: times?.modified, changed: times?.changed, isHidden: entry.isHidden))
                     if found.count >= limit { return found }
                 }
             }
@@ -839,6 +840,9 @@ final class WindowsNTFSRoot {
         // The spelling the previous component was opened with: its folder is re-listed under it.
         var previous: [UInt16]?
         var spelled: [String] = []
+        // Every ancestor is opened anyway. Carry its hidden bit (or leading dot) to the
+        // leaf without another lookup. The listing still includes hidden entries (#918).
+        var isHidden = false
         for (index, component) in components.enumerated() {
             // Enumeration passes the names it listed. Anything else is a stored NFC path whose
             // file may have been created in another spelling (see `siblingSpellings`).
@@ -915,6 +919,7 @@ final class WindowsNTFSRoot {
             case Int32(BEEPBAR_NTFS_OK):
                 guard let child else { throw FileStoreError.ioFailure }
                 opened.append(child)
+                isHidden = isHidden || info.hidden != 0 || name.first == 0x2E
                 if info.exact_spelling == 0, let ambiguousMigration { return ambiguousMigration }
             default: throw FileStoreError.ioFailure
             }
@@ -927,7 +932,7 @@ final class WindowsNTFSRoot {
         reportSpelling?(spelled)
         guard let leaf = opened.last else { throw FileStoreError.invalidStage }
         let entry = Entry(identity: DirectoryIdentity(device: Int64(info.volume), inode: info.index),
-                          isDirectory: info.directory != 0, created: info.created != 0)
+                          isDirectory: info.directory != 0, isHidden: isHidden, created: info.created != 0)
         let result = try body(leaf, entry)
         if let keepParents {
             beepbar_ntfs_close(opened.removeLast())

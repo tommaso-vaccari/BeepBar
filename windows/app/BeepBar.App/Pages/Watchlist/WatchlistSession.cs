@@ -17,6 +17,7 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     /// <summary>As on the Mac, the order within a course; the newest lesson is the first until the user says otherwise.</summary>
     public bool OldestFirst { get; private set; }
     private WatchlistPage.Source _source = Nothing;
+    private long? _owner;
     private Action<WatchlistPage>? _draw;
     public WatchlistPage? Shown { get; private set; }
     private string? _problem;
@@ -46,6 +47,7 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     public void Close()
     {
         links?.Quiet();
+        _owner = null;
         (_draw, Shown, _source, _problem, _ticked) = (null, null, Nothing, null, null);
         _lessons.Forget();
     }
@@ -67,11 +69,33 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
         if (_draw is null || kind is not (EngineEventKind.Recordings or EngineEventKind.Courses or EngineEventKind.Account or EngineEventKind.Settings)) return;
         ReadAll();
         AskForLessons();
-        if (_ticked is { IsSaved: false } ticked && _source.Watchlist?.Lessons.FirstOrDefault(entry => entry.Lesson.Id == ticked.Row.Id)?.Lesson.IsDone != false) _ticked = ticked with { IsSaved = true };
         Refresh();
     }
 
-    private void ReadAll() => _source = new(Read<WatchlistModel>(), Read<CoursesModel>());
+    private (WatchlistModel? List, long? Owner) ReadList()
+    {
+        var list = Read<WatchlistModel>();
+        var account = Read<AccountModel>();
+        // One publication can fall between the two reads. Retry once, never poll (#918).
+        if (list is not null && account is not null && list.Generation != account.Generation)
+            list = Read<WatchlistModel>();
+        return (list, account is { State: not AccountState.NotConnected } && account.Generation == list?.Generation ? account.UserId : null);
+    }
+
+    private void ReadAll()
+    {
+        var (list, owner) = ReadList();
+        _source = new(list, Read<CoursesModel>());
+        // Losing access is not evidence that the lesson was saved and left this account's list.
+        if (owner is null || owner != _owner || list is not { IsEnabled: true, CanEdit: true, Problem: null })
+            _ticked = null;
+        else if (_ticked is { IsSaved: false } ticked)
+        {
+            var entry = list.Lessons.FirstOrDefault(item => item.Lesson.Id == ticked.Row.Id);
+            if (entry?.Lesson.IsDone ?? ticked.Row.CanLeave) _ticked = ticked with { IsSaved = true };
+        }
+        _owner = owner;
+    }
 
     /// <summary>
     /// As the Mac's Watchlist (#933): the synced courses, and the courses of the saved lessons, also the ones that are not
@@ -82,7 +106,7 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
         if (_source.Watchlist is not { Access: WatchlistAccess.Ready } watchlist) { _lessons.Forget(); return; }
         var synced = (_source.Courses?.Courses ?? []).Where(course => course.IsEnabled).Select(course => course.Id).ToHashSet();
         var saved = watchlist.Lessons.Where(entry => entry.Group != WatchlistWatchlistLessonGroup.Added).Select(entry => entry.CourseId).OfType<long>().ToHashSet();
-        _lessons.Ask(Read<AccountModel>()?.UserId, synced.Union(saved), () =>
+        _lessons.Ask(_owner, synced.Union(saved), () =>
         {
             // «0» alone says whether the engine takes requests now. The answer to one course does not: making everything
             // again for it, at each event that the accepted requests publish, would never end (#933).
@@ -128,6 +152,7 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     public void Tick(WatchlistRow row, PointerSpot? at)
     {
         if (row is not { Id: { } id, CanCheck: true } || clicks?.Counts(id, at) == false) return;
+        if (_owner is null || Read<AccountModel>() is not { State: not AccountState.NotConnected } account || account.UserId != _owner) return;
         _ticked = row.IsDone ? null : (row, false);
         if (!Ask(live => live.SetLessonDone(id, !row.IsDone, !row.IsDone && row.CanLeave))) _ticked = null;
         Refresh();
@@ -137,6 +162,12 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     public void Undo()
     {
         if (_ticked is not { IsSaved: true, Row: { Id: { } id } row }) return;
+        var (list, owner) = ReadList();
+        if (owner is null || owner != _owner || list is not { IsEnabled: true, CanEdit: true, Problem: null })
+        {
+            ForgetToast();
+            return;
+        }
         if (Ask(live => live.UndoLessonDone(id))) _ticked = null;
         else _problem = builder["couldn_t_undo_the_lesson_stays_marked_as_done_e4d7b8"]; // the Mac's words; still on offer
         Refresh();

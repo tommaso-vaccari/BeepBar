@@ -70,7 +70,6 @@ struct NewsModelTests {
         #expect(NewsMetrics.columns(width: 400) == 1)
     }
 
-    /// Status badges count only actual new/updated files, while the list still includes errors.
     /// News names a lesson added by hand by its title alone (#918): it has no number to show.
     @Test func aLessonWithoutANumberIsItsTitle() {
         let recording = RecmanRecording(id: "a", courseCode: "058167", academicYear: 2026, title: "Linked",
@@ -80,6 +79,7 @@ struct NewsModelTests {
         #expect(NewsModel.lessonTitle(recording, number: 3) == "Lezione 3 · Linked")
     }
 
+    /// Status badges count only actual new/updated files, while the list still includes errors.
     @Test func fileBadgeExcludesProblemAndMoveNotices() {
         let items = NewsModel.materials(summary: summary(), courseNames: [:], platform: "WeBeep")
         #expect(NewsModel.fileCount(items) == 3)

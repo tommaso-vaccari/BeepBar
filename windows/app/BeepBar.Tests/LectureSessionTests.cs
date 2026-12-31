@@ -525,6 +525,72 @@ public sealed class LectureSessionTests : IDisposable
         Assert.Equal("PlaybackFailed 1 1 3590", _asked[^1]);
     }
 
+    private bool Reported => _asked.Any(each => each.StartsWith("PlaybackFailed", StringComparison.Ordinal));
+
+    private void Wait(TimeSpan time)
+    {
+        _time.Advance(time);
+        _ui.Pump();
+    }
+
+    /// <summary>The player has the stream and says nothing more: it never shows a picture.</summary>
+    private void OpenAndLoad()
+    {
+        Playback("ready");
+        Open();
+        _asked.Clear();
+    }
+
+    [Fact]
+    public void A_stream_that_never_starts_is_a_dead_one() // #918 P2-4
+    {
+        OpenAndLoad();
+        _player.Say(LectureSignal.Paused, 0); // the player stands still while it opens: nobody paused it
+        _player.Say(LectureSignal.Waiting, 0);
+        Wait(LectureSession.StartThreshold - TimeSpan.FromSeconds(1));
+        Assert.False(Reported);
+        Wait(TimeSpan.FromSeconds(1));
+        Assert.Equal("PlaybackFailed 1 1 -1", Assert.Single(_asked));
+        Wait(LectureSession.StartThreshold);
+        Assert.Single(_asked);
+    }
+
+    [Fact]
+    public void A_stream_that_opened_and_shows_nothing_gets_a_new_address_also_at_the_beginning()
+    {
+        Playback("ready", startAt: null);
+        Open();
+        _asked.Clear();
+        _player.Say(LectureSignal.Opened, 0);
+        Wait(LectureSession.StartThreshold);
+        Assert.Equal("PlaybackFailed 1 1 0", Assert.Single(_asked)); // without a place the engine opens the browser
+    }
+
+    [Fact]
+    public void A_stream_that_starts_in_time_is_left_alone()
+    {
+        OpenAndLoad();
+        _player.Say(LectureSignal.Opened, 0);
+        Wait(LectureSession.StartThreshold - TimeSpan.FromSeconds(1));
+        _player.Say(LectureSignal.Playing, 3571);
+        Wait(LectureSession.StartThreshold);
+        Assert.False(Reported);
+    }
+
+    [Fact]
+    public void A_lecture_paused_while_it_opens_waits_again_only_from_the_next_play()
+    {
+        OpenAndLoad();
+        _session.PlayOrPause();
+        Wait(LectureSession.StartThreshold);
+        Assert.False(Reported);
+        _session.PlayOrPause();
+        Wait(LectureSession.StartThreshold - TimeSpan.FromSeconds(1));
+        Assert.False(Reported);
+        Wait(TimeSpan.FromSeconds(1));
+        Assert.True(Reported);
+    }
+
     [Fact]
     public void The_play_button_of_windows_asks_as_the_one_of_the_page()
     {

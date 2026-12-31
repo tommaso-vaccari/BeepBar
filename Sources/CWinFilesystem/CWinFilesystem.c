@@ -55,6 +55,7 @@ static int32_t identity_of(HANDLE handle, beepbar_ntfs_identity *identity) {
     identity->volume = info.dwVolumeSerialNumber;
     identity->index = ((uint64_t)info.nFileIndexHigh << 32) | info.nFileIndexLow;
     identity->directory = (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    identity->hidden = (info.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) != 0;
     return BEEPBAR_NTFS_OK;
 }
 

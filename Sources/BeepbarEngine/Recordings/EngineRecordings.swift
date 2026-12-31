@@ -90,6 +90,13 @@ struct RecordingsRuntime {
     var sessionChecked = false
     var studyDeletionFailed = false
     var unconfirmedErasures: Set<Int> = []
+    /// Recordings switched off and the settings not on the disk yet. Its own flag: no account is owed an erasure, so
+    /// `unconfirmedErasures` stays empty. Any write that succeeds clears it (#918).
+    var viewingErasureUnconfirmed = false
+    /// An added-lessons entry that could not be read, so its progress is still in it. Not a write owed: only reading
+    /// it again clears this (#918).
+    var addedProgressUnreadable = false
+    var studyErasureShown: Bool { studyDeletionFailed || !unconfirmedErasures.isEmpty || viewingErasureUnconfirmed || addedProgressUnreadable }
     var sessionDeletionFailed = false
     var historyID = RecordingsSnapshot.firstHistoryID
     var candidate: SessionCandidate?
@@ -131,7 +138,7 @@ extension BeepbarEngine {
             state.recordings.isEnabled = areRecordingsOn
             state.recordings.enhancedAudio = enhancedAudioChoice
             // Also signed out or switched off: what could not be deleted is still on the disk.
-            state.recordings.studyDeletionFailed = recordingsRuntime.studyDeletionFailed || !recordingsRuntime.unconfirmedErasures.isEmpty
+            state.recordings.studyDeletionFailed = recordingsRuntime.studyErasureShown
             state.recordings.sessionDeletionFailed = recordingsRuntime.sessionDeletionFailed
             state.recordings.historyID = recordingsRuntime.historyID
             state.recordings.isRefreshingAfterSync = !recordingsRuntime.synced.isEmpty || recordingsRuntime.isCheckingNetwork
@@ -326,6 +333,7 @@ extension BeepbarEngine {
         // Written before the deletions, which can fail or be cut off: nothing left behind is ever read again.
         platform.settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
         platform.settings.set(nil, for: RecordingsKey.expiryNotice)
+        platform.settings.set(.bool(true), for: RecordingsKey.listingsDeletionPending)
         // What the student here now said of the address outlives the traces of somebody else.
         if owner == nil || platform.settings.value(RecordingsKey.emailDeclined) == owner.map({ .int($0) }) {
             platform.settings.set(nil, for: RecordingsKey.emailDeclined)
@@ -333,7 +341,9 @@ extension BeepbarEngine {
         if owner == nil || recordingsRuntime.identity.map({ $0.owner == owner }) ?? true { forgetAddress() }
         // 4.0.x's older history names no account: only the session that goes now could say whose it is.
         dropLegacyHistory()
-        platform.settings.set(.bool(true), for: RecordingsKey.listingsDeletionPending)
+        // On the disk before the first file goes: a process cut off in between would read the old session again (#918).
+        // A failure does not stop the deletions, which have their own notice.
+        commitSettings()
         discardCachedListings()
         discardRecordingsSession()
     }
@@ -342,7 +352,7 @@ extension BeepbarEngine {
     /// notice says. The places, the Watchlists and the added lessons stay.
     private func forgetViewingState() {
         guard platform.recordings != nil else { return }
-        forgetAddedProgress(owner: recordingsOwner)
+        recordingsRuntime.addedProgressUnreadable = !forgetAddedProgress(owner: recordingsOwner)
         let settings = platform.settings
         let parked = settings.keys(withPrefix: RecordingsKey.parkedPrefix(RecordingsKey.summaries)) ?? []
         for key in parked + [RecordingsKey.summaries] { settings.set(nil, for: key) }
@@ -404,7 +414,7 @@ extension BeepbarEngine {
         platform.settings.set(.bool(true), for: RecordingsKey.listingsDeletionPending)
         // Commit the owner-scoped removals and retry marker together before asynchronous cleanup.
         // The ordinary coalescing timer can outlive the process (#918).
-        flushErasureSettings()
+        commitSettings()
         discardCachedListings()
         eraseOwedAccounts(current)
     }
@@ -425,6 +435,9 @@ extension BeepbarEngine {
         recordingsRuntime.historyID = UUID()
         recordingsRuntime.checkpoints.forget() // part of what is forgotten
         dropLegacyHistory()
+        // The new name is on the disk before the old file goes (#918). If not, «Riprova» repeats the write only:
+        // repeating the erasure would take what was studied after the recordings came back on.
+        if !commitSettings() { recordingsRuntime.viewingErasureUnconfirmed = true }
         deleteObsoleteHistory(after: previous, keeping: current)
     }
 
@@ -485,19 +498,21 @@ extension BeepbarEngine {
                 engine.recordingsRuntime.unconfirmedErasures.formUnion(engine.accountsToErase)
                 engine.setAccountsToErase([])
                 // A stale marker would replay deletion on the next launch (#918).
-                engine.flushErasureSettings()
+                engine.commitSettings()
             }
             engine.sayStudyDeletion(failed: failed)
         }
     }
 
     // A successful replacement covers every owner in the same settings snapshot (#918).
-    private func flushErasureSettings() {
-        if platform.settings.flushForErasure() {
-            recordingsRuntime.unconfirmedErasures.removeAll()
-        } else {
+    @discardableResult private func commitSettings() -> Bool {
+        guard platform.settings.commit() else {
             recordingsRuntime.unconfirmedErasures.formUnion(accountsToErase)
+            return false
         }
+        recordingsRuntime.unconfirmedErasures.removeAll()
+        recordingsRuntime.viewingErasureUnconfirmed = false
+        return true
     }
 
     private struct PendingStudyErasure: Error {}
@@ -518,8 +533,8 @@ extension BeepbarEngine {
         // A success of one says nothing of the other.
         let stillFailed = failed || recordingsRuntime.studyDeletionFailed
             && (platform.settings.value(RecordingsKey.historyDeletionPending) == .bool(true) || !accountsToErase.isEmpty)
-        let visible = stillFailed || !recordingsRuntime.unconfirmedErasures.isEmpty
         recordingsRuntime.studyDeletionFailed = stillFailed
+        let visible = recordingsRuntime.studyErasureShown
         guard state.recordings.studyDeletionFailed != visible else { return }
         publish([.recordings], rejection: nil)
     }
@@ -611,7 +626,13 @@ extension BeepbarEngine {
         if command == .retryStudyDeletion {
             // Retry only the pending snapshot. Repeating forgetStudyData would target whoever
             // happens to be signed in now, and could erase new progress (#918).
-            if !recordingsRuntime.unconfirmedErasures.isEmpty { flushErasureSettings() }
+            // Read again only while the recordings are still off: once on, the progress in it may be new.
+            if recordingsRuntime.addedProgressUnreadable, !areRecordingsOn {
+                recordingsRuntime.addedProgressUnreadable = !forgetAddedProgress(owner: recordingsOwner)
+                if !commitSettings() { recordingsRuntime.viewingErasureUnconfirmed = true }
+            } else if !recordingsRuntime.unconfirmedErasures.isEmpty || recordingsRuntime.viewingErasureUnconfirmed {
+                commitSettings()
+            }
             if let history = recordingsHistory() {
                 deleteObsoleteHistory(after: nil, keeping: history)
                 if !accountsToErase.isEmpty { eraseOwedAccounts(history) }
@@ -631,7 +652,7 @@ extension BeepbarEngine {
         switch command {
         case .setEnabled, .forgetStudyData, .warmUp, .intent, .setPagePresence, .offerSession, .retryStudyDeletion, .retrySessionDeletion, .cancelSyncRefresh: break
         case .undoDone(let id): return undoDone(id)
-        case .setDestination(let destination): return changeStudy { $0.destination = destination }
+        case .setDestination(let destination): return changeStudy(confirmed: false) { $0.destination = destination }
         case .showAccount: showRecordingsAccount()
         case .setEmail(let email): setEmail(email)
         case .signIn: return beginRecordingsSignIn()
@@ -649,7 +670,7 @@ extension BeepbarEngine {
         case .deleteLesson(let id):
             guard let lesson = addedLesson(id) else { return .rejected(.notFound) }
             if recordingsRuntime.playback?.identity == id { leavePlayback(closes: true) }
-            return changeAdded { $0.remove(id: lesson.id) }
+            return changeAdded(confirmed: true) { $0.remove(id: lesson.id) }
         case .findLink(let id): return findLink(id)
         case .play(let id, let courseID): return play(id, courseID: courseID)
         case .report(let kind, let stream, let position, let duration): _ = report(kind, streamID: stream, position: position, duration: duration)
@@ -694,6 +715,8 @@ extension BeepbarEngine {
             guard state.account.state != .notConnected else { return .rejected(.notSignedIn) }
             guard validatedIdentity != nil else { return .rejected(.state) }
             platform.settings.set(.bool(true), for: RecordingsKey.enabled)
+            // What could not be erased is in use again: the request no longer stands (#918).
+            recordingsRuntime.addedProgressUnreadable = false
             reconcileRecordings()
             return beginRecordingsSignIn()
         }
@@ -1308,7 +1331,7 @@ extension BeepbarEngine {
         for recording in recordings { state.recordings.progress[RecordingsStudyState.identity(recording)] = snapshot.progress[recording.id] ?? .untouched }
         if let cacheEpoch { recordingsCache()?.store(recordings, for: key, updatedAt: now, owner: identity.owner, site: identity.site, epoch: cacheEpoch) }
         updateSummary(key)
-        _ = changeStudy { $0.reconcile(recordings, for: key) }
+        _ = changeStudy(confirmed: false) { $0.reconcile(recordings, for: key) }
     }
 
     // MARK: Seen and done
@@ -1365,7 +1388,7 @@ extension BeepbarEngine {
         if var lesson = addedLesson(identity) {
             recordingsRuntime.undos[identity] = nil
             forgetCrossing([identity])
-            return changeAdded { lessons in
+            return changeAdded(confirmed: true) { lessons in
                 // Done by playback meanwhile: that stays, and so does the lesson's place.
                 guard let entry = RecordingWatchProgress.restoreManual(lesson.progress, prior: undo.prior) else { return }
                 lesson.progress = entry
@@ -1382,7 +1405,7 @@ extension BeepbarEngine {
         write([recording], in: key, event: .restoreManual(prior: undo.prior)) { engine in
             guard let removed = undo.removed,
                   engine.state.recordings.progress[identity]?.completed == (undo.prior ?? .untouched).completed else { return }
-            _ = engine.changeStudy { if !$0.contains(removed.recording) { $0.bookmarks.append(removed) } }
+            _ = engine.changeStudy(confirmed: true) { if !$0.contains(removed.recording) { $0.bookmarks.append(removed) } }
         }
         return CourseOutcome()
     }
@@ -1402,7 +1425,7 @@ extension BeepbarEngine {
             if done {
                 rememberTick(identity, TickUndo(prior: lesson.progress, leftWatchlist: leavesWatchlist && lesson.courseID != nil && lesson.isWatchlisted))
             }
-            return changeAdded { lessons in
+            return changeAdded(confirmed: true) { lessons in
                 var lesson = lesson
                 lesson.progress = RecordingWatchProgress.setManual(lesson.progress, done: done)
                 if done, leavesWatchlist, lesson.courseID != nil { lesson.isWatchlisted = false }
@@ -1431,7 +1454,7 @@ extension BeepbarEngine {
         write(recordings, in: key, event: .manual(done: done)) { engine in
             let ids = Set(engine.state.recordings.visibleLessons.recordings(courseID: courseID).map(\.id))
             guard !ids.isEmpty else { return }
-            _ = engine.changeAdded { lessons in
+            _ = engine.changeAdded(confirmed: true) { lessons in
                 for var lesson in lessons.lessons where ids.contains(lesson.id) {
                     lesson.progress = RecordingWatchProgress.setManual(lesson.progress, done: done)
                     lessons.replace(lesson)
@@ -1460,11 +1483,11 @@ extension BeepbarEngine {
     func takeOffWatchlist(_ identity: String, _ removal: UInt64) {
         guard recordingsRuntime.removals[identity] == removal else { return }
         recordingsRuntime.removals[identity] = nil
-        _ = changeStudy { $0.bookmarks.removeAll { $0.id == identity } }
+        _ = changeStudy(confirmed: true) { $0.bookmarks.removeAll { $0.id == identity } }
     }
 
     func updateAdded(_ id: String, _ change: (inout ManualWebexLesson) -> Void) {
-        _ = changeAdded { lessons in
+        _ = changeAdded(confirmed: false) { lessons in
             guard var lesson = lessons.lessons.first(where: { $0.id == id }) else { return }
             change(&lesson)
             lessons.replace(lesson)
@@ -1534,26 +1557,53 @@ extension BeepbarEngine {
         if case .data(let data)? = platform.settings.value(RecordingsKey.added(owner)) {
             if let saved = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) { state.recordings.added = saved } else {
                 recordingsRuntime.addedUnreadable = true
-                state.recordings.studyProblem = BilingualText("Le lezioni aggiunte con un link Webex non sono leggibili. I dati originali sono stati conservati.", "The lessons added with a Webex link couldn't be read. The original data has been preserved.")
             }
         }
         if case .data(let data)? = platform.settings.value(RecordingsKey.study(owner)) {
             if let saved = try? PropertyListDecoder().decode(RecordingsStudyState.self, from: data) { state.recordings.study = saved } else {
                 recordingsRuntime.studyUnreadable = true
-                state.recordings.studyProblem = BilingualText("La watchlist salvata non è leggibile. I dati originali sono stati conservati.", "The saved watchlist couldn't be read. The original data has been preserved.")
             }
         }
         if let data = RecordingsAccountSlot.data(RecordingsKey.summaries, owner: owner, read: settingsData),
            let saved = try? PropertyListDecoder().decode(StoredWatchSummaries.self, from: data) {
             state.recordings.summaries = saved.summaries
         }
+        if let notice = unreadableNotice { state.recordings.studyProblem = notice }
         state.recordings.canEditStudy = !recordingsRuntime.studyUnreadable
         state.recordings.canAddLessons = !recordingsRuntime.studyUnreadable && !recordingsRuntime.addedUnreadable
     }
 
+    /// Of a saved list that could not be read, the Watchlist's first; nil when both were.
+    private var unreadableNotice: BilingualText? {
+        if recordingsRuntime.studyUnreadable {
+            return BilingualText("La watchlist salvata non è leggibile. I dati originali sono stati conservati.", "The saved watchlist couldn't be read. The original data has been preserved.")
+        }
+        if recordingsRuntime.addedUnreadable {
+            return BilingualText("Le lezioni aggiunte con un link Webex non sono leggibili. I dati originali sono stati conservati.", "The lessons added with a Webex link couldn't be read. The original data has been preserved.")
+        }
+        return nil
+    }
+
     private static let watchlistNotSaved = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.")
 
-    private func changeStudy(_ change: (inout RecordingsStudyState) -> Void) -> CourseOutcome {
+    /// `confirmed`: what the student asked for is on the disk, or nothing changed and it is said (#918). One rewrite of
+    /// a small file for each such command. What the app learns by itself goes with the coalesced write. False: the
+    /// previous value goes back, or the screen would show what a restart forgets.
+    private func store(_ data: Data, for key: String, confirmed: Bool) -> Bool {
+        let previous = platform.settings.value(key)
+        platform.settings.set(.data(data), for: key)
+        guard confirmed else { return true }
+        guard commitSettings() else {
+            platform.settings.set(previous, for: key)
+            state.recordings.studyProblem = Self.watchlistNotSaved
+            return false
+        }
+        // Only its own notice goes. It had taken the place of an unreadable list's, which is still unreadable.
+        if state.recordings.studyProblem == Self.watchlistNotSaved { state.recordings.studyProblem = unreadableNotice }
+        return true
+    }
+
+    private func changeStudy(confirmed: Bool, _ change: (inout RecordingsStudyState) -> Void) -> CourseOutcome {
         guard let owner = recordingsRuntime.identity?.owner, state.recordings.canEditStudy else { return .rejected(.state) }
         var updated = state.recordings.study
         change(&updated)
@@ -1562,12 +1612,12 @@ extension BeepbarEngine {
             state.recordings.studyProblem = Self.watchlistNotSaved
             return .rejected(.io)
         }
-        platform.settings.set(.data(data), for: RecordingsKey.study(owner))
+        guard store(data, for: RecordingsKey.study(owner), confirmed: confirmed) else { return .rejected(.io) }
         state.recordings.study = updated
         return CourseOutcome()
     }
 
-    private func changeAdded(_ change: (inout ManualWebexLessons) -> Void) -> CourseOutcome {
+    private func changeAdded(confirmed: Bool, _ change: (inout ManualWebexLessons) -> Void) -> CourseOutcome {
         guard let owner = recordingsRuntime.identity?.owner, state.recordings.canAddLessons else { return .rejected(.state) }
         var updated = state.recordings.added
         change(&updated)
@@ -1576,7 +1626,7 @@ extension BeepbarEngine {
             state.recordings.studyProblem = Self.watchlistNotSaved
             return .rejected(.io)
         }
-        platform.settings.set(.data(data), for: RecordingsKey.added(owner))
+        guard store(data, for: RecordingsKey.added(owner), confirmed: confirmed) else { return .rejected(.io) }
         state.recordings.added = updated
         return CourseOutcome()
     }
@@ -1585,7 +1635,7 @@ extension BeepbarEngine {
     func adoptLinkedLessons(_ found: [ManualWebexLesson], coursesRead: Set<Int64>) {
         guard !found.isEmpty || !coursesRead.isEmpty else { return }
         let before = state.recordings
-        _ = changeAdded { $0.adopt(found, coursesRead: coursesRead) }
+        _ = changeAdded(confirmed: false) { $0.adopt(found, coursesRead: coursesRead) }
         if state.recordings != before { publish([.recordings], rejection: nil) }
     }
 
@@ -1599,7 +1649,7 @@ extension BeepbarEngine {
             // One without a course is nowhere else: it can only be deleted.
             guard lesson.courseID != nil else { return .rejected(.state) }
             lesson.isWatchlisted = on
-            return changeAdded { $0.replace(lesson) }
+            return changeAdded(confirmed: true) { $0.replace(lesson) }
         }
         guard on else {
             // Kept for an «Annulla»: a lesson the archive no longer lists is known only by its bookmark.
@@ -1607,12 +1657,12 @@ extension BeepbarEngine {
                 if recordingsRuntime.unbookmarked.count >= 20 { recordingsRuntime.unbookmarked = [:] }
                 recordingsRuntime.unbookmarked[identity] = removed
             }
-            return changeStudy { $0.bookmarks.removeAll { $0.id == identity } }
+            return changeStudy(confirmed: true) { $0.bookmarks.removeAll { $0.id == identity } }
         }
         let removed = recordingsRuntime.unbookmarked[identity]
         guard let recording = state.recordings.recording(identity) ?? removed?.recording else { return .rejected(.notFound) }
         let name = courseRuntime.list.first { $0.id == courseID }.map(RecmanCourseSidebar.courseName) ?? removed?.courseName ?? recording.courseCode
-        return changeStudy { if !$0.contains(recording) { $0.bookmarks.append(removed ?? .init(recording: recording, courseName: name)) } }
+        return changeStudy(confirmed: true) { if !$0.contains(recording) { $0.bookmarks.append(removed ?? .init(recording: recording, courseName: name)) } }
     }
 
     private func addLesson(link: String, title: String, courseID: Int64?, id: String?) -> CourseOutcome {
@@ -1624,24 +1674,29 @@ extension BeepbarEngine {
         do { lesson = try updated.add(link: link, title: title, courseName: course.map(RecmanCourseSidebar.courseName) ?? "", courseID: courseID, now: now, id: id) }
         catch ManualWebexLessons.AddError.duplicate { return .rejected(.busy) }
         catch { return .rejected(.invalidArgument) }
-        let outcome = changeAdded { $0 = updated }
+        let outcome = changeAdded(confirmed: true) { $0 = updated }
         // Saved already: Webex is only asked to improve it, so adding never waits.
         if outcome.rejection == nil { learnAddedLesson(lesson.id) }
         return outcome
     }
 
     /// Recordings switched off: the progress saved inside every account's added lessons, keeping the lessons (4.0.x
-    /// `forgetManualProgress`): it is not in the history whose namespace rotates. `owner`'s also where the store cannot list its keys. What can't be read stays.
-    private func forgetAddedProgress(owner: Int?) {
+    /// `forgetManualProgress`): it is not in the history whose namespace rotates. `owner`'s also where the store cannot list its keys. What can't be read stays:
+    /// it holds the lessons too. False then (#918).
+    private func forgetAddedProgress(owner: Int?) -> Bool {
+        var complete = true
         var keys = Set(platform.settings.keys(withPrefix: RecordingsKey.addedPrefix) ?? [])
         if let owner { keys.insert(RecordingsKey.added(owner)) }
         for key in keys {
-            guard case .data(let data)? = platform.settings.value(key),
-                  let saved = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) else { continue }
+            guard let value = platform.settings.value(key) else { continue }
+            guard case .data(let data) = value,
+                  let saved = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) else { complete = false; continue }
             let forgotten = saved.forgettingProgress()
-            guard forgotten != saved, let encoded = try? PropertyListEncoder().encode(forgotten) else { continue }
+            guard forgotten != saved else { continue }
+            guard let encoded = try? PropertyListEncoder().encode(forgotten) else { complete = false; continue }
             platform.settings.set(.data(encoded), for: key)
         }
+        return complete
     }
 }
 

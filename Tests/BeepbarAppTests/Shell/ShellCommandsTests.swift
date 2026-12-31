@@ -491,14 +491,17 @@ extension ShellCommandsTests {
     /// One send reaches one call of each page listening then, and nothing is kept for a later one.
     @MainActor @Test func fileAndLessonCommandsAreEventsNotState() {
         let router = ShellRouter()
-        var files: [ShellFileCommand] = [], lessons: [CourseLessonCommand] = []
-        let first = [router.fileCommands.sink { files.append($0) }, router.lessonCommands.sink { lessons.append($0) }]
+        var files: [ShellFileCommand] = [], lessons: [CourseLessonCommand] = [], filters: [String] = []
+        let first = [router.fileCommands.sink { files.append($0) }, router.lessonCommands.sink { lessons.append($0) },
+                     router.materialsFilterCommands.sink { filters.append($0) }]
         let event = ShellFileCommand(command: .moveToTrash, fileID: "a")
         router.fileCommands.send(event)
         router.lessonCommands.send(.markDone)
-        #expect(files == [event] && lessons == [.markDone])
+        router.materialsFilterCommands.send("new")
+        #expect(files == [event] && lessons == [.markDone] && filters == ["new"])
         var late = 0
-        let second = [router.fileCommands.sink { _ in late += 1 }, router.lessonCommands.sink { _ in late += 1 }]
+        let second = [router.fileCommands.sink { _ in late += 1 }, router.lessonCommands.sink { _ in late += 1 },
+                      router.materialsFilterCommands.sink { _ in late += 1 }]
         #expect(late == 0)
         withExtendedLifetime((first, second)) {}
     }

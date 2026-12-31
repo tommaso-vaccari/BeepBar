@@ -41,7 +41,7 @@ Then what the change can break:
 
 `gate.yml` is the only full run (#945): `scripts/verify.sh --release` (every test pass, executor checks, Release build, packaging checks; split over two machines, `--part tests` and `--part app`), Windows Core and app tests on x64 and arm64, the Windows screen capture, and `scripts/checks/script-tests.sh`. When all pass, it records the git tree as the artifact `gate-<tree hash>` (kept 90 days). `scripts/tested_tree.py` accepts it only from a green `Full gate` run on `dev` of this repository; no record, a red, cancelled or unfinished run, a fork, or an API error stops the `dev` → `main` PR and the release. A newer push to `dev` cancels the older run. Its last job re-runs the check of an open `dev` → `main` PR that started before the gate ended. To run it again (cancelled or expired): **Actions → Full gate → Run workflow** on `dev`, or re-run the failed jobs.
 
-Times, estimated from recent runs: macOS about 13 min per half, Windows Core was about 20 min (x64) and 15 min (arm64) with both app jobs running in parallel. A short app test job follows the parallel Core and app builds for each architecture. The release PR takes about 20 more (the Windows builds), and merge to published about 3.
+Times, measured on 2026-12-30 with a warm Windows cache (run 52850080858, before the #960 change to the macOS tests job): 16:06 in all; macOS tests 15:29 (of which the debug build about 8 min), macOS Release 8:15, Windows Core x64 13:18 and arm64 13:08, Windows app 3:37 and 4:36, app tests 0:30. All in parallel but the app tests, so macOS tests set the total and Windows Core is about 1.5 min behind it. macOS runners vary by a minute between runs of the same code. The release PR takes about 20 minutes more (the Windows builds), and merge to published about 3.
 
 The required check of `main` is **`Test`**: never rename it, and it runs with `always()`, because a skipped required check counts as passed. `dev` has no required check.
 
@@ -57,7 +57,7 @@ The required check of `main` is **`Test`**: never rename it, and it runs with `a
 
 Compiler warnings: zero. `verify.sh` (tests, and the Xcode Release build in the release gate) fails on any Swift warning in `Sources` or `Tests`. The check reads the build log, so it adds no build, and the gate builds clean. A local incremental build only shows the warnings of what it recompiles. It does not cover the Windows build. In AppKit callbacks, never silence a warning with `@MainActor` or `MainActor.assumeIsolated` (crash after wake, #30, #241): see `Sources/BeepbarApp/App/AppKitMainThread.swift`.
 
-`verify.sh` then runs `scripts/checks/check-executor-checks.sh` on the built app: it fails if a guarded AppKit callback got a runtime executor check (#30, #241).
+`verify.sh` then runs `scripts/checks/check-executor-checks.sh` on the built app: it fails if a guarded AppKit callback got a runtime executor check (#30, #241). The check takes about half a minute, so it runs beside the serial test pass, on a copy of the binary, and its result still decides the script's (#960).
 
 Rules for tests: no sleeps or real timeouts (injectable clock/scheduler); pure Core suites stay parallel; a new suite that creates a web view or plays real media goes in the serial lists of `verify.sh`.
 
@@ -67,7 +67,7 @@ Dependabot (`.github/dependabot.yml`) opens one weekly PR into `dev` that bumps 
 
 `.github/actions/windows-build-cache` restores `.build`, vcpkg's `installed` tree (SQLite; `env.ps1` then skips `vcpkg install`) and clang's default module cache (Foundation and WinSDK, which SwiftPM needs to compile the `Package.swift` manifests). The key holds the architecture, the Swift version, the runner image and its version (MSVC, Windows SDK), the hash of `Package.swift`, `Package.resolved`, `scripts/ci-local.ps1` and `scripts/windows/env.ps1`, not the commit. Anything that changes how `.build` is compiled belongs in those two scripts or in the key itself. An entry is saved only when none has that key, and is not updated after that.
 
-No file gets its old mtime back, so SwiftPM compiles all our code again and reuses only the pinned dependencies (#960). The Core jobs (x64 and arm64) save right after their build and before the tests; standalone app dispatches only read from that cache. The gate app test jobs use the same-run bundle instead (#961). The repository's 10 GB cache limit is shared with the macOS caches and eviction is by last use. To discard a bad cache, bump `winbuild-v3` in the action.
+No file gets its old mtime back, so SwiftPM compiles all our code again and reuses only the pinned dependencies (#960). The Core jobs (x64 and arm64) save right after their build and before the tests; standalone app dispatches only read from that cache. The gate app test jobs use the same-run bundle instead (#961). A run on another branch reads only its own entries and those of `main`, not those of `dev`, so its first Windows job builds everything (about 20 minutes for the gate). The repository's 10 GB cache limit is shared with the macOS caches and eviction is by last use. To discard a bad cache, bump `winbuild-v3` in the action.
 
 ## Run the same thing locally
 

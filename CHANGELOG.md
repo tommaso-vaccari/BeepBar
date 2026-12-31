@@ -6,6 +6,7 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 ### Fixed
 
+- A lecture whose video cannot start opens in the browser again, instead of the player closing without a word.
 - Playing a lesson from News with an expired Polimi session asks you to sign in instead of doing nothing.
 - The lessons of Home's Semester chart can be reached with VoiceOver and the keyboard.
 

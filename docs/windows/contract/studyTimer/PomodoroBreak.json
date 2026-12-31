@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "state": "running",
+  "mode": "pomodoro",
+  "phase": "longBreak",
+  "durationSeconds": 900,
+  "endsAt": "2026-12-18T13:35:00Z",
+  "remainingSeconds": null,
+  "countsFrom": null,
+  "elapsedSeconds": null,
+  "completedStudies": 4,
+  "alert": {
+    "id": 7,
+    "kind": "studyFinished",
+    "nextPhase": "longBreak",
+    "title": "Study time is over",
+    "body": "The long break starts now.",
+    "at": "2026-12-18T13:20:00Z"
+  },
+  "countdownMinutes": 25,
+  "presetMinutes": [
+    25,
+    50,
+    90
+  ],
+  "pomodoro": {
+    "studyMinutes": 25,
+    "shortBreakMinutes": 5,
+    "longBreakMinutes": 15,
+    "longBreakEvery": 4
+  },
+  "limits": {
+    "countdownMinutes": {
+      "min": 1,
+      "max": 600
+    },
+    "studyMinutes": {
+      "min": 1,
+      "max": 180
+    },
+    "shortBreakMinutes": {
+      "min": 1,
+      "max": 60
+    },
+    "longBreakMinutes": {
+      "min": 1,
+      "max": 90
+    },
+    "longBreakEvery": {
+      "min": 2,
+      "max": 12
+    }
+  }
+}

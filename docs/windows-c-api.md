@@ -28,6 +28,7 @@ Scope: issue [#257](https://github.com/tommaso-vaccari/BeepBar/issues/257), with
 | 0.3 | The agent CLI: `beepbar_cli_execute`, `beepbar_settings_set_agent_access`, `SETTINGS.agentAccess`, `beepbar_settings_set_agent_downloads`, `SETTINGS.agentDownloadsDir`, `config_json.downloadsDir` (#595). Confirming an enrolment: `beepbar_host_set_enrolment`, `beepbar_enrolment_answer` (#602). The recordings page: `beepbar_host_set_page`, `beepbar_host_page_event`, `beepbar_host_page_answer`, `beepbar_host_page_decide` (#489). The recordings: `beepbar_recordings_*`, `beepbar_playback_*`, `WATCHLIST`, `PLAYBACK`, `BEEPBAR_EVENT_RECORDINGS`, `BEEPBAR_EVENT_PLAYER_ASKED` (#595), `SETTINGS.recordings.studyDeletionFailed` and `sessionDeletionFailed` (#488). The pictures of the courses: `beepbar_course_load_image`, `beepbar_course_take_image`, `BEEPBAR_EVENT_COURSE_IMAGES` (#810). The universities: `SITES` (#825) |
 | 0.4 | The cookies of the sign-in, for the recordings: `beepbar_account_complete_login_with_cookies` (#849) |
 | 0.5 | The undo of a done lesson, `beepbar_recordings_undo_done`; the file news looked at, `beepbar_news_mark_seen` and `TRAY.fileNewsSeen` (#933) |
+| 0.7 | The [study timer](#study-timer-07): `beepbar_timer_*`, `STUDY_TIMER`, `BEEPBAR_EVENT_TIMER`, `BEEPBAR_EVENT_TIMER_ALERT` (#951). 0.6 belongs to #978 |
 
 ## Ownership
 
@@ -122,7 +123,7 @@ The calls planned in #260 arrive as minor bumps: richer progress events, conflic
 
 # 0.2 engine contract (#462, exported since #463 slice 1)
 
-Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.5` (0.2 plus the [agent CLI](#agent-cli-03), the cookies of the sign-in, the undo of a done lesson and the file news looked at), and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5), and `beepbar_string_free`. Slice 2 adds the account, course, root and sync run commands and models `ACCOUNT` (8), `COURSES` (2) and `SYNC_STATUS` (7). Slice 3 adds the `settings_set_*` and `host_*` commands. The notifications slice adds `beepbar_engine_notifications_ack` and model `NOTIFICATIONS` (11). The presentation slice adds models `HOME` (1), `COURSE` (3), `NEWS` (4), `TRAY` (6) and `TOUR` (10); news and the new files come from the result of the last sync. The recordings slice (#488) adds the `beepbar_recordings_*` and `beepbar_playback_*` commands, models `WATCHLIST` (15) and `PLAYBACK` (16), and the lessons of the models above. The files slice (#658) adds `beepbar_course_show_files`, `beepbar_course_set_list_visible`, `beepbar_course_set_color`, `beepbar_course_reset_colors`, the `beepbar_file_*`, `beepbar_organize_*` and `beepbar_module_folders_*` commands and models `ORGANIZE` (12) and `MODULE_FOLDERS` (13); `COURSE.files` is empty until `show_files` names that course. The choices slice (#582, #670) adds `beepbar_choice_resolve`, `beepbar_recovery_retry`, `beepbar_recovery_abandon_moves`, `beepbar_root_confirm` and models `PENDING_CHOICES` (9) and `ROOT` (14). Every command and read now reaches the engine; one whose platform part a host does not have returns `E_UNSUPPORTED`. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
+Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.7` (0.2 plus the [agent CLI](#agent-cli-03), the cookies of the sign-in, the undo of a done lesson and the file news looked at), and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5), and `beepbar_string_free`. Slice 2 adds the account, course, root and sync run commands and models `ACCOUNT` (8), `COURSES` (2) and `SYNC_STATUS` (7). Slice 3 adds the `settings_set_*` and `host_*` commands. The notifications slice adds `beepbar_engine_notifications_ack` and model `NOTIFICATIONS` (11). The presentation slice adds models `HOME` (1), `COURSE` (3), `NEWS` (4), `TRAY` (6) and `TOUR` (10); news and the new files come from the result of the last sync. The recordings slice (#488) adds the `beepbar_recordings_*` and `beepbar_playback_*` commands, models `WATCHLIST` (15) and `PLAYBACK` (16), and the lessons of the models above. The files slice (#658) adds `beepbar_course_show_files`, `beepbar_course_set_list_visible`, `beepbar_course_set_color`, `beepbar_course_reset_colors`, the `beepbar_file_*`, `beepbar_organize_*` and `beepbar_module_folders_*` commands and models `ORGANIZE` (12) and `MODULE_FOLDERS` (13); `COURSE.files` is empty until `show_files` names that course. The choices slice (#582, #670) adds `beepbar_choice_resolve`, `beepbar_recovery_retry`, `beepbar_recovery_abandon_moves`, `beepbar_root_confirm` and models `PENDING_CHOICES` (9) and `ROOT` (14). Every command and read now reaches the engine; one whose platform part a host does not have returns `E_UNSUPPORTED`. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
 
 Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #521.
 
@@ -237,6 +238,29 @@ int32_t beepbar_host_page_decide(beepbar_engine_t engine, int32_t question, uint
 - **`decide`** answers 1 (go on), 0 (do not) or a negative status, which also means no. It waits for the engine, which never waits for the host: calling it on the browser's thread is safe. The questions are a navigation in any frame, a main-frame response with status 500 or above, and a new window; "yes" to the last loads the address in the same page.
 - `set_page(NULL)`, `request_shutdown` and `destroy` end the page: nothing more is sent, and `destroy` and `set_page` return only when no callback is running.
 - Addresses, cookies and script results are personal data: neither side logs them.
+
+## Study timer (0.7)
+
+*Decided (coordinator, 2026-12-30, #951).* A countdown, a stopwatch or a Pomodoro, one session at most. It is local to the installation: it needs no account and a sign-out leaves it. The rules of the phases are in [the study timer](study-timer.md); this part is the boundary.
+
+| Function | Additional codes |
+|---|---|
+| `beepbar_timer_start(e, mode, minutes)` | `BUSY`: a session is running, paused or waiting. Ask the student, then `replace` |
+| `beepbar_timer_replace(e, mode, minutes)` | — |
+| `beepbar_timer_pause(e)` | `STATE` (not running) |
+| `beepbar_timer_resume(e)` | `STATE` (neither paused nor `awaitingStart`) |
+| `beepbar_timer_skip(e)` | `STATE` (not a Pomodoro, or it is waiting) |
+| `beepbar_timer_stop(e)` | — |
+| `beepbar_timer_refresh(e)` | — |
+| `beepbar_timer_set_pomodoro(e, study, short_break, long_break, every)` | — |
+
+All are async and raise `BEEPBAR_EVENT_TIMER` (13) when `STUDY_TIMER` changes. `mode` is `BEEPBAR_TIMER_COUNTDOWN` (0, `minutes` 1 to 600), `STOPWATCH` (1) or `POMODORO` (2), the last two with `minutes` 0. A value out of range is `E_INVALID_ARGUMENT`.
+
+- **STUDY_TIMER:** `state` (`idle|running|paused|finished|awaitingStart`), `mode`, `phase` (`study|shortBreak|longBreak`, Pomodoro only; when `awaitingStart`, the phase that waits), `durationSeconds` of the phase, `endsAt`, `remainingSeconds`, `countsFrom`, `elapsedSeconds`, `completedStudies` since the last long break, `alert`, `countdownMinutes` (the last used), `presetMinutes`, `pomodoro` and `limits`. All instants are whole seconds.
+- **What to show.** A running countdown or phase: `endsAt - now`, rounded up and kept within 0 and `durationSeconds`. A running stopwatch: `now - countsFrom`, never below 0. Paused, finished or waiting: `remainingSeconds` or `elapsedSeconds`. The document does not change while time passes, so the host redraws with its own timer, at most once a second and only while what it draws is visible.
+- **Alert.** `BEEPBAR_EVENT_TIMER_ALERT` (14): a deadline passed. Read `alert {id, kind (countdownFinished|studyFinished|breakFinished), nextPhase, title, body, at}` and play one sound and one notification for each `id`. The host's notification switch for syncs does not apply: the student started this timer. `alert` lasts as long as the process, and is `null` after a relaunch. Read `STUDY_TIMER` once after `set_observer`: an alert of the launch can precede it.
+- **Why not `NOTIFICATIONS`:** its items belong to the account (dropped signed out, at sign-out, on a site or folder change, with the notification switch off), and the timer does not.
+- **Sleep and clock.** Call `beepbar_timer_refresh` when the system wakes and when its clock changes: the engine's sleeping timer may not count the time slept.
 
 ## Status codes
 
@@ -424,6 +448,7 @@ The checks run in this order:
 | 15 | `WATCHLIST` | 0 |
 | 16 | `PLAYBACK` | 0 |
 | 17 | `SITES` | 0 |
+| 18 | `STUDY_TIMER` | 0 |
 
 The ids are fixed and append-only.
 

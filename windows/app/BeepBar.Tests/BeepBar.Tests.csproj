@@ -74,6 +74,8 @@
                       ..\BeepBar.App\Theme\CoursePicture.cs;
                       ..\BeepBar.App\Theme\CoursePictures.cs;
                       ..\BeepBar.App\Theme\CustomPalette.cs;
+                      ..\BeepBar.App\Timer\TimerModel.cs;
+                      ..\BeepBar.App\Timer\TimerSession.cs;
                       ..\BeepBar.App\Tour\TourLayout.cs;
                       ..\BeepBar.App\Tour\TourState.cs;
                       ..\BeepBar.App\Tray\FlyoutPlacement.cs;

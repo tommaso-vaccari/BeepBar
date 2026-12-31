@@ -4,6 +4,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 
 ## Unreleased
 
+- Home and the Watchlist say a lesson is done, and offer “Undo”, only once it is saved; a tick that cannot be saved is now said, also on the pages of a course and of a lecture (#918).
 - A course picture that did not arrive is asked for again when the course list is next refreshed (#918).
 - Home left open past midnight moves to the new day, also after the computer slept (#918).
 - “Undo” after marking a lesson as done stays available when it, or the next change of that lesson, could not be saved, and no longer disappears after many lessons (#918).

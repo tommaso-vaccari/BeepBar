@@ -144,12 +144,23 @@ internal sealed partial class HomeSession
         if (!course.Materials.IsLoaded)
         {
             if (isRunOver) _heldRows = null;
-            else if (_source.Home is { } home && _heldRows is { } held) _source = _source with { Home = home with { FileRows = held.FileRows, OtherFileRows = held.OtherFileRows, NewFilesTotal = held.NewFilesTotal } };
+            else HoldRows();
             return;
         }
         // Only now it is known whether the file can be downloaded again: one of the user's own cannot.
         if (_fileDone is { Trashed: { } trashed } && course.Files.Any(file => file.Id == trashed && CourseBuilder.IsExcluded(file))) _toast = _toast! with { CanUndo = true };
         (_acted, _heldRows) = (null, null);
+    }
+
+    private void HoldRows()
+    {
+        if (_source.Home is { } home && _heldRows is { } held) _source = _source with { Home = home with { FileRows = held.FileRows, OtherFileRows = held.OtherFileRows, NewFilesTotal = held.NewFilesTotal } };
+    }
+
+    /// <summary>After a reading that <see cref="FollowFiles"/> did not make: the rows of before stay while the course is read again.</summary>
+    private void KeepRows()
+    {
+        if (_acted is { } id && Read<CourseModel>(id)?.Materials.IsLoaded == false) HoldRows();
     }
 
     /// <summary>The user looks again: no more rows of before.</summary>

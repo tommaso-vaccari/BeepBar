@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using BeepBar.App;
 using BeepBar.Core.Interop;
+using Microsoft.Extensions.Time.Testing;
 
 namespace BeepBar.Tests;
 
@@ -19,7 +20,7 @@ public sealed class HomeFileActionTests : IDisposable
     private readonly List<string> _asked = [];
     private readonly List<(string Path, bool Open)> _files = [];
     private readonly Engine _engine;
-    private readonly HomeSession _session;
+    private HomeSession _session;
     private int _status = Status.Ok;
     private bool _asks = true;
     private HomePage _page = null!;
@@ -110,6 +111,41 @@ public sealed class HomeFileActionTests : IDisposable
         string[] there = [.. course["files"]!.AsArray().Where(file => (string)file!["state"]! != "excluded").Select(file => (string)file!["id"]!)];
         Home(home => home["fileRows"] = new JsonArray([.. _rows.Where(row => there.Contains((string)row["file"]!["id"]!)).Select(row => row.DeepClone())]));
     });
+
+    // ----- Readings that the files did not ask for (#918) -----
+
+    [Fact]
+    public void A_sync_that_starts_while_the_files_are_read_again_keeps_the_rows()
+    {
+        Rename("PS9.pdf");
+        Busy();
+        Done("Rinominato in «PS9.pdf»", 1);
+        string[] kept = [.. _page.Files.Select(file => file.Name)];
+        Change(Model.Tray, 0, tray => tray["shellState"] = "syncing");
+        _session.Published(EngineEventKind.SyncStatus);
+        Assert.Equal(kept, _page.Files.Select(file => file.Name));
+    }
+
+    [Fact]
+    public void Midnight_keeps_the_rows_that_are_read_again_and_the_name_that_is_being_typed()
+    {
+        var night = new FakeTimeProvider(new DateTimeOffset(2026, 12, 31, 23, 0, 0, TimeSpan.Zero));
+        var ui = new FakeDispatcher();
+        _session.Close();
+        _session = new HomeSession(() => _engine, new HomeBuilder(new EngineText(key => Italian[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock())), _ => { },
+            (_, _) => { }, _ => { }, make: make => Task.FromResult(make()), time: night, ui: ui);
+        _session.Open(page => _page = page);
+        Rename("PS9.pdf");
+        Busy();
+        Done("Rinominato in «PS9.pdf»", 1);
+        _session.StartRename(_page.Files.First(file => file.CourseId != Naml));
+        var renaming = _page.Renaming;
+        string[] kept = [.. _page.Files.Select(file => file.Name)];
+        night.Advance(TimeSpan.FromHours(1));
+        ui.Pump();
+        Assert.Equal(kept, _page.Files.Select(file => file.Name));
+        Assert.Equal(renaming, _page.Renaming);
+    }
 
     // ----- The menu -----
 

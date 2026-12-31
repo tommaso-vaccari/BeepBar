@@ -91,6 +91,7 @@ internal sealed partial class HomeSession(Func<Engine?> engine, HomeBuilder buil
         if (isNewDay)
         {
             ReadAll();
+            KeepRows();
             Refresh();
         }
         // Its own offset: the night the clocks change is an hour longer or shorter.
@@ -146,6 +147,7 @@ internal sealed partial class HomeSession(Func<Engine?> engine, HomeBuilder buil
                 if (before?.ShellState == tray?.ShellState && before?.LastSyncAt == tray?.LastSyncAt) return;
                 // HOME too: the new files are emptied when a sync starts and filled when it ends, as on the Mac (#918 A14-F05).
                 _source = _source with { Tray = tray, Home = Read<HomeModel>() };
+                KeepRows();
                 break;
             // Signing out forgets the courses and publishes the account alone.
             case EngineEventKind.Account or EngineEventKind.Courses or EngineEventKind.News or EngineEventKind.PendingChoices or EngineEventKind.RunEnded or EngineEventKind.Settings or EngineEventKind.Recordings:

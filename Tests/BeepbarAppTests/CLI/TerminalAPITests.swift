@@ -614,6 +614,56 @@ struct TerminalAPITests {
         }
     }
 
+    /// The answers of `status`, `doctor`, `runs`, `changes` and `sync` in every state that changes
+    /// them, byte for byte (#918, step 6.1): scripts read them, so a refactoring must not move one.
+    /// Recorded before the steps that change the app's state.
+    @Test @MainActor func terminalAnswersByState() async throws {
+        let runID = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+        let activeID = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
+        var recorded: [String] = []
+        for state in TerminalState.allCases {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let controller = fixture.controller
+            await controller.waitForBootstrap()
+            let engine = controller.engineHostForTesting
+            var snapshot = engine.engine.snapshot()
+            switch state {
+            case .ready: break
+            case .signedOut:
+                controller.setDisconnectedForTesting()
+                await controller.settleEngineForTesting()
+            case .expired: snapshot.account.state = .expired; engine.apply(snapshot)
+            case .recovery: controller.setRecoveryBlockedForTesting(true)
+            case .noFolder: snapshot.root.state = .noRoot; engine.apply(snapshot)
+            case .foreignFolder: snapshot.root.state = .differentOwner; engine.apply(snapshot)
+            case .noCourse: controller.setEnabledCourseIDsForTesting([])
+            case .running: controller.setOperationForTesting(activeID)
+            case .renaming: controller.setRenamingCourseIDForTesting(1)
+            case .choosing: controller.resolvingConflictID = activeID
+            }
+            controller.terminal.record(TerminalRun(id: runID, finishedAt: Date(timeIntervalSince1970: 0), end: .superseded, summary: nil))
+            var commands = [["status"], ["doctor"], ["runs"], ["changes", "--run", runID.uuidString]]
+            // Every other state refuses `sync` without starting a run.
+            if state != .ready { commands.append(["sync"]) }
+            for command in commands {
+                let response = await controller.terminalResponse(command)
+                recorded.append("\(state) \(command[0]) \(response.exitCode) \(String(decoding: response.json, as: UTF8.self))")
+            }
+        }
+        let expected = Self.recordedAnswers.split(separator: "\n").map(String.init)
+        #expect(recorded.count == expected.count)
+        for (now, before) in zip(recorded, expected) { #expect(now == before) }
+        if recorded != expected { print(recorded.map { "ANSWER|" + $0 }.joined(separator: "\n")) }
+    }
+
+    private enum TerminalState: CaseIterable {
+        case ready, signedOut, expired, recovery, noFolder, foreignFolder, noCourse, running, renaming, choosing
+    }
+
+    private static let recordedAnswers = #"""
+    """#
+
     private func payload(_ response: TerminalResponse) throws -> [String: Any] {
         let object = try JSONSerialization.jsonObject(with: response.json)
         let fields = try #require(object as? [String: Any])

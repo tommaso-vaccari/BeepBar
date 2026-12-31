@@ -7,7 +7,6 @@ import Foundation
 /// extended by touching the file.
 public struct DPAPIRecordingsSession: Sendable {
     public static let fileName = "recordings-session.dpapi"
-    public static let maximumAge: TimeInterval = 10 * 24 * 60 * 60
     private static let tempPrefix = ".recordings-session-"
     private static let tempSuffix = ".tmp"
     private static let dateLength = MemoryLayout<UInt64>.size
@@ -23,7 +22,7 @@ public struct DPAPIRecordingsSession: Sendable {
     public func load(now: Date = Date()) throws -> Data? {
         guard let blob = try read() else { return nil }
         guard let (created, bytes) = Self.open(blob) else { return Data() }
-        guard Self.expiration(created, now: now) > now else {
+        guard RecmanSessionAge.expiration(signedInAt: created, now: now) > now else {
             try delete()
             return nil
         }
@@ -31,12 +30,12 @@ public struct DPAPIRecordingsSession: Sendable {
     }
 
     public func expirationDate(now: Date = Date()) throws -> Date? {
-        try read().flatMap(Self.open).map { Self.expiration($0.created, now: now) }
+        try read().flatMap(Self.open).map { RecmanSessionAge.expiration(signedInAt: $0.created, now: now) }
     }
 
     public func save(_ data: Data, newSignIn: Bool = false, now: Date = Date()) throws {
         let previous = newSignIn ? nil : (try? read()).flatMap { $0 }.flatMap(Self.open)?.created
-        let created = previous.flatMap { Self.expiration($0, now: now) > now ? $0 : nil } ?? now
+        let created = RecmanSessionAge.signInDate(previous: previous, newSignIn: newSignIn, now: now)
         var plain = withUnsafeBytes(of: created.timeIntervalSince1970.bitPattern.littleEndian) { Data($0) }
         plain.append(data)
         guard let blob = DPAPICredentialStore.protect(plain) else { throw CocoaError(.fileWriteUnknown) }
@@ -68,11 +67,6 @@ public struct DPAPIRecordingsSession: Sendable {
             do { try FileManager.default.removeItem(at: directory.appendingPathComponent(name)) } catch { failure = failure ?? error }
         }
         if let failure { throw failure }
-    }
-
-    /// A date after `now` means that the clock went back: expired, as on the Mac.
-    private static func expiration(_ created: Date, now: Date) -> Date {
-        created > now ? now : created.addingTimeInterval(maximumAge)
     }
 
     private static func open(_ blob: Data) -> (created: Date, bytes: Data)? {

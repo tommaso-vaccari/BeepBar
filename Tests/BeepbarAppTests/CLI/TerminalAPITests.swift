@@ -616,7 +616,8 @@ struct TerminalAPITests {
 
     /// The answers of `status`, `doctor`, `runs`, `changes` and `sync` in every state that changes
     /// them, byte for byte (#918, step 6.1): scripts read them, so a refactoring must not move one.
-    /// Recorded before the steps that change the app's state.
+    /// Recorded on the code before the steps that change the app's state. Error replies are compared
+    /// with their keys sorted: `TerminalResponse.failure` does not promise an order.
     @Test @MainActor func terminalAnswersByState() async throws {
         let runID = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
         let activeID = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
@@ -648,7 +649,12 @@ struct TerminalAPITests {
             if state != .ready { commands.append(["sync"]) }
             for command in commands {
                 let response = await controller.terminalResponse(command)
-                recorded.append("\(state) \(command[0]) \(response.exitCode) \(String(decoding: response.json, as: UTF8.self))")
+                var json = response.json
+                let object = try #require(try JSONSerialization.jsonObject(with: json) as? [String: Any])
+                if object["error"] != nil {
+                    json = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
+                }
+                recorded.append("\(state) \(command[0]) \(response.exitCode) \(String(decoding: json, as: UTF8.self))")
             }
         }
         let expected = Self.recordedAnswers.split(separator: "\n").map(String.init)
@@ -657,11 +663,98 @@ struct TerminalAPITests {
         if recorded != expected { print(recorded.map { "ANSWER|" + $0 }.joined(separator: "\n")) }
     }
 
-    private enum TerminalState: CaseIterable {
+    /// The Mac's `doctor` and the engine's admission of a sync answer separately, on purpose: their
+    /// order and codes are public. Each state they disagree on is written here with its reason.
+    @Test @MainActor func macBlockerAgreesWithEngineAdmission() async throws {
+        let exceptions: [TerminalState: String] = [
+            .expired: "the engine tries the run and reports the sign-in from it",
+            .noCourse: "the engine admits a run with nothing selected",
+            .renaming: "today's defect: `doctor` says ready and `sync` refuses (step 6.2)",
+            .choosing: "today's defect: `doctor` says ready and `sync` refuses (step 6.2)",
+        ]
+        for state in TerminalState.allCases {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let controller = fixture.controller
+            await controller.waitForBootstrap()
+            let host = controller.engineHostForTesting
+            var snapshot = host.engine.snapshot()
+            let activeID = UUID()
+            switch state {
+            case .ready: break
+            case .signedOut:
+                controller.setDisconnectedForTesting()
+                await controller.settleEngineForTesting()
+            case .expired: snapshot.account.state = .expired; host.apply(snapshot)
+            case .recovery: controller.setRecoveryBlockedForTesting(true)
+            case .noFolder: snapshot.root.state = .noRoot; host.apply(snapshot)
+            case .foreignFolder: snapshot.root.state = .differentOwner; host.apply(snapshot)
+            case .noCourse: controller.setEnabledCourseIDsForTesting([])
+            case .running: controller.setOperationForTesting(activeID)
+            case .renaming: controller.setRenamingCourseIDForTesting(1)
+            case .choosing: controller.resolvingConflictID = activeID
+            }
+            let doctor = try await payload(controller.terminalResponse(["doctor"]))
+            let admitted = await host.engine.admitsSyncForTesting(state, activeID: activeID)
+            let agrees = (doctor["ready"] as? Bool) == admitted
+            #expect(agrees == (exceptions[state] == nil), "\(state): \(exceptions[state] ?? "doctor and the engine differ")")
+        }
+    }
+
+    fileprivate enum TerminalState: CaseIterable {
         case ready, signedOut, expired, recovery, noFolder, foreignFolder, noCourse, running, renaming, choosing
     }
 
     private static let recordedAnswers = #"""
+    ready status 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"schemaVersion":1,"state":"idle"}
+    ready doctor 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"ready":true,"schemaVersion":1,"state":"idle"}
+    ready runs 0 {"items":[{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"}],"nextOffset":null,"retention":"app_session","schemaVersion":1,"total":1}
+    ready changes 0 {"incompleteRunIds":["00000000-0000-0000-0000-000000000001"],"items":[],"nextOffset":null,"schemaVersion":1,"total":0}
+    signedOut status 0 {"account":"signed_out","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","message":"Collega il tuo account per iniziare.","schemaVersion":1,"state":"signed_out"}
+    signedOut doctor 0 {"account":"signed_out","automaticSyncEnabled":false,"blocker":"sign_in_required","folderConfigured":true,"folderState":"unverified","message":"Collega il tuo account per iniziare.","nextAction":"Collega il tuo account in BeepBar.","ready":false,"schemaVersion":1,"state":"signed_out"}
+    signedOut runs 1 {"error":{"code":"sign_in_required","message":"Collega il tuo account in BeepBar per leggere i dati."},"schemaVersion":1}
+    signedOut changes 1 {"error":{"code":"sign_in_required","message":"Collega il tuo account in BeepBar per leggere i dati."},"schemaVersion":1}
+    signedOut sync 1 {"error":{"code":"sign_in_required","message":"Collega il tuo account in BeepBar."},"schemaVersion":1}
+    expired status 0 {"account":"expired","automaticSyncEnabled":false,"failureReason":"sign_in_expired","folderConfigured":true,"folderState":"unverified","message":"Accedi di nuovo per riprendere la sincronizzazione.","schemaVersion":1,"state":"failed"}
+    expired doctor 0 {"account":"expired","automaticSyncEnabled":false,"blocker":"sign_in_expired","failureReason":"sign_in_expired","folderConfigured":true,"folderState":"unverified","message":"Accedi di nuovo per riprendere la sincronizzazione.","nextAction":"Accedi di nuovo in BeepBar.","ready":false,"schemaVersion":1,"state":"failed"}
+    expired runs 1 {"error":{"code":"sign_in_required","message":"Collega il tuo account in BeepBar per leggere i dati."},"schemaVersion":1}
+    expired changes 1 {"error":{"code":"sign_in_required","message":"Collega il tuo account in BeepBar per leggere i dati."},"schemaVersion":1}
+    expired sync 1 {"error":{"code":"sign_in_expired","message":"Accedi di nuovo in BeepBar."},"schemaVersion":1}
+    recovery status 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"schemaVersion":1,"state":"idle"}
+    recovery doctor 0 {"account":"connected","automaticSyncEnabled":false,"blocker":"recovery_required","folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","nextAction":"Apri BeepBar per riprovare il recupero locale.","pendingChoiceCount":0,"ready":false,"schemaVersion":1,"state":"idle"}
+    recovery runs 0 {"items":[{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"}],"nextOffset":null,"retention":"app_session","schemaVersion":1,"total":1}
+    recovery changes 0 {"incompleteRunIds":["00000000-0000-0000-0000-000000000001"],"items":[],"nextOffset":null,"schemaVersion":1,"total":0}
+    recovery sync 1 {"error":{"code":"recovery_required","message":"Apri BeepBar per riprovare il recupero locale."},"schemaVersion":1}
+    noFolder status 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":false,"folderState":"no_root","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"schemaVersion":1,"state":"idle"}
+    noFolder doctor 0 {"account":"connected","automaticSyncEnabled":false,"blocker":"folder_required","folderConfigured":false,"folderState":"no_root","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","nextAction":"Scegli una cartella dei materiali in BeepBar.","pendingChoiceCount":0,"ready":false,"schemaVersion":1,"state":"idle"}
+    noFolder runs 0 {"items":[{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"}],"nextOffset":null,"retention":"app_session","schemaVersion":1,"total":1}
+    noFolder changes 0 {"incompleteRunIds":["00000000-0000-0000-0000-000000000001"],"items":[],"nextOffset":null,"schemaVersion":1,"total":0}
+    noFolder sync 1 {"error":{"code":"folder_required","message":"Scegli una cartella dei materiali in BeepBar."},"schemaVersion":1}
+    foreignFolder status 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"different_owner","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"schemaVersion":1,"state":"idle"}
+    foreignFolder doctor 0 {"account":"connected","automaticSyncEnabled":false,"blocker":"folder_not_authorized","folderConfigured":true,"folderState":"different_owner","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","nextAction":"Questa cartella è collegata a un altro account. Accedi con quello originale o scegli un'altra cartella.","pendingChoiceCount":0,"ready":false,"schemaVersion":1,"state":"idle"}
+    foreignFolder runs 0 {"items":[{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"}],"nextOffset":null,"retention":"app_session","schemaVersion":1,"total":1}
+    foreignFolder changes 0 {"incompleteRunIds":["00000000-0000-0000-0000-000000000001"],"items":[],"nextOffset":null,"schemaVersion":1,"total":0}
+    foreignFolder sync 1 {"error":{"code":"folder_not_authorized","message":"Questa cartella è collegata a un altro account. Accedi con quello originale o scegli un'altra cartella."},"schemaVersion":1}
+    noCourse status 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"schemaVersion":1,"state":"idle"}
+    noCourse doctor 0 {"account":"connected","automaticSyncEnabled":false,"blocker":"no_selected_courses","folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","nextAction":"Attiva un corso in BeepBar.","pendingChoiceCount":0,"ready":false,"schemaVersion":1,"state":"idle"}
+    noCourse runs 0 {"items":[{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"}],"nextOffset":null,"retention":"app_session","schemaVersion":1,"total":1}
+    noCourse changes 0 {"incompleteRunIds":["00000000-0000-0000-0000-000000000001"],"items":[],"nextOffset":null,"schemaVersion":1,"total":0}
+    noCourse sync 1 {"error":{"code":"no_selected_courses","message":"Attiva un corso in BeepBar."},"schemaVersion":1}
+    running status 0 {"account":"connected","activeRunId":"00000000-0000-0000-0000-000000000002","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"schemaVersion":1,"state":"checking"}
+    running doctor 0 {"account":"connected","activeRunId":"00000000-0000-0000-0000-000000000002","automaticSyncEnabled":false,"blocker":"already_running","folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","nextAction":"Attendi il termine della sincronizzazione in corso.","pendingChoiceCount":0,"ready":false,"schemaVersion":1,"state":"checking"}
+    running runs 0 {"items":[{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"}],"nextOffset":null,"retention":"app_session","schemaVersion":1,"total":1}
+    running changes 0 {"incompleteRunIds":["00000000-0000-0000-0000-000000000001"],"items":[],"nextOffset":null,"schemaVersion":1,"total":0}
+    running sync 1 {"outcome":"already_running","runId":"00000000-0000-0000-0000-000000000002","schemaVersion":1}
+    renaming status 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"schemaVersion":1,"state":"idle"}
+    renaming doctor 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"ready":true,"schemaVersion":1,"state":"idle"}
+    renaming runs 0 {"items":[{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"}],"nextOffset":null,"retention":"app_session","schemaVersion":1,"total":1}
+    renaming changes 0 {"incompleteRunIds":["00000000-0000-0000-0000-000000000001"],"items":[],"nextOffset":null,"schemaVersion":1,"total":0}
+    renaming sync 1 {"error":{"code":"unavailable","message":"BeepBar non ha potuto avviare la sincronizzazione."},"schemaVersion":1}
+    choosing status 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"schemaVersion":1,"state":"idle"}
+    choosing doctor 0 {"account":"connected","automaticSyncEnabled":false,"folderConfigured":true,"folderState":"unverified","lastRun":{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"},"message":"Controlla gli aggiornamenti quando vuoi.","pendingChoiceCount":0,"ready":true,"schemaVersion":1,"state":"idle"}
+    choosing runs 0 {"items":[{"finishedAt":"1970-01-01T00:00:00Z","outcome":"superseded","reason":"identity_changed","runId":"00000000-0000-0000-0000-000000000001"}],"nextOffset":null,"retention":"app_session","schemaVersion":1,"total":1}
+    choosing changes 0 {"incompleteRunIds":["00000000-0000-0000-0000-000000000001"],"items":[],"nextOffset":null,"schemaVersion":1,"total":0}
+    choosing sync 1 {"error":{"code":"unavailable","message":"BeepBar non ha potuto avviare la sincronizzazione."},"schemaVersion":1}
     """#
 
     private func payload(_ response: TerminalResponse) throws -> [String: Any] {
@@ -713,6 +806,35 @@ struct TerminalAPITests {
         }
 
         func remove() { try? FileManager.default.removeItem(at: root) }
+    }
+}
+
+private extension BeepbarEngine {
+    /// Puts the engine in the same state as the app, asks for a run, and ends the one it admits.
+    func admitsSyncForTesting(_ terminal: TerminalAPITests.TerminalState, activeID: UUID) async -> Bool {
+        switch terminal {
+        case .ready: break
+        case .signedOut: state.account.state = .notConnected
+        case .expired: state.account.state = .expired
+        case .recovery: state.courses.recoveryBlocked = true
+        case .noFolder: state.settings.apply(.rootPath(nil))
+        case .foreignFolder:
+            // The engine derives the folder's state from its ownership check, not from the snapshot.
+            let identity = ValidatedIdentity(owner: SyncRootOwner(siteID: courseSite.id, userID: 7)!, fingerprint: "other",
+                                             accountEpoch: state.account.accountEpoch)
+            ownership.identity = identity
+            ownership.verdict = (.differentOwner, state.settings.rootPath ?? "", identity)
+        case .noCourse: state.settings.apply(.enabledCourses([]))
+        case .running: state.sync.activeOperationID = activeID
+        case .renaming: state.courses.renamingCourseID = 1
+        case .choosing: choiceRuntime.task = Task {}
+        }
+        guard beginRun(.all, trigger: .manual).rejection == nil else { return false }
+        if let started = state.sync.activeOperationID {
+            _ = cancelRun()
+            _ = await agentAwaitRun(started)
+        }
+        return true
     }
 }
 

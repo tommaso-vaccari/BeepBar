@@ -512,15 +512,16 @@ struct OpeningProblem: Equatable {
         return !isCompleted(recording)
     }
 
-    /// Undo from the menu panel: waits for the mark's durable save, otherwise `setDone` rejects a pending row
-    /// (#347). The history is captured at the click: a sign-out and sign-in while suspended must not apply the
-    /// old panel's reversal to a new session.
+    /// Undo from the menu panel: waits for the mark's durable save, or the row is still pending (#347). The history is
+    /// captured at the click: a sign-out and sign-in while suspended must not apply the old panel's reversal to a new
+    /// session. It is an «Annulla» like Home's and the Watchlist's, not an untick: unticking would stop the lesson from
+    /// completing by itself again and would not give back the Watchlist place (#918, P1-5).
     func undoDoneAfterPendingSave(_ recording: RecmanRecording) -> Task<Bool, Never> {
         let history = progressIdentity
         return Task { @MainActor [weak self] in
             await self?.engine.settleRecordings()
             guard let self, self.progressIdentity == history else { return false }
-            return self.setDone(recording, false)
+            return await self.undoDone(recording)
         }
     }
 

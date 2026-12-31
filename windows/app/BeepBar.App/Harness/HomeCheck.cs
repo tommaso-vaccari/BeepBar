@@ -38,6 +38,7 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         if (Find("home.newFiles.all") is not null) await Leads("home.newFiles.all", new(ShellPageKind.News));
 
         bool attendance = layout is HomeLayout.Column or HomeLayout.Mosaic;
+        view.UpdateLayout(); // Leads came back to a new page, which opens the session only when it loads
         var tick = attendance ? session.Page!.Cards[0].MarkTarget : session.Page!.Lessons[0].Id;
         await Press(attendance ? "home.course.attendance[0]" : "home.toWatch.check[0]");
         Expect(Find("home.toast") is not FrameworkElement { Visibility: Visibility.Visible }, "no success before the engine confirms the tick");

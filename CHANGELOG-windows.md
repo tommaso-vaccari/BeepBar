@@ -4,6 +4,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 
 ## Unreleased
 
+- Lecture recordings: a Polimi sign-in that has passed its ten days is no longer given ten more when BeepBar renews it on its own (#918).
 - Adding, removing or ticking a lesson and changing the Watchlist now say when they could not be saved, and leave things as they were (#918).
 - Turning Recordings off now writes the change immediately and offers a retry if it cannot be saved or if a list of added lessons cannot be read (#918).
 - The keyboard shortcuts list no longer shows Ctrl + click and Shift + click to select several files: they did nothing (#918).

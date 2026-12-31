@@ -11,6 +11,10 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 - The guided tour now starts with the look of the app and shows AI agents second. If you had already seen the tour, Home tells you once that an AI assistant can help with your course material.
 - The BeepBar repository includes a skill (`skills/beepbar`) that teaches AI assistants how to use BeepBar.
 
+### Fixed
+
+- A lecture whose video cannot start opens in the browser again, instead of the player closing without a word.
+
 ## 2026-12-29 (4.1.1)
 
 ### In short

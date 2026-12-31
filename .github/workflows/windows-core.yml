@@ -1,13 +1,19 @@
 name: Windows Core
 
-# Called by the full gate of dev (gate.yml), or by hand: a pull request into dev builds and tests nothing.
+# Called by the full gate of dev (windows-gate.yml), or by hand.
 # The steps live in scripts/ci-local.ps1 (run it on a Windows machine to replicate this job).
 on:
   workflow_call:
+    inputs:
+      arch:
+        type: string
+      upload-app-core:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 concurrency:
-  group: windows-core-${{ github.workflow }}-${{ github.ref }}
+  group: windows-core-${{ github.workflow }}-${{ github.ref }}-${{ inputs.arch || 'both' }}
   cancel-in-progress: true
 
 permissions:
@@ -15,10 +21,15 @@ permissions:
 
 jobs:
   windows-core:
-    name: Windows Core x64
+    name: Windows Core ${{ matrix.arch }}
     timeout-minutes: 45
-    # Swift 6.2.1's Clang predates the minimum required by the VS 2026 STL.
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.arch && format('["{0}"]', inputs.arch) || '["x64","arm64"]') }}
+    # The arm64 job is the only run of those tests that gates a release (#945).
+    # On x64, Swift 6.2.1's Clang predates the minimum required by the VS 2026 STL.
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2022' }}
     env:
       # One value for the installed toolchain and the cache key: a bump cannot reuse an old .build.
       SWIFT_VERSION: '6.2.1'
@@ -28,17 +39,25 @@ jobs:
         with:
           swift-version: swift-${{ env.SWIFT_VERSION }}-release
           swift-build: ${{ env.SWIFT_VERSION }}-RELEASE
+          build_arch: ${{ matrix.arch == 'arm64' && 'arm64' || 'amd64' }}
       # The dependencies compiled by an earlier run; all our code is compiled again (#960).
       - name: Restore the build cache
         id: cache
         uses: ./.github/actions/windows-build-cache
         with:
-          arch: x64
+          arch: ${{ matrix.arch }}
           swift-version: ${{ env.SWIFT_VERSION }}
-      - name: Windows Core x64 build (scripts/ci-local.ps1)
+      - name: Windows Core ${{ matrix.arch }} build (scripts/ci-local.ps1)
         id: build
         shell: pwsh
-        run: ./scripts/ci-local.ps1 -Arch x64 -BuildOnly
+        env:
+          BUNDLE_APP_CORE: ${{ inputs.upload-app-core }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          ./scripts/ci-local.ps1 -Arch $env:ARCH -BuildOnly
+          if ($env:BUNDLE_APP_CORE -eq 'true') {
+            ./scripts/windows/stage-ci-core.ps1 -Arch $env:ARCH -Bundle (Join-Path $env:RUNNER_TEMP 'windows-ci-core')
+          }
       # Before the tests: a newer push cancels the gate, and the next one still finds the dependencies.
       - name: Save the build products
         if: always() && steps.build.outcome == 'success' && steps.cache.outputs.hit != 'true'
@@ -49,43 +68,19 @@ jobs:
             C:/vcpkg/installed
             ~/AppData/Local/clang/ModuleCache
           key: ${{ steps.cache.outputs.key }}
-      - name: Windows Core x64 tests (scripts/ci-local.ps1)
+      - name: Windows Core ${{ matrix.arch }} tests (scripts/ci-local.ps1)
         shell: pwsh
-        run: ./scripts/ci-local.ps1 -Arch x64 -SkipBuild
-
-  # arm64 is on the slower arm64 runner.
-  windows-core-arm64:
-    name: Windows Core arm64
-    timeout-minutes: 45
-    # The only run of the arm64 Core tests that gates a release, through gate.yml (#945).
-    runs-on: windows-11-arm
-    steps:
-      - uses: actions/checkout@v7
-      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: ./scripts/ci-local.ps1 -Arch $env:ARCH -SkipBuild
+      # The consuming test downloads from this run only. Re-run failed app jobs can still find the bundle
+      # from the successful attempt; re-running the producer replaces it with the freshly tested build.
+      - name: Upload the tested Core DLL and its runtime
+        if: inputs.upload-app-core
+        uses: actions/upload-artifact@v7
         with:
-          swift-version: swift-6.2.1-release
-          swift-build: 6.2.1-RELEASE
-          build_arch: arm64
-      - name: Restore the build cache
-        id: cache
-        uses: ./.github/actions/windows-build-cache
-        with:
-          arch: arm64
-          swift-version: '6.2.1'
-      - name: Windows Core arm64 build (scripts/ci-local.ps1)
-        id: build
-        shell: pwsh
-        run: ./scripts/ci-local.ps1 -Arch arm64 -BuildOnly
-      # Before the tests: a newer push cancels the gate, and the next one still finds the dependencies.
-      - name: Save the build products
-        if: always() && steps.build.outcome == 'success' && steps.cache.outputs.hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            .build
-            C:/vcpkg/installed
-            ~/AppData/Local/clang/ModuleCache
-          key: ${{ steps.cache.outputs.key }}
-      - name: Windows Core arm64 tests (scripts/ci-local.ps1)
-        shell: pwsh
-        run: ./scripts/ci-local.ps1 -Arch arm64 -SkipBuild
+          name: windows-ci-core-${{ matrix.arch }}-${{ github.sha }}
+          path: ${{ runner.temp }}/windows-ci-core
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true

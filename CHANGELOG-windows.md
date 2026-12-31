@@ -4,6 +4,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 
 ## Unreleased
 
+- Lecture recordings: a Polimi sign-in that has passed its ten days is no longer given ten more when BeepBar renews it on its own (#918).
 - The keyboard shortcuts list no longer shows Ctrl + click and Shift + click to select several files: they did nothing (#918).
 - Turning off automatic update checks also stops an update still downloading from installing without asking (#918).
 

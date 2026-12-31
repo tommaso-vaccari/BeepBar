@@ -54,6 +54,17 @@ struct DPAPIRecordingsSessionTests {
         }
     }
 
+    /// #918 A10-F02: a page left open saves renewed cookies over a session that has just ended. Only a sign-in may
+    /// start the ten days again.
+    @Test func savingOverAnExpiredSessionKeepsItsDate() throws {
+        try with { _, store in
+            try store.save(Data("one".utf8), now: start)
+            try store.save(Data("two".utf8), now: start + 11 * day)
+            #expect(try store.expirationDate(now: start + 11 * day) == start + 10 * day)
+            #expect(try store.load(now: start + 11 * day) == nil)
+        }
+    }
+
     /// A clock that went back must not make the session last longer.
     @Test func aDateInTheFutureHasExpired() throws {
         try with { _, store in

@@ -12,7 +12,6 @@ import BeepbarCore
 /// Nothing touches the disk until a method is called: the controller reads the file only when
 /// the Recordings page needs the session, never at launch.
 struct RecordingsSessionStore: Sendable {
-    static let maximumAge: TimeInterval = 10 * 24 * 60 * 60
     static let fileName = "recordings-session.plist"
     private static let tempPrefix = ".recordings-session-"
     private static let tempSuffix = ".tmp"
@@ -63,7 +62,7 @@ struct RecordingsSessionStore: Sendable {
         try url.setResourceValues(values)
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         guard attributes[.type] as? FileAttributeType == .typeRegular, let created = attributes[.creationDate] as? Date else { throw CocoaError(.fileReadUnknown) }
-        return created > now ? now : created.addingTimeInterval(Self.maximumAge)
+        return RecmanSessionAge.expiration(signedInAt: created, now: now)
     }
 
     /// The file's creation date is the sign-in's: a rewrite keeps it, unless `newSignIn` (#918 A10-F02).
@@ -77,7 +76,7 @@ struct RecordingsSessionStore: Sendable {
         }
         let destination = folder.appendingPathComponent(Self.fileName)
         let previous = newSignIn ? nil : try? FileManager.default.attributesOfItem(atPath: destination.path)[.creationDate] as? Date
-        let created = previous ?? now
+        let created = RecmanSessionAge.signInDate(previous: previous, newSignIn: newSignIn, now: now)
         // Created with 0600 rather than chmod'ed afterwards, then moved into place in one step:
         // the cookies are never on disk under the default permissions, nor half written.
         var temporary = folder.appendingPathComponent("\(Self.tempPrefix)\(UUID().uuidString)\(Self.tempSuffix)")

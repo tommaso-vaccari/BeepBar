@@ -392,6 +392,24 @@ private struct MaterialsWiringFixture: Sendable {
         await fixture.remove()
     }
 
+    /// #918 A11-F01 review: a Home command that never ran leaves another action's failure alone.
+    @Test func aCancelledHomeCommandKeepsTheEarlierFailure() async throws {
+        let fixture = try await MaterialsWiringFixture.make()
+        let controller = await controller(fixture)
+        await controller.refreshCourseMaterials()
+        let file = try #require(controller.courseMaterialsFiles[1]?.first)
+        controller.courseMaterialsProblem = .unavailable
+        // Cancelled before it starts: the test holds the main actor until the await below.
+        let command = Task { @MainActor in
+            await controller.performCourseMaterialsReportingFailure(.trash(file), identity: controller.courseMaterialsIdentity, courseID: 1)
+        }
+        command.cancel()
+        #expect(await command.value == nil)
+        #expect(controller.courseMaterialsProblem == .unavailable)
+        #expect(await fixture.contents(fixture.path.value) == "original")
+        await fixture.remove()
+    }
+
     /// A failed rename surfaces Core's display-ready nameTaken failure while preserving both
     /// files. The app must never implement rename through an overwriting filesystem shortcut.
     @Test func occupiedNamePreservesBothFiles() async throws {

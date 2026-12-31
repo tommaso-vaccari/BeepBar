@@ -7,11 +7,6 @@ import Foundation
 extension RecordingsController {
     /// What `startPlayer` plays after an audio switch: the filter of `kind`, or nil, Webex's stream.
     struct AudioSwitch { let kind: AudioEnhancementKind? }
-    /// How far past the current position the filter's segments must reach before the switch, so the new item
-    /// does not run out of prepared audio the moment it starts.
-    nonisolated static let enhancedSwitchMargin: TimeInterval = 3
-    /// How many times the switch re-targets a position that moved on before it gives up.
-    nonisolated static let enhancedSwitchAttempts = 8
     /// Whether the student last left "Audio migliorato" on: every lecture then starts filtered.
     nonisolated static let prefersEnhancedAudioKey = RecordingsKey.enhancedAudio
     /// The kind the student chose last, kept when they turn enhanced audio off.
@@ -53,10 +48,10 @@ extension RecordingsController {
     /// user id and a phase. Removed with the session's identity (turn-off, disconnect, account
     /// change); an older build ignores the unknown key.
     nonisolated static let expiryNoticeKey = RecordingsKey.expiryNotice
-    /// The kind to use for a stored value: an absent or unrecognised one is `.isolated`, what
-    /// the switch did before there was a choice, so a student who had it on hears the same.
+    /// The kind to use for a stored value. `.isolated` comes first: it is what the switch did before there was a
+    /// choice, so a student who had it on hears the same.
     nonisolated static func resolveEnhancedAudioKind(_ stored: String?) -> AudioEnhancementKind {
-        stored.flatMap(AudioEnhancementKind.init(rawValue:)) ?? .isolated
+        EnhancedAudioPolicy.kind(stored: stored, available: [.isolated, .levelled]) ?? .isolated
     }
 
     nonisolated static let controlCenterKey = "io.github.tvaccari.beepbar.control-center.v1"

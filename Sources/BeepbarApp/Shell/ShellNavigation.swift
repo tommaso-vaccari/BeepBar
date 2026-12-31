@@ -266,8 +266,10 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     let lessonCommands = PassthroughSubject<CourseLessonCommand, Never>()
     /// The materials filter the open course page shows («all», «new», «mine»), so the Vista menu checks the right one.
     var materialsFilter = "all" { didSet { if materialsFilter != oldValue { menuChanges.send() } } }
-    /// A filter chosen in the Vista menu, waiting for the open course page to apply and clear it.
-    @Published var materialsFilterCommand: String?
+    /// A filter chosen in the Vista menu, for the open course page. An event like `fileCommands`
+    /// (#918, step 3.5): a `@Published` value cleared by its receiver is written back by the publishing
+    /// assignment and replayed to the next subscriber, which would override the filter chosen since.
+    let materialsFilterCommands = PassthroughSubject<String, Never>()
 #if DEBUG
     /// `--ui-preview` only: the sync state the toolbar and footer show, so the harness can draw
     /// every state without a real sync.

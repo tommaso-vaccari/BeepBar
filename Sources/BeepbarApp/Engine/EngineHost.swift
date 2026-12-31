@@ -96,6 +96,11 @@ import Foundation
         didSet { onRecordings?(recordingsSnapshot) }
     }
     private(set) var recordingsSnapshot: RecordingsSnapshot
+    /// The study timer (#951), delivered when it changes and on assignment (a session restored at launch).
+    var onStudyTimer: (@MainActor (StudyTimerSnapshot) -> Void)? {
+        didSet { onStudyTimer?(studyTimer) }
+    }
+    private(set) var studyTimer: StudyTimerSnapshot
     /// The snapshots nobody listens to: the engine reads the lists after a sync and at launch by itself, and the
     /// menu takes them from here while no view model exists.
     var onUnheardRecordings: (@MainActor (RecordingsSnapshot) -> Void)?
@@ -162,6 +167,7 @@ import Foundation
         fileNewsSeen = snapshot.fileNewsSeen
         notifications = snapshot.notifications
         recordingsSnapshot = snapshot.recordings
+        studyTimer = snapshot.studyTimer
         viewState = EngineViewState(snapshot, needsOnboardingAtLaunch: launch.needsOnboarding)
         let (ready, continuation) = AsyncStream.makeStream(of: Void.self)
         shutdownReady = ready
@@ -370,6 +376,10 @@ import Foundation
             recordingsSnapshot = snapshot.recordings
             if let onRecordings { onRecordings(recordingsSnapshot) }
             else { onUnheardRecordings?(recordingsSnapshot) }
+        }
+        if snapshot.studyTimer != studyTimer {
+            studyTimer = snapshot.studyTimer
+            onStudyTimer?(studyTimer)
         }
         guard !waiters.isEmpty else { return }
         for (id, waiter) in waiters where waiter.isDone(snapshot) {

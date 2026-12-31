@@ -805,6 +805,6 @@ extension RecordingsController {
         let linked = route.courseID.map { manualLessons.recordings(courseID: $0) } ?? []
         let name = course?.displayName ?? ""
         return lectureModelCache.resolve(.init(route: route, recording: route.recording, courseName: name,
-            courseIDs: loadedCourses.map(\.id), archive: archive, linked: linked))
+            courseIDs: loadedCourses.map(\.id), hues: engine.courseHues, archive: archive, linked: linked))
     }
 }

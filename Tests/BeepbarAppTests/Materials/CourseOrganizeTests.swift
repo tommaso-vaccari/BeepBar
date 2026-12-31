@@ -381,6 +381,26 @@ import Testing
         #expect(controller.chosenCourseHues(for: [1]).isEmpty)
     }
 
+    /// #918 B05-F02: the sidebar and the lecture page show the colour the engine recorded for a
+    /// course, not one worked out again from the listed ids (which gives a lone course colour 0).
+    @Test(.timeLimit(.minutes(1))) func consumersShowTheEnginesRecordedColour() async throws {
+        let install = try await Install.make(files: [])
+        defer { install.remove() }
+        let controller = install.controller
+        // Recorded while two courses with lower ids were listed: course 1 got the third colour.
+        let recorded = CourseColorStore(defaults: controller.engineHost.defaults)
+            .resolve(courseIDs: [-2, -1, 1], in: CourseColorScope(siteID: controller.selectedSite.id, accountID: 7))
+        #expect(recorded[1] == 2)
+        await controller.loadEngineCoursesForTesting()
+
+        let groups = ShellLiveState.groups(controller)
+        #expect((groups.synced + groups.unsynced).map(\.hueIndex) == [2])
+        let recording = RecmanRecording(id: "a", courseCode: "054321", academicYear: 2026, title: "Lecture",
+            recordedAt: Date(timeIntervalSince1970: 1_790_000_000), kind: "Lezione", duration: "90 min", size: nil, previewURL: URL(string: "https://example.invalid/a")!)
+        let lecture = controller.recordings.lectureModel(for: LectureRoute(recording: recording, courseID: 1))
+        #expect(lecture.hueIndex == 2)
+    }
+
     // MARK: Helpers
 
     private static func plan(_ layout: CourseLayout, moveEdited: Bool) -> OrganizePlan {

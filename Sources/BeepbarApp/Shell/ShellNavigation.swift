@@ -551,9 +551,11 @@ struct ShellCourseLink: Equatable, Identifiable, Sendable {
 enum ShellSidebarModel {
     /// Synced courses first (the «Corsi» group), the others in «Non sincronizzati», each in the
     /// order the courses come, filtered by `query` on the abbreviation and the full name. Colours
-    /// come from the wave 1 palette (`CoursePalette.resolve`): the colour the student chose in the
-    /// course menu (`chosen`, per account, slice 3g), else the one assigned in ascending ID order,
-    /// so a course keeps its colour while the course list stays the same.
+    /// come from the wave 1 palette (`CoursePalette.resolve`): the colour in `chosen`, else one
+    /// assigned in ascending ID order. The app passes the engine's resolved colours as `chosen`
+    /// (`resolvedCourseHues`): assigning them here ignored the colours the engine had recorded, so
+    /// a course added with a lower ID changed the others' (#918 B05-F02). The order rule is for
+    /// previews and for courses the engine has not published yet.
     nonisolated static func groups(courses: [(id: Int64, name: String)], enabledIDs: Set<Int64>, newCounts: [Int64: Int] = [:], query: String = "", chosen: [Int64: Int] = [:]) -> (synced: [ShellCourseLink], unsynced: [ShellCourseLink]) {
         var hues = CoursePalette.resolve(courseIDs: courses.map(\.id), chosen: chosen).indices
 #if DEBUG

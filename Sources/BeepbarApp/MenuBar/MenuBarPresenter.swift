@@ -41,7 +41,7 @@ import Foundation
     var menuBarSnapshot: MenuBarSnapshot { get set }
     var onMenuPanelChange: (@MainActor (MenuPanelSnapshot) -> Void)? { get }
     var onMenuBarIconChange: (@MainActor (MenuBarIconState) -> Void)? { get }
-    func chosenCourseHues(for courseIDs: [Int64]) -> [Int64: Int]
+    func resolvedCourseHues(for courseIDs: [Int64]) -> [Int64: Int]
 }
 
 /// Builds the menu bar snapshot (title, menu, icon, panel) from the app's state. It keeps what only
@@ -338,7 +338,7 @@ import Foundation
             }
         }
         let perCourse = Dictionary((summary?.perCourse ?? []).map { ($0.courseID, $0) }, uniquingKeysWith: { first, _ in first })
-        let links = ShellSidebarModel.groups(courses: source.map { (id: $0.id, name: $0.displayName) }, enabledIDs: enabledCourseIDs, chosen: host.chosenCourseHues(for: source.map(\.id))).synced
+        let links = ShellSidebarModel.groups(courses: source.map { (id: $0.id, name: $0.displayName) }, enabledIDs: enabledCourseIDs, chosen: host.resolvedCourseHues(for: source.map(\.id))).synced
         let byID = Dictionary(source.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let owner = recordingsOwnerUserID
         let courseInputs = links.map { link -> MenuPanelCourseInput in

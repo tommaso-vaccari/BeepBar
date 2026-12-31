@@ -133,7 +133,8 @@ private struct NewsContent: View {
         if sample { return NewsSample.links }
 #endif
         return ShellSidebarModel.groups(courses: authentication.courses.map { ($0.id, $0.displayName) },
-                                        enabledIDs: Set(authentication.courses.map(\.id))).synced
+                                        enabledIDs: Set(authentication.courses.map(\.id)),
+                                        chosen: authentication.resolvedCourseHues(for: authentication.courses.map(\.id))).synced
     }
     /// Existing, already loaded archive and linked recordings only. No listing is requested.
     private var lessons: [LessonValue] {

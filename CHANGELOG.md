@@ -14,6 +14,7 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 - After signing in with another account on the same folder, BeepBar no longer shows or lists the previous account's pending file choices. They are back when that account signs in again.
 - Lecture recordings: signing in to Polimi again gives the new sign-in its full ten days, instead of ending when the previous one would have.
 - Lecture recordings: a recording linked on two course pages now shows in both courses, and the terminal no longer lists linked lessons that the app hides.
+- A course keeps the same colour in the sidebar, the menu bar, News and the lecture page as in Settings.
 
 ## 2026-12-29 (4.1.1)
 

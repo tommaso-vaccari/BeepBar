@@ -254,6 +254,8 @@ nonisolated struct LectureModelCache {
         let recording: RecmanRecording
         let courseName: String
         let courseIDs: [Int64]
+        /// The engine's colours (#918 B05-F02); a course it has not published falls back to ID order.
+        let hues: [Int64: Int]
         let archive: [RecmanRecording]
         let linked: [RecmanRecording]
     }
@@ -262,7 +264,7 @@ nonisolated struct LectureModelCache {
 
     mutating func resolve(_ next: Input) -> LectureModel {
         if input == next, let model { return model }
-        let hues = CoursePalette.resolve(courseIDs: next.courseIDs).indices
+        let hues = CoursePalette.resolve(courseIDs: next.courseIDs, chosen: next.hues).indices
         let result = LectureModel.make(recording: next.recording, courseName: next.courseName,
             abbreviation: CourseAbbreviation.make(next.courseName), hueIndex: next.route.courseID.flatMap { hues[$0] } ?? 0,
             lessons: LectureRoute.scope(recording: next.recording, courseID: next.route.courseID, archive: next.archive, linked: next.linked))

@@ -126,7 +126,7 @@ struct HomeScreen: View {
         return list.map { recording in
             let row = values.row(for: recording)
             return HomeLesson(
-                id: RecordingsStudyState.identity(recording), courseID: courseID, number: numbers[recording.id] ?? 0,
+                id: RecordingsStudyState.identity(recording), courseID: courseID, number: numbers[recording.id],
                 title: RecmanPresentation.title(recording), date: recording.recordedAt,
                 minutes: RecmanPresentation.minutes(recording.duration), fraction: row.fraction, isDone: row.completed,
                 isNew: isNew(recording), canEdit: row.checkboxEnabled,
@@ -144,6 +144,29 @@ struct HomeScreen: View {
         return .loading
     }
 
+    /// The files of a course Home may list among the recent ones: nothing excluded, hidden or waiting
+    /// for a choice. A course not listed yet has none. Kept beside the engine's `recentFiles`, and the
+    /// two are held to one example (#918).
+    static func recentFiles(courseID: Int64, listing: [CourseMaterialsFile]?, pendingIDs: Set<String>, scope: UUID) -> [HomeFile] {
+        (listing ?? []).filter { !$0.isExcluded && !$0.isHiddenLocal && !pendingIDs.contains($0.id) }.map {
+            HomeFile(id: "\(courseID)/\($0.id)", name: $0.name, courseID: courseID, when: $0.modified,
+                     isNew: false, folder: ($0.path as NSString).deletingLastPathComponent, material: $0, materialScope: scope)
+        }
+    }
+
+    /// What the last sync added to a course. The sync summary names the file and the course, not a
+    /// folder or a time of its own: every new file carries the sync's completion time. Once the
+    /// course is listed, a file excluded or gone since is left out.
+    static func newFiles(courseID: Int64, items: [SyncedItem], at: Date, listing: [CourseMaterialsFile]?, scope: UUID) -> [HomeFile] {
+        let byID = Dictionary((listing ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return items.filter { $0.kind == .added }.compactMap { item in
+            let material = byID[item.id]
+            if listing != nil && (material == nil || material?.isExcluded == true) { return nil }
+            return HomeFile(id: "\(courseID)/\(item.id)", name: material?.name ?? item.name, courseID: courseID, when: at, isNew: true,
+                            folder: material.map { ($0.path as NSString).deletingLastPathComponent }, material: material, materialScope: scope)
+        }
+    }
+
     static func courses(_ authentication: WeBeepAuthenticationController) -> [HomeCourseInput] {
         let recordings = authentication.recordings
         let links = ShellLiveState.groups(authentication).synced
@@ -158,21 +181,11 @@ struct HomeScreen: View {
         return links.map { link in
             var input = HomeCourseInput(link: link)
             input.needsPlaySignIn = recordings.isEnabled && needsSignIn
-            input.recentFiles = (authentication.courseMaterialsFiles[link.id] ?? []).filter { !$0.isExcluded && !$0.isHiddenLocal && !pendingIDs.contains($0.id) }.map {
-                HomeFile(id: "\(link.id)/\($0.id)", name: $0.name, courseID: link.id, when: $0.modified,
-                         isNew: false, folder: ($0.path as NSString).deletingLastPathComponent, material: $0, materialScope: authentication.courseMaterialsIdentity)
-            }
+            let cached = authentication.courseMaterialsFiles[link.id]
+            input.recentFiles = recentFiles(courseID: link.id, listing: cached, pendingIDs: pendingIDs, scope: authentication.courseMaterialsIdentity)
             if let added {
-                // The sync summary names the file and the course, not a folder or a time of its
-                // own: every new file carries the sync's completion time.
-                let cached = authentication.courseMaterialsFiles[link.id]
-                let byID = Dictionary((cached ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-                input.newFiles = (added.perCourse[link.id] ?? []).filter { $0.kind == .added }.compactMap { item in
-                    let material = byID[item.id]
-                    if cached != nil && (material == nil || material?.isExcluded == true) { return nil }
-                    return HomeFile(id: "\(link.id)/\(item.id)", name: material?.name ?? item.name, courseID: link.id, when: added.at, isNew: true,
-                                    folder: material.map { ($0.path as NSString).deletingLastPathComponent }, material: material, materialScope: authentication.courseMaterialsIdentity)
-                }
+                input.newFiles = newFiles(courseID: link.id, items: added.perCourse[link.id] ?? [], at: added.at,
+                                          listing: cached, scope: authentication.courseMaterialsIdentity)
             }
             guard recordings.isEnabled, let course = byID[link.id] else { return input }
             let key = RecmanCourseKey(course: course)

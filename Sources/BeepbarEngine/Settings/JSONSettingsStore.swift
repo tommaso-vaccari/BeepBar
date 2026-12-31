@@ -159,6 +159,17 @@ public final class JSONSettingsStore: SettingsStore, @unchecked Sendable {
         return write()
     }
 
+    public func eraseSetAside() -> Bool {
+        // A write under way uses the same temporary names.
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        do { try file.removeSetAside() } catch {
+            log.log(.error, "copies of the settings file not deleted: \(error)")
+            return false
+        }
+        return true
+    }
+
     private func timerFired(_ id: Int) {
         let mine = lock.withLock { () -> Bool in
             guard timer?.id == id else { return false }

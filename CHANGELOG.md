@@ -15,9 +15,13 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 - Home says when renaming, moving, trashing or undoing a file fails, instead of saying nothing.
 - If the study history file cannot be checked, erasure stays pending for a retry (#918).
 - A lecture whose video cannot start opens in the browser again, instead of the player closing without a word.
+- If macOS refuses to enter or leave full screen, the lecture page goes back to its normal layout and the full-screen button keeps working.
+- On the lecture page, Space presses the player button that has keyboard focus instead of pausing.
+- A lecture that does not start within 30 seconds, or does not reach the point you skipped to, no longer loads for ever: it opens in the browser, or continues on a new address if it was already loading.
 - After signing in with another account on the same folder, BeepBar no longer shows or lists the previous account's pending file choices. They are back when that account signs in again.
 - Lecture recordings: signing in to Polimi again gives the new sign-in its full ten days, instead of ending when the previous one would have.
 - Lecture recordings: a recording linked on two course pages now shows in both courses, and the terminal no longer lists linked lessons that the app hides.
+- Lessons added from a link no longer take a lesson number in Home and News, so a lesson has the same number there as on the course page.
 - A course keeps the same colour in the sidebar, the menu bar, News and the lecture page as in Settings.
 - Playing a lesson from News with an expired Polimi session asks you to sign in instead of doing nothing.
 - The lessons of Home's Semester chart can be reached with VoiceOver and the keyboard.

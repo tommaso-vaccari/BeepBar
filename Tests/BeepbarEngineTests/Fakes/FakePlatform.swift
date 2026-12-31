@@ -18,6 +18,19 @@ final class FakeSettingsStore: SettingsStore, @unchecked Sendable {
     /// What a process that dies now would find at the next launch: only what was confirmed.
     func committed(_ key: String) -> SettingValue? { lock.withLock { saved[key] } }
 
+    private var copiesStuck = false
+    private var copies = true
+    /// A damaged copy of the settings is beside the file.
+    var hasSetAside: Bool { lock.withLock { copies } }
+    /// Another program holds the copy open.
+    var setAsideIsStuck: Bool { get { lock.withLock { copiesStuck } } set { lock.withLock { copiesStuck = newValue } } }
+    func eraseSetAside() -> Bool {
+        lock.withLock {
+            if !copiesStuck { copies = false }
+            return !copiesStuck
+        }
+    }
+
     private var asked = 0
     /// How many times a write was asked to be confirmed.
     var commits: Int { lock.withLock { asked } }
@@ -356,6 +369,7 @@ final class CountingSettingsFile: SettingsFile, @unchecked Sendable {
     private var reads = 0
     private var replaces = 0
     private var asides = 0
+    private var removals = 0
     let written: AsyncStream<Void>
     private let writtenContinuation: AsyncStream<Void>.Continuation
 
@@ -377,6 +391,8 @@ final class CountingSettingsFile: SettingsFile, @unchecked Sendable {
     }
 
     func moveAsideCorrupt() throws { lock.withLock { asides += 1; data = nil } }
+    var removeSetAsideCount: Int { lock.withLock { removals } }
+    func removeSetAside() throws { lock.withLock { removals += 1 } }
 }
 
 /// Fails the first `failures` calls to `replace` without touching the wrapped file, as a disk that
@@ -420,4 +436,6 @@ final class FailingSettingsFile: SettingsFile, @unchecked Sendable {
         if failMoveAside { throw Injected() }
         try inner.moveAsideCorrupt()
     }
+
+    func removeSetAside() throws { try inner.removeSetAside() }
 }

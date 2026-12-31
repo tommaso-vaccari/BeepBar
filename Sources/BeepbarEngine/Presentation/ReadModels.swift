@@ -319,28 +319,26 @@ public enum ReadModels {
         ])
     }
 
-    static func lessonOrder(_ a: LessonInput, _ b: LessonInput) -> Bool { (a.date, a.number ?? 0, a.id) < (b.date, b.number ?? 0, b.id) }
-
-    // Port of `CourseLessonsModel.make` (counts, target, markTarget); the filter, search, weeks and sort
-    // are the view's. Counts exist only when every lesson's stored state is known.
+    // Counts, target and markTarget are `CourseTally`'s, as on the Mac's course page; the filter, search,
+    // weeks and sort are the view's. Counts exist only when every lesson's stored state is known.
     static func course(_ id: Int64, _ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON? {
         guard let c = s.courses.courses.first(where: { $0.id == id }) else { return nil }
-        let ordered = inputs.lessons.filter { $0.courseID == id }.sorted(by: lessonOrder)
+        let tally = CourseTally(inputs.lessons.filter { $0.courseID == id })
+        let ordered = tally.ordered
         let files = s.materials.files[id] ?? []
         let known = ordered.allSatisfy(\.known)
         let countsKnown = known && !ordered.isEmpty
-        let left = ordered.filter { !$0.isDone }
-        let started = left.first { $0.known && $0.fraction > 0 && !$0.isDone }
-        let target = known ? (started ?? left.first) : nil
-        let markTarget = known ? left.last : nil
+        let left = tally.left
+        let target = known ? tally.next : nil
+        let markTarget = known ? tally.markTarget : nil
         func count(_ value: Int) -> ReadModelJSON { countsKnown ? .int(value) : .null }
         return .document(generation: s.generation, [
             ("course", courseCard(c, s, inputs)),
             ("counts", .object([
                 ("total", .int(ordered.count)), ("countsKnown", .bool(countsKnown)),
                 ("done", count(ordered.count - left.count)), ("toWatch", count(left.count)),
-                ("hoursLeft", count(hours(fromMinutes: minutesLeft(ordered)))),
-                ("status", countsKnown ? .string(status(toWatch: left.count, total: ordered.count)) : .null),
+                ("hoursLeft", count(CourseTime.hours(fromMinutes: tally.minutesLeft))),
+                ("status", countsKnown ? .string(CourseProgressStatus.of(toWatch: left.count, total: ordered.count).rawValue) : .null),
                 ("files", .int(files.count)), ("newFiles", .int(files.lazy.filter { $0.state == .new }.count)),
             ])),
             ("targetLessonId", .string(target?.id)), ("markTargetLessonId", .string(markTarget?.id)),
@@ -351,22 +349,6 @@ public enum ReadModels {
     }
 
     // MARK: HOME, TRAY
-
-    // Port of `HomeModel.minutesLeft`, `hours(fromMinutes:)` and `ProgressStatus.status`.
-    static func minutesLeft(_ lessons: [LessonInput]) -> Int {
-        lessons.filter { !$0.isDone }.reduce(0) { $0 + Int((Double($1.minutes ?? 0) * (1 - min(max($1.fraction, 0), 1))).rounded()) }
-    }
-
-    static func hours(fromMinutes minutes: Int) -> Int { minutes <= 0 ? 0 : max(1, Int((Double(minutes) / 60).rounded())) }
-
-    static func status(toWatch: Int, total: Int) -> String {
-        guard total > 0 else { return "caughtUp" }
-        let left = min(max(toWatch, 0), total)
-        if left == 0 { return "caughtUp" }
-        if left * 100 <= 20 * total { return "almostCaughtUp" }
-        if left * 100 <= 50 * total { return "aBitBehind" }
-        return "behind"
-    }
 
     static let lessonLimit = 8
     static let fileLimit = 6
@@ -389,13 +371,13 @@ public enum ReadModels {
         var f = HomeFacts()
         let byCourse = Dictionary(grouping: inputs.lessons, by: \.courseID)
         for c in s.courses.courses where c.isEnabled {
-            let ordered = (byCourse[c.id] ?? []).sorted(by: lessonOrder)
+            let tally = CourseTally(byCourse[c.id] ?? [])
+            let ordered = tally.ordered
             let state = inputs.lessonsStates[c.id] ?? .loaded
             f.completed += ordered.filter(\.isDone).map(\.id)
-            let left = ordered.filter { !$0.isDone }
-            let started = left.first { $0.fraction > 0 }
+            let left = tally.left
             let saved = state == .loaded ? nil : inputs.watchSummaries[c.id].flatMap { $0.total > 0 ? $0 : nil }
-            let leftMinutes = saved?.remainingMinutes ?? minutesLeft(ordered)
+            let leftMinutes = saved?.remainingMinutes ?? tally.minutesLeft
             f.minutes += leftMinutes
             f.rows += left
             let files = inputs.newFiles[c.id] ?? NewFiles()
@@ -405,17 +387,17 @@ public enum ReadModels {
             let total = saved?.total ?? ordered.count
             let toWatch = saved.map { max(0, $0.total - $0.done) } ?? left.count
             f.toWatchTotal += toWatch
-            let next = saved == nil ? started ?? left.first : nil
+            let next = saved == nil ? tally.next : nil
             let needsSignIn = inputs.needsPlaySignIn.contains(c.id)
             let playAction: String? = next == nil ? nil : (needsSignIn ? "signIn" : "play")
             let latestFile = files.first.max { $0.modified < $1.modified }
             f.cards.append(.object([
                 ("courseId", .int(c.id)), ("shortName", .string(c.abbreviation)), ("name", .string(c.displayName)),
                 ("hueIndex", .int(c.hueIndex)),
-                ("total", .int(total)), ("toWatch", .int(toWatch)), ("hoursLeft", .int(hours(fromMinutes: leftMinutes))),
+                ("total", .int(total)), ("toWatch", .int(toWatch)), ("hoursLeft", .int(CourseTime.hours(fromMinutes: leftMinutes))),
                 ("newLessons", .int(left.filter(\.isNew).count)), ("newFiles", .int(files.count)),
-                ("status", .string(status(toWatch: toWatch, total: total))),
-                ("nextLessonId", .string(next?.id)), ("markTargetLessonId", .string(saved == nil ? left.last?.id : nil)),
+                ("status", .string(CourseProgressStatus.of(toWatch: toWatch, total: total).rawValue)),
+                ("nextLessonId", .string(next?.id)), ("markTargetLessonId", .string(saved == nil ? tally.markTarget?.id : nil)),
                 ("hasLessons", .bool(total > 0)), ("lastFileName", .string(latestFile.map { splitPath($0.path).name })),
                 ("lessonsState", .string(state.rawValue)), ("isPending", .bool(state != .loaded)),
                 ("needsPlaySignIn", .bool(needsSignIn)), ("playAction", .string(playAction)),
@@ -423,7 +405,7 @@ public enum ReadModels {
                 ("lessons", .array(ordered.map { lessonJSON($0, gated: false) })),
             ]))
         }
-        f.rows.sort { (lessonOrder($1, $0)) }
+        f.rows.sort { CourseTally.precedes($1, $0) }
         f.newFiles.sort { $0.file.modified > $1.file.modified }
         f.recentFiles.sort { ($0.file.modified, $0.file.id) > ($1.file.modified, $1.file.id) }
         return f
@@ -443,7 +425,7 @@ public enum ReadModels {
         let others = f.newFiles.isEmpty ? [] : Array(f.recentFiles.filter { !newIDs.contains($0.file.id) }.prefix(max(0, 5 - shown.count)))
         return .document(generation: s.generation, [
             ("cards", .array(f.cards)),
-            ("toWatchTotal", .int(f.toWatchTotal)), ("hoursTotal", .int(hours(fromMinutes: f.minutes))),
+            ("toWatchTotal", .int(f.toWatchTotal)), ("hoursTotal", .int(CourseTime.hours(fromMinutes: f.minutes))),
             ("lessonRows", .array(f.rows.prefix(lessonLimit).map { lessonJSON($0, gated: false) })),
             ("moreLessons", .int(max(0, f.rows.count - lessonLimit))),
             ("fileRows", .array(shown.map(fileRow))), ("otherFileRows", .array(others.map(fileRow))),
@@ -496,7 +478,7 @@ public enum ReadModels {
             ("shellState", .string(shell.rawValue)), ("canStop", .bool(s.sync.isActive)),
             ("pendingChoices", .int(s.choices.items.count)), ("newFilesTotal", .int(courses.reduce(0) { $0 + $1.newFiles })),
             ("fileNewsSeen", .bool(s.fileNewsSeen.seesNews(for: identity))),
-            ("toWatchTotal", .int(toWatch)), ("hoursTotal", .int(hours(fromMinutes: courses.reduce(0) { $0 + ($1.lessons?.minutes ?? 0) }))),
+            ("toWatchTotal", .int(toWatch)), ("hoursTotal", .int(CourseTime.hours(fromMinutes: courses.reduce(0) { $0 + ($1.lessons?.minutes ?? 0) }))),
             ("lastSyncAt", .date(inputs.lastSyncAt ?? s.sync.lastSyncAt ?? s.sync.summary?.completedAt)), ("nextAutomaticRun", .date(s.sync.nextAutomaticRun)),
             ("pause", pause(visible, s.language)),
             ("nextLesson", next),

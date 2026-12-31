@@ -466,7 +466,8 @@ struct EngineNetworkTests {
         let fetches = h.install.api.fetchCount
         h.install.api.answer(RunHarness.token, .failure(offline()), hold: true)
         network.update(reachable: true, constraint: .none)
-        await h.until { [api = h.install.api] in api.fetchCount == fetches + 1 && $0.courses.isLoading }
+        // Not its count: the request is counted after this is published, and nothing is published while it is held.
+        await h.until { $0.courses.isLoading }
         network.update(reachable: true, constraint: .none)
         await network.waitForPulls(3)
         h.install.api.release(RunHarness.token)

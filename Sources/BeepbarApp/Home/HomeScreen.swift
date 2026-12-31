@@ -374,6 +374,8 @@ private struct HomeContent: View {
     @State private var lessonPresentation = LessonCompletionPresentation<HomeLessonRow>()
     @StateObject private var fileActions = CourseMaterialsActions()
     @State private var selectedFileID: String?
+    /// Names this list to the router, which lets only the last publisher clear.
+    @State private var filesOwner = UUID()
     @State private var showsFileUndo = false
     @State private var fileUndoID = UUID()
     @State private var renamingFile: HomeFile?
@@ -510,14 +512,16 @@ private struct HomeContent: View {
         }
         .onDisappear {
             lessonPresentation.cancel(); fileActions.disappear(); fileProblem = nil
-            router?.materialsSelection = nil; router?.isEditingFileName = false
+            router?.clearPageFiles(owner: filesOwner)
         }
         // The menus and ⌘ keys on the selected file (#918 A12-F01/F02).
-        .onChange(of: menuSelection(selectedFile(model)), initial: true) { _, value in router?.materialsSelection = value }
-        .onChange(of: renamingFile != nil, initial: true) { _, value in router?.isEditingFileName = value }
-        .onReceive(router?.$fileCommand.compactMap { $0 }.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { command in
-            router?.fileCommand = nil
-            if let action = CourseMaterialsAction.of(command), let file = selectedFile(pagePresentation.model) { performFile(action, file) }
+        .onChange(of: ShellPageFiles(selection: menuSelection(selectedFile(model)), isRenaming: renamingFile != nil), initial: true) { _, value in
+            router?.showPageFiles(value, owner: filesOwner)
+        }
+        .onReceive(router?.fileCommands.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { event in
+            guard let file = selectedFile(pagePresentation.model), event.applies(toSelected: file.id),
+                  let action = CourseMaterialsAction.of(event.command) else { return }
+            performFile(action, file)
         }
         .onChange(of: observed.materialsIdentity) { fileActions.invalidate(); renamingFile = nil; showsFileUndo = false; selectedFileID = nil; fileProblem = nil }
         .onChange(of: observed.undoDepth) { old, new in

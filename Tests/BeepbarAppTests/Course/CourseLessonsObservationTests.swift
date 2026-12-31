@@ -48,7 +48,7 @@ import BeepbarCore
         defer { first.close() }
         await settle()
         try #require(router.lessonsShowAll)
-        router.lessonCommand = .showToDo
+        router.lessonCommands.send(.showToDo)
         for _ in 0..<300 where router.lessonsShowAll {
             try await Task.sleep(for: .milliseconds(50))
         }

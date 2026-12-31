@@ -170,6 +170,8 @@ struct CourseMaterialsContent: View {
     @State private var collapsed: Set<String> = ["Esami"]
     @StateObject private var actions = CourseMaterialsActions()
     @State private var showsExcluded = false
+    /// Names this list to the router, which lets only the last publisher clear.
+    @State private var filesOwner = UUID()
     @State private var samplePreview: CourseMaterialsFile?
     @State private var samplePage = 0
     @State private var contextDismissed = false
@@ -393,17 +395,12 @@ struct CourseMaterialsContent: View {
         }
         .quickLookPreview($actions.previewURL)
         // The menus and ⌘ keys (#918 A12-F01/F02). The lecture page's embedded list is not their target.
-        .onChange(of: menuSelection, initial: true) { _, value in if !embedded { router?.materialsSelection = value } }
-        .onChange(of: renaming != nil, initial: true) { _, value in if !embedded { router?.isEditingFileName = value } }
-        .onChange(of: model.excludedLink != nil, initial: true) { _, value in if !embedded { router?.hasExcludedFiles = value } }
-        .onDisappear {
-            if !embedded { router?.materialsSelection = nil; router?.isEditingFileName = false; router?.hasExcludedFiles = false }
-        }
-        .onReceive(router?.$fileCommand.compactMap { $0 }.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { command in
-            guard !embedded else { return }
-            router?.fileCommand = nil
-            if command == .toggleExcluded { showsExcluded.toggle() }
-            else if let action = CourseMaterialsAction.of(command), let file = target(actions.selection) { perform(action, file) }
+        .onChange(of: pageFiles, initial: true) { _, value in if !embedded { router?.showPageFiles(value, owner: filesOwner) } }
+        .onDisappear { router?.clearPageFiles(owner: filesOwner) }
+        .onReceive(router?.fileCommands.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { event in
+            guard !embedded, event.applies(toSelected: target(actions.selection)?.id) else { return }
+            if event.command == .toggleExcluded { showsExcluded.toggle() }
+            else if let action = CourseMaterialsAction.of(event.command), let file = target(actions.selection) { perform(action, file) }
         }
         .onChange(of: initiallyShowsExcluded) { _, value in
             if value { showsExcluded = true }
@@ -673,10 +670,10 @@ struct CourseMaterialsContent: View {
         mutate(.move(file, destination))
     }
 
-    private var menuSelection: ShellMaterialsSelection? {
-        target(actions.selection).map {
+    private var pageFiles: ShellPageFiles {
+        ShellPageFiles(selection: target(actions.selection).map {
             CourseMaterialsAction.menuSelection($0, live: source.mutate != nil && !source.isPreviewFixture, busy: source.busy)
-        }
+        }, hasExcluded: model.excludedLink != nil, isRenaming: renaming != nil)
     }
 
     /// Guard again at dispatch, including actions reached from keyboard or accessibility.

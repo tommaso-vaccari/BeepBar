@@ -227,14 +227,29 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     /// selection changes and cleared when it goes; the menus read it only while Novità is shown
     /// (`ShellCommandCenter.context`).
     @Published var selectedActivityFile: ShellSelectedFile?
-    /// The file selected on the open page's materials (course or Home), written by the page.
-    /// These four are `@Published`, unlike the menu-only values below: the shell's hidden key
-    /// buttons take their enabled state from them, and `menuChanges` does not redraw the shell.
-    @Published var materialsSelection: ShellMaterialsSelection?
-    @Published var hasExcludedFiles = false
-    /// A file command from the menus or keys, waiting for that page to run and clear it.
-    @Published var fileCommand: ShellCommand?
-    @Published var isEditingFileName = false
+    /// The open materials list, written by its page through `showPageFiles`. `@Published`, unlike the
+    /// menu-only values below: the shell's hidden key buttons take their enabled state from it, and
+    /// `menuChanges` does not redraw the shell.
+    @Published private(set) var pageFiles = ShellPageFiles()
+    private var pageFilesOwner: UUID?
+    var materialsSelection: ShellMaterialsSelection? { pageFiles.selection }
+    var hasExcludedFiles: Bool { pageFiles.hasExcluded }
+    var isEditingFileName: Bool { pageFiles.isRenaming }
+    /// `PassthroughSubject`, not `@Published`: a stored command cleared by its receiver is written back
+    /// by the publishing assignment and replayed to the next subscriber.
+    let fileCommands = PassthroughSubject<ShellFileCommand, Never>()
+
+    func showPageFiles(_ files: ShellPageFiles, owner: UUID) {
+        pageFilesOwner = owner
+        if pageFiles != files { pageFiles = files }
+    }
+
+    /// Only the page that published last clears: the new page appears before the old one disappears.
+    func clearPageFiles(owner: UUID) {
+        guard pageFilesOwner == owner else { return }
+        pageFilesOwner = nil
+        if pageFiles != ShellPageFiles() { pageFiles = ShellPageFiles() }
+    }
     @Published var isSearchFocused = false
     /// Any field of the main window that may hold the cursor.
     var isEditingText: Bool {
@@ -246,8 +261,9 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     var lessonSelectionCount = 0 { didSet { if lessonSelectionCount != oldValue { menuChanges.send() } } }
     /// The course page's filter, so the Vista menu checks the right one.
     var lessonsShowAll = false { didSet { if lessonsShowAll != oldValue { menuChanges.send() } } }
-    /// A lesson command from the menus, waiting for the open course page to run and clear it.
-    @Published var lessonCommand: CourseLessonCommand?
+    /// A lesson command from the menus, for the open course page. An event like `fileCommands`: stored,
+    /// a «mark as done» would run again on a later selection.
+    let lessonCommands = PassthroughSubject<CourseLessonCommand, Never>()
     /// The materials filter the open course page shows («all», «new», «mine»), so the Vista menu checks the right one.
     var materialsFilter = "all" { didSet { if materialsFilter != oldValue { menuChanges.send() } } }
     /// A filter chosen in the Vista menu, waiting for the open course page to apply and clear it.
@@ -438,12 +454,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         moduleFoldersCourseID = nil
         settingsExcludedCourseID = nil
         selectedActivityFile = nil
-        materialsSelection = nil
-        hasExcludedFiles = false
-        fileCommand = nil
-        isEditingFileName = false
         lessonSelectionCount = 0
-        lessonCommand = nil
     }
 
     /// Back to the initial state when the window closes: the next window opens on Home, as it
@@ -467,14 +478,9 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         unsyncingCourseID = nil
         moduleFoldersCourseID = nil
         selectedActivityFile = nil
-        materialsSelection = nil
-        hasExcludedFiles = false
-        fileCommand = nil
-        isEditingFileName = false
         lessonSelectionCount = 0
         lessonsShowAll = false
         materialsFilter = "all"
-        lessonCommand = nil
     }
 
     /// Turns `organizingCourseID` into a flow. A flow that is moving files is shown again
@@ -505,13 +511,31 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
 #endif
 }
 
-/// A synced file the user selected (today: a row of Novità), as the File menu acts on it.
 /// A selected file of a materials list and the commands that apply to it now.
 struct ShellMaterialsSelection: Equatable, Sendable {
     let file: ShellSelectedFile
     let commands: Set<ShellCommand>
 }
 
+/// What the open materials list (course or Home) tells the menus.
+struct ShellPageFiles: Equatable, Sendable {
+    var selection: ShellMaterialsSelection?
+    var hasExcluded = false
+    var isRenaming = false
+}
+
+/// A file command from the menus or keys: an event, never stored. `fileID` is the file selected when
+/// it was sent, so ⌘⌫ cannot reach a file selected later.
+struct ShellFileCommand: Equatable, Sendable {
+    let command: ShellCommand
+    let fileID: String?
+
+    func applies(toSelected selected: String?) -> Bool {
+        command == .toggleExcluded || (fileID != nil && fileID == selected)
+    }
+}
+
+/// A synced file the user selected (today: a row of Novità), as the File menu acts on it.
 struct ShellSelectedFile: Equatable, Sendable {
     /// The remote id `WeBeepAuthenticationController.openActivityItem` resolves to a local path.
     let id: String

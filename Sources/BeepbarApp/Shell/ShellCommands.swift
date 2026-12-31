@@ -739,9 +739,14 @@ enum ShellMenuCatalog {
             window.router.addingWebexLesson = true
         case .preview, .rename, .moveToTrash, .copyPath, .toggleExcluded:
             // The page owns the file and its confirmation and Undo: the router hands it the command.
-            window.router.fileCommand = command
+            if command == .moveToTrash, forwardedToTextView(command) { return nil }
+            window.router.fileCommands.send(ShellFileCommand(command: command, fileID: context.selectedFile?.id))
         case .openWithDefaultApp, .showInFinder:
-            if context.page != .news { window.router.fileCommand = command; return nil }
+            if command == .openWithDefaultApp, forwardedToTextView(command) { return nil }
+            if context.page != .news {
+                window.router.fileCommands.send(ShellFileCommand(command: command, fileID: context.selectedFile?.id))
+                return nil
+            }
             guard let file = context.selectedFile, let request = Self.fileRequest(command, file: file) else { return nil }
             return Task { await authentication.openActivityItem(id: request.id, name: request.name, showInFinder: request.showInFinder) }
         case .openFolder: Self.revealFolder(authentication: authentication, course: context.currentCourse?.id)
@@ -769,7 +774,7 @@ enum ShellMenuCatalog {
             if case .lecture(let route)? = context.page {
                 authentication.recordingsIfCreated?.performLectureStudy(command, route: route)
             } else if case .course? = context.page {
-                window.router.lessonCommand = Self.lessonCommand(command)
+                if let lesson = Self.lessonCommand(command) { window.router.lessonCommands.send(lesson) }
             }
         case .audioOff: authentication.recordingsIfCreated?.chooseAudio(nil)
         case .audioLeveled: authentication.recordingsIfCreated?.chooseAudio(.levelled)
@@ -801,7 +806,7 @@ enum ShellMenuCatalog {
         case .back: window.goBack(authentication)
         // The open course page owns the selection and the filter: the router hands it the command.
         case .selectAllToWatch, .deselect, .lessonsToWatch, .lessonsAll:
-            window.router.lessonCommand = Self.lessonCommand(command)
+            if let lesson = Self.lessonCommand(command) { window.router.lessonCommands.send(lesson) }
         case .materialsAll: window.router.materialsFilterCommand = "all"
         case .materialsNew: window.router.materialsFilterCommand = "new"
         case .materialsMine: window.router.materialsFilterCommand = "mine"
@@ -812,6 +817,24 @@ enum ShellMenuCatalog {
 
     /// The course page's command behind a menu command; nil for any other. Pure, so the mapping
     /// is tested without a window.
+    /// What ⌘⌫ and ⌘↓ mean in a text view. `isEditingText` names the fields the router knows; this
+    /// covers every other one (timer minutes, sheets) by asking the first responder.
+    nonisolated static func textAction(for command: ShellCommand, isEditingTextView: Bool) -> Selector? {
+        guard isEditingTextView else { return nil }
+        return switch command {
+        case .moveToTrash: #selector(NSResponder.deleteToBeginningOfLine(_:))
+        case .openWithDefaultApp: #selector(NSResponder.moveToEndOfDocument(_:))
+        default: nil
+        }
+    }
+
+    private func forwardedToTextView(_ command: ShellCommand) -> Bool {
+        let text = NSApp.keyWindow?.firstResponder as? NSTextView
+        guard let action = Self.textAction(for: command, isEditingTextView: text?.isEditable == true) else { return false }
+        text?.doCommand(by: action)
+        return true
+    }
+
     nonisolated static func lessonCommand(_ command: ShellCommand) -> CourseLessonCommand? {
         switch command {
         case .selectAllToWatch: .selectAllToDo

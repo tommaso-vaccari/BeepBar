@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import Foundation
 import struct BeepbarEngine.SyncCompletionSummary
 import Testing
@@ -482,7 +484,55 @@ extension ShellCommandsTests {
         router.isSearchFocused = true
         #expect(router.isEditingText)
         router.isSearchFocused = false
-        router.isEditingFileName = true
+        router.showPageFiles(ShellPageFiles(isRenaming: true), owner: UUID())
         #expect(router.isEditingText)
+    }
+
+    /// One send reaches one call of each page listening then, and nothing is kept for a later one.
+    @MainActor @Test func fileAndLessonCommandsAreEventsNotState() {
+        let router = ShellRouter()
+        var files: [ShellFileCommand] = [], lessons: [CourseLessonCommand] = []
+        let first = [router.fileCommands.sink { files.append($0) }, router.lessonCommands.sink { lessons.append($0) }]
+        let event = ShellFileCommand(command: .moveToTrash, fileID: "a")
+        router.fileCommands.send(event)
+        router.lessonCommands.send(.markDone)
+        #expect(files == [event] && lessons == [.markDone])
+        var late = 0
+        let second = [router.fileCommands.sink { _ in late += 1 }, router.lessonCommands.sink { _ in late += 1 }]
+        #expect(late == 0)
+        withExtendedLifetime((first, second)) {}
+    }
+
+    /// ⌘⌫ sent for one file must not act on another selected meanwhile.
+    @Test func fileCommandAppliesOnlyToTheFileItWasSentFor() {
+        let event = ShellFileCommand(command: .moveToTrash, fileID: "a")
+        #expect(event.applies(toSelected: "a") && !event.applies(toSelected: "b") && !event.applies(toSelected: nil))
+        #expect(!ShellFileCommand(command: .moveToTrash, fileID: nil).applies(toSelected: nil))
+        #expect(ShellFileCommand(command: .toggleExcluded, fileID: nil).applies(toSelected: nil))
+    }
+
+    /// In any text view ⌘⌫ and ⌘↓ stay text editing, whatever the router knows about the field.
+    @Test func textViewsKeepTheirKeys() {
+        #expect(ShellCommandCenter.textAction(for: .moveToTrash, isEditingTextView: true) == #selector(NSResponder.deleteToBeginningOfLine(_:)))
+        #expect(ShellCommandCenter.textAction(for: .openWithDefaultApp, isEditingTextView: true) == #selector(NSResponder.moveToEndOfDocument(_:)))
+        #expect(ShellCommandCenter.textAction(for: .moveToTrash, isEditingTextView: false) == nil)
+        #expect(ShellCommandCenter.textAction(for: .showInFinder, isEditingTextView: true) == nil)
+    }
+
+    /// The new page can publish before or after the old one disappears.
+    @MainActor @Test func aPageClearsOnlyWhatItPublished() {
+        let old = UUID(), new = UUID()
+        let files = ShellPageFiles(hasExcluded: true)
+        let router = ShellRouter()
+        router.showPageFiles(files, owner: old)
+        router.showPageFiles(files, owner: new)
+        router.clearPageFiles(owner: old)
+        #expect(router.pageFiles == files)
+        router.clearPageFiles(owner: new)
+        #expect(router.pageFiles == ShellPageFiles())
+        router.showPageFiles(files, owner: old)
+        router.clearPageFiles(owner: old)
+        router.showPageFiles(files, owner: new)
+        #expect(router.pageFiles == files)
     }
 }

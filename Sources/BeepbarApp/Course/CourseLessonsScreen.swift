@@ -24,7 +24,7 @@ import SwiftUI
 /// - the Date column's sort: «Ordina per data» in the context menu of a week header;
 /// - the keys: ↑ ↓ move the selection, Return plays it, esc clears it, ⌘A selects the lessons to
 ///   do, ⌘D and ⇧F act on the selection (the list handles them while it has focus, and the menus
-///   reach the same commands through `ShellRouter.lessonCommand`);
+///   reach the same commands through `ShellRouter.lessonCommands`);
 /// - the Type column: written after the date for lessons that are not plain lessons;
 /// - the sign-in banner, the archive's own states (no code, empty, loading, unavailable) and the
 ///   listing's problems: as before, above or in place of the list;
@@ -181,8 +181,7 @@ struct CourseLessonsScreen<Materials: View>: View {
         }
         // A filter or a search that hides a selected lesson takes it off the selection.
         .onChange(of: model.shownIDs) { selection = CourseSelection.prune(selection, visible: model.shownIDs) }
-        .onReceive(router?.$lessonCommand.compactMap { $0 }.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { command in
-            router?.lessonCommand = nil
+        .onReceive(router?.lessonCommands.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { command in
             run(command, model, source)
         }
     }

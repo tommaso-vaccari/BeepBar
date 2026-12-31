@@ -6,7 +6,7 @@ import Foundation
 // `init(_:for:)` works them out from the snapshot (lessons in `RecordingsModel`, the last sync in `SyncNewsModel`), and
 // a test or a host can give its own. All defaults are empty.
 
-public struct LessonInput: Sendable, Equatable {
+public struct LessonInput: Sendable, Equatable, CountedLesson {
     public var id: String
     public var courseID: Int64
     /// Place in the course's archive, oldest first; nil for a lesson added by Webex link.

@@ -10,15 +10,22 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 ### Fixed
 
+- “Undo” after “In class” in the menu bar panel puts the lesson back as it was, with its Watchlist place, instead of unticking it for good.
+- “Undo” of a lesson marked as done stays available when it could not be saved, and no longer disappears after many lessons.
+- “Copy link” and “Open in browser” on a lecture no longer spin for ever when the search for the link is dropped, for example by closing the window.
 - Turning Recordings off says when the progress of your added lessons could not be erased because their list cannot be read, instead of saying nothing.
 - **Mac menus and shortcuts:** ⌘⌫, ⌘↓, ⌥⌘R, ⌥⌘C and ⌘] now work, and Quick Look, Rename, Trash, the audio modes, Next lesson, Webex, Copy link, Show excluded and Show BeepBar panel in the menu bar are no longer always greyed out. The shortcuts list no longer shows the ⌘-click selection of several files, which did nothing.
 - «Verifica» in Settings no longer hides the last sync's new files. A check that fails says so beside the button, without marking the last sync as failed. A sign-in that returns while folders are moving now ends and says why.
 - Home says when renaming, moving, trashing or undoing a file fails, instead of saying nothing.
 - If the study history file cannot be checked, erasure stays pending for a retry (#918).
 - A lecture whose video cannot start opens in the browser again, instead of the player closing without a word.
+- If macOS refuses to enter or leave full screen, the lecture page goes back to its normal layout and the full-screen button keeps working.
+- On the lecture page, Space presses the player button that has keyboard focus instead of pausing.
+- A lecture that does not start within 30 seconds, or does not reach the point you skipped to, no longer loads for ever: it opens in the browser, or continues on a new address if it was already loading.
 - After signing in with another account on the same folder, BeepBar no longer shows or lists the previous account's pending file choices. They are back when that account signs in again.
 - Lecture recordings: signing in to Polimi again gives the new sign-in its full ten days, instead of ending when the previous one would have.
 - Lecture recordings: a recording linked on two course pages now shows in both courses, and the terminal no longer lists linked lessons that the app hides.
+- Lessons added from a link no longer take a lesson number in Home and News, so a lesson has the same number there as on the course page.
 - A course keeps the same colour in the sidebar, the menu bar, News and the lecture page as in Settings.
 - Playing a lesson from News with an expired Polimi session asks you to sign in instead of doing nothing.
 - The lessons of Home's Semester chart can be reached with VoiceOver and the keyboard.

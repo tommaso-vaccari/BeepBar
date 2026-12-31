@@ -27,6 +27,8 @@ internal sealed class CoursePictures<T>(Func<Engine?> engine, Func<byte[], Task<
     private readonly HashSet<long> _wanted = [];
     private Dictionary<long, string>? _addresses;
     private bool _isVisible;
+    /// <summary>The list was being fetched when it was last read.</summary>
+    private bool _wasLoading;
 
     /// <summary>A picture came, or went (null).</summary>
     public event Action<long, T?>? Changed;
@@ -85,6 +87,11 @@ internal sealed class CoursePictures<T>(Func<Engine?> engine, Func<byte[], Task<
         CoursesModel? courses = null;
         try { engine()?.Read(0, out courses); }
         catch (System.Text.Json.JsonException) { }
+        // A list that was just confirmed is the one moment to try again for what did not come: once, never on a timer (#918 A11-F04).
+        if (courses is { IsLoading: false, Freshness: CoursesFreshness.Current } && _wasLoading)
+            foreach (var (course, entry) in _entries.ToArray())
+                if (entry.Picture is null) _entries.Remove(course);
+        _wasLoading = courses?.IsLoading ?? _wasLoading;
         _addresses = courses?.Courses.Where(course => course is { IsEnabled: true, ImageUrl: not null }).ToDictionary(course => course.Id, course => course.ImageUrl!) ?? [];
         // Who hears that a picture went asks for the next one.
         foreach (var (course, entry) in _entries.ToArray())

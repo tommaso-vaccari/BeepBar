@@ -466,7 +466,8 @@
   <data name="couldn_t_save_the_lesson_status_try_again_f8727e" xml:space="preserve"><value>Couldn't save the lesson status. Try again.</value><comment>Mac: Sources/BeepbarApp/Home/HomeModel.swift</comment></data>
   <data name="couldn_t_save_the_lesson_try_again_ee48cc" xml:space="preserve"><value>Couldn't save the lesson. Try again.</value><comment>Mac: Sources/BeepbarApp/Recordings/RecordingsControllerRules.swift</comment></data>
   <data name="couldn_t_save_the_watchlist_try_again_3740d8" xml:space="preserve"><value>Couldn't save the watchlist. Try again.</value><comment>Mac: Sources/BeepbarEngine/Recordings/EngineRecordings.swift</comment></data>
-  <data name="couldn_t_undo_lesson_stays_marked_as_done_3b714b" xml:space="preserve"><value>Couldn't undo: lesson {0} stays marked as done</value><comment>{0=mark.lesson.number} Mac: Sources/BeepbarApp/Home/HomeModel.swift</comment></data>
+  <data name="couldn_t_undo_lesson_stays_marked_as_done_3b714b" xml:space="preserve"><value>Couldn't undo: lesson {0} stays marked as done</value><comment>{0=number} Mac: Sources/BeepbarApp/Home/HomeModel.swift</comment></data>
+  <data name="couldn_t_undo_stays_marked_as_done_7030c8" xml:space="preserve"><value>Couldn't undo: {0} stays marked as done</value><comment>{0=mark.lesson.title} Mac: Sources/BeepbarApp/Home/HomeModel.swift</comment></data>
   <data name="couldn_t_undo_the_lesson_stays_marked_as_done_e4d7b8" xml:space="preserve"><value>Couldn't undo: the lesson stays marked as done</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
   <data name="couldn_t_verify_access_to_the_platform_the_token_965a70" xml:space="preserve"><value>Couldn't verify access to the platform. The token wasn't saved.</value><comment>Mac: Sources/BeepbarEngine/Account/Account.swift</comment></data>
   <data name="couldnt_complete_the_operation_refresh_the_page_5d1218" xml:space="preserve"><value>Couldn’t complete the operation. Refresh the page and try again.</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsActions.swift, Sources/BeepbarEngine/Courses/Materials.swift</comment></data>
@@ -520,7 +521,7 @@
   <data name="done_124266" xml:space="preserve"><value>Done</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="done_1c066a" xml:space="preserve"><value>{0} · {1} done</value><comment>{0=count; 1=done} Mac: Sources/BeepbarApp/Course/CourseLessonsModel.swift</comment></data>
   <data name="done_235f90" xml:space="preserve"><value>{0} done</value><comment>{0=count} Mac: Sources/BeepbarApp/Course/LessonPresentation.swift</comment></data>
-  <data name="done_e41fd4" xml:space="preserve"><value>Done</value><comment>Mac: Sources/BeepbarApp/Components/ComponentLessonList.swift, Sources/BeepbarApp/Components/ComponentMedia.swift, Sources/BeepbarApp/Components/ComponentPreviews.swift +4</comment></data>
+  <data name="done_e41fd4" xml:space="preserve"><value>Done</value><comment>Mac: Sources/BeepbarApp/Components/ComponentLessonList.swift, Sources/BeepbarApp/Components/ComponentMedia.swift, Sources/BeepbarApp/Components/ComponentPreviews.swift +5</comment></data>
   <data name="done_edec9e" xml:space="preserve"><value>Done</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift, Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="done_f68949" xml:space="preserve"><value>done</value><comment>Mac: Sources/BeepbarApp/Course/CourseLessonsModel.swift</comment></data>
   <data name="done_left_d1638b" xml:space="preserve"><value>{0} done · {1} left</value><comment>{0=count; 1=left} Mac: Sources/BeepbarApp/Course/LessonPresentation.swift</comment></data>
@@ -691,6 +692,7 @@
   <data name="keyboard_shortcuts_3725a4" xml:space="preserve"><value>Keyboard shortcuts</value><comment>Mac: Sources/BeepbarApp/Components/ComponentSurfaces.swift, Sources/BeepbarApp/Player/LecturePlayer.swift</comment></data>
   <data name="keyboard_shortcuts_e627a0" xml:space="preserve"><value>Keyboard Shortcuts</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourOverlay.swift, Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="kind_096234" xml:space="preserve"><value>Kind</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsViews.swift</comment></data>
+  <data name="l_done_45b19f" xml:space="preserve"><value>L{0} · Done</value><comment>{0=$0} Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
   <data name="labs_420_kb_cf9620" xml:space="preserve"><value>Labs · 420 KB</value><comment>Mac: Sources/BeepbarApp/Debug/LectureSample.swift</comment></data>
   <data name="language_ac3c6a" xml:space="preserve"><value>Language</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="last_checked_today_at_821499" xml:space="preserve"><value>Last checked today at {0}.</value><comment>{0=time} Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
@@ -726,8 +728,8 @@
   <data name="lesson_a80e31_one" xml:space="preserve"><value>{0} lesson</value><comment>{0=total} Mac: Sources/BeepbarApp/Course/CourseLessonsModel.swift</comment></data>
   <data name="lesson_a80e31_other" xml:space="preserve"><value>{0} lessons</value><comment>{0=total} Mac: Sources/BeepbarApp/Course/CourseLessonsModel.swift</comment></data>
   <data name="lesson_d0a814" xml:space="preserve"><value>Lesson {0}</value><comment>{0=number} Mac: Sources/BeepbarApp/Course/CourseLessonsModel.swift, Sources/BeepbarApp/Home/HomeModel.swift, Sources/BeepbarApp/Player/LectureModel.swift +3</comment></data>
-  <data name="lesson_fcf7e8" xml:space="preserve"><value>Lesson {0} · {1}</value><comment>{0=number; 1=name} Mac: Sources/BeepbarApp/Home/HomeModel.swift, Sources/BeepbarApp/Player/LectureModel.swift, Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
-  <data name="lesson_marked_as_done_1fa75f" xml:space="preserve"><value>Lesson {0} marked as done</value><comment>{0=mark.lesson.number} Mac: Sources/BeepbarApp/Home/HomeModel.swift</comment></data>
+  <data name="lesson_fcf7e8" xml:space="preserve"><value>Lesson {0} · {1}</value><comment>{0=number; 1=name} Mac: Sources/BeepbarApp/Home/HomeModel.swift, Sources/BeepbarApp/News/NewsModel.swift, Sources/BeepbarApp/Player/LectureModel.swift +1</comment></data>
+  <data name="lesson_marked_as_done_1fa75f" xml:space="preserve"><value>Lesson {0} marked as done</value><comment>{0=number} Mac: Sources/BeepbarApp/Home/HomeModel.swift</comment></data>
   <data name="lesson_open_in_the_player_fc9c1c" xml:space="preserve"><value>Lesson open in the player</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="lesson_progress_cd4830" xml:space="preserve"><value>Lesson progress</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuPanelRows.swift</comment></data>
   <data name="lessons_52d306" xml:space="preserve"><value>{0} lessons</value><comment>{0=course.card.toWatch} Mac: Sources/BeepbarApp/Home/HomeLayoutViews.swift, Sources/BeepbarApp/Watchlist/WatchlistModel.swift</comment></data>
@@ -784,7 +786,7 @@
   <data name="mark_as_done_fa58b8" xml:space="preserve"><value>Mark as done</value><comment>Mac: Sources/BeepbarApp/Components/ComponentLessonList.swift, Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Components/StyleComponents.swift +3</comment></data>
   <data name="mark_as_done_past_84cd39" xml:space="preserve"><value>Mark as done past</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="mark_as_to_do_220f3d" xml:space="preserve"><value>Mark as to do</value><comment>Mac: Sources/BeepbarApp/Components/ComponentLessonList.swift, Sources/BeepbarApp/Components/StyleComponents.swift, Sources/BeepbarApp/Home/HomeLayoutViews.swift</comment></data>
-  <data name="marked_as_done_8a867c" xml:space="preserve"><value>{0} marked as done</value><comment>{0=title} Mac: Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
+  <data name="marked_as_done_8a867c" xml:space="preserve"><value>{0} marked as done</value><comment>{0=mark.lesson.title} Mac: Sources/BeepbarApp/Home/HomeModel.swift, Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
   <data name="materials_are_on_hold_90ceda" xml:space="preserve"><value>materials are on hold</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="materials_as_of_69782a" xml:space="preserve"><value>materials as of {0}</value><comment>{0=$0} Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="materials_b71c50" xml:space="preserve"><value>{0} · materials</value><comment>{0=authentication.selectedSite.platformName} Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>

@@ -99,6 +99,15 @@ import Testing
 
     // MARK: Leaving a course (#238)
 
+    /// #918, P1-5: the panel's «Annulla» takes the tick back; an untick would block automatic completion.
+    @Test func thePanelsUndoAsksForAnUndoNotAnUntick() async {
+        let controller = makeController()
+        ready()
+        link.forget()
+        _ = await controller.undoDoneAfterPendingSave(lecture).value
+        #expect(link.commands == [.undoDone(lessonID: identity)])
+    }
+
     @Test func leavingTheOpenCourseMarksItSeenOnce() {
         let controller = makeController()
         ready()
@@ -215,6 +224,19 @@ import Testing
         controller.play(lecture)
 
         #expect(link.commands.count { $0 == .play(lessonID: identity, courseID: 1) } == 1)
+    }
+
+    /// #918: «Copy link» and «Open in browser» end also when the engine drops the lookup without an answer.
+    @Test func aLinkLookupTheEngineDropsFreesTheRow() {
+        let controller = makeController()
+        ready()
+        controller.copyLink(lecture)
+        // Just after the click the engine holds no lookup yet: the row waits.
+        link.deliver { $0.email = nil }
+        #expect(controller.openingRecordingID == lecture.id)
+        link.deliver { $0.link = LessonLink(lessonID: identity) }
+        link.deliver { $0.link = nil }
+        #expect(controller.openingRecordingID == nil)
     }
 
     // MARK: A lecture that left the player

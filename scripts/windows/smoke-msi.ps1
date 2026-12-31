@@ -21,6 +21,10 @@ $lower = [regex]::Match((Split-Path -Leaf $LowerMsi), '\d+\.\d+\.\d+').Value
 
 Check (-not (Test-Path $install) -and @(Get-Entry).Count -eq 0) 'no BeepBar installed before the test'
 
+function Get-RemoveSignInAtLogon {
+    (Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce' -ErrorAction SilentlyContinue)?.GetValue('BeepBarRemoveSignIn')
+}
+
 # Stand-ins for the user's data and courses: nothing may touch them.
 $course = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BeepBar smoke course'
 $sentinels = @((Join-Path $data 'smoke-sentinel.txt'), (Join-Path $data 'credential.dpapi.txt'), (Join-Path $data 'recordings-session.dpapi.txt'), (Join-Path $course 'notes.txt'))
@@ -60,6 +64,7 @@ Write-Host "--- upgrade to $version over the running app"
 Check ((Invoke-Msi /i $Msi 'upgrade') -eq 0) 'upgrade exits 0 (3010 would mean files left for a reboot)'
 $upgradeSeconds = $elapsed
 Check ($app.WaitForExit(30000)) 'the old instance was closed'
+Check ($null -eq (Get-RemoveSignInAtLogon)) 'an upgrade leaves no removal for the next logon'
 Check-Version $version
 Check-Files
 foreach ($file in $signIn) { Check ((Get-Content $file -ErrorAction SilentlyContinue) -eq 'mine') "an upgrade kept $file" }
@@ -103,6 +108,34 @@ Check ((Get-Item $runKey).Property -notcontains 'BeepBar') 'open-at-login item r
 Check (-not (Test-Path 'HKCU:\Software\BeepBar\Installer')) 'installer registry key removed'
 foreach ($file in $signIn) { Check (-not (Test-Path $file)) "deleted $file" }
 foreach ($file in $sentinels) { Check ((Get-Content $file -ErrorAction SilentlyContinue) -eq 'mine') "kept $file" }
+Check ($null -eq (Get-RemoveSignInAtLogon)) 'nothing left for the next logon'
+
+Write-Host '--- uninstall with a sign-in file held open (#918)'
+Check ((Invoke-Msi /i $Msi 'locked-install') -eq 0) 'install again exits 0'
+foreach ($file in $signIn) { Set-Content $file 'mine' }
+$held = [IO.File]::Open($signIn[0], 'Open', 'Read', 'None')
+try { Check ((Invoke-Msi /x $Msi 'locked-uninstall') -eq 0) 'uninstall exits 0 with a file held open' }
+finally { $held.Dispose() }
+Check (Test-Path $signIn[0]) 'the held file survived'
+$atLogon = Get-RemoveSignInAtLogon
+if ($null -eq $atLogon) { Select-String -Path "$logs\locked-uninstall.log" -Pattern 'RemovingSignIn|RemoveSignInAtLogon|reg\.exe|WixQuietExec|ERROR' | ForEach-Object Line | Write-Host }
+Check ($null -ne $atLogon) 'the uninstall wrote the removal'
+Check ($atLogon.StartsWith('cmd /d /c ') -and $atLogon.Length -le 260) "a removal is left for the next logon: $atLogon"
+# What Windows runs at the next logon.
+function Invoke-AtLogon([string]$Command) { Start-Process cmd.exe -ArgumentList $Command.Substring(4) -Wait -WindowStyle Hidden }
+Invoke-AtLogon $atLogon
+foreach ($file in $signIn) { Check (-not (Test-Path $file)) "the next logon deletes $file" }
+foreach ($file in $sentinels) { Check ((Get-Content $file -ErrorAction SilentlyContinue) -eq 'mine') "the next logon keeps $file" }
+# The same command on the folder of a user whose name has a space and an &.
+$odd = Join-Path $logs 'a & b\BeepBar'
+$null = New-Item -ItemType Directory -Force $odd
+Set-Content (Join-Path $odd 'credential.dpapi') 'mine'
+Invoke-AtLogon $atLogon.Replace($data, $odd)
+Check (-not (Test-Path (Join-Path $odd 'credential.dpapi'))) 'the command holds with a space and & in the path'
+# A new install takes the pending removal away, or the next logon would delete its sign-in.
+Check ((Invoke-Msi /i $Msi 'reinstall') -eq 0) 'reinstall exits 0'
+Check ($null -eq (Get-RemoveSignInAtLogon)) 'an install removes the pending removal'
+Check ((Invoke-Msi /x $Msi 'final-uninstall') -eq 0) 'last uninstall exits 0'
 
 $left = (Test-Path 'HKCU:\Software\BeepBar') ? ((Get-Item 'HKCU:\Software\BeepBar').Property -join ', ') : ''
 $size = [math]::Round((Get-Item $Msi).Length / 1MB, 1)

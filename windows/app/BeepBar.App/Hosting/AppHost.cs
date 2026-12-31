@@ -104,7 +104,11 @@ internal sealed partial class AppHost
         _hostWindow.CloseRequested += Quit;
         _hostWindow.SessionEnding += EndSession;
         _hostWindow.Resumed += Updater.Resumed;
-        _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
+        _hostWindow.Resumed += () =>
+        {
+            if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed();
+            _home?.Resumed();
+        };
 
         _look = ShellPreferences.Load(LookFile);
         _strings = new AppText(_look.Language ?? AppText.OfWindows);
@@ -262,7 +266,7 @@ internal sealed partial class AppHost
         _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
         var doubleClick = TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime);
         var clicks = new LessonClicks(TimeProvider.System, doubleClick);
-        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile, command => Perform(new PanelAction(command)), clicks);
+        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile, command => Perform(new PanelAction(command)), clicks, time: TimeProvider.System, ui: new DispatcherQueueDispatcher(_queue));
         if (_main is { Visible: false }) _home.Visible(false); // made again while minimised, which raises no event
         _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, ShowFile,
             (root, path) => Task.Run(() => NewsSession.Look(root, path)), TimeProvider.System, doubleClick);

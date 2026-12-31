@@ -4,6 +4,12 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 
 ## Unreleased
 
+- Uninstalling: a saved sign-in that another program holds open is deleted the next time you sign in to Windows, instead of staying on the PC (#918).
+- A course picture that did not arrive is asked for again when the course list is next refreshed (#918).
+- Home left open past midnight moves to the new day, also after the computer slept (#918).
+- “Undo” after marking a lesson as done stays available when it, or the next change of that lesson, could not be saved, and no longer disappears after many lessons (#918).
+- “Forget study data” and turning Recordings off now also delete the copies BeepBar keeps of a damaged settings file, which can hold study data (#918).
+- Lecture recordings: a Polimi sign-in that has passed its ten days is no longer given ten more when BeepBar renews it on its own (#918).
 - Adding, removing or ticking a lesson and changing the Watchlist now say when they could not be saved, and leave things as they were (#918).
 - Turning Recordings off now writes the change immediately and offers a retry if it cannot be saved or if a list of added lessons cannot be read (#918).
 - The keyboard shortcuts list no longer shows Ctrl + click and Shift + click to select several files: they did nothing (#918).

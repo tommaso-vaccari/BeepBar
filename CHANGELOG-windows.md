@@ -4,6 +4,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 
 ## Unreleased
 
+- Watchlist no longer confirms a tick or offers Undo when the list cannot be read or the account has changed (#918).
 - The keyboard shortcuts list no longer shows Ctrl + click and Shift + click to select several files: they did nothing (#918).
 - Turning off automatic update checks also stops an update still downloading from installing without asking (#918).
 

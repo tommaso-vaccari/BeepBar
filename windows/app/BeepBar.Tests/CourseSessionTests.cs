@@ -365,6 +365,17 @@ public sealed class CourseSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_tick_that_is_not_saved_says_so() // #918 P2-1
+    {
+        var session = Session();
+        session.Tick(Lesson("l101-15"));
+        Assert.Null(Shown.LessonsProblem);
+        HomeFixtures.Ticked(_documents, "l101-15", saved: false);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal("Impossibile salvare lo stato della lezione. Riprova.", Shown.LessonsProblem);
+    }
+
+    [Fact]
     public void A_lesson_ticked_here_stays_where_it_is_until_the_page_closes()
     {
         var session = Session();
@@ -372,6 +383,7 @@ public sealed class CourseSessionTests : IDisposable
         session.Tick(Lesson("l101-15"));
         Assert.Equal("RecordingsSetDone l101-15 True False", Assert.Single(_asked));
         Save("l101-15", true);
+        HomeFixtures.Ticked(_documents, "l101-15");
         session.Published(EngineEventKind.Recordings);
         Assert.True(Lesson("l101-15").IsDone);
 

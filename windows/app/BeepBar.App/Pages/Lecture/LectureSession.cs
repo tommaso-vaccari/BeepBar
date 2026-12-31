@@ -73,6 +73,9 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     private long _course;
     private LecturePage.Source _source = new(null, null, null, null, Status.Ok);
     private string? _problem;
+    /// <summary>Only for what was not saved: this page has no «Annulla».</summary>
+    private readonly TickWatch _ticks = new();
+    private long _since;
     public LecturePage? Shown { get; private set; }
     /// <summary>The link is on the clipboard.</summary>
     public event Action? Copied;
@@ -129,6 +132,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         if (_stream == 0) player.Unload(); // it has one made ready
         Drop();
         (_draw, _tick, Shown, _problem, _id) = (null, null, null, null, "");
+        _ticks.Forget();
         _source = new(null, null, null, null, Status.Ok);
     }
 
@@ -394,12 +398,19 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
 
     public void MarkDone()
     {
-        if (Shown is { CanCheck: true } page) Ask(NotSaved, live => live.SetLessonDone(_id, !page.IsDone, leavesWatchlist: false));
+        if (Shown is { CanCheck: true } page) Tick(_id, !page.IsDone);
     }
 
     public void Tick(LectureRow lesson)
     {
-        if (lesson.CanCheck) Ask(NotSaved, live => live.SetLessonDone(lesson.Id, !lesson.IsDone, leavesWatchlist: false));
+        if (lesson.CanCheck) Tick(lesson.Id, !lesson.IsDone);
+    }
+
+    /// <summary>The box says what the engine saved; a tick that it could not save is said when TICKS says so (#918 P2-1).</summary>
+    private void Tick(string lesson, bool done)
+    {
+        var click = _ticks.Click(lesson, done ? TickKind.Done : TickKind.NotDone, Read<TicksModel>(), () => engine() is { } live && live.SetLessonDone(lesson, done, leavesWatchlist: false) == Status.Ok);
+        if (click != TickClick.Ignored) Say(click == TickClick.Refused ? builder[NotSaved] : null);
     }
 
     public void Watch()
@@ -409,6 +420,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
 
     private void Ask(string refused, Func<Engine, int> command)
     {
+        _ticks.ClearError();
         Say(engine() is { } live && command(live) == Status.Ok ? null : builder[refused]);
     }
 
@@ -459,13 +471,22 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     {
         var page = builder.Build(_source, _id, _problem);
         if (page != Shown) _draw?.Invoke(Shown = page);
+        _ticks.Drawn(_since); // a click is answered only against the page that is on screen
         Tick();
     }
 
     private PlaybackPlayback? Mine(PlaybackPlayback? playback) => playback?.LessonId == _id ? playback : null;
 
-    private void ReadAll(int refused, bool isAsked = false) =>
+    private void ReadAll(int refused, bool isAsked = false)
+    {
+        // TICKS first: what is read after it is never older than the outcomes it brings.
+        var ticks = Read<TicksModel>();
         _source = new(_course == 0 ? null : Read<CourseModel>(_course), Read<WatchlistModel>(), Read<SettingsModel>(), Mine(Read<PlaybackModel>()?.Playback), refused, isAsked);
+        _since = ticks?.Since ?? _since;
+        var before = _ticks.Error;
+        _ticks.Read(ticks, _ => null);
+        if (_ticks.Error is not null && _ticks.Error != before) _problem = builder[NotSaved];
+    }
 
     private T? Read<T>(long argument = 0) where T : class, IReadModel
     {

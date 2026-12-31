@@ -821,11 +821,26 @@ public sealed class LectureSessionTests : IDisposable
         _session.Tick(Shown.Next!);
         Assert.Equal(["RecordingsSetDone l101-15 True False", $"RecordingsSetWatchlisted l101-15 101 {!wasIn}", "RecordingsSetDone l101-16 True False"], _asked);
         Assert.Null(Shown.Problem);
+        _session.MarkDone(); // still waiting for its outcome: nothing more is asked (#918)
+        Assert.Equal(3, _asked.Count);
+        HomeFixtures.Ticked(_documents, "l101-15");
+        _session.Published(EngineEventKind.Recordings);
         _answer = Status.Busy;
         _session.MarkDone();
         Assert.Equal("Impossibile salvare lo stato della lezione. Riprova.", Shown.Problem);
         _session.Next();
         Assert.Equal(ShellPage.Lesson("l101-16", 101), Assert.Single(_went));
+    }
+
+    [Fact]
+    public void A_tick_that_is_not_saved_says_so() // #918 P2-1
+    {
+        OpenAndPlay();
+        _session.MarkDone();
+        Assert.Null(Shown.Problem);
+        HomeFixtures.Ticked(_documents, "l101-15", saved: false);
+        _session.Published(EngineEventKind.Recordings);
+        Assert.Equal("Impossibile salvare lo stato della lezione. Riprova.", Shown.Problem);
     }
 
     [Fact]

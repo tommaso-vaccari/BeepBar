@@ -58,6 +58,13 @@ public sealed class PanelSessionTests : IDisposable
         return session;
     }
 
+    /// <summary>The engine ends a tick or an «Annulla».</summary>
+    private void Ended(PanelSession session, bool saved = true, bool done = true)
+    {
+        HomeFixtures.Ticked(_documents, "l101-15", saved, done: done);
+        session.Published(EngineEventKind.Recordings);
+    }
+
     private void Show(string board)
     {
         foreach (var (key, json) in Documents(board)) _documents[key] = json;
@@ -168,14 +175,28 @@ public sealed class PanelSessionTests : IDisposable
         var session = Opened();
         PanelLink? Mark() => Assert.IsType<PanelLesson>(Shown.Model.Hero).Mark;
         session.Perform(Mark()!.Action);
+        Assert.Equal(PanelCommand.MarkDone, Mark()!.Action.Command); // accepted is not saved (#918 P2-1)
+        Ended(session);
         Assert.Equal(new PanelAction(PanelCommand.Undo, 101, "l101-15"), Mark()!.Action);
         session.Perform(Mark()!.Action);
         Assert.Equal(PanelCommand.MarkDone, Mark()!.Action.Command);
+        Ended(session, done: false);
 
         session.Perform(Mark()!.Action);
+        Ended(session);
         session.Close();
         session.Open();
         Assert.Equal(PanelCommand.MarkDone, Mark()!.Action.Command);
+        Assert.Equal(0, _hidden);
+    }
+
+    [Fact]
+    public void A_mark_that_is_not_saved_leaves_the_row_as_it_is() // #918 P2-1
+    {
+        var session = Opened();
+        session.Perform(new(PanelCommand.MarkDone, 101, "l101-15"));
+        Ended(session, saved: false);
+        Assert.Equal(PanelCommand.MarkDone, Assert.IsType<PanelLesson>(Shown.Model.Hero).Mark!.Action.Command);
         Assert.Equal(0, _hidden);
     }
 
@@ -194,6 +215,7 @@ public sealed class PanelSessionTests : IDisposable
     {
         var session = Opened();
         session.Perform(new(PanelCommand.MarkDone, 101, "l101-15"));
+        Ended(session);
         _performs = false;
         session.Perform(new(PanelCommand.Undo, 101, "l101-15"));
         Assert.Equal(PanelCommand.Undo, Assert.IsType<PanelLesson>(Shown.Model.Hero).Mark!.Action.Command);

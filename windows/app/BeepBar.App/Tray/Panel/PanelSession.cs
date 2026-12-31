@@ -26,7 +26,9 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
     private TrayModel? _tray;
     private HomeModel? _home;
     private long? _expanded;
-    private PanelAction? _undo;
+    private readonly TickWatch _ticks = new();
+    /// <summary>The lesson that was marked last from here, with its course.</summary>
+    private PanelAction? _marked;
     private bool _open;
     private readonly LessonLists _lessons = new();
 
@@ -47,7 +49,8 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
     /// <summary>As on the Mac, «Annulla» goes with the panel.</summary>
     public void Close()
     {
-        (_open, _undo, _expanded, _settings, _tray, _home) = (false, null, null, null, null, null);
+        (_open, _marked, _expanded, _settings, _tray, _home) = (false, null, null, null, null, null);
+        _ticks.Forget();
         _lessons.Forget();
         _courses.Clear();
     }
@@ -93,13 +96,15 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
                 perform(action);
                 break;
             case PanelCommand.MarkDone or PanelCommand.Undo:
-                if (!perform(action))
+                bool marks = action.Command == PanelCommand.MarkDone;
+                var click = _ticks.Click(action.LessonId!, marks ? TickKind.Done : TickKind.Undo, Read<TicksModel>(), () => perform(action));
+                if (click == TickClick.Refused)
                 {
                     // A refused «Annulla» opens nothing: the panel and its offer stay, as on the Mac.
-                    if (action.Command == PanelCommand.MarkDone) hide();
+                    if (marks) hide();
                     return;
                 }
-                _undo = action.Command == PanelCommand.MarkDone ? new(PanelCommand.Undo, action.CourseId, action.LessonId) : null;
+                if (click == TickClick.Sent && marks) _marked = action;
                 _courses.Clear();
                 Refresh();
                 break;
@@ -129,14 +134,20 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
     /// </param>
     private HomeModel? Refresh(bool isProgress = false)
     {
+        // TICKS first: what is read after it is never older than the outcomes it brings. The progress of a sync has none.
+        var ticks = isProgress ? null : Read<TicksModel>();
         var tray = Read<TrayModel>();
         if (!isProgress || _home is null || tray?.ShellState != _tray?.ShellState || tray?.LastSyncAt != _tray?.LastSyncAt) _home = Read<HomeModel>();
         _tray = tray;
         var source = new PanelModel.Source(tray, _home, Read<SyncStatusModel>(), _settings, Course, folder?.Invoke());
-        var model = builder.Build(source, _undo);
+        _ticks.Read(ticks, id => _home?.Cards.SelectMany(card => card.Lessons).FirstOrDefault(lesson => lesson.Id == id)?.IsDone);
+        // «Annulla» only once the tick is saved (#918 P2-1); one that fails leaves the row as it is.
+        var undo = _ticks.Offer is { } offer && _marked?.LessonId == offer.LessonId ? new PanelAction(PanelCommand.Undo, _marked.CourseId, offer.LessonId) : null;
+        var model = builder.Build(source, undo);
         // A course that has nothing left to do here opens its page instead.
         if (_expanded is { } id && !model.Courses.Any(course => course.Id == id && !course.OpensPage)) _expanded = null;
-        Changed?.Invoke(new PanelContent(model, _expanded is { } open ? builder.Detail(source, open, _undo) : null, _expanded, _look!));
+        Changed?.Invoke(new PanelContent(model, _expanded is { } open ? builder.Detail(source, open, undo) : null, _expanded, _look!));
+        if (ticks is not null) _ticks.Drawn(ticks.Since); // a click is answered only against what is on screen
         return source.Home;
     }
 

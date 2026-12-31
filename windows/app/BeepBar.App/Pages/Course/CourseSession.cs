@@ -26,6 +26,10 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     private long _wantsExcluded;
     /// <summary>Why the engine did not take the last command on a lesson, the key of its text.</summary>
     private string? _lessonsProblem;
+    /// <summary>Only for what was not saved: this page has no «Annulla».</summary>
+    private readonly TickWatch _ticks = new();
+    private long _since;
+    private const string NotSaved = "couldn_t_save_the_lesson_status_try_again_f8727e";
     private readonly LessonLists _lessons = new();
     /// <summary>The updates of excluded files acknowledged since the last sync, by file and revision.</summary>
     private readonly HashSet<(string Id, string Revision)> _seen = [];
@@ -71,6 +75,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     private void Leave()
     {
         _lessonsProblem = null;
+        _ticks.Forget();
         links?.Quiet();
         if (_source.Course is { Recordings.IsEnabled: true } left && left.Lessons.Any(lesson => lesson.IsNew)) engine()?.MarkRecordingsSeen(left.Course.Id);
     }
@@ -112,7 +117,11 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
                 if (before?.ShellState == tray?.ShellState && before?.LastSyncAt == tray?.LastSyncAt) return;
                 _source = _source with { Tray = tray };
                 break;
-            case EngineEventKind.Recordings: _source = _source with { Course = Read<CourseModel>(Id) }; break;
+            case EngineEventKind.Recordings:
+                var ticks = Read<TicksModel>(); // first: what is read after it is never older
+                _source = _source with { Course = Read<CourseModel>(Id) };
+                FollowTicks(ticks);
+                break;
             // Signing out forgets the courses and publishes the account alone.
             case EngineEventKind.Account or EngineEventKind.Courses or EngineEventKind.News or EngineEventKind.PendingChoices or EngineEventKind.RunEnded or EngineEventKind.Settings:
                 ReadAll();
@@ -226,12 +235,26 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     private void Mark(string[] lessons, bool done)
     {
         _choices = _choices with { Ticked = new(_choices.Ticked.Union(lessons)) };
-        Ask(lessons, "couldn_t_save_the_lesson_status_try_again_f8727e", (engine, id) => engine.SetLessonDone(id, done, leavesWatchlist: false));
+        if (lessons.Length == 0 || engine() is not { } running) return;
+        // A tick that the engine takes and cannot save is said when TICKS says so (#918 P2-1).
+        var now = Read<TicksModel>();
+        int refused = lessons.Count(id => _ticks.Click(id, done ? TickKind.Done : TickKind.NotDone, now, () => running.SetLessonDone(id, done, leavesWatchlist: false) == Status.Ok) == TickClick.Refused);
+        _lessonsProblem = refused > 0 ? builder[NotSaved] : null;
+        Refresh();
+    }
+
+    private void FollowTicks(TicksModel? ticks)
+    {
+        _since = ticks?.Since ?? _since;
+        var before = _ticks.Error;
+        _ticks.Read(ticks, _ => null);
+        if (_ticks.Error is not null && _ticks.Error != before) _lessonsProblem = builder[NotSaved];
     }
 
     private void Ask(string[] lessons, string refused, Func<Engine, string, int> command)
     {
         if (lessons.Length == 0 || engine() is not { } running) return;
+        _ticks.ClearError();
         _lessonsProblem = lessons.Count(id => command(running, id) != Status.Ok) > 0 ? builder[refused] : null;
         Refresh();
     }
@@ -411,7 +434,9 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
 
     private void ReadAll()
     {
+        var ticks = Read<TicksModel>(); // first: what is read after it is never older
         _source = new(Read<CourseModel>(Id), Read<TrayModel>(), Read<SettingsModel>());
+        FollowTicks(ticks);
         Follow();
     }
 
@@ -420,6 +445,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
         if (_draw is null) return;
         var page = builder.Build(_source, _choices, _edits, _lessonsProblem);
         if (page is not null) _choices = page.Choices;
+        _ticks.Drawn(_since); // a click is answered only against the page that is on screen
         if (!_drawn || page != Shown)
         {
             (Shown, _drawn) = (page, true);

@@ -14,6 +14,7 @@ struct RecordingsSeenStoreTests {
     @Test func erasingAbsentHistoryDoesNotCreateIt() throws {
         defer { cleanUp() }
         try store.erase(owner: 42)
+        try store.removeObsoleteFiles()
         try store.delete()
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
@@ -27,6 +28,7 @@ struct RecordingsSeenStoreTests {
         let invalid = folder.appendingPathComponent(String(repeating: "x", count: 512))
         let history = RecordingsSeenStore { invalid }
         #expect(throws: (any Error).self) { try history.erase(owner: 42) }
+        #expect(throws: (any Error).self) { try history.removeObsoleteFiles() }
         #expect(throws: (any Error).self) { try history.delete() }
     }
 #endif

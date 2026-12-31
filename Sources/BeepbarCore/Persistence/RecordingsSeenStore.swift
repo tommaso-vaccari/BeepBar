@@ -372,7 +372,7 @@ public struct RecordingsSeenStore: Sendable {
     /// A failed deletion does not prevent the new namespace from storing its own baseline.
     public func removeObsoleteFiles() throws {
         let folder = try directory()
-        guard FileManager.default.fileExists(atPath: folder.path) else { return }
+        guard try existsForErasure(folder) else { return }
         for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
             let base = name.replacingOccurrences(of: #"-(journal|wal|shm)$"#, with: "", options: .regularExpression)
             guard base != databaseFileName,

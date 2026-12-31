@@ -126,11 +126,11 @@ internal sealed partial class HomeSession
             return;
         }
         var came = _action.Follow(course.Materials);
-        if (came?.Done is { } text) (_toast, _marked, _fileDone) = (new(text, came.Trashed is null) { IsTrash = came.Trashed is not null }, null, (id, came.Trashed));
+        if (came?.Done is { } text) (_toast, _isTickToast, _fileDone) = (new(text, came.Trashed is null) { IsTrash = came.Trashed is not null }, false, (id, came.Trashed));
         else if (came is { Rename: { } asked, AsksExtension: true }) (_question, _asks) = (asked, true);
         else if (came is not null)
         {
-            (_toast, _marked, _fileDone) = (new(came.Failed!, false), null, null);
+            (_toast, _isTickToast, _fileDone) = (new(came.Failed!, false), false, null);
             if (came.Rename is { } rename) Reopen(rename); // the name can be corrected at once
         }
         if (_action.IsRunning)

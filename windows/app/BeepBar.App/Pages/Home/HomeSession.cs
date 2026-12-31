@@ -19,8 +19,13 @@ internal sealed partial class HomeSession(Func<Engine?> engine, HomeBuilder buil
     private Action<HomePage>? _draw;
     private HomePage? _shown;
     private HomeToast? _toast;
-    /// <summary>The lesson that was marked last, which can be taken back.</summary>
-    private string? _marked;
+    private readonly TickWatch _ticks = new();
+    /// <summary>What to say once the lesson that was clicked last is saved.</summary>
+    private (string Lesson, HomeToast Done)? _clicked;
+    /// <summary>The message is about a tick: <see cref="_ticks"/> may change it or take it away.</summary>
+    private bool _isTickToast;
+    /// <summary>TICKS.since as read with <see cref="_source"/>.</summary>
+    private long _since;
     /// <summary>A page is being made, and since then something changed.</summary>
     private bool _isMaking, _isStale;
     private bool _isVisible = true;
@@ -50,11 +55,13 @@ internal sealed partial class HomeSession(Func<Engine?> engine, HomeBuilder buil
     {
         (_draw, _shown) = (draw, null);
         _lessons.Forget();
+        ForgetTicks(); // also when the engine started again
         Tell(_isVisible);
         ReadAll();
         AskForLessons();
         _isStale = true;
         Draw(builder.Build(_source, Layout)); // here: there is nothing else to show meanwhile
+        _ticks.Drawn(_since);
         _day = default;
         WatchMidnight();
     }
@@ -104,7 +111,8 @@ internal sealed partial class HomeSession(Func<Engine?> engine, HomeBuilder buil
         _midnight = null;
         Tell(false);
         ForgetFiles();
-        (_draw, _source, _shown, _toast, _marked) = (null, Nothing, null, null, null);
+        ForgetTicks();
+        (_draw, _source, _shown, _toast) = (null, Nothing, null, null);
         _lessons.Forget();
     }
 
@@ -188,14 +196,48 @@ internal sealed partial class HomeSession(Func<Engine?> engine, HomeBuilder buil
     {
         if (!lesson.CheckboxEnabled) return;
         if (!lesson.IsDone) { Mark(lesson.Id, builder.Marked(lesson)); return; }
-        bool taken = engine()?.SetLessonDone(lesson.Id, false, leavesWatchlist: false) == Status.Ok;
-        Say(taken ? null : builder.Refused);
+        Click(lesson.Id, TickKind.NotDone, live => live.SetLessonDone(lesson.Id, false, leavesWatchlist: false));
     }
 
     private void Mark(string lesson, HomeToast done)
     {
-        bool taken = engine()?.SetLessonDone(lesson, true, leavesWatchlist: false) == Status.Ok;
-        Say(taken ? done : builder.Refused, taken ? lesson : null);
+        if (Click(lesson, TickKind.Done, live => live.SetLessonDone(lesson, true, leavesWatchlist: false)) == TickClick.Sent) _clicked = (lesson, done);
+    }
+
+    /// <summary>Asks for a tick or its «Annulla». What the message says of it comes with its outcome, in TICKS (#918 A14-F03).</summary>
+    private TickClick Click(string lesson, TickKind kind, Func<Engine, int> command)
+    {
+        var click = _ticks.Click(lesson, kind, Read<TicksModel>(), () => engine() is { } live && command(live) == Status.Ok);
+        if (click == TickClick.Ignored) FollowTick();
+        else
+        {
+            // A new click has the say: what was on screen was about something else.
+            (_toast, _fileDone, _isTickToast) = (TickToast(), null, true);
+            DrawToast();
+        }
+        return click;
+    }
+
+    /// <summary>The message as the ticks have it now.</summary>
+    private HomeToast? TickToast() => _ticks.Error switch
+    {
+        TickError.NotUndone => builder.NotUndone with { CanUndo = _ticks.Offer is not null },
+        { } => builder.Refused,
+        null => _ticks.Offer is { } offer && _clicked is { } clicked && clicked.Lesson == offer.LessonId ? clicked.Done : null,
+    };
+
+    /// <summary>The ticks changed by themselves: a message about them follows.</summary>
+    private void FollowTick()
+    {
+        if (!_isTickToast) return;
+        _toast = TickToast();
+        DrawToast();
+    }
+
+    private void ForgetTicks()
+    {
+        _ticks.Forget();
+        (_clicked, _isTickToast) = (null, false);
     }
 
     /// <summary>The Watchlist button of the Mac's row, here an item of its menu (#933).</summary>
@@ -213,22 +255,24 @@ internal sealed partial class HomeSession(Func<Engine?> engine, HomeBuilder buil
             UndoFile();
             return;
         }
-        if (_marked is { } lesson && engine()?.UndoLessonDone(lesson) != Status.Ok)
+        if (_isTickToast && _ticks.Offer is { } offer)
         {
-            _toast = builder.NotUndone;
-            DrawToast();
+            Click(offer.LessonId, TickKind.Undo, live => live.UndoLessonDone(offer.LessonId));
             return;
         }
         HideToast();
     }
 
-    public void HideToast() => Say(null);
+    public void HideToast()
+    {
+        _ticks.Dismiss();
+        Say(null);
+    }
 
     /// <summary>One message at a time, about what was done last: Undo is about that too.</summary>
-    /// <param name="marked">The lesson that Undo takes back.</param>
-    private void Say(HomeToast? toast, string? marked = null)
+    private void Say(HomeToast? toast)
     {
-        (_toast, _marked, _fileDone) = (toast, marked, null);
+        (_toast, _fileDone, _isTickToast) = (toast, null, false);
         DrawToast();
     }
 
@@ -264,7 +308,19 @@ internal sealed partial class HomeSession(Func<Engine?> engine, HomeBuilder buil
         _lessons.Ask(_source.Account?.UserId, loading, () => engine()?.RefreshRecordings(0, force: false) == Status.Ok);
     }
 
-    private void ReadAll() => _source = new(Read<HomeModel>(), Read<TrayModel>(), Read<CoursesModel>(), Read<SettingsModel>(), Read<AccountModel>());
+    private void ReadAll()
+    {
+        // TICKS first: what is read after it is never older than the outcomes it brings.
+        var ticks = Read<TicksModel>();
+        _source = new(Read<HomeModel>(), Read<TrayModel>(), Read<CoursesModel>(), Read<SettingsModel>(), Read<AccountModel>());
+        _since = ticks?.Since ?? _since;
+        var before = (_ticks.Offer, _ticks.Error);
+        _ticks.Read(ticks, id => _source.Home?.Cards.SelectMany(card => card.Lessons).FirstOrDefault(lesson => lesson.Id == id)?.IsDone);
+        if (before == (_ticks.Offer, _ticks.Error)) return;
+        // The outcome of what was clicked last: it has the say over an older message.
+        if (_ticks.Offer is not null || _ticks.Error is not null) (_fileDone, _isTickToast) = (null, true);
+        FollowTick(); // at once: the page may take a while to be made
+    }
 
     /// <summary>One page at a time: what changes meanwhile asks for one more, and the old one is not drawn.</summary>
     private async void Refresh()
@@ -277,9 +333,11 @@ internal sealed partial class HomeSession(Func<Engine?> engine, HomeBuilder buil
             while (_isStale && _draw is not null)
             {
                 _isStale = false;
-                var (source, layout) = (_source, Layout);
+                var (source, layout, since) = (_source, Layout, _since);
                 var page = await (make ?? Task.Run)(() => builder.Build(source, layout));
-                if (!_isStale && _draw is not null) Draw(page);
+                if (_isStale || _draw is null) continue;
+                Draw(page);
+                _ticks.Drawn(since); // a click is answered only against the page that is on screen
             }
         }
         finally { _isMaking = false; }

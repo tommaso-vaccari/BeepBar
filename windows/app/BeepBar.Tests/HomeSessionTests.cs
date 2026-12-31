@@ -66,6 +66,13 @@ public sealed class HomeSessionTests : IDisposable
 
     private HomePage Shown => _drawn[^1];
 
+    /// <summary>The engine ends a tick or an «Annulla».</summary>
+    private void Ended(HomeSession session, string lesson, bool saved = true, bool canUndo = true, bool done = true)
+    {
+        HomeFixtures.Ticked(_documents, lesson, saved, canUndo, done);
+        session.Published(EngineEventKind.Recordings);
+    }
+
     private void Change(int model, Action<JsonObject> change, long argument = 0)
     {
         var document = JsonNode.Parse(_documents[(model, argument)])!.AsObject();
@@ -175,9 +182,12 @@ public sealed class HomeSessionTests : IDisposable
         var lessons = Shown.Week!.Last.Days.SelectMany(day => day.Slots).Select(slot => slot.Lesson).OfType<HomeLesson>().ToArray();
         var left = lessons.First(lesson => !lesson.IsDone);
         session.Toggle(left);
+        Assert.Null(Shown.Toast); // accepted is not saved (#918 A14-F03)
+        Ended(session, left.Id);
         Assert.True(Shown.Toast!.CanUndo);
         session.Toggle(left with { IsDone = true });
         Assert.Null(Shown.Toast);
+        Ended(session, left.Id, done: false);
         session.Toggle(left with { CheckboxEnabled = false });
         Assert.Equal([$"RecordingsSetDone {left.Id} True False", $"RecordingsSetDone {left.Id} False False"], _asked);
         _answer = Status.State;
@@ -767,8 +777,12 @@ public sealed class HomeSessionTests : IDisposable
         var session = Session();
         var lesson = Shown.Lessons[0];
         session.Tick(lesson, Spot);
+        Assert.Null(Shown.Toast);
+        Ended(session, lesson.Id);
         Assert.Equal(($"{lesson.Title} segnata come fatta", true), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
         session.Undo();
+        Assert.Null(Shown.Toast);
+        Ended(session, lesson.Id, canUndo: false, done: false);
         Assert.Null(Shown.Toast);
         session.Undo();
         // The engine's undo, not an untick, which would block the automatic completion (#933).
@@ -779,7 +793,9 @@ public sealed class HomeSessionTests : IDisposable
     public void A_refused_undo_says_so_and_stays_on_offer()
     {
         var session = Session();
+        string lesson = Shown.Lessons[0].Id;
         session.Tick(Shown.Lessons[0], Spot);
+        Ended(session, lesson);
         _answer = Status.State;
         session.Undo();
         Assert.Equal(("Impossibile annullare: la lezione resta segnata come fatta", true), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
@@ -790,11 +806,52 @@ public sealed class HomeSessionTests : IDisposable
     }
 
     [Fact]
+    public void An_accepted_tick_that_is_not_saved_says_so() // #918 A14-F03
+    {
+        var session = Session();
+        var lesson = Shown.Lessons[0];
+        session.Tick(lesson, Spot);
+        Ended(session, lesson.Id, saved: false, canUndo: false);
+        Assert.Equal(("Impossibile salvare lo stato della lezione. Riprova.", false), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
+    }
+
+    [Fact]
+    public void An_undo_that_is_not_saved_says_so_and_can_be_tried_again() // #918: the progress is back, the place in the Watchlist not
+    {
+        var session = Session();
+        var lesson = Shown.Lessons[0];
+        session.Tick(lesson, Spot);
+        Ended(session, lesson.Id);
+        session.Undo();
+        Ended(session, lesson.Id, saved: false, done: false);
+        Assert.Equal(("Impossibile annullare: la lezione resta segnata come fatta", true), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
+        session.Undo();
+        Assert.Equal($"RecordingsUndoDone {lesson.Id}", _asked[^1]);
+        Assert.Equal(3, _asked.Count);
+    }
+
+    [Fact]
+    public void A_click_on_a_page_of_another_account_asks_nothing() // #918
+    {
+        var waiting = Held();
+        var session = Session();
+        var lesson = Shown.Lessons[0];
+        _documents[(Model.Ticks, 0)] = FixtureNative.NoTicks.Replace("\"since\":0,\"last\":0", "\"since\":5,\"last\":5");
+        session.Published(EngineEventKind.Account); // the page of before is still on screen
+        session.Tick(lesson, Spot);
+        Assert.Empty(_asked);
+        waiting.Dequeue()();
+        session.Tick(lesson, Spot);
+        Assert.Single(_asked);
+    }
+
+    [Fact]
     public void Attended_in_class_marks_the_latest_lesson_of_the_course()
     {
         var session = Session();
         session.Mark(Shown.Cards[0], Spot);
         Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
+        Ended(session, "l101-24");
         Assert.Equal("Lezione 24 segnata come fatta", Shown.Toast?.Text);
         session.HideToast();
         Assert.Null(Shown.Toast);
@@ -807,7 +864,7 @@ public sealed class HomeSessionTests : IDisposable
         session.Mark(Shown.Cards[0], Spot);
         string after = "";
         Card(0, card => card["markTargetLessonId"] = after = (string)card["lessons"]!.AsArray().First(lesson => (string)lesson!["id"]! != "l101-24")!["id"]!);
-        session.Published(EngineEventKind.Recordings);
+        Ended(session, "l101-24");
         session.Mark(Shown.Cards[0], Spot);
         Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
         Assert.Equal("Lezione 24 segnata come fatta", Shown.Toast?.Text);
@@ -883,16 +940,16 @@ public sealed class HomeSessionTests : IDisposable
         Sleep(TimeSpan.FromMinutes(59));
         Assert.Equal(0, _reads);
         Sleep(TimeSpan.FromMinutes(1));
-        Assert.Equal(5, _reads); // the five documents of the page
+        Assert.Equal(6, _reads); // TICKS and the five documents of the page
         Sleep(TimeSpan.FromDays(1));
-        Assert.Equal(10, _reads);
+        Assert.Equal(12, _reads);
         session.Visible(false);
         _reads = 0;
         Sleep(TimeSpan.FromDays(2));
         session.Resumed();
         Assert.Equal(0, _reads);
         session.Visible(true); // the day changed while nobody was looking
-        Assert.Equal(6, _reads); // the engine is told that Home is back, then the page is read
+        Assert.Equal(7, _reads); // the engine is told that Home is back, then the page is read
         session.Close();
         _reads = 0;
         Sleep(TimeSpan.FromDays(1));
@@ -1018,8 +1075,10 @@ public sealed class HomeSessionTests : IDisposable
         Change(Model.Home, home => home["toResolve"] = 9);
         session.Published(EngineEventKind.News);
         session.Mark(Shown.Cards[0], Spot);
-        Assert.True(Shown.Toast!.CanUndo);
+        Ended(session, "l101-24");
+        Assert.True(Shown.Toast!.CanUndo); // on the page that is on screen
         Assert.Single(waiting);
+        waiting.Dequeue()(); // overtaken by the outcome
         waiting.Dequeue()();
         Assert.StartsWith("9 ", Shown.ToResolve);
         Assert.True(Shown.Toast!.CanUndo);

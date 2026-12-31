@@ -36,10 +36,13 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
         return sites.ReadToEnd();
     });
 
+    /// <summary>No tick has ended yet: without TICKS a page refuses every click.</summary>
+    public const string NoTicks = """{"schemaVersion":1,"generation":1,"since":0,"last":0,"lessons":[]}""";
+
     public int EngineRead(nint engine, int model, long arg, out nint json)
     {
         json = 0;
-        if (!documents.TryGetValue((model, arg), out string? document) && (document = model == Model.Sites ? s_sites.Value : null) is null) return Status.NotFound;
+        if (!documents.TryGetValue((model, arg), out string? document) && (document = model switch { Model.Sites => s_sites.Value, Model.Ticks => NoTicks, _ => null }) is null) return Status.NotFound;
         json = Marshal.StringToCoTaskMemUTF8(document);
         return Status.Ok;
     }

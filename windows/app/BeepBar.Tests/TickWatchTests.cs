@@ -1,4 +1,5 @@
 using BeepBar.App;
+using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.Tests;
 
@@ -6,12 +7,12 @@ namespace BeepBar.Tests;
 public sealed class TickWatchTests
 {
     private readonly TickWatch _watch = new();
-    private readonly List<TickOutcome> _outcomes = [];
-    private ulong _since, _serial;
+    private readonly List<TicksLessonsItem> _outcomes = [];
+    private long _since, _serial;
     private int _sent;
     private bool? _done = true;
 
-    private TickState Now => new(_since, _serial, [.. _outcomes]);
+    private TicksModel Now => new(1, 1, _since, _serial, [.. _outcomes]);
 
     private TickClick Click(string lesson = "x", TickKind kind = TickKind.Done, bool accepted = true) =>
         _watch.Click(lesson, kind, Now, () => { _sent++; return accepted; });

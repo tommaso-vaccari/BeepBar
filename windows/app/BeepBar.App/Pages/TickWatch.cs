@@ -1,13 +1,9 @@
+using BeepBar.Core.Interop.Contract;
+
 namespace BeepBar.App;
 
 /// <summary>What a click asked of a lesson: ticked, unticked, or put back as before the tick.</summary>
 internal enum TickKind { Done, NotDone, Undo }
-
-/// <summary>The last outcome of one lesson in the engine's TICKS model.</summary>
-internal sealed record TickOutcome(string LessonId, ulong Serial, bool Saved, bool CanUndo);
-
-/// <summary>The engine's TICKS model: nothing before <see cref="Since"/> holds any more, <see cref="Last"/> is the last number given.</summary>
-internal sealed record TickState(ulong Since, ulong Last, IReadOnlyList<TickOutcome> Lessons);
 
 internal enum TickClick
 {
@@ -27,23 +23,23 @@ internal enum TickError { Refused, NotSaved, NotUndone }
 /// </summary>
 internal sealed class TickWatch
 {
-    private readonly record struct Wait(ulong Seen, TickKind Kind);
+    private readonly record struct Wait(long Seen, TickKind Kind);
 
     private readonly Dictionary<string, Wait> _waits = [];
-    private ulong _drawn;
+    private long _drawn;
     private string? _last;
 
     /// <summary>The lesson that was saved and can be put back, with the number of that outcome: «Fatta» with «Annulla».</summary>
-    public (string LessonId, ulong Serial)? Offer { get; private set; }
+    public (string LessonId, long Serial)? Offer { get; private set; }
     public TickError? Error { get; private set; }
     public bool Waits(string lesson) => _waits.ContainsKey(lesson);
 
     /// <summary>The page read with this TICKS.since is on screen.</summary>
-    public void Drawn(ulong since) => _drawn = since;
+    public void Drawn(long since) => _drawn = since;
 
     /// <param name="now">TICKS read at the click, null when it cannot be read.</param>
     /// <param name="send">Gives the command to the engine; false when it refuses it.</param>
-    public TickClick Click(string lesson, TickKind kind, TickState? now, Func<bool> send)
+    public TickClick Click(string lesson, TickKind kind, TicksModel? now, Func<bool> send)
     {
         if (_waits.ContainsKey(lesson)) return TickClick.Ignored;
         if (now is not null && now.Since != _drawn)
@@ -64,7 +60,7 @@ internal sealed class TickWatch
 
     /// <param name="now">TICKS, null when it cannot be read: everything stays as it is.</param>
     /// <param name="isDone">Whether the page's document says the lesson is done, null when it does not have it.</param>
-    public void Read(TickState? now, Func<string, bool?> isDone)
+    public void Read(TicksModel? now, Func<string, bool?> isDone)
     {
         if (now is null) return;
         // The history was cleared: what was asked before has no outcome, and its «Annulla» is gone.
@@ -91,6 +87,9 @@ internal sealed class TickWatch
 
     /// <summary>The message was closed.</summary>
     public void Dismiss() => (Offer, Error) = (null, null);
+
+    /// <summary>Something else is said now.</summary>
+    public void ClearError() => Error = null;
 
     /// <summary>The page closed, or the engine started again.</summary>
     public void Forget()

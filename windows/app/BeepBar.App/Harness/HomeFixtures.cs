@@ -20,6 +20,23 @@ internal static class HomeFixtures
 
     /// <param name="courses">Those of the board, then up to three more.</param>
     /// <param name="perCourse">Null for as many lessons as the board says.</param>
+    /// <summary>What the engine publishes when a tick or an «Annulla» ends (#918): TICKS, and a saved one in HOME too.</summary>
+    /// <param name="done">What a saved command made of the lesson.</param>
+    public static void Ticked(IDictionary<(int Model, long Argument), string> documents, string lesson, bool saved = true, bool canUndo = true, bool done = true)
+    {
+        var ticks = JsonNode.Parse(documents.TryGetValue((Model.Ticks, 0), out string? known) ? known : FixtureNative.NoTicks)!.AsObject();
+        long serial = (long)ticks["last"]! + 1;
+        var lessons = ticks["lessons"]!.AsArray();
+        if (lessons.FirstOrDefault(item => (string?)item!["lessonId"] == lesson) is { } old) lessons.Remove(old);
+        lessons.Add(new JsonObject { ["lessonId"] = lesson, ["serial"] = serial, ["saved"] = saved, ["canUndo"] = canUndo });
+        ticks["last"] = serial;
+        documents[(Model.Ticks, 0)] = ticks.ToJsonString();
+        if (!saved || !documents.TryGetValue((Model.Home, 0), out string? document)) return;
+        var home = JsonNode.Parse(document)!;
+        foreach (var item in home["cards"]!.AsArray().SelectMany(card => card!["lessons"]!.AsArray()).Where(item => (string?)item!["id"] == lesson)) item!["isDone"] = done;
+        documents[(Model.Home, 0)] = home.ToJsonString();
+    }
+
     public static void Fill(Dictionary<(int Model, long Argument), string> documents, int courses = 4, int? perCourse = null, bool caughtUp = false, bool recordings = true)
     {
         var home = JsonNode.Parse(documents[(Model.Home, 0)])!.AsObject();

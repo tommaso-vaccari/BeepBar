@@ -700,7 +700,7 @@ internal sealed partial class AppHost
     /// <summary>The download took a while: somebody may have opened BeepBar meanwhile, or turned this off. Then a later check tries again.</summary>
     private void Downloaded(string installer, bool isAlone)
     {
-        if (isAlone && !(_look.InstallsUpdates && IsIdle))
+        if (isAlone && (!UpdateSchedule.CanInstallAlone(_look) || !IsIdle))
         {
             _ = Task.Run(() => UpdateSchedule.Discard(installer));
             if (UpdateSchedule.TriesAgain(_look.UpdateWaitingSince, DateTimeOffset.UtcNow)) Tried(null);

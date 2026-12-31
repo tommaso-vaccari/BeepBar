@@ -368,9 +368,19 @@ private struct NewsContent: View {
         guard !sample else { return }
         if let file = item.file {
             Task { await authentication.openActivityItem(id: file.id, name: file.name, showInFinder: finder) }
-        } else if recordings.access == .ready, let lesson = lessons.first(where: { $0.item.id == item.id }) {
-            if let openLecture { openLecture(lesson.recording, item.courseID) }
-            else { recordings.play(lesson.recording) }
+        } else if let lesson = lessons.first(where: { $0.item.id == item.id }) {
+            NewsScreen.playLesson(access: recordings.access, signIn: { recordings.signIn() }) {
+                if let openLecture { openLecture(lesson.recording, item.courseID) }
+                else { recordings.play(lesson.recording) }
+            }
         }
+    }
+}
+
+extension NewsScreen {
+    /// Home's rule for a lesson (`HomeLive.play`): an expired Polimi session starts the sign-in.
+    /// News has no sign-in banner, so doing nothing left the button dead (#918 A11-F02).
+    static func playLesson(access: RecordingsAccess, signIn: () -> Void, play: () -> Void) {
+        if case .needsSignIn = access { signIn() } else if access == .ready { play() }
     }
 }

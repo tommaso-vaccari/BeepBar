@@ -8,6 +8,16 @@ import Testing
 
 /// Synthetic, in-memory fixtures: none of these tests resolves, opens or writes a real file.
 struct NewsModelTests {
+    /// #918 A11-F02: playing a lesson in News with an expired Polimi session starts the sign-in
+    /// instead of doing nothing.
+    @MainActor @Test func playingALessonWithoutASessionSignsIn() {
+        var calls: [String] = []
+        let signIn = { calls.append("signIn") }, play = { calls.append("play") }
+        NewsScreen.playLesson(access: .needsSignIn(nil), signIn: signIn, play: play)
+        NewsScreen.playLesson(access: .ready, signIn: signIn, play: play)
+        #expect(calls == ["signIn", "play"])
+    }
+
     private var calendar: Calendar {
         var value = Calendar(identifier: .gregorian)
         value.timeZone = TimeZone(secondsFromGMT: 0)!

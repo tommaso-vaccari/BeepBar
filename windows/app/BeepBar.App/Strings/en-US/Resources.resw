@@ -376,7 +376,6 @@
   <data name="checking_for_remote_changes_d3f7b6" xml:space="preserve"><value>Checking for remote changes…</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
   <data name="checking_for_updates_bb5cf9" xml:space="preserve"><value>Checking for updates</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
   <data name="checking_login_startup_6f904b" xml:space="preserve"><value>Checking login startup…</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
-  <data name="checking_the_connection_b2e32e" xml:space="preserve"><value>Checking the {0} connection…</value><comment>{0=selectedSite.platformName} Mac: Sources/BeepbarApp/Account/AccountSession.swift</comment></data>
   <data name="choose_21091c" xml:space="preserve"><value>Choose…</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift, Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="choose_a_course_and_bookmark_a_lesson_to_add_it_b15ad1" xml:space="preserve"><value>Choose a course and bookmark a lesson to add it here, or add a lesson from a Webex link.</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
   <data name="choose_a_course_to_sync_first_2b34a4" xml:space="preserve"><value>Choose a course to sync first.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
@@ -422,8 +421,6 @@
   <data name="confirm_the_folder_to_sync_bc7689" xml:space="preserve"><value>Confirm the folder to sync</value><comment>Mac: Sources/BeepbarEngine/Presentation/RootPrompt.swift</comment></data>
   <data name="conflict_already_open_507e73" xml:space="preserve"><value>conflict already open</value><comment>Mac: Sources/BeepbarCore/Sync/ManualSyncEngine.swift</comment></data>
   <data name="conflict_resolved_by_an_agent_f213b9" xml:space="preserve"><value>Conflict resolved by an agent</value><comment>Mac: Sources/BeepbarEngine/Notifications/Notifications.swift</comment></data>
-  <data name="conflict_resolved_the_local_change_was_kept_45a867" xml:space="preserve"><value>Conflict resolved: the local change was kept.</value><comment>Mac: Sources/BeepbarApp/Sync/ConflictChoices.swift</comment></data>
-  <data name="conflict_resolved_the_remote_version_was_install_0c9f66" xml:space="preserve"><value>Conflict resolved: the remote version was installed.</value><comment>Mac: Sources/BeepbarApp/Sync/ConflictChoices.swift</comment></data>
   <data name="conflict_to_resolve_6189c1" xml:space="preserve"><value>Conflict to resolve</value><comment>Mac: Sources/BeepbarEngine/Notifications/Notifications.swift</comment></data>
   <data name="conflicts_resolved_by_an_agent_b44e44" xml:space="preserve"><value>Conflicts resolved by an agent</value><comment>Mac: Sources/BeepbarEngine/Notifications/Notifications.swift</comment></data>
   <data name="conflicts_to_resolve_4e52cd" xml:space="preserve"><value>{0} conflicts to resolve</value><comment>{0=count} Mac: Sources/BeepbarEngine/Runs/SyncCopy.swift</comment></data>
@@ -1238,7 +1235,6 @@
   <data name="sign_out_of_the_account_7ab7f0" xml:space="preserve"><value>Sign out of the {0} account?</value><comment>{0=authentication.selectedSite.platformName} Mac: Sources/BeepbarApp/Settings/SettingsSupport.swift</comment></data>
   <data name="signing_in_d218b2" xml:space="preserve"><value>Signing in…</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift, Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="signing_in_if_polimi_s_window_opens_finish_signi_f4c15f" xml:space="preserve"><value>Signing in… If Polimi's window opens, finish signing in there.</value><comment>Mac: Sources/BeepbarApp/Course/LessonPresentation.swift</comment></data>
-  <data name="signing_in_to_6bd80e" xml:space="preserve"><value>Signing in to {0}…</value><comment>{0=selectedSite.displayName} Mac: Sources/BeepbarApp/Account/AccountSession.swift</comment></data>
   <data name="signing_in_to_polimi_88d6d7" xml:space="preserve"><value>Signing in to Polimi…</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift, Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="since_the_last_sync_0edccf" xml:space="preserve"><value>since the last sync</value><comment>Mac: Sources/BeepbarApp/Home/HomeLayouts.swift</comment></data>
   <data name="since_the_last_sync_3bfdfd" xml:space="preserve"><value>{0} since the last sync</value><comment>{0=changes} Mac: Sources/BeepbarApp/Course/PagesModel.swift</comment></data>
@@ -1280,7 +1276,6 @@
   <data name="start_the_tour_e35cb0" xml:space="preserve"><value>Start the tour</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="start_using_beepbar_efc798" xml:space="preserve"><value>Start using BeepBar</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="starting_4b4240" xml:space="preserve"><value>Starting</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
-  <data name="starting_beepbar_617c95" xml:space="preserve"><value>Starting BeepBar…</value><comment>Mac: Sources/BeepbarApp/App/WeBeepAuthenticationController.swift</comment></data>
   <data name="startup_and_appearance_b78b1a" xml:space="preserve"><value>Startup and appearance</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="status_956f2b" xml:space="preserve"><value>Status</value><comment>Mac: Sources/BeepbarApp/Materials/CourseMaterialsViews.swift</comment></data>
   <data name="status_and_sync_21148d" xml:space="preserve"><value>Status and sync</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>

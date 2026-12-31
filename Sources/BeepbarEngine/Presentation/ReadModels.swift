@@ -487,7 +487,18 @@ public enum ReadModels {
             syncState: phase, isSyncActive: s.sync.isActive, dataSaverPaused: visible.pause != nil, pendingChoices: s.choices.items.count,
             recordingsEnabled: inputs.recordingsEnabled, polimiSignInNeeded: inputs.polimiSignInNeeded,
             lessonsToWatch: isCounted ? toWatch : nil))
-        let next = courses.first { $0.lessons?.nextID != nil }.map { row in
+        // The Mac panel's rule (`MenuPanelModel.hero`, #918): a lesson already started first, else the newest,
+        // else the courses' order. From `TrayLessons`, so it holds with the saved counts alone, before any
+        // list. The Mac also ranks by its live percentage and its Undo, which the engine does not have.
+        // One difference stays on purpose: with everything watched Windows shows the «Sei in pari» card
+        // (`PanelModel.cs`), which the Mac dropped on 28 December.
+        let ranked = courses.enumerated().filter { $0.element.lessons?.nextID != nil }.min { a, b in
+            let (x, y) = (a.element.lessons!, b.element.lessons!)
+            if x.nextStarted != y.nextStarted { return x.nextStarted }
+            let (dx, dy) = (x.nextDate ?? .distantPast, y.nextDate ?? .distantPast)
+            return dx != dy ? dx > dy : a.offset < b.offset
+        }?.element
+        let next = ranked.map { row in
             ReadModelJSON.object([("courseId", .int(row.course.id)), ("lessonId", .string(row.lessons?.nextID)), ("number", .int(row.lessons?.nextNumber.map(Int64.init))),
                                   ("title", .string(row.lessons?.nextTitle))])
         } ?? .null

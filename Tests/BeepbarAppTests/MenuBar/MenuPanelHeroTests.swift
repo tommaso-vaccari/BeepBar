@@ -57,6 +57,16 @@ struct MenuPanelHeroTests {
         #expect(tie.courseID == 4)
     }
 
+    /// The one example the Mac and the engine's tray are both held to (#918; the engine's half is
+    /// `theTraysNextLessonIsTheStartedOneElseTheNewest` in `EngineRecordingsTests`).
+    @Test func theHeroFollowsTheTraysExample() throws {
+        func next(watched: Int?) -> Int64? {
+            resume(inputs(courses: [course(1, day: 9), course(2, day: 3, watched: watched), course(3, day: 12)]))?.courseID
+        }
+        #expect(next(watched: 38) == 2)
+        #expect(next(watched: nil) == 3)
+    }
+
     /// A course with every lesson done or no known next lecture is not a candidate. Mutation: drop the
     /// `done < total` filter (the hero would offer a lesson that does not exist).
     @Test func finishedCoursesAreNotCandidates() throws {

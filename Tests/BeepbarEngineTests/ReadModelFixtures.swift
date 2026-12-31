@@ -96,7 +96,8 @@ enum Fx {
             let left = ordered.filter { !$0.isDone }
             let next = left.first { $0.fraction > 0 } ?? left.first
             return TrayLessons(toWatch: left.count, minutes: ReadModels.minutesLeft(ordered), new: left.count { $0.isNew },
-                               nextID: next?.id, nextNumber: next?.number, nextTitle: next?.title)
+                               nextID: next?.id, nextNumber: next?.number, nextTitle: next?.title,
+                               nextDate: next?.date, nextStarted: next.map { $0.fraction > 0 } ?? false)
         }
     }
 

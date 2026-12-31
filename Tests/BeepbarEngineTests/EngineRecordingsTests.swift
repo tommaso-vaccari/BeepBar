@@ -1477,6 +1477,35 @@ struct EngineRecordingsTests {
         #expect(done.contains("caughtup"))
     }
 
+    /// The tray offers what the Mac panel's hero offers (#918): a lesson already started first, else the
+    /// newest, not the first course with something left. From the saved counts alone, without lists. The
+    /// Mac's half of this example is `theHeroFollowsTheTraysExample` in `MenuPanelHeroTests`.
+    @Test func theTraysNextLessonIsTheStartedOneElseTheNewest() throws {
+        let keys = [Self.key, Self.other, RecmanCourseKey(courseCode: "054301", academicYear: 2026)!]
+        let lectures = [Self.lecture("r1", keys[0], day: 9), Self.lecture("r2", keys[1], day: 3), Self.lecture("r3", keys[2], day: 12)]
+        let courses = (1...3).map { id in
+            CourseSnapshot(id: Int64(id), shortName: "", abbreviation: "C\(id)", displayName: "", title: "", sidebarName: "", folder: "",
+                           isEnabled: true, isVisible: true, startDate: nil, endDate: nil, imageURL: nil)
+        }
+        func next(watched: Double?) throws -> Int {
+            let s = Fx.snapshot(courses: courses) {
+                $0.recordings.isEnabled = true
+                for (index, key) in keys.enumerated() {
+                    $0.recordings.keys[Int64(index + 1)] = key
+                    $0.recordings.summaries[key] = CourseWatchSummary(done: 3, total: 10, remainingMinutes: 300, unknownDurationCount: 0, next: lectures[index])
+                }
+                if let watched { $0.recordings.progress[Self.identity("r2", keys[1])] = RecordingWatchEntry(furthest: watched) }
+            }
+            let json = ReadModels.build(.tray, snapshot: s, inputs: PresentationInputs(s))!.compact()
+            let tray = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            return try #require((tray["nextLesson"] as? [String: Any])?["courseId"] as? Int)
+        }
+        #expect(try next(watched: 0.38) == 2)
+        #expect(try next(watched: nil) == 3)
+        // Under 1%: the panel does not call it started.
+        #expect(try next(watched: 0.001) == 3)
+    }
+
     @Test func addedLessonsAreCheckedKeptAndDeleted() async throws {
         try await with { setup in
             let link = "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=abc123"

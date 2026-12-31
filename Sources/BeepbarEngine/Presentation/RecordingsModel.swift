@@ -38,9 +38,13 @@ extension PresentationInputs {
                     key == RecmanCourseKey(courseCode: next.courseCode, academicYear: next.academicYear)
                         && RecmanURLPolicy.previewTransferID(next.previewURL) == next.id ? next : nil
                 }
+                // Started as the Mac's panel counts it (`MenuBarPresenter.watchedPercent`): 1 to 99 percent.
+                let started = next.flatMap { r.progress[RecordingsStudyState.identity($0)] }
+                    .map { !$0.isCompleted && (1...99).contains(Int(($0.furthest * 100).rounded())) } ?? false
                 trayLessons[course.id] = TrayLessons(
                     toWatch: max(0, counts.total - counts.done), minutes: counts.remainingMinutes, new: counts.newCount ?? 0,
-                    nextID: next.map(RecordingsStudyState.identity), nextNumber: next.flatMap { numbers[$0.id] }, nextTitle: next.map(RecmanPresentation.title))
+                    nextID: next.map(RecordingsStudyState.identity), nextNumber: next.flatMap { numbers[$0.id] }, nextTitle: next.map(RecmanPresentation.title),
+                    nextDate: next?.recordedAt, nextStarted: started)
             }
             lessons += (archive ?? []).map { Self.lesson($0, courseID: course.id, number: numbers[$0.id], r, isMarked: marked.contains(RecordingsStudyState.identity($0))) }
             lessons += added.recordings(courseID: course.id).map {

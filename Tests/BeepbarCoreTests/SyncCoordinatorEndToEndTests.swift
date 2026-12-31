@@ -799,9 +799,65 @@ private let courseFiles = 5
         #expect(fixture.upstream.downloadCount == 0)
     }
 
+    @Test func oneForbiddenDownloadDoesNotStarveTheOtherCourse() async throws {
+        let fixture = try await Fixture(courses: 2, filesPerCourse: 20)
+        defer { fixture.remove() }
+        fixture.upstream.setStatus(course: 1, file: 0, status: 403)
+        let result = try await fixture.synchronize()
+        #expect(result.added == 39 && result.failures == 0)
+        #expect(result.perCourse.flatMap { $0.failedItems }.filter { $0.refused == true }.count == 1)
+        #expect(fixture.upstream.validationCount == 1)
+
+        let retry = try await fixture.synchronize()
+        #expect(retry.added == 0 && retry.failures == 0)
+        #expect(retry.perCourse.flatMap { $0.failedItems }.count == 1)
+        fixture.upstream.setStatus(course: 1, file: 0, status: 200)
+        let recovered = try await fixture.synchronize()
+        #expect(recovered.added == 1)
+    }
+
+    @Test func twoPersistentRefusalsRemainVisibleOnRetry() async throws {
+        let fixture = try await Fixture(courses: 1, filesPerCourse: 3)
+        defer { fixture.remove() }
+        for index in 0..<2 { fixture.upstream.setStatus(course: 1, file: index, status: 403) }
+        for expected in [1, 0, 0] {
+            let result = try await fixture.synchronize()
+            #expect(result.added == expected && result.failures == 0)
+            #expect(result.perCourse.flatMap { $0.failedItems }.filter { $0.refused == true }.count == 2)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func anUnauthorizedDownloadAlwaysStopsTheRunEvenAlongsideAForbiddenFile(expire: Bool) async throws {
+        let fixture = try await Fixture(courses: 1, filesPerCourse: 2)
+        defer { fixture.remove() }
+        let upstream = fixture.upstream
+        upstream.setStatus(course: 1, file: 0, status: 403)
+        upstream.setStatus(course: 1, file: 1, status: 401)
+        upstream.holdAnswer("file 1/1")
+        defer { upstream.releaseAnswer() }
+        await #expect(throws: expire ? WeBeepAPIError.invalidToken : WeBeepAPIError.transport(401)) {
+            try await fixture.coordinator.synchronize(targets: fixture.targets, token: "test-token", mode: .manual, networkAccess: .unrestricted) { progress in
+                if progress.completed == 1 {
+                    upstream.tokenIsValid = !expire
+                    upstream.releaseAnswer()
+                }
+            }
+        }
+        #expect(upstream.validationCount == 2)
+    }
+
+    @Test func repeatedForbiddenDownloadsStopTheRun() async throws {
+        let fixture = try await Fixture(courses: 1, filesPerCourse: 8)
+        defer { fixture.remove() }
+        for index in 0..<8 { fixture.upstream.setStatus(course: 1, file: index, status: 403) }
+        await #expect(throws: WeBeepAPIError.transport(403)) { try await fixture.synchronize() }
+        #expect(fixture.upstream.validationCount == 1)
+    }
+
     @Test(arguments: [401, 403])
     func validatesTokenOnceBeforeClassifyingDownloadAuthorizationFailure(_ status: Int) async throws {
-        let fixture = try await Fixture()
+        let fixture = try await Fixture(courses: 1, filesPerCourse: 1)
         defer { fixture.remove() }
         fixture.upstream.setStatus(course: 1, file: 0, status: status)
 
@@ -811,10 +867,10 @@ private let courseFiles = 5
         #expect(fixture.upstream.validationCount == 1)
     }
 
-    @Test func reportsExpiredTokenAfterDownloadAuthorizationFailure() async throws {
+    @Test(arguments: [401, 403]) func reportsExpiredTokenAfterDownloadAuthorizationFailure(_ status: Int) async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
-        fixture.upstream.setStatus(course: 1, file: 0, status: 401)
+        fixture.upstream.setStatus(course: 1, file: 0, status: status)
         fixture.upstream.tokenIsValid = false
 
         await #expect(throws: WeBeepAPIError.invalidToken) {
@@ -1116,6 +1172,49 @@ private let courseFiles = 5
         let seen = calls.withLock { $0 }
         #expect(seen.count == 1)
         #expect(seen.first?[1]?.isComplete == true)
+    }
+
+    @Test func cancellationInterruptsAStalledForbiddenTokenCheck() async throws {
+        let fixture = try await Fixture(courses: 1, filesPerCourse: 1)
+        defer { fixture.upstream.releaseAnswer(); fixture.remove() }
+        fixture.upstream.setStatus(course: 1, file: 0, status: 403)
+        let (held, signal) = AsyncStream<Void>.makeStream()
+        fixture.upstream.holdAnswer("validation", onHold: { signal.yield() })
+        let task = Task {
+            defer { signal.finish() }
+            return try await fixture.synchronize()
+        }
+        for await _ in held { break }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(fixture.upstream.validationCount == 1)
+        #expect(try await fixture.database.baselines(rootID: fixture.rootID).isEmpty)
+        #expect(fixture.stagingFiles().isEmpty)
+    }
+
+    @Test func aThrottleAfterForbiddenFilesStillStopsTheRun() async throws {
+        let fixture = try await Fixture(courses: 1, filesPerCourse: 3)
+        defer { fixture.remove() }
+        fixture.upstream.setStatus(course: 1, file: 0, status: 403)
+        fixture.upstream.setStatus(course: 1, file: 1, status: 403)
+        fixture.upstream.setStatus(course: 1, file: 2, status: 429)
+        fixture.upstream.setRetryAfter("120")
+        await #expect(throws: WeBeepAPIError.throttled(ServerThrottle(status: 429, retryAfter: 120))) {
+            try await fixture.synchronize(mode: .automatic)
+        }
+        #expect(fixture.upstream.validationCount == 1)
+        #expect(fixture.stagingFiles().isEmpty)
+    }
+
+    @Test func expiredTokenDoesNotStartReplacementDownloads() async throws {
+        let fixture = try await Fixture(courses: 1, filesPerCourse: 12)
+        defer { fixture.remove() }
+        for index in 0..<12 { fixture.upstream.setStatus(course: 1, file: index, status: 403) }
+        fixture.upstream.tokenIsValid = false
+        await #expect(throws: WeBeepAPIError.invalidToken) { try await fixture.synchronize() }
+        #expect(fixture.upstream.validationCount == 1)
+        #expect(fixture.upstream.downloadCount <= SyncCoordinatorMode.manual.downloadConcurrency)
+        #expect(fixture.stagingFiles().isEmpty)
     }
 
     @Test func cancellationLeavesNoBaselineOrStagingArtifacts() async throws {
@@ -2783,26 +2882,31 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
     /// The one answer kept back until `releaseAnswer`; a release with nothing waiting opens it for good.
     private var heldRequest: String?
     private var heldAnswer: (() -> Void)?
-    func holdAnswer(_ request: String) { lock.withLock { heldRequest = request } }
+    private var onHold: (@Sendable () -> Void)?
+    func holdAnswer(_ request: String, onHold: (@Sendable () -> Void)? = nil) {
+        lock.withLock { heldRequest = request; self.onHold = onHold }
+    }
     func deferAnswer(to request: URLRequest, _ answer: @escaping () -> Void) {
         let deferred = lock.withLock { () -> Bool in
             guard let heldRequest, name(of: request) == heldRequest else { return false }
             heldAnswer = answer
+            onHold?()
             return true
         }
         if !deferred { answer() }
     }
     func releaseAnswer() {
         let answer = lock.withLock { () -> (() -> Void)? in
-            defer { heldRequest = nil; heldAnswer = nil }
+            defer { heldRequest = nil; heldAnswer = nil; onHold = nil }
             return heldAnswer
         }
         answer?()
     }
-    /// "contents 2" or "file 1/0"; nil for any other request.
+    /// "validation", "contents 2" or "file 1/0"; nil for any other request.
     private func name(of request: URLRequest) -> String? {
         if request.httpMethod == "POST" {
             let body = String(data: request.httpBody ?? bodyData(from: request.httpBodyStream), encoding: .utf8) ?? ""
+            if formValue("wsfunction", body: body) == "core_webservice_get_site_info" { return "validation" }
             guard formValue("wsfunction", body: body) == "core_course_get_contents" else { return nil }
             return "contents \(formValue("courseid", body: body) ?? "")"
         }

@@ -22,6 +22,8 @@ public protocol SettingsStore: Sendable {
     func flush()
     /// Writes now and answers whether what was set is on the disk: nothing is said erased or saved before (#918).
     func commit() -> Bool
+    /// Deletes the copies of the settings the store set aside, and answers whether none is left (#918).
+    func eraseSetAside() -> Bool
 }
 
 extension SettingsStore {
@@ -29,4 +31,6 @@ extension SettingsStore {
     public func flush() {}
     // Stores without an engine-managed write buffer have no queued replacement to acknowledge.
     public func commit() -> Bool { flush(); return true }
+    // A store that keeps no copy of its own.
+    public func eraseSetAside() -> Bool { true }
 }

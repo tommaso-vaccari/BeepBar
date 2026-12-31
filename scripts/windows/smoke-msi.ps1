@@ -118,6 +118,8 @@ try { Check ((Invoke-Msi /x $Msi 'locked-uninstall') -eq 0) 'uninstall exits 0 w
 finally { $held.Dispose() }
 Check (Test-Path $signIn[0]) 'the held file survived'
 $atLogon = Get-RemoveSignInAtLogon
+if ($null -eq $atLogon) { Select-String -Path "$logs\locked-uninstall.log" -Pattern 'RemovingSignIn|RemoveSignInAtLogon|reg\.exe|WixQuietExec|ERROR' | ForEach-Object Line | Write-Host }
+Check ($null -ne $atLogon) 'the uninstall wrote the removal'
 Check ($atLogon.StartsWith('cmd /d /c ') -and $atLogon.Length -le 260) "a removal is left for the next logon: $atLogon"
 # What Windows runs at the next logon.
 function Invoke-AtLogon([string]$Command) { Start-Process cmd.exe -ArgumentList $Command.Substring(4) -Wait -WindowStyle Hidden }

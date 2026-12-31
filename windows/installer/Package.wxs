@@ -82,14 +82,15 @@
     <CustomAction Id="RemoveSignIn" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="deferred" Impersonate="yes" Return="ignore" />
 
     <!-- A sign-in file that another program holds open survives the del above (#918 A16-F01). If a .dpapi is still there,
-         Windows deletes it once at the next logon (RunOnce removes its value before running it). The command for RunOnce
-         is a property of its own, set just before it is used: a Target cannot hold both in 255 characters. It carries the
-         real folder, not %LOCALAPPDATA%, so that nothing depends on the environment of the installer; its quotes are
-         doubled for reg.exe, and keep a user name with & inside them. RunOnce takes at most 260 characters. -->
+         Windows deletes it once at the next logon (RunOnce removes its value before running it). The reg.exe arguments are
+         a property of their own, set just before they are used: a Target cannot hold the whole command in 255 characters.
+         The folder is the real one, not %LOCALAPPDATA%, so that nothing depends on the environment of the installer. It
+         goes into %A of a "for", which cmd puts in after it has read the line: a user name with & or ! is not read as part
+         of the command. reg.exe takes \" for a quote ("" made it split the value), and RunOnce takes 260 characters. -->
     <CustomAction Id="SetRemoveSignInAtLogon" Property="RemoveSignInAtLogon"
-                  Value="cmd /d /c cd /d &quot;&quot;[LocalAppDataFolder]BeepBar&quot;&quot; &amp;&amp; del /f /q /a credential.dpapi .credential-*.tmp recordings-session.dpapi .recordings-session-*.tmp" />
+                  Value="add HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce /v BeepBarRemoveSignIn /d &quot;cmd /d /c cd /d \&quot;%~A\&quot; &amp;&amp; del /f /q /a credential.dpapi .credential-*.tmp recordings-session.dpapi .recordings-session-*.tmp&quot; /f" />
     <CustomAction Id="SetKeepRemovingSignIn" Property="KeepRemovingSignIn"
-                  Value="&quot;[System64Folder]cmd.exe&quot; /d /s /c &quot;if exist &quot;[LocalAppDataFolder]BeepBar\*.dpapi&quot; &quot;[System64Folder]reg.exe&quot; add HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce /v BeepBarRemoveSignIn /d &quot;[RemoveSignInAtLogon]&quot; /f&quot;" />
+                  Value="&quot;[System64Folder]cmd.exe&quot; /d /s /c &quot;for %A in (&quot;[LocalAppDataFolder]BeepBar&quot;) do if exist &quot;%~A\*.dpapi&quot; &quot;[System64Folder]reg.exe&quot; [RemoveSignInAtLogon]&quot;" />
     <CustomAction Id="KeepRemovingSignIn" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="deferred" Impersonate="yes" Return="ignore" />
 
     <InstallExecuteSequence>

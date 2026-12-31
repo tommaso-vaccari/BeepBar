@@ -30,6 +30,7 @@ Scope: issue [#257](https://github.com/tommaso-vaccari/BeepBar/issues/257), with
 | 0.5 | The undo of a done lesson, `beepbar_recordings_undo_done`; the file news looked at, `beepbar_news_mark_seen` and `TRAY.fileNewsSeen` (#933) |
 | 0.7 | The [study timer](#study-timer-07): `beepbar_timer_*`, `STUDY_TIMER`, `BEEPBAR_EVENT_TIMER`, `BEEPBAR_EVENT_TIMER_ALERT` (#951). 0.6 was never released |
 | 0.8 | The updates of excluded files: `COURSE.materials.excludedUpdates`, `beepbar_file_excluded_update_shown`. The check of the sign-in: `beepbar_account_verify`, `ACCOUNT.credentialCheck` (#978) |
+| 0.9 | The outcome of each tick of a lesson: model [`TICKS`](#ticks-model-19) (#918) |
 
 ## Ownership
 
@@ -124,7 +125,7 @@ The calls planned in #260 arrive as minor bumps: richer progress events, conflic
 
 # 0.2 engine contract (#462, exported since #463 slice 1)
 
-Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.8` (0.2 plus the [agent CLI](#agent-cli-03), the cookies of the sign-in, the undo of a done lesson, the file news looked at, the study timer, the updates of excluded files and the check of the sign-in), and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5), and `beepbar_string_free`. Slice 2 adds the account, course, root and sync run commands and models `ACCOUNT` (8), `COURSES` (2) and `SYNC_STATUS` (7). Slice 3 adds the `settings_set_*` and `host_*` commands. The notifications slice adds `beepbar_engine_notifications_ack` and model `NOTIFICATIONS` (11). The presentation slice adds models `HOME` (1), `COURSE` (3), `NEWS` (4), `TRAY` (6) and `TOUR` (10); news and the new files come from the result of the last sync. The recordings slice (#488) adds the `beepbar_recordings_*` and `beepbar_playback_*` commands, models `WATCHLIST` (15) and `PLAYBACK` (16), and the lessons of the models above. The files slice (#658) adds `beepbar_course_show_files`, `beepbar_course_set_list_visible`, `beepbar_course_set_color`, `beepbar_course_reset_colors`, the `beepbar_file_*`, `beepbar_organize_*` and `beepbar_module_folders_*` commands and models `ORGANIZE` (12) and `MODULE_FOLDERS` (13); `COURSE.files` is empty until `show_files` names that course. The choices slice (#582, #670) adds `beepbar_choice_resolve`, `beepbar_recovery_retry`, `beepbar_recovery_abandon_moves`, `beepbar_root_confirm` and models `PENDING_CHOICES` (9) and `ROOT` (14). Every command and read now reaches the engine; one whose platform part a host does not have returns `E_UNSUPPORTED`. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
+Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.9` (0.2 plus the [agent CLI](#agent-cli-03), the cookies of the sign-in, the undo of a done lesson, the file news looked at, the study timer, the updates of excluded files, the check of the sign-in and `TICKS`), and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5), and `beepbar_string_free`. Slice 2 adds the account, course, root and sync run commands and models `ACCOUNT` (8), `COURSES` (2) and `SYNC_STATUS` (7). Slice 3 adds the `settings_set_*` and `host_*` commands. The notifications slice adds `beepbar_engine_notifications_ack` and model `NOTIFICATIONS` (11). The presentation slice adds models `HOME` (1), `COURSE` (3), `NEWS` (4), `TRAY` (6) and `TOUR` (10); news and the new files come from the result of the last sync. The recordings slice (#488) adds the `beepbar_recordings_*` and `beepbar_playback_*` commands, models `WATCHLIST` (15) and `PLAYBACK` (16), and the lessons of the models above. The files slice (#658) adds `beepbar_course_show_files`, `beepbar_course_set_list_visible`, `beepbar_course_set_color`, `beepbar_course_reset_colors`, the `beepbar_file_*`, `beepbar_organize_*` and `beepbar_module_folders_*` commands and models `ORGANIZE` (12) and `MODULE_FOLDERS` (13); `COURSE.files` is empty until `show_files` names that course. The choices slice (#582, #670) adds `beepbar_choice_resolve`, `beepbar_recovery_retry`, `beepbar_recovery_abandon_moves`, `beepbar_root_confirm` and models `PENDING_CHOICES` (9) and `ROOT` (14). Every command and read now reaches the engine; one whose platform part a host does not have returns `E_UNSUPPORTED`. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
 
 Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #521.
 
@@ -453,8 +454,24 @@ The checks run in this order:
 | 16 | `PLAYBACK` | 0 |
 | 17 | `SITES` | 0 |
 | 18 | `STUDY_TIMER` | 0 |
+| 19 | `TICKS` | 0 |
 
 The ids are fixed and append-only.
+
+### Ticks (model 19)
+
+How each `recordings_set_done` and `recordings_undo_done` ended (#918): `OK` from the call means accepted, not saved. `recordings_set_all_done` has no entry: a failure is `COURSE.recordings.problem`.
+
+```jsonc
+{"schemaVersion":1,"generation":7,"since":2,"last":4,"lessons":[
+  {"lessonId":"2026:058167:a","serial":3,"saved":true,"canUndo":true}]}
+```
+
+- `lessons` has the last outcome of each lesson, by `serial`. Numbers only grow while the engine lives.
+- `since`: the history before it is gone ("Forget study data", sign-out, Recordings off, another account). A command sent before gets no outcome, and its `Annulla` is gone. An expired Polimi sign-in does not raise it.
+- `canUndo`: `recordings_undo_done` has something to take back. With `saved:false` it can be pressed again.
+- Every accepted command ends with an outcome or a higher `since`, and `BEEPBAR_EVENT_RECORDINGS`. A host reads the `last` of `TICKS` before it sends: an outcome above it is news for that click.
+- Lesson ids only. Never log the document.
 
 ### Notifications (model 11)
 

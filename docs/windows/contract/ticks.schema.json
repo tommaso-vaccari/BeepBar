@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TICKS (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "generation",
+    "since",
+    "last",
+    "lessons"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "since": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "last": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "lessons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lessonId",
+          "serial",
+          "saved",
+          "canUndo"
+        ],
+        "properties": {
+          "lessonId": {
+            "type": "string"
+          },
+          "serial": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "saved": {
+            "type": "boolean"
+          },
+          "canUndo": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

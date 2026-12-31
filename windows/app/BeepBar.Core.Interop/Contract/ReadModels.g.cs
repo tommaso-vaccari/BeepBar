@@ -704,6 +704,23 @@ public sealed record SyncStatusModel(
     static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.SyncStatusModel(json);
 }
 
+public sealed record TicksLessonsItem(
+    string LessonId,
+    long Serial,
+    bool Saved,
+    bool CanUndo);
+
+public sealed record TicksModel(
+    int SchemaVersion,
+    ulong Generation,
+    long Since,
+    long Last,
+    TicksLessonsItem[] Lessons) : IReadModel
+{
+    public static int ModelId => Model.Ticks;
+    static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.TicksModel(json);
+}
+
 public enum TourStepsItemScene { Home, Course, Lecture, News, SettingsLook, HelpMenu }
 
 public enum TourStepsItemTagsItemSide { Left, Right, Neutral }
@@ -1801,6 +1818,19 @@ internal static partial class ReadModelReader
         json.GetProperty("nextAutomaticRun"u8) is { ValueKind: not JsonValueKind.Null } nextAutomaticRunValue ? Date(nextAutomaticRunValue) : null,
         SyncStatusSchedule(json.GetProperty("schedule"u8)),
         Items(json.GetProperty("recentRuns"u8), SyncStatusRecentRunsItem));
+
+    internal static TicksLessonsItem TicksLessonsItem(JsonElement json) => new(
+        Text(json.GetProperty("lessonId"u8)),
+        Long(json.GetProperty("serial"u8)),
+        Flag(json.GetProperty("saved"u8)),
+        Flag(json.GetProperty("canUndo"u8)));
+
+    internal static TicksModel TicksModel(JsonElement json) => new(
+        Int(json.GetProperty("schemaVersion"u8)),
+        Unsigned(json.GetProperty("generation"u8)),
+        Long(json.GetProperty("since"u8)),
+        Long(json.GetProperty("last"u8)),
+        Items(json.GetProperty("lessons"u8), TicksLessonsItem));
 
     private static TourStepsItemScene TourStepsItemScene(JsonElement json) => Text(json) switch
     {

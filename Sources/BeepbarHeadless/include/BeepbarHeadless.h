@@ -25,8 +25,9 @@ extern "C" {
    0.4 the cookies of the sign-in (#849).
    0.5 the undo of a done lesson and the file news looked at (#933).
    0.7 the study timer (#951); 0.6 was never released.
-   0.8 the updates of excluded files and the check of the sign-in (#978). */
-#define BEEPBAR_ABI_VERSION ((0u << 16) | 8u)
+   0.8 the updates of excluded files and the check of the sign-in (#978).
+   0.9 the outcome of each tick of a lesson (#918). */
+#define BEEPBAR_ABI_VERSION ((0u << 16) | 9u)
 uint32_t beepbar_abi_version(void);
 
 typedef void *beepbar_sync_t;
@@ -471,6 +472,11 @@ int32_t beepbar_timer_refresh(beepbar_engine_t engine);
 /* Minutes: study 1..180, short break 1..60, long break 1..90; a long break every 2..12 study phases. */
 int32_t beepbar_timer_set_pomodoro(beepbar_engine_t engine, int32_t study_minutes, int32_t short_break_minutes,
                                    int32_t long_break_minutes, int32_t long_break_every);
+/* 0.9. How each recordings_set_done and recordings_undo_done ended (#918): an accepted command is not a saved one.
+   {since, last, lessons:[{lessonId, serial, saved, canUndo}]}, the last outcome of each lesson. Read it again on
+   BEEPBAR_EVENT_RECORDINGS. Nothing asked before `since` gets an outcome: its history is gone. */
+#define BEEPBAR_MODEL_TICKS           19
+
 #ifdef __cplusplus
 }
 #endif

@@ -140,6 +140,18 @@ extension ReadModels {
         return LessonFiles.files(title: recording.title, recordedAt: recording.recordedAt, in: files.filter { $0.state != .excluded && $0.state != .trashed }) { $0.path }.map(\.id)
     }
 
+    /// Only numbers and lesson ids, by `serial` so that the same snapshot is the same bytes (#918).
+    static func ticks(_ s: EngineSnapshot) -> ReadModelJSON {
+        let ticks = s.recordings.ticks
+        return .document(generation: s.generation, [
+            ("since", .int(Int64(ticks.since))),
+            ("last", .int(Int64(ticks.last))),
+            ("lessons", .array(ticks.lessons.sorted { $0.value.serial < $1.value.serial }.map { id, outcome in
+                .object([("lessonId", .string(id)), ("serial", .int(Int64(outcome.serial))), ("saved", .bool(outcome.saved)), ("canUndo", .bool(outcome.canUndo))])
+            })),
+        ])
+    }
+
     static func watchlist(_ s: EngineSnapshot) -> ReadModelJSON {
         let r = s.recordings
         let enabled = s.courses.courses.filter(\.isEnabled)

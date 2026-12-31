@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "since": 2,
+  "last": 4,
+  "lessons": [
+    {
+      "lessonId": "2026:058167:a",
+      "serial": 3,
+      "saved": true,
+      "canUndo": true
+    },
+    {
+      "lessonId": "2026:058167:b",
+      "serial": 4,
+      "saved": false,
+      "canUndo": true
+    }
+  ]
+}

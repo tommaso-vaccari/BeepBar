@@ -437,6 +437,13 @@ enum Fx {
             $0.step = .moving; $0.target = .week; $0.plan = organizePlan(); $0.planID = 3; $0.isLoading = true; $0.movedFiles = 2; $0.isCommitted = true
         }))
         out.append(entry(.organize, "Organize4", organize { $0.step = .done; $0.current = .week; $0.target = .week; $0.movedFiles = 5; $0.previous = .webeep }))
+        // TICKS (#918): one lesson saved, one failed whose «Annulla» can be pressed again.
+        out.append(entry(.ticks, "Ticks", snapshot { s in
+            s.recordings.ticks.since = 2
+            s.recordings.ticks.last = 4
+            s.recordings.ticks.lessons = ["2026:058167:a": .init(serial: 3, saved: true, canUndo: true), "2026:058167:b": .init(serial: 4, saved: false, canUndo: true)]
+        }))
+        out.append(entry(.ticks, "TicksNone", snapshot()))
         // WATCHLIST, and what the archive says on the course page (#488).
         out.append(entry(.watchlist, "Watchlist", recordings()))
         out.append(entry(.watchlist, "WatchlistEmpty", snapshot { ($0.recordings.isEnabled, $0.recordings.access, $0.recordings.canEditStudy, $0.recordings.canAddLessons) = (true, .ready, true, true) }))

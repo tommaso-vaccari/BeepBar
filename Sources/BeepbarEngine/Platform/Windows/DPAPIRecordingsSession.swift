@@ -33,8 +33,20 @@ public struct DPAPIRecordingsSession: Sendable {
         try read().flatMap(Self.open).map { RecmanSessionAge.expiration(signedInAt: $0.created, now: now) }
     }
 
+    /// A date that cannot be read (the file, or its decryption) fails the save rather than passing for a first one,
+    /// which would grant ten new days (#918 A10-F02). Failing loses nothing: the file keeps what it has, the vault logs
+    /// it and the next visit saves again; treating it as expired would throw away a session that may be good. A new
+    /// sign-in does not ask, and a damaged file is also dropped by the vault at its next load.
     public func save(_ data: Data, newSignIn: Bool = false, now: Date = Date()) throws {
-        let previous = newSignIn ? nil : (try? read()).flatMap { $0 }.flatMap(Self.open)?.created
+        try save(data, newSignIn: newSignIn, now: now, read: read)
+    }
+
+    func save(_ data: Data, newSignIn: Bool, now: Date, read: () throws -> Data?) throws {
+        var previous: Date?
+        if !newSignIn, let blob = try read() {
+            guard let opened = Self.open(blob) else { throw CocoaError(.fileReadCorruptFile) }
+            previous = opened.created
+        }
         let created = RecmanSessionAge.signInDate(previous: previous, newSignIn: newSignIn, now: now)
         var plain = withUnsafeBytes(of: created.timeIntervalSince1970.bitPattern.littleEndian) { Data($0) }
         plain.append(data)

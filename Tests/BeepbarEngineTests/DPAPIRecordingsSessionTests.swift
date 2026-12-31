@@ -1,5 +1,5 @@
 #if os(Windows)
-import BeepbarEngine
+@testable import BeepbarEngine
 import Foundation
 import Testing
 
@@ -73,13 +73,26 @@ struct DPAPIRecordingsSessionTests {
         }
     }
 
-    /// Not a session BeepBar can read: the vault drops what it cannot decode.
-    @Test func aDamagedFileReadsAsUndecodableAndCanBeReplaced() throws {
+    /// #918 A10-F02: a date that cannot be read is not a first save.
+    @Test func aSaveThatCannotReadTheDateKeepsTheSavedSession() throws {
+        try with { _, store in
+            try store.save(Data("one".utf8), now: start)
+            #expect(throws: CocoaError.self) {
+                try store.save(Data("two".utf8), newSignIn: false, now: start + day) { throw CocoaError(.fileReadUnknown) }
+            }
+            #expect(try store.load(now: start + day) == Data("one".utf8))
+            #expect(try store.expirationDate(now: start + day) == start + 10 * day)
+        }
+    }
+
+    /// Not a session BeepBar can read: the vault drops what it cannot decode. Only a sign-in writes over it.
+    @Test func aDamagedFileReadsAsUndecodableAndASignInReplacesIt() throws {
         try with { directory, store in
             try store.save(Data("one".utf8), now: start)
             try Data("garbage".utf8).write(to: directory.appendingPathComponent(DPAPIRecordingsSession.fileName))
             #expect(try store.load(now: start) == Data())
-            try store.save(Data("two".utf8), now: start + day)
+            #expect(throws: CocoaError.self) { try store.save(Data("two".utf8), now: start + day) }
+            try store.save(Data("two".utf8), newSignIn: true, now: start + day)
             #expect(try store.expirationDate(now: start + day) == start + 11 * day)
         }
     }

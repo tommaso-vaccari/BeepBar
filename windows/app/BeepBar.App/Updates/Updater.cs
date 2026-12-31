@@ -149,7 +149,7 @@ internal static class Updater
     private static void Then(Action action)
     {
         lock (s_lock) // a timer comes here too
-            if (s_started is { } started) s_started = started.ContinueWith(_ => action(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+            if (s_started is { } started) s_started = UpdateSchedule.After(started, action);
     }
 
     public static void Stop()

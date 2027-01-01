@@ -190,6 +190,7 @@ struct EngineOrganizeTests {
         // The listing on screen follows the files.
         await s.h.until { $0.materials.loadingCourseID == nil }
         #expect(Set((s.h.snapshot.materials.files[1] ?? []).map(\.path)) == Set(s.files.keys))
+        #expect(s.h.snapshot.materials.layouts[1] == .week, "a lesson open now would look for its files in the old layout (#1052)")
 
         // «Annulla» is a plan like any other.
         _ = try await s.plan(.webeep)
@@ -197,6 +198,8 @@ struct EngineOrganizeTests {
         try await s.apply()
         #expect(s.files == before)
         #expect(try await s.layout() == .webeep)
+        await s.h.until { $0.materials.loadingCourseID == nil }
+        #expect(s.h.snapshot.materials.layouts[1] == .webeep)
     }
 
     @Test func restoreOpensOnThePlanBackToMoodlesLayout() async throws {

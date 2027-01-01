@@ -9,6 +9,7 @@ import Foundation
     var courseMaterialsIdentity: UUID { get set }
     var courseMaterialsLoadingCourseID: Int64? { get set }
     var courseMaterialsFiles: [Int64: [CourseMaterialsFile]] { get set }
+    var courseMaterialsLayouts: [Int64: CourseLayout] { get set }
     var latestMaterialsUndo: CourseMaterialsUndo? { get set }
     var materialsUndoDepth: Int { get set }
     var courseMaterialsUpdates: [ExcludedUpdate] { get set }
@@ -77,7 +78,7 @@ import Foundation
         shownCourseID = nil
         host.courseMaterialsLoadingCourseID = nil
         mirroredMaterials = nil
-        host.courseMaterialsFiles = [:]; host.latestMaterialsUndo = nil; host.materialsUndoDepth = 0; host.courseMaterialsUpdates = []
+        host.courseMaterialsFiles = [:]; host.courseMaterialsLayouts = [:]; host.latestMaterialsUndo = nil; host.materialsUndoDepth = 0; host.courseMaterialsUpdates = []
         homeMaterialsReadMarker = nil
         host.courseMaterialsProblem = nil; host.courseMaterialsBusy = false
     }
@@ -91,6 +92,10 @@ import Foundation
         if materials.loadingCourseID != old?.loadingCourseID { host.courseMaterialsLoadingCourseID = materials.loadingCourseID }
         if materials.lastUndo != old?.lastUndo { host.latestMaterialsUndo = materials.lastUndo }
         if materials.undoDepth != old?.undoDepth { host.materialsUndoDepth = materials.undoDepth }
+        // Merged as the files below: a listing the engine dropped stays shown, with the layout it was read in.
+        // Before the files' early return, because a new layout can leave every file where it was (#1052).
+        let layouts = host.courseMaterialsLayouts.merging(materials.layouts) { _, new in new }
+        if layouts != host.courseMaterialsLayouts { host.courseMaterialsLayouts = layouts }
         let oldFiles = old?.files ?? [:]
         guard materials.files != oldFiles else { return }
         var files = host.courseMaterialsFiles

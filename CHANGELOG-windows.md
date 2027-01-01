@@ -15,6 +15,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 - The keyboard shortcuts list no longer shows Ctrl + click and Shift + click to select several files: they did nothing (#918).
 - Turning off automatic update checks also stops an update still downloading from installing without asking (#918).
 - A recording that does not show a picture within 30 seconds no longer loads for ever: BeepBar asks for a new address, or opens it in the browser (#918).
+- On the lecture page, the materials shown with a lesson follow how the course's folders are organized: by week, only the files of the lesson's week; otherwise, only the folder or files named after it. With no match, none are shown (#1052).
 - During a sync, Home shows the new files as on the Mac: none when it starts, the ones it brought when it ends (#918).
 - With recordings on, the list of lessons stays in Home during a sync, also before the first lesson (#918).
 - If the study history file cannot be checked, erasure stays pending for a retry (#918).

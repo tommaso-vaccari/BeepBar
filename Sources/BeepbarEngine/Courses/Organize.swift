@@ -453,7 +453,7 @@ extension BeepbarEngine {
 
     /// Files of the course changed place: its listing is read again if it is on screen, else when it opens.
     func filesMoved(_ courseID: Int64) {
-        state.materials.files[courseID] = nil
+        state.materials.drop(courseID)
         if materialsRuntime.openCourseID == courseID { refreshOpenMaterials() }
     }
 }

@@ -589,6 +589,7 @@ struct EngineMaterialsTests {
             if changesFolder {
                 await h.until { $0.materials.files[1] != nil && $0.materials.loadingCourseID == nil }
                 expected.files = h.snapshot.materials.files
+                expected.layouts = [1: .webeep]
             }
             #expect(h.snapshot.materials == expected)
             let listings = store.listings
@@ -713,11 +714,11 @@ final class FakeMaterialsStore: MaterialsStore, @unchecked Sendable {
     func failListing(_ fails: Bool) { lock.withLock { listingFails = fails } }
     func failActions(with error: any Error) { lock.withLock { actionFailure = error } }
 
-    func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> [MaterialInput] {
+    func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> MaterialsListing {
         try lock.withLock {
             reads += 1
             if listingFails { throw Injected() }
-            return files
+            return MaterialsListing(files: files, layout: .webeep)
         }
     }
 
@@ -750,10 +751,10 @@ final class HeldMaterialsStore: MaterialsStore, @unchecked Sendable {
     func holdNextListing(_ gate: PlainGate) { lock.withLock { listingGate = gate } }
     func holdNextAction(_ gate: PlainGate) { lock.withLock { actionGate = gate } }
 
-    func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> [MaterialInput] {
-        let files = try await core.listing(courseID: courseID, rootID: rootID, rootPath: rootPath)
+    func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> MaterialsListing {
+        let listing = try await core.listing(courseID: courseID, rootID: rootID, rootPath: rootPath)
         await hold(lock.withLock { defer { listingGate = nil }; return listingGate })
-        return files
+        return listing
     }
 
     func perform(_ action: MaterialsAction, rootID: UUID, rootPath: String) async throws -> MaterialsUndo? {

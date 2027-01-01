@@ -132,12 +132,13 @@ extension ReadModels {
         return .document(generation: s.generation, [("playback", shown ?? .null), ("link", link ?? .null)])
     }
 
-    /// Of the course's files, the ones of this lesson (`LessonFiles`).
-    private static func fileIDs(of playback: PlaybackSnapshot, _ s: EngineSnapshot) -> [String] {
+    /// Of the course's files, the ones of this lesson (`LessonFiles`): the same answer as the Mac's `LectureMaterials`.
+    static func fileIDs(of playback: PlaybackSnapshot, _ s: EngineSnapshot, timeZone: TimeZone = .current) -> [String] {
         guard let id = playback.courseID, let files = s.materials.files[id], !files.isEmpty,
               let recording = s.recordings.added.lessons.first(where: { RecordingsStudyState.identity($0.recording) == playback.lessonID })?.recording
                 ?? s.recordings.recording(playback.lessonID) else { return [] }
-        return LessonFiles.files(title: recording.title, recordedAt: recording.recordedAt, in: files.filter { $0.state != .excluded && $0.state != .trashed }) { $0.path }.map(\.id)
+        return LessonFiles.files(title: recording.title, recordedAt: recording.recordedAt, in: files.filter { $0.state != .excluded && $0.state != .trashed },
+                                 layout: s.materials.layouts[id], timeZone: timeZone) { $0.path }.map(\.id)
     }
 
     static func watchlist(_ s: EngineSnapshot) -> ReadModelJSON {

@@ -426,6 +426,8 @@ enum AccountState: Equatable {
     @Published var courseMaterialsFiles: [Int64: [CourseMaterialsFile]] = [:] {
         didSet { courseMaterialsRevision &+= 1 }
     }
+    /// The layout each listing above was read with; missing when not known (`LessonFiles`).
+    @Published var courseMaterialsLayouts: [Int64: CourseLayout] = [:]
     /// Counts every publication of `courseMaterialsFiles` (and, when a mutation starts, the moment
     /// listings may be about to change). It is the "listing revision" for caches derived from the
     /// listings (Home's move destinations). Not published: it moves with the listings.

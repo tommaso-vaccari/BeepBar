@@ -182,7 +182,7 @@ extension BeepbarEngine {
         if failure == nil {
             courseRuntime.folders[courseID] = folder
             rebuildCourseSnapshot()
-            state.materials.files[courseID] = nil
+            state.materials.drop(courseID)
             if materialsRuntime.openCourseID == courseID { refreshOpenMaterials() }
         } else if pending {
             state.courses.recoveryBlocked = true

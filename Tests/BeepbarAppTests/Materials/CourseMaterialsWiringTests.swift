@@ -598,6 +598,22 @@ private struct MaterialsWiringFixture: Sendable {
         await fixture.remove()
     }
 
+    /// A layout can change and leave every file where it was: the Lecture page still has to hear of it (#1052).
+    @Test func theLayoutComesWithTheListingAlsoWhenNoFileMoved() async throws {
+        let fixture = try await MaterialsWiringFixture.make()
+        let controller = await controller(fixture)
+        #expect(controller.courseMaterialsLayouts[1] == nil)
+        await controller.refreshCourseMaterials(courseID: 1)
+        let files = controller.courseMaterialsFiles[1]
+        #expect(files?.count == 1 && controller.courseMaterialsLayouts[1] == .webeep)
+        let move = PendingLayoutMove(rootID: fixture.rootID, courseID: 1, layout: .week, files: [])
+        try await fixture.database.beginLayoutMove(move)
+        try await fixture.database.commitLayoutMove(move)
+        await controller.refreshCourseMaterials(courseID: 1)
+        #expect(controller.courseMaterialsFiles[1] == files && controller.courseMaterialsLayouts[1] == .week)
+        await fixture.remove()
+    }
+
     /// Once the page or its window closes, finishing sync must not scan its folder. A new
     /// explicit page entry still refreshes.
     @Test(arguments: [false, true]) func disappearedPageDoesNotRefreshAfterSync(windowClosed: Bool) async throws {

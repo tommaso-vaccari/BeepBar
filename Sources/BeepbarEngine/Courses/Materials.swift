@@ -66,6 +66,8 @@ public enum MaterialsFailure: Error, Sendable, Equatable {
 public struct MaterialsSnapshot: Sendable, Equatable {
     /// The listings read in this session; a course that is missing has not been read.
     public internal(set) var files: [Int64: [MaterialInput]] = [:]
+    /// The layout each listing of `files` was read with (`MaterialsListing`); written and dropped with it.
+    public internal(set) var layouts: [Int64: CourseLayout] = [:]
     public internal(set) var loadingCourseID: Int64?
     /// An action is running, or waiting for the sync to leave the folder.
     public internal(set) var isBusy = false
@@ -79,6 +81,29 @@ public struct MaterialsSnapshot: Sendable, Equatable {
     public internal(set) var listingCourseIDs: Set<Int64> = []
     /// Grows each time a `.listMaterials` read every course it asked for and nothing newer had landed.
     public internal(set) var batchRevision: UInt64 = 0
+
+    mutating func store(_ listing: MaterialsListing, for courseID: Int64) {
+        files[courseID] = listing.files
+        layouts[courseID] = listing.layout
+    }
+
+    mutating func drop(_ courseID: Int64) {
+        files[courseID] = nil
+        layouts[courseID] = nil
+    }
+}
+
+/// A course's files and the layout they were in, read together: a layout read apart could be the one of after
+/// an «Organizza le cartelle», and pick the wrong rule for these paths (`LessonFiles`, #1052).
+public struct MaterialsListing: Sendable, Equatable {
+    public var files: [MaterialInput]
+    /// `nil` for a course without a record.
+    public var layout: CourseLayout?
+
+    public init(files: [MaterialInput], layout: CourseLayout?) {
+        self.files = files
+        self.layout = layout
+    }
 }
 
 // MARK: Core
@@ -93,7 +118,7 @@ public enum MaterialsAction: Sendable, Equatable {
 }
 
 public protocol MaterialsStore: Sendable {
-    func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> [MaterialInput]
+    func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> MaterialsListing
     /// Waits for the folder to be free. Returns what undoes it; `nil` for `downloadAgain` and `undo`.
     func perform(_ action: MaterialsAction, rootID: UUID, rootPath: String) async throws -> MaterialsUndo?
 }
@@ -152,12 +177,12 @@ public struct CoreMaterialsStore: MaterialsStore {
 
     /// One coherent listing under a lease the sync waits for. No hashing: synced files, the student's own files
     /// and the excluded ones come from a walk of the folder and the database.
-    public func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> [MaterialInput] {
+    public func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> MaterialsListing {
         let database = try await lazyDatabase.database()
         let store = try fileStore ?? FileStore(root: URL(fileURLWithPath: rootPath))
         return try await gate.withLeaseWhenFree(.listingMaterials(UUID())) { [whileListing] in
             await whileListing?()
-            guard let scope = try await database.scope(rootID: rootID, courseID: courseID) else { return [] }
+            guard let scope = try await database.scope(rootID: rootID, courseID: courseID) else { return MaterialsListing(files: [], layout: nil) }
             let folder = try RelativePath(scope.localFolder)
             let prefix = folder.value + "/"
             let entries = try await store.regularFiles(under: folder)
@@ -186,7 +211,7 @@ public struct CoreMaterialsStore: MaterialsStore {
                     isLocallyModified: item.isLocallyModified, rootPath: item.relativePath, identity: item.identity,
                     remoteUpdatedAt: item.remoteUpdatedAt))
             }
-            return files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+            return MaterialsListing(files: files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }, layout: scope.layout)
         }
     }
 }
@@ -306,20 +331,20 @@ extension BeepbarEngine {
         intake.beginWork()
         materialsRuntime.read = Task { [weak self, intake] in
             defer { intake.endWork() }
-            let result: Result<[MaterialInput], any Error>
+            let result: Result<MaterialsListing, any Error>
             do { result = .success(try await store.listing(courseID: courseID, rootID: rootID, rootPath: rootPath)) } catch { result = .failure(error) }
             await self?.finishMaterialsRead(courseID, result, serial: serial)
         }
     }
 
     /// Every cancellation and purge bumps the serial, so an older read never replaces a newer one.
-    private func finishMaterialsRead(_ courseID: Int64, _ result: Result<[MaterialInput], any Error>, serial: UInt64) {
+    private func finishMaterialsRead(_ courseID: Int64, _ result: Result<MaterialsListing, any Error>, serial: UInt64) {
         guard serial == materialsRuntime.readSerial, !state.isShutDown else { return }
         state.materials.loadingCourseID = nil
         switch result {
-        case .success(let files):
+        case .success(let listing):
             materialsRuntime.revision += 1
-            state.materials.files[courseID] = files
+            state.materials.store(listing, for: courseID)
             if materialsRuntime.problemIsRead { state.materials.problem = nil }
             materialsRuntime.problemIsRead = false
         case .failure(let error):
@@ -343,7 +368,7 @@ extension BeepbarEngine {
         intake.beginWork()
         materialsRuntime.batch = Task { [weak self, intake] in
             defer { intake.endWork() }
-            var files: [Int64: [MaterialInput]] = [:]
+            var files: [Int64: MaterialsListing] = [:]
             var complete = true
             for id in courseIDs {
                 do {
@@ -359,12 +384,12 @@ extension BeepbarEngine {
         return CourseOutcome()
     }
 
-    private func finishMaterialsBatch(_ files: [Int64: [MaterialInput]]?, serial: UInt64, revision: UInt64) {
+    private func finishMaterialsBatch(_ files: [Int64: MaterialsListing]?, serial: UInt64, revision: UInt64) {
         guard serial == materialsRuntime.batchSerial, !state.isShutDown else { return }
         state.materials.listingCourseIDs = []
         if let files {
             let current = revision == materialsRuntime.revision && !state.materials.isBusy
-            for (id, listing) in files where current || state.materials.files[id] == nil { state.materials.files[id] = listing }
+            for (id, listing) in files where current || state.materials.files[id] == nil { state.materials.store(listing, for: id) }
             if current { state.materials.batchRevision += 1 }
         }
         publish([.status], rejection: nil)
@@ -460,7 +485,7 @@ extension BeepbarEngine {
         state.materials.undoDepth = materialsRuntime.history.count
         // A refused action may have settled an interrupted one first, so the listing is read again anyway. One
         // that is not on screen is dropped: it is read when its page opens.
-        if courseID == materialsRuntime.openCourseID { refreshOpenMaterials() } else { state.materials.files[courseID] = nil }
+        if courseID == materialsRuntime.openCourseID { refreshOpenMaterials() } else { state.materials.drop(courseID) }
         publish([.status], rejection: nil)
         // A rename or a move carries an open conflict with it (#367): its path changed. A run reads them at its end.
         if !state.sync.isActive, choiceRuntime.task == nil { reloadChoicesAfterRun() }

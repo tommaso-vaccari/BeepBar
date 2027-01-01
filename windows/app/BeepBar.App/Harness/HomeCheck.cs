@@ -46,6 +46,7 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         HomeFixtures.Ticked(context.Documents, ticked ?? "");
         session.Published(EngineEventKind.Recordings);
         context.Documents[Home] = before;
+        session.Published(EngineEventKind.Recordings); // the page has the ticked lesson: without this the next event has news
         Expect(Find("home.toast") is FrameworkElement { Visibility: Visibility.Visible }, "«In aula» says what it did");
         await Press("home.toast.button");
         Expect(Find("home.toast") is not FrameworkElement { Visibility: Visibility.Visible }, "the message goes when the lesson is taken back");

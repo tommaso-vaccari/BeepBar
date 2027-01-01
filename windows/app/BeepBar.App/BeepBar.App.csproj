@@ -74,6 +74,16 @@
     <!-- The parity harness (#477). Not #if DEBUG: the tests compile some of these files, in Release too. -->
     <Compile Remove="Harness\**" />
   </ItemGroup>
+  <!-- What only a debugger or a dump tool loads from the .NET runtime (#972). Taken out here and not from the finished folder,
+       so that BeepBar.deps.json does not list files that are not there. The second case is the build that measure.ps1 measures. -->
+  <Target Name="BbLeaveOutDebuggingFiles" AfterTargets="ResolveRuntimePackAssets" Condition="'$(Configuration)' != 'Debug' or '$(Optimize)' == 'true'">
+    <ItemGroup>
+      <_BbDebugging Include="@(RuntimePackAsset)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)%(Extension)', '^(mscordaccore.*\.dll|mscordbi\.dll|createdump\.exe|Microsoft\.DiaSymReader\.Native\..*\.dll)$'))" />
+      <RuntimePackAsset Remove="@(_BbDebugging)" />
+      <!-- The .NET SDK has already copied the list here too. -->
+      <ReferenceCopyLocalPaths Remove="@(_BbDebugging)" />
+    </ItemGroup>
+  </Target>
   <!-- dotnet publish of an unpackaged WinUI app (WindowsPackageType=None) leaves out BeepBar.pri and the .xbf files
        (compiled XAML). Without them the published app dies at start with 0xC000027B (STOWED_EXCEPTION, E_FAIL) in
        Microsoft.UI.Xaml.dll. Build output has them; this adds them to the publish folder. -->

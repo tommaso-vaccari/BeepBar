@@ -7,7 +7,7 @@ namespace BeepBar.Tests;
 
 public class TourTests
 {
-    private const int Welcome = 0, Sidebar = 2, News = 6, Looks = 7, Finale = 8;
+    private const int Welcome = 0, Looks = 1, Agents = 2, Sidebar = 4, News = 8, Finale = 9;
     private readonly FakeTimeProvider _time = new();
     private readonly FakeDispatcher _ui = new();
     private readonly List<bool> _demos = [];
@@ -103,9 +103,34 @@ public class TourTests
         _calm = true;
         Open(Looks);
         Assert.Equal((true, 3, 0, null), (Shown.IsFinal, Shown.Tag, Shown.Ripple, Shown.Cursor));
-        _tour.Back();
+        _tour.End();
+        Open(News);
         Assert.True(Shown.Notification);
         Pass(8000);
+        Assert.Empty(_demos);
+    }
+
+    [Fact]
+    public void The_look_comes_first_and_the_agents_second() // #985
+    {
+        var order = new List<string>();
+        _tour.Start();
+        while (order.Count < 20 && _tour.Shown is { } frame)
+        {
+            order.Add(frame.Step.Id);
+            _tour.Next();
+        }
+        Assert.Equal(["welcome", "aspetto", "agenti", "barra", "laterale", "lezioni", "materiali", "lezione", "novita", "fine"], order);
+    }
+
+    [Fact]
+    public void The_step_of_the_agents_can_be_tried_and_does_nothing_by_itself() // #985
+    {
+        Open(Agents);
+        Assert.Equal((TourStepsItemScene.SettingsAgents, true, "settings.agents"), (Shown.Step.Scene, Shown.Step.Interactive, Shown.Step.Phases[0].Target));
+        Assert.All(Shown.Step.Script, cue => Assert.Null(cue.Action));
+        Pass(8000);
+        Assert.Equal(2, Shown.Tag);
         Assert.Empty(_demos);
     }
 

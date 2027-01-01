@@ -3,8 +3,10 @@ import BeepbarCore
 import Foundation
 import Testing
 
+let repositoryRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
 @Suite struct AgentCLIGrammarTests {
-    private func parse(_ line: String) throws -> AgentCLICommand {
+    fileprivate func parse(_ line: String) throws -> AgentCLICommand {
         try AgentCLICommand(line.split(separator: " ").map(String.init))
     }
 
@@ -248,5 +250,76 @@ import Testing
         try throttle.record(at: start + 3_600)
         // A clock set back drops what is now in the future.
         try throttle.record(at: start - 10)
+    }
+}
+
+/// `help` (#985): what asks for it, and that the table explains the whole grammar.
+extension AgentCLIGrammarTests {
+    private struct Request: Decodable {
+        let arguments: [String]
+        let topic: String?
+    }
+
+    /// `CliTests.cs` reads the same file, so both programs take the same words as a request for help.
+    @Test func requestsForHelpAreTheOnesBothProgramsKnow() throws {
+        let file = repositoryRoot.appendingPathComponent("windows/app/BeepBar.Tests/Fixtures/cli-help-requests.json")
+        let requests = try JSONDecoder().decode([Request].self, from: Data(contentsOf: file))
+        #expect(requests.count > 30)
+        for request in requests {
+            #expect(CLIHelp.topic(in: request.arguments, host: .windows) == request.topic, "\(request.arguments)")
+            #expect(CLIHelp.topic(in: request.arguments, host: .mac) == request.topic, "\(request.arguments)")
+            // Whatever is not a request for help reaches the grammar unchanged.
+            #expect((CLIHelp.response(to: request.arguments, host: .windows, language: .english) == nil) == (request.topic == nil))
+        }
+        #expect(try parse("materials --all-enrolled --match -h") == .materials({
+            var all = AgentCLIMaterialsRequest()
+            all.query.terms = ["-h"]
+            return all
+        }()))
+    }
+
+    @Test(arguments: [CLIHelp.Host.mac, .windows]) func everyCommandIsExplained(_ host: CLIHelp.Host) throws {
+        let entries = CLIHelp.entries(for: host)
+        let agent = entries.filter(\.needsAgentAccess).map(\.usage)
+        #expect(agent == (host == .mac ? AgentCLI.agentCommandSyntax : AgentCLI.commandSyntax))
+        for entry in entries {
+            for language in AppLanguage.allCases {
+                #expect(!entry.summary.text(for: language).isEmpty)
+                let arguments = ["help"] + entry.name.split(separator: " ").map(String.init)
+                let answer = try #require(CLIHelp.response(to: arguments, host: host, language: language))
+                #expect(answer.exitCode == 0)
+                let commands = try #require(try cliObject(answer)["commands"] as? [[String: Any]])
+                #expect(commands.contains { $0["usage"] as? String == entry.usage }, "\(entry.usage)")
+            }
+            // Every option and value the usage names has its meaning.
+            let named = entry.usage.dropFirst(entry.name.count).split { " []()|.".contains($0) }.map(String.init)
+            let explained = Set(entry.options.flatMap { $0.name.split { " .".contains($0) }.map(String.init) } + ["file", "link"])
+            if entry.name != "help" { #expect(Set(named).isSubset(of: explained), "\(entry.usage)") }
+        }
+    }
+
+    @Test func examplesAreAcceptedByTheGrammar() throws {
+        for entry in CLIHelp.entries(for: .windows) where entry.needsAgentAccess {
+            for example in entry.examples {
+                // Double quotes hold an argument together, as in a shell.
+                let arguments = example.split(separator: "\"", omittingEmptySubsequences: false).enumerated().flatMap { index, part in
+                    index % 2 == 1 ? [String(part)] : part.split(separator: " ").map(String.init)
+                }
+                #expect(throws: Never.self, "\(example)") { try AgentCLICommand(arguments) }
+            }
+        }
+    }
+
+    @Test func anUnknownTopicListsTheKnownOnes() throws {
+        for host in [CLIHelp.Host.mac, .windows] {
+            let answer = try #require(CLIHelp.response(to: ["help", "nonsense"], host: host, language: .english))
+            #expect(answer.exitCode == 2)
+            let error = try #require(try cliObject(answer)["error"] as? [String: Any])
+            #expect(error["code"] as? String == "invalid_arguments")
+            let allowed = try #require(error["allowed"] as? [String])
+            #expect(allowed == CLIHelp.topics(for: host))
+            #expect(allowed.contains("courses") && allowed.contains("courses search"))
+            #expect(allowed.contains("doctor") == (host == .mac))
+        }
     }
 }

@@ -4,7 +4,7 @@ import BeepbarCore
 
 // First-launch Tour (15 Dec mockup, "Tour al primo avvio" in `app.css`, overlay markup in `Prototipo.dc.html`):
 // a dim over the real window with a cut-out that slides from target to target, a glass callout card with
-// dots, labels with a thread to their target, a scripted demo cursor with a ripple, and the step 6
+// dots, labels with a thread to their target, a scripted demo cursor with a ripple, and the What's New
 // notification. The steps and their sequencing are in `TourSteps.swift` (pure, tested).
 //
 // Keys: ← and → move between steps, Esc closes (a local key monitor while the Tour runs, so they work
@@ -32,6 +32,8 @@ import BeepbarCore
     static var autoStartAllowed = false
 
     @Published private(set) var state: TourState?
+    /// Whether the Tour was on screen at any point since launch: the agents notice stays away (#985).
+    @Published private(set) var ranThisLaunch = false
     /// The measured menu replica or real Settings window.
     @Published private(set) var measuredSpot: CGRect?
     /// The real elements the step points at, updated by layout changes while the Tour is active.
@@ -76,6 +78,7 @@ import BeepbarCore
     }
 
     func start() {
+        ranThisLaunch = true
         cancelScript()
         measuredSpot = nil
         targets = [:]
@@ -92,6 +95,9 @@ import BeepbarCore
         state = TourState.initial(step: index, final: calm, serial: current.serial + 1, direction: index >= current.step ? 1 : -1)
         measuredSpot = nil
         targets = [:]
+        ranThisLaunch = true
+        // Who has seen the step needs no notice about it (#985).
+        if TourSteps.step(index).id == "agenti" { AgentsNotice.markHandled(defaults) }
         showScene(of: index)
         if !calm { play(TourSteps.step(index)) }
     }
@@ -129,6 +135,7 @@ import BeepbarCore
 
     /// The isolated preview (`--tour=N`) and the harness boards: the step's final frame, nothing scheduled.
     func showForPreview(step: Int) {
+        ranThisLaunch = true
         cancelScript()
         measuredSpot = nil
         targets = [:]
@@ -219,7 +226,7 @@ import BeepbarCore
 
 // MARK: - Scenes in the real window
 
-/// Drives the real window and the menu panel; the Appearance step is hosted in the overlay.
+/// Drives the real window and the menu panel; the two Settings steps open the real Settings window.
 @MainActor final class ShellTourDriver: TourSceneDriving {
     private weak var authentication: WeBeepAuthenticationController?
     private let router: ShellRouter
@@ -240,7 +247,9 @@ import BeepbarCore
     func show(_ scene: TourScene) {
         if savedColumns == nil { savedColumns = router.columnVisibility }
         router.columnVisibility = .all
-        if scene != .settingsLook { demoPalette(false); closeSettingsForTour() }
+        if scene != .settingsLook { demoPalette(false) }
+        // Kept open between the two Settings steps: only the tab changes.
+        if scene.settingsSection == nil { closeSettingsForTour() }
         if scene != .menuPanel { menuPanel?.closeForTour() }
         switch scene {
         case .home, .helpMenu: router.go(.home)
@@ -252,16 +261,16 @@ import BeepbarCore
         // The lecture page would start playback, so the player step keeps the course page behind it.
         case .course, .lecture:
             if let authentication, let first = ShellLiveState.groups(authentication).synced.first { router.go(.course(first.id)) } else { router.go(.home) }
-        case .settingsLook:
+        case .settingsLook, .settingsAgents:
             router.go(.home)
-            openSettingsForTour()
+            if let section = scene.settingsSection { openSettingsForTour(section) }
         }
     }
 
-    /// Opens the real Settings window on Appearance, beside the callout (`TourLayout.settingsFrame`), as a child of
+    /// Opens the real Settings window on `section`, beside the callout (`TourLayout.settingsFrame`), as a child of
     /// the main window so clicking the callout never sends it behind. The labels and the demo cursor are drawn
     /// in a click-through panel over it: the Tour's own overlay lives in the main window, below Settings.
-    private func openSettingsForTour() {
+    private func openSettingsForTour(_ section: SettingsSection) {
         guard let authentication, let main = mainWindow else { return }
         let controller = SettingsWindowController.shared
         if annotationPanel == nil { settingsOpenedByTour = !controller.isOpen }
@@ -269,7 +278,7 @@ import BeepbarCore
         let placement = TourLayout.settingsFrame(in: overlay.size)
         controller.tourTopLeft = CGPoint(x: overlay.minX + placement.minX, y: overlay.maxY - placement.minY)
         settingsPlacementFrame = overlay
-        controller.show(authentication, section: .appearance)
+        controller.show(authentication, section: section)
         guard let settings = controller.windowForTour else { return }
         if settings.parent !== main { main.addChildWindow(settings, ordered: .above) }
         let panel = annotationPanel ?? makeAnnotationPanel(frame: settings.frame)
@@ -321,11 +330,11 @@ import BeepbarCore
     }
 
     func externalSpot(for scene: TourScene) -> CGRect? {
-        guard scene == .settingsLook, let main = mainWindow,
+        guard let step = TourSteps.all.first(where: { $0.scene == scene }), scene.settingsSection != nil, let main = mainWindow,
               let settings = SettingsWindowController.shared.windowForTour, settings.isVisible else { return nil }
         let overlay = TourTargetRegistry.shared.overlayFrame(in: main)
         let currentSpot = TourTargetRegistry.local(settings.frame, in: overlay)
-        let guide = TourLayout.guideRegion(for: TourSteps.step(7), in: overlay.size, spotlight: currentSpot)
+        let guide = TourLayout.guideRegion(for: step, in: overlay.size, spotlight: currentSpot)
         if settingsPlacementFrame != overlay || guide.width < 220 {
             settingsPlacementFrame = overlay
             let placement = TourLayout.settingsFrame(in: overlay.size)
@@ -537,7 +546,7 @@ private struct TourLayer: View {
     private var dark: Bool { scheme == .dark }
     private var menuIconFrame: CGRect { CGRect(x: size.width - 64, y: 12, width: 52, height: 26) }
     private var exampleFrame: CGRect? {
-        if step.scene == .lecture || (step.scene == .course && (ShellLiveState.groups(authentication).synced.isEmpty || (state.step == 3 && authentication.recordingsIfCreated?.isEnabled == false))) {
+        if step.scene == .lecture || (step.scene == .course && (ShellLiveState.groups(authentication).synced.isEmpty || (step.id == "lezioni" && authentication.recordingsIfCreated?.isEnabled == false))) {
             return TourLayout.exampleFrame(in: size)
         }
         return nil
@@ -555,7 +564,7 @@ private struct TourLayer: View {
     private var hole: CGRect {
         let raw: CGRect
         if step.isFinale { raw = TourLayout.finaleMenu(in: size).insetBy(dx: -4, dy: -4) }
-        else if step.scene == .settingsLook { raw = measuredSpot ?? TourLayout.settingsFrame(in: size) }
+        else if step.scene.settingsSection != nil { raw = measuredSpot ?? TourLayout.settingsFrame(in: size) }
         else if let exampleFrame { raw = exampleFrame }
         else if step.scene == .menuPanel, state.phase == 0 { raw = menuIconFrame }
         else if step.scene == .menuPanel, let measuredSpot {
@@ -572,7 +581,7 @@ private struct TourLayer: View {
     }
 
     private var slide: Animation? { reduceMotion ? nil : BeepbarStyle.Motion.ease(0.6) }
-    private var usesSideGuidance: Bool { step.scene == .menuPanel || state.step == 2 || step.scene == .course }
+    private var usesSideGuidance: Bool { step.scene == .menuPanel || step.id == "laterale" || step.scene == .course }
     private var visibleTags: [TourTag] { step.tags.filter { tag in tag.target.map { targets[$0] != nil } ?? true } }
 
     var body: some View {
@@ -585,7 +594,7 @@ private struct TourLayer: View {
             if let exampleFrame {
                 Group {
                     if step.scene == .lecture { TourLectureDemo() }
-                    else { TourCourseDemo(materials: state.step == 4) }
+                    else { TourCourseDemo(materials: step.id == "materiali") }
                 }
                 .frame(width: exampleFrame.width, height: exampleFrame.height, alignment: .topLeading)
                 // This is a separate example scene: the underlying course title must not
@@ -619,9 +628,9 @@ private struct TourLayer: View {
                 .animation(slide, value: step.dim)
             Color.clear.contentShape(TourDimShape(hole: step.interactive ? hole : .zero, radius: phase.radius), eoFill: true).onTapGesture {}
             // Settings is its own window above this one: its labels and cursor are drawn over it (`TourSettingsAnnotations`).
-            if step.scene != .settingsLook && !usesSideGuidance { tags }
+            if step.scene.settingsSection == nil && !usesSideGuidance { tags }
             notification
-            if step.scene != .settingsLook { cursor }
+            if step.scene.settingsSection == nil { cursor }
             guidance
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -629,10 +638,10 @@ private struct TourLayer: View {
         .clipped()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Tour di BeepBar", "BeepBar Tour"))
-        .accessibilityValue(tr("Passo \(state.step) di 7: \(step.title)", "Step \(state.step) of 7: \(step.title)"))
+        .accessibilityValue("\(TourSequence.kicker(at: state.step)): \(step.title)")
     }
 
-    // MARK: Menu bar panel (step 1)
+    // MARK: Menu bar panel
 
     /// The status panel itself (same view and snapshot as the real one), at the window's top right. It appears when the
     /// script's click on the icon lands (`phase` 1), as the mockup's does.
@@ -675,7 +684,7 @@ private struct TourLayer: View {
                                     holeIsReal: realHole != nil, anchor: step.anchor, in: size, example: example)
     }
 
-    // MARK: Notification (step 6)
+    // MARK: Notification
 
     private var notification: some View {
         TourNotification()
@@ -854,7 +863,7 @@ private struct TourSettingsAnnotations: View {
 
     var body: some View {
         GeometryReader { proxy in
-            if let state = tour.state, let spot = tour.measuredSpot, TourSteps.step(state.step).scene == .settingsLook {
+            if let state = tour.state, let spot = tour.measuredSpot, TourSteps.step(state.step).scene.settingsSection != nil {
                 let step = TourSteps.step(state.step)
                 let reduce = tour.reduceMotion
                 ZStack(alignment: .topLeading) {
@@ -1121,7 +1130,7 @@ private struct TourCard: View {
         .frame(maxWidth: .infinity)
     }
 
-    // Steps 1 to 7
+    // Numbered steps
 
     private var numbered: some View {
         VStack(alignment: .leading, spacing: 8) {

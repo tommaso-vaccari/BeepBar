@@ -47,7 +47,23 @@ internal sealed record HomeLessonRow(string Id, long CourseId, string Course, st
 internal sealed record HomeFileRow(string Id, long CourseId, string Name, string Extension, string Place, long Hue, bool IsNew, string Time, string Path);
 
 /// <param name="Action">The button, null when BeepBar goes on by itself.</param>
-internal sealed record HomeNotice(string Title, string Detail, string? Action, PanelCommand Command = default);
+internal sealed record HomeNotice(string Title, string Detail, string? Action, PanelCommand Command = default)
+{
+    /// <summary>News rather than a problem: the user can close it.</summary>
+    public bool IsNews { get; init; }
+}
+
+/// <summary>The one notice about AI agents, for who saw the tour before it had their step (#985). Same rule as on the Mac.</summary>
+internal static class AgentsNotice
+{
+    /// <param name="agentsAllowed">Null while the engine does not say.</param>
+    public static bool Shows(bool tourSeen, bool? agentsAllowed, bool tourThisLaunch, bool handled) => tourSeen && agentsAllowed == false && !tourThisLaunch && !handled;
+}
+
+/// <summary>What the notice needs from the app.</summary>
+/// <param name="TourThisLaunch">The tour is open, or was since BeepBar started.</param>
+/// <param name="Handle">For good: the notice never comes back.</param>
+internal sealed record AgentsNoticeHost(Func<bool> TourSeen, Func<bool> TourThisLaunch, Func<bool> IsHandled, Action Handle);
 
 /// <summary>What has just been done to a lesson or to a file, or why it was not.</summary>
 internal sealed record HomeToast(string Text, bool CanUndo)
@@ -116,7 +132,7 @@ internal sealed class HomeBuilder(EngineText text)
     public CourseFileRow Row(CourseMaterial file) => CourseBuilder.File(text, file, 0);
     public IReadOnlyList<(string Path, string Name)> Folders(CourseModel course, CourseMaterial file) => CourseBuilder.Folders(text, course, CourseFiles.Folder(file.Path));
 
-    public HomePage Build(HomePage.Source source, HomeLayout layout)
+    public HomePage Build(HomePage.Source source, HomeLayout layout, bool offersAgents = false)
     {
         var (home, tray, courses, settings, account) = source;
         var cards = home?.Cards ?? [];
@@ -145,7 +161,7 @@ internal sealed class HomeBuilder(EngineText text)
 
         return new HomePage(
             home is null || cards.Length == 0 ? "" : week?.Current.Range ?? mosaic?.Note ?? semester?.Note ?? text.Format("to_watch_h_99a75e", home.ToWatchTotal, home.HoursTotal),
-            new(Notices(tray, courses, settings, account, layout)),
+            new(Notices(tray, courses, settings, account, layout, offersAgents)),
             new(cards.Select(card => Card(card, tray))),
             home is null || cards.Length > 0 ? null
                 : text[account?.State == AccountState.Connected ? "no_synced_courses_choose_which_to_sync_from_not_64be14" : "sign_in_to_webeep_to_see_your_courses_02c456"],
@@ -250,7 +266,7 @@ internal sealed class HomeBuilder(EngineText text)
     }
 
     /// <summary>What keeps the page from being true. Files that wait for a choice have their own line, among the files.</summary>
-    private IEnumerable<HomeNotice> Notices(TrayModel? tray, CoursesModel? courses, SettingsModel? settings, AccountModel? account, HomeLayout layout)
+    private IEnumerable<HomeNotice> Notices(TrayModel? tray, CoursesModel? courses, SettingsModel? settings, AccountModel? account, HomeLayout layout, bool offersAgents)
     {
         // The retry, the sign-in's answer and the saved list are the rows of the Mac's HomeScreen (#933).
         if (courses?.LoadError is { Length: > 0 } error) yield return new(text["course_list_not_refreshed_8ccf88"], error, text["retry_98ac87"], PanelCommand.RefreshCourses);
@@ -262,6 +278,7 @@ internal sealed class HomeBuilder(EngineText text)
                 yield return new(text.Format("can_t_find_c34382", PanelModelBuilder.FolderName(settings?.RootPath) ?? text["the_courses_folder_22fee8"]), text["TrayFolderMoved"], text["choose_21091c"], PanelCommand.ChooseFolder);
                 break;
         }
+        if (offersAgents) yield return new(text["new_an_ai_assistant_can_help_you_with_your_cours_65f8af"], "", text["see_how_d0b716"], PanelCommand.OpenAgents) { IsNews = true };
         if (layout != HomeLayout.Column) yield break; // the Mac has these two only among its cards (#933)
         if (account?.Feedback is { Length: > 0 } feedback) yield return new(text["sign_in_322a22"], feedback, text["account_ea4b7f"], PanelCommand.OpenAccount);
         // Not while it loads, unlike the Mac: at every launch the saved list is there first, and the notice would flash (#933).

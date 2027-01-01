@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "generation": 7,
-  "stepCount": 9,
-  "finaleIndex": 8,
+  "stepCount": 10,
+  "finaleIndex": 9,
   "steps": [
     {
       "index": 0,
@@ -27,11 +27,150 @@
     },
     {
       "index": 1,
+      "id": "aspetto",
+      "title": "Make it yours",
+      "body": "Tap a palette: the app changes at once. Theme, «Create your own» and course colours are here too.",
+      "scene": "settingsLook",
+      "kicker": "Step 1 of 8",
+      "nextLabel": "Next",
+      "interactive": true,
+      "notification": false,
+      "anchor": "center",
+      "dim": 0.24,
+      "phases": [
+        {
+          "target": "settings.appearance",
+          "hasCutOut": true
+        }
+      ],
+      "tags": [
+        {
+          "target": "settings.themeAuto",
+          "title": "Automatic follows Windows",
+          "side": "neutral",
+          "order": 1
+        },
+        {
+          "target": "settings.palettes",
+          "title": "Try them: the app changes at once",
+          "side": "neutral",
+          "order": 2
+        },
+        {
+          "target": "settings.courseColors",
+          "title": "Right-click a course for its colour",
+          "side": "neutral",
+          "order": 3
+        }
+      ],
+      "script": [
+        {
+          "at": 1500,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 1900,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": "demoPaletteOn",
+          "target": "settings.palettes"
+        },
+        {
+          "at": 2300,
+          "phase": null,
+          "tag": 2,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 3300,
+          "phase": null,
+          "tag": 3,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 4800,
+          "phase": null,
+          "tag": null,
+          "ripple": true,
+          "notification": false,
+          "action": "demoPaletteOff",
+          "target": "settings.palettes"
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "id": "agenti",
+      "title": "Let an AI assistant help",
+      "body": "Claude Code, Codex and similar assistants can find and read your material. It is off: you turn it on, here.",
+      "scene": "settingsAgents",
+      "kicker": "Step 2 of 8",
+      "nextLabel": "Next",
+      "interactive": true,
+      "notification": false,
+      "anchor": "center",
+      "dim": 0.24,
+      "phases": [
+        {
+          "target": "settings.agents",
+          "hasCutOut": true
+        }
+      ],
+      "tags": [
+        {
+          "target": "settings.agents.setup",
+          "title": "One click and the command is ready",
+          "side": "neutral",
+          "order": 1
+        },
+        {
+          "target": "settings.agents.copy",
+          "title": "The instructions to paste into your assistant",
+          "side": "neutral",
+          "order": 2
+        }
+      ],
+      "script": [
+        {
+          "at": 1500,
+          "phase": null,
+          "tag": 1,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        },
+        {
+          "at": 2500,
+          "phase": null,
+          "tag": 2,
+          "ripple": false,
+          "notification": false,
+          "action": null,
+          "target": null
+        }
+      ]
+    },
+    {
+      "index": 3,
       "id": "barra",
       "title": "Start from the notification area",
       "body": "One click on the icon: next lesson, «Done» and courses. It fills in while it syncs.",
       "scene": "home",
-      "kicker": "Step 1 of 7",
+      "kicker": "Step 3 of 8",
       "nextLabel": "Next",
       "interactive": false,
       "notification": false,
@@ -131,12 +270,12 @@
       ]
     },
     {
-      "index": 2,
+      "index": 4,
       "id": "laterale",
       "title": "Everything in one column",
       "body": "Home, Watchlist and What's New at the top, then your courses. The ones you don't sync sit at the bottom.",
       "scene": "home",
-      "kicker": "Step 2 of 7",
+      "kicker": "Step 4 of 8",
       "nextLabel": "Next",
       "interactive": false,
       "notification": false,
@@ -229,12 +368,12 @@
       ]
     },
     {
-      "index": 3,
+      "index": 5,
       "id": "lezioni",
       "title": "Lessons, one by one",
       "body": "The circle marks it «Done». The bar shows where you are, the filters keep the list short.",
       "scene": "course",
-      "kicker": "Step 3 of 7",
+      "kicker": "Step 5 of 8",
       "nextLabel": "Next",
       "interactive": false,
       "notification": false,
@@ -297,12 +436,12 @@
       ]
     },
     {
-      "index": 4,
+      "index": 6,
       "id": "materiali",
       "title": "Materials, in order",
       "body": "Space for a preview, right-click for actions, drag to organise.",
       "scene": "course",
-      "kicker": "Step 4 of 7",
+      "kicker": "Step 6 of 8",
       "nextLabel": "Next",
       "interactive": false,
       "notification": false,
@@ -365,12 +504,12 @@
       ]
     },
     {
-      "index": 5,
+      "index": 7,
       "id": "lezione",
       "title": "Watch, then mark",
       "body": "Speed and enhanced audio in the player; below it «Done» and Watchlist, so you never lose your place.",
       "scene": "lecture",
-      "kicker": "Step 5 of 7",
+      "kicker": "Step 7 of 8",
       "nextLabel": "Next",
       "interactive": false,
       "notification": false,
@@ -421,13 +560,13 @@
       ]
     },
     {
-      "index": 6,
+      "index": 8,
       "id": "novita",
       "title": "What's New and sync",
       "body": "I sync on my own. A notification tells you when something arrives or when you need to choose.",
       "scene": "news",
-      "kicker": "Step 6 of 7",
-      "nextLabel": "Next",
+      "kicker": "Step 8 of 8",
+      "nextLabel": "Done",
       "interactive": false,
       "notification": true,
       "anchor": "center",
@@ -468,93 +607,7 @@
       ]
     },
     {
-      "index": 7,
-      "id": "aspetto",
-      "title": "Make it yours",
-      "body": "Tap a palette: the app changes at once. Theme, «Create your own» and course colours are here too.",
-      "scene": "settingsLook",
-      "kicker": "Step 7 of 7",
-      "nextLabel": "Done",
-      "interactive": true,
-      "notification": false,
-      "anchor": "center",
-      "dim": 0.24,
-      "phases": [
-        {
-          "target": "settings.appearance",
-          "hasCutOut": true
-        }
-      ],
-      "tags": [
-        {
-          "target": "settings.themeAuto",
-          "title": "Automatic follows Windows",
-          "side": "neutral",
-          "order": 1
-        },
-        {
-          "target": "settings.palettes",
-          "title": "Try them: the app changes at once",
-          "side": "neutral",
-          "order": 2
-        },
-        {
-          "target": "settings.courseColors",
-          "title": "Right-click a course for its colour",
-          "side": "neutral",
-          "order": 3
-        }
-      ],
-      "script": [
-        {
-          "at": 1500,
-          "phase": null,
-          "tag": 1,
-          "ripple": false,
-          "notification": false,
-          "action": null,
-          "target": null
-        },
-        {
-          "at": 1900,
-          "phase": null,
-          "tag": null,
-          "ripple": true,
-          "notification": false,
-          "action": "demoPaletteOn",
-          "target": "settings.palettes"
-        },
-        {
-          "at": 2300,
-          "phase": null,
-          "tag": 2,
-          "ripple": false,
-          "notification": false,
-          "action": null,
-          "target": null
-        },
-        {
-          "at": 3300,
-          "phase": null,
-          "tag": 3,
-          "ripple": false,
-          "notification": false,
-          "action": null,
-          "target": null
-        },
-        {
-          "at": 4800,
-          "phase": null,
-          "tag": null,
-          "ripple": true,
-          "notification": false,
-          "action": "demoPaletteOff",
-          "target": "settings.palettes"
-        }
-      ]
-    },
-    {
-      "index": 8,
+      "index": 9,
       "id": "fine",
       "title": "You're ready",
       "body": "Three things to remember:",

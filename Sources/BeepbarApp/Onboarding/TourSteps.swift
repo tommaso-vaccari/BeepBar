@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import BeepbarCore
 
-// First-launch Tour (15 Dec mockup, `Prototipo.dc.html` `tourSteps`, boards AppTour0..7, AppTourFine):
+// First-launch Tour (15 Dec mockup, `Prototipo.dc.html` `tourSteps`, boards AppTour0..7, AppTourFine; order and «agenti» step #985):
 // the pure part. The steps, their spotlight phases, labels, scripted demo cursor and the sequencing
 // rules live here with no UI, so they are covered by tests. `TourOverlay.swift` draws them.
 //
@@ -26,9 +26,32 @@ nonisolated enum TourFlag {
     }
 }
 
+/// The one-time Home notice about AI agents, for people who saw the Tour before it had that step (#985).
+nonisolated enum AgentsNotice {
+    /// Kept beside `TourFlag.key`. Set once the notice was opened or closed, the Tour showed its
+    /// agents step, or the student used the «Allow agents» switch: never shown again.
+    static let key = "io.github.tvaccari.beepbar.agentsNoticeSeen.v1"
+
+    static func markHandled(_ defaults: UserDefaults = .standard) { defaults.set(true, forKey: key) }
+
+    /// `tourRanThisLaunch` also covers a Tour running now.
+    static func shouldShow(tourSeen: Bool, agentsAllowed: Bool, tourRanThisLaunch: Bool, handled: Bool) -> Bool {
+        tourSeen && !agentsAllowed && !tourRanThisLaunch && !handled
+    }
+}
+
 /// How a step changes the page behind the overlay.
 nonisolated enum TourScene: Equatable, Sendable {
-    case home, menuPanel, course, lecture, news, settingsLook, helpMenu
+    case home, menuPanel, course, lecture, news, settingsLook, settingsAgents, helpMenu
+
+    /// The Settings tab a scene opens the real Settings window on; `nil` for the scenes of the main window.
+    var settingsSection: SettingsSection? {
+        switch self {
+        case .settingsLook: .appearance
+        case .settingsAgents: .terminal
+        case .home, .menuPanel, .course, .lecture, .news, .helpMenu: nil
+        }
+    }
 }
 
 /// How a step's geometry follows a window that is not the design's 1280 × 820.
@@ -125,10 +148,10 @@ nonisolated struct TourStep: Equatable, Sendable {
 }
 
 nonisolated enum TourSequence {
-    /// 0 welcome, 1 to 7 the steps, 8 the finale.
-    static let finale = 8
-    static let lastNumberedStep = 7
-    static let stepCount = 9
+    /// 0 welcome, 1 to 8 the steps, 9 the finale.
+    static let finale = 9
+    static let lastNumberedStep = 8
+    static let stepCount = 10
 
     static func clamp(_ index: Int) -> Int { max(0, min(finale, index)) }
     /// `nil` after the finale: the Tour ends.
@@ -328,7 +351,7 @@ nonisolated enum TourLayout {
     static func guideRegion(for step: TourStep, in size: CGSize, spotlight: CGRect? = nil, example: CGRect? = nil) -> CGRect {
         let viewport = CGRect(origin: .zero, size: size).insetBy(dx: margin, dy: margin)
         if step.isWelcome { return viewport }
-        let raw = example ?? spotlight ?? (step.scene == .settingsLook ? settingsFrame(in: size) : rect(step.phases.last!.rect, anchor: step.anchor, stretch: step.phases.last!.stretch, in: size))
+        let raw = example ?? spotlight ?? (step.scene.settingsSection != nil ? settingsFrame(in: size) : rect(step.phases.last!.rect, anchor: step.anchor, stretch: step.phases.last!.stretch, in: size))
         let hole = raw.intersection(CGRect(origin: .zero, size: size))
         if hole.isNull || hole.isEmpty { return viewport }
         if step.isFinale {
@@ -342,7 +365,7 @@ nonisolated enum TourLayout {
         let left = CGRect(x: viewport.minX, y: viewport.minY, width: max(0, hole.minX - 2 * margin), height: viewport.height)
         let rightX = min(viewport.maxX, hole.maxX + margin)
         let right = CGRect(x: rightX, y: viewport.minY, width: max(0, viewport.maxX - rightX), height: viewport.height)
-        let prefersLeft = example == nil && (step.index == 4 || step.scene == .menuPanel)
+        let prefersLeft = example == nil && (step.id == "materiali" || step.scene == .menuPanel)
         let preferred = prefersLeft ? left : right
         let alternate = prefersLeft ? right : left
         return preferred.width >= min(step.card.width, 220) || preferred.width >= alternate.width ? preferred : alternate
@@ -355,7 +378,7 @@ nonisolated enum TourLayout {
         var proposed = rect(CGRect(origin: step.card.origin, size: CGSize(width: width, height: measuredSize.height)), anchor: step.anchor, in: size)
         if step.isWelcome {
             proposed.origin = CGPoint(x: region.midX - width / 2, y: region.midY - measuredSize.height / 2)
-        } else if step.scene == .settingsLook {
+        } else if step.scene.settingsSection != nil {
             proposed.origin = CGPoint(x: region.minX, y: region.midY - measuredSize.height / 2)
         } else if step.isFinale {
             proposed.origin = CGPoint(x: region.minX, y: 60)
@@ -364,7 +387,7 @@ nonisolated enum TourLayout {
         } else if step.scene == .lecture {
             proposed.origin.x = region.minX
         } else {
-            proposed.origin.x = step.index == 4 || step.scene == .menuPanel ? region.maxX - width : region.minX
+            proposed.origin.x = step.id == "materiali" || step.scene == .menuPanel ? region.maxX - width : region.minX
             // Move the card down when the measured rows reach it. At smaller heights the label
             // layout uses the remaining room above the clamped card.
             if let labelsBottom { proposed.origin.y = max(proposed.minY, labelsBottom + margin) }
@@ -397,7 +420,10 @@ nonisolated enum TourLayout {
 nonisolated enum TourSteps {
     static func step(_ index: Int) -> TourStep { all[TourSequence.clamp(index)] }
 
-    /// The nine steps, texts through `tr` so they follow the language chosen in the app.
+    /// Nil for an unknown id.
+    static func step(id: String) -> TourStep? { all.first { $0.id == id } }
+
+    /// The ten steps, texts through `tr` so they follow the language chosen in the app.
     static var all: [TourStep] { build() }
 
     private static func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
@@ -411,7 +437,33 @@ nonisolated enum TourSteps {
                      "I'll show you where everything is and how to make it yours. It takes a minute and you can leave whenever you like."),
             scene: .home, phases: [TourPhase(rect: r(720, 450, 0, 0), radius: 0)], card: r(500, 250, 440, 0), dim: 0.42, anchor: .center))
         steps.append(TourStep(
-            index: 1, id: "barra", title: tr("Parti dalla barra dei menu", "Start from the menu bar"),
+            index: 1, id: "aspetto", title: tr("Rendila tua", "Make it yours"),
+            body: tr("Tocca una palette: l’app cambia subito. Qui anche tema, «Crea la tua» e colori dei corsi.",
+                     "Tap a palette: the app changes at once. Theme, «Create your own» and course colours are here too."),
+            scene: .settingsLook, phases: [TourPhase(rect: r(300, 40, 760, 772), radius: 18)],
+            card: r(1084, 300, 340, 0), dim: 0.24, anchor: .center, cursorEnd: p(420, 421), cursorEndTarget: .paletteFirst, cursorEndOffset: p(0, -20),
+            tags: [TourTag(x: 700, y: 164, title: tr("Automatico segue il Mac", "Automatic follows the Mac"), side: .neutral, order: 1, target: .settingsTheme),
+                   TourTag(x: 560, y: 332, title: tr("Provale: l’app cambia subito", "Try them: the app changes at once"), side: .neutral, order: 2, target: .settingsPalettes),
+                   TourTag(x: 560, y: 674, title: tr("Tasto destro su un corso per il colore", "Right-click a course for its colour"), side: .neutral, order: 3, target: .settingsCourseColours)],
+            script: [TourEvent(at: 600, cursor: p(1040, 300), snap: true), TourEvent(at: 800, cursor: p(767, 421), duration: 1000, target: .paletteThird, offset: p(0, -20)), TourEvent(at: 1500, tag: 1),
+                     TourEvent(at: 1900, ripple: true, action: .demoPalette(true)), TourEvent(at: 2300, tag: 2), TourEvent(at: 3300, tag: 3),
+                     TourEvent(at: 3800, cursor: p(420, 421), duration: 900, target: .paletteFirst, offset: p(0, -20)), TourEvent(at: 4800, ripple: true, action: .demoPalette(false))],
+            interactive: true))
+        // The real tab, clickable, and a script that only points (#985): nothing the Tour does turns agents on.
+        steps.append(TourStep(
+            index: 2, id: "agenti", title: tr("Fatti aiutare da un assistente AI", "Let an AI assistant help"),
+            body: tr("Claude Code, Codex e simili possono trovare e leggere i tuoi materiali. È spento: lo attivi tu, qui.",
+                     "Claude Code, Codex and similar assistants can find and read your material. It is off: you turn it on, here."),
+            scene: .settingsAgents, phases: [TourPhase(rect: r(300, 40, 760, 772), radius: 18)],
+            card: r(1084, 300, 340, 0), dim: 0.24, anchor: .center, cursorEnd: p(420, 250), cursorEndTarget: .settingsAgentsSetup,
+            tags: [TourTag(x: 560, y: 250, title: tr("Un clic e il comando è pronto", "One click and the command is ready"), side: .neutral, order: 1, target: .settingsAgentsSetup),
+                   TourTag(x: 560, y: 420, title: tr("Le istruzioni da incollare nell’assistente", "The instructions to paste into your assistant"), side: .neutral, order: 2, target: .settingsAgentsCopy)],
+            script: [TourEvent(at: 600, cursor: p(900, 300), snap: true), TourEvent(at: 800, cursor: p(420, 250), duration: 900, target: .settingsAgentsSetup),
+                     TourEvent(at: 1800, tag: 1), TourEvent(at: 2600, cursor: p(420, 420), duration: 900, target: .settingsAgentsCopy),
+                     TourEvent(at: 3600, tag: 2), TourEvent(at: 4600, cursor: p(420, 250), duration: 900, target: .settingsAgentsSetup)],
+            interactive: true))
+        steps.append(TourStep(
+            index: 3, id: "barra", title: tr("Parti dalla barra dei menu", "Start from the menu bar"),
             body: tr("Un clic sull’icona: prossima lezione, «Fatta» e corsi. Si riempie mentre sincronizza.",
                      "One click on the icon: next lesson, «Done» and courses. It fills in while it syncs."),
             scene: .menuPanel, phases: [TourPhase(rect: r(1243, 0, 52, 26), radius: 13), TourPhase(rect: r(1040, 0, 392, 550), radius: 22)],
@@ -425,7 +477,7 @@ nonisolated enum TourSteps {
                      TourEvent(at: 2100, tag: 1), TourEvent(at: 2500, tag: 2), TourEvent(at: 2900, tag: 3), TourEvent(at: 3300, tag: 4),
                      TourEvent(at: 3600, cursor: p(1394, 244), duration: 800, target: .panelDone), TourEvent(at: 4500, ripple: true)]))
         steps.append(TourStep(
-            index: 2, id: "laterale", title: tr("Tutto in una colonna", "Everything in one column"),
+            index: 4, id: "laterale", title: tr("Tutto in una colonna", "Everything in one column"),
             body: tr("Home, Watchlist e Novità in alto, poi i tuoi corsi. Quelli che non sincronizzi stanno in fondo.",
                      "Home, Watchlist and What's New at the top, then your courses. The ones you don't sync sit at the bottom."),
             scene: .home, phases: [TourPhase(rect: r(88, 58, 232, 804), radius: 18, stretch: .height, target: .sidebar)],
@@ -441,7 +493,7 @@ nonisolated enum TourSteps {
                      TourEvent(at: 3100, cursor: p(240, 250), duration: 600, target: .sidebarCourse), TourEvent(at: 3600, tag: 4),
                      TourEvent(at: 4000, cursor: p(240, 392), duration: 700, target: .sidebarUnsynced), TourEvent(at: 4700, tag: 5)]))
         steps.append(TourStep(
-            index: 3, id: "lezioni", title: tr("Le lezioni, una per una", "Lessons, one by one"),
+            index: 5, id: "lezioni", title: tr("Le lezioni, una per una", "Lessons, one by one"),
             body: tr("Il cerchio la segna «Fatta». La barra dice a che punto sei, i filtri tengono l’elenco corto.",
                      "The circle marks it «Done». The bar shows where you are, the filters keep the list short."),
             scene: .course, phases: [TourPhase(rect: r(336, 254, 498, 600), radius: 18, stretch: .height, target: .lessonsPane)],
@@ -453,7 +505,7 @@ nonisolated enum TourSteps {
                      TourEvent(at: 1900, cursor: p(700, 288), duration: 600, target: .lessonFilter), TourEvent(at: 2600, ripple: true, tag: 2),
                      TourEvent(at: 3100, cursor: p(368, 430), duration: 900, target: .lessonCheckbox), TourEvent(at: 4100, ripple: true, tag: 3)]))
         steps.append(TourStep(
-            index: 4, id: "materiali", title: tr("I materiali, in ordine", "Materials, in order"),
+            index: 6, id: "materiali", title: tr("I materiali, in ordine", "Materials, in order"),
             body: tr("Spazio per l’anteprima, tasto destro per le azioni, trascina per organizzare.",
                      "Space for a preview, right-click for actions, drag to organise."),
             scene: .course, phases: [TourPhase(rect: r(846, 254, 498, 600), radius: 18, stretch: .height, target: .materialsPane)],
@@ -466,7 +518,7 @@ nonisolated enum TourSteps {
                      TourEvent(at: 2600, ripple: true, tag: 2), TourEvent(at: 4400, cursor: p(940, 474), duration: 500, target: .materialFile, offset: p(-130, 80)),
                      TourEvent(at: 5000, cursor: p(968, 656), duration: 800, target: .materialFolder, offset: p(-120, 0)), TourEvent(at: 5900, tag: 3)]))
         steps.append(TourStep(
-            index: 5, id: "lezione", title: tr("Guarda, poi segna", "Watch, then mark"),
+            index: 7, id: "lezione", title: tr("Guarda, poi segna", "Watch, then mark"),
             body: tr("Velocità e audio migliorato nel lettore; sotto «Fatta» e Watchlist per non perdere il filo.",
                      "Speed and enhanced audio in the player; below it «Done» and Watchlist, so you never lose your place."),
             scene: .lecture, phases: [TourPhase(rect: r(336, 118, 660, 458), radius: 18)],
@@ -476,7 +528,7 @@ nonisolated enum TourSteps {
                      TourEvent(at: 2300, cursor: p(820, 528), duration: 700, target: .lectureDone), TourEvent(at: 3100, ripple: true),
                      TourEvent(at: 3600, cursor: p(962, 528), duration: 500, target: .lectureWatchlist), TourEvent(at: 4200, ripple: true)]))
         steps.append(TourStep(
-            index: 6, id: "novita", title: tr("Novità e sincronizzazione", "What's New and sync"),
+            index: 8, id: "novita", title: tr("Novità e sincronizzazione", "What's New and sync"),
             body: tr("Sincronizzo da solo. Una notifica ti avvisa se arriva qualcosa o serve una tua scelta.",
                      "I sync on my own. A notification tells you when something arrives or when you need to choose."),
             scene: .news, phases: [TourPhase(rect: r(330, 60, 1020, 320), radius: 18, stretch: .width, target: .page, outset: TourOutset(top: 50), height: 320)],
@@ -486,20 +538,7 @@ nonisolated enum TourSteps {
                      TourEvent(at: 1900, ripple: true, tag: 1), TourEvent(at: 3800, notification: true)],
             notification: true))
         steps.append(TourStep(
-            index: 7, id: "aspetto", title: tr("Rendila tua", "Make it yours"),
-            body: tr("Tocca una palette: l’app cambia subito. Qui anche tema, «Crea la tua» e colori dei corsi.",
-                     "Tap a palette: the app changes at once. Theme, «Create your own» and course colours are here too."),
-            scene: .settingsLook, phases: [TourPhase(rect: r(300, 40, 760, 772), radius: 18)],
-            card: r(1084, 300, 340, 0), dim: 0.24, anchor: .center, cursorEnd: p(420, 421), cursorEndTarget: .paletteFirst, cursorEndOffset: p(0, -20),
-            tags: [TourTag(x: 700, y: 164, title: tr("Automatico segue il Mac", "Automatic follows the Mac"), side: .neutral, order: 1, target: .settingsTheme),
-                   TourTag(x: 560, y: 332, title: tr("Provale: l’app cambia subito", "Try them: the app changes at once"), side: .neutral, order: 2, target: .settingsPalettes),
-                   TourTag(x: 560, y: 674, title: tr("Tasto destro su un corso per il colore", "Right-click a course for its colour"), side: .neutral, order: 3, target: .settingsCourseColours)],
-            script: [TourEvent(at: 600, cursor: p(1040, 300), snap: true), TourEvent(at: 800, cursor: p(767, 421), duration: 1000, target: .paletteThird, offset: p(0, -20)), TourEvent(at: 1500, tag: 1),
-                     TourEvent(at: 1900, ripple: true, action: .demoPalette(true)), TourEvent(at: 2300, tag: 2), TourEvent(at: 3300, tag: 3),
-                     TourEvent(at: 3800, cursor: p(420, 421), duration: 900, target: .paletteFirst, offset: p(0, -20)), TourEvent(at: 4800, ripple: true, action: .demoPalette(false))],
-            interactive: true))
-        steps.append(TourStep(
-            index: 8, id: "fine", title: tr("Sei pronto", "You're ready"), body: tr("Tre cose da ricordare:", "Three things to remember:"),
+            index: 9, id: "fine", title: tr("Sei pronto", "You're ready"), body: tr("Tre cose da ricordare:", "Three things to remember:"),
             scene: .helpMenu, phases: [TourPhase(rect: r(408, 0, 282, 204), radius: 16)],
             card: r(730, 76, 440, 0), dim: 0.42, anchor: .leading,
             tags: [TourTag(x: 702, y: 44, title: tr("Rivedilo quando vuoi", "Revisit it whenever you like"), side: .left, order: 1)],

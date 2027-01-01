@@ -499,6 +499,7 @@ struct TerminalAPITests {
         ])
         #expect(disabled["agentCommands"] as? [String] == AgentCLI.agentCommandSyntax)
         #expect(disabled["build"] is String)
+        #expect(disabled["help"] as? String == "help [COMMAND [SUBCOMMAND]]")
         var before: [TerminalResponse] = []
         for command in existing { before.append(await controller.terminalResponse(command)) }
 
@@ -519,6 +520,28 @@ struct TerminalAPITests {
         let materials = await controller.terminalResponse(["materials", "--course", "1"])
         #expect(materials.exitCode == 0)
         #expect(try payload(materials)["total"] as? Int == 2)
+    }
+
+    /// #985. Help is answered by the CLI process: no app, account or engine is asked, and the command
+    /// it is about does not run. Everything else still goes to the app.
+    @Test func helpIsAnsweredWithoutTheApp() throws {
+        for arguments in [[], ["help"], ["--help"], ["-h"], ["sync", "--help"], ["sync", "--wait", "--help"], ["courses", "enrol", "1", "--help"]] {
+            let answer = try #require(TerminalClient.localResponse(arguments, language: .english), "\(arguments)")
+            #expect(answer.exitCode == 0, "\(arguments)")
+            #expect(try payload(answer)["commands"] is [[String: Any]], "\(arguments)")
+        }
+        #expect(TerminalClient.localResponse(["help", "bogus"], language: .english)?.exitCode == 2)
+        for arguments in [["capabilities"], ["sync"], ["bogus"], ["courses", "search", "help"], ["materials", "--course", "1", "--match", "-h"]] {
+            #expect(TerminalClient.localResponse(arguments, language: .english) == nil, "\(arguments)")
+        }
+        // The executable of the app, called by its own name, answers too instead of opening the app.
+        #expect(TerminalCommand.names.isSuperset(of: ["help", "--help", "-h"]))
+    }
+
+    @Test func theExamplesOfTheMacCommandsAreAccepted() {
+        for example in CLIHelp.macCommands.flatMap(\.examples) {
+            #expect(throws: Never.self, "\(example)") { try TerminalCommand(example.split(separator: " ").map(String.init)) }
+        }
     }
 
     @Test func requestLimitsAndWaitsFollowTheCommand() {

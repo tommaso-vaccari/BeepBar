@@ -88,9 +88,12 @@
                       ..\BeepBar.App\Tray\TrayIconDrawing.cs;
                       ..\BeepBar.App\Tray\TrayState.cs;
                       ..\BeepBar.App\Updates\UpdateFeed.cs;
-                      ..\BeepBar.App\Updates\UpdateSchedule.cs"
+                      ..\BeepBar.App\Updates\UpdateSchedule.cs;
+                      ..\BeepBar.Cli\CliHelp.cs"
              Link="Host\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\..\Sources\BeepbarApp\Resources\privacy-notice.md" LogicalName="BeepBar.PrivacyNotice.md" />
+    <EmbeddedResource Include="..\BeepBar.Cli\cli-help.json" LogicalName="BeepBar.Cli.Help.json" />
+    <EmbeddedResource Include="Fixtures\cli-help-requests.json" LogicalName="BeepBar.Cli.HelpRequests.json" />
     <EmbeddedResource Include="..\BeepBar.App\Harness\Fixtures.json" LogicalName="BeepBar.Harness.Fixtures.json" />
     <EmbeddedResource Include="..\..\..\docs\windows\contract\sites\Sites.json" LogicalName="BeepBar.Harness.Sites.json" />
     <Content Include="..\BeepBar.App\Theme\Palette.*.xaml;..\BeepBar.App\Theme\HighContrast.xaml;..\BeepBar.App\Theme\Tokens.xaml;Fixtures\custom-palettes.json" Link="Palettes\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

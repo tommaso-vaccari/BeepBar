@@ -602,6 +602,8 @@ private struct HomeContent: View {
                 }
             }
             if let failure = marks.saveFailure { RecordingsBanner(text: failure.text) }
+            // Not on the harness's sample, whose boards must not depend on this Mac's settings.
+            if usesLiveSource && !PreviewMode.isActive { AgentsNoticeBanner(authentication: authentication, open: open) }
             // Keep the header and pane alive. Only the chosen course content gets a new identity.
             ZStack(alignment: .top) {
                 Group {

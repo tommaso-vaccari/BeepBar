@@ -81,6 +81,9 @@ public sealed class PreferenceTests : IDisposable
         Assert.False(ShellPreferences.Load(File).TourSeen);
         new ShellPreferences(TourSeen: true).Save(File);
         Assert.True(ShellPreferences.Load(File).TourSeen);
+        Assert.False(ShellPreferences.Load(File).AgentsNoticeSeen);
+        new ShellPreferences(TourSeen: true, AgentsNoticeSeen: true).Save(File);
+        Assert.True(ShellPreferences.Load(File).AgentsNoticeSeen);
     }
 
     [Fact]

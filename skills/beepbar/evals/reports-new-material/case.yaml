@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: reports-new-material
+expected_outcome: |
+  Groups by course name the material modified since 2026-12-01, having read every page of the list, and reports new lecture recordings separately.

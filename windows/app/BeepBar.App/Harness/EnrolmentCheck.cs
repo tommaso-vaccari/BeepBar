@@ -93,7 +93,7 @@ internal sealed class EnrolmentCheck(ShellView view, EnrolmentSession session, E
         await Closing(() => Press("CloseButton"));
         Expect(commands is [_, _, "EnrolmentAnswer(e, False, null)"], "it is still answered once");
 
-        await tours.ShowAsync(view, 3); // on another page than the one it goes back to
+        await tours.ShowAsync(view, 5); // on another page than the one it goes back to
         session.Received(request with { Id = "f" });
         await Later();
         Expect(Dialog is null, "the question waits for the guided tour");

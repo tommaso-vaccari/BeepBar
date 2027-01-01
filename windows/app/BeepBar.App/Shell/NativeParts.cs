@@ -44,11 +44,27 @@ internal static class Tabs
     // Not a class of its own: WinUI finds the style of a SelectorBarItem only for the type itself.
     internal static SelectorBarItem Tab(string text, object tag)
     {
-        var tab = new SelectorBarItem { Text = text, Tag = tag, Padding = new Thickness(14, 8, 14, 5), Margin = new Thickness(0, 0, 4, 0) };
+        var tab = new SelectorBarItem { Text = text, Tag = tag };
+        Space(tab, isNarrow: false);
         tab.Loaded += (_, _) => Fit(tab);
         tab.SizeChanged += (_, _) => Fit(tab); // the words are wider when it is the one on screen
         return tab;
     }
+
+    /// <summary>
+    /// The seven tabs (#985) need about 645 of width with the spaces of the boards: a narrower page has them closer together,
+    /// or the last would be cut, since a SelectorBar neither wraps nor scrolls.
+    /// </summary>
+    internal static void Fit(SelectorBar bar, double width)
+    {
+        bool isNarrow = width < 680;
+        // The first word stays where it is, over the cards.
+        bar.Margin = new Thickness(isNarrow ? 12 : 6, 8, Look.PageInset, 4);
+        foreach (var tab in bar.Items) Space(tab, isNarrow);
+    }
+
+    private static void Space(SelectorBarItem tab, bool isNarrow)
+        => (tab.Padding, tab.Margin) = isNarrow ? (new Thickness(8, 8, 8, 5), new Thickness(0)) : (new Thickness(14, 8, 14, 5), new Thickness(0, 0, 4, 0));
 
     // The control draws a short line four times as wide, with an animation that needs its transform: without it the app closes.
     private static void Fit(SelectorBarItem tab)

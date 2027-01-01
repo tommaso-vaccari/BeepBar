@@ -98,7 +98,7 @@ struct ExecutorCheckGuardTests {
                                           "nonisolated static func makeClose("],
             "Player/RecordingNowPlaying.swift": ["_ command: @escaping @Sendable (NSObject)", "let handler: @Sendable @convention(block)"],
             "Onboarding/TourOverlay.swift": ["nonisolated static func makeKeyHandler("],
-            "Settings/SettingsScreen.swift": ["nonisolated static func makeSheetHandler(", "completionHandler: Self.makeSheetHandler {"],
+            "Settings/SettingsAgentsTab.swift": ["nonisolated static func makeSheetHandler(", "completionHandler: Self.makeSheetHandler {"],
             "Sync/SyncNotifications.swift": ["final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate, Sendable {"],
         ]
         let sources = Dictionary(uniqueKeysWithValues: try Self.appCode())

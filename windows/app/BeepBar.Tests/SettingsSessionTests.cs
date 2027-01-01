@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using BeepBar.App;
 using BeepBar.Core.Interop;
 using BeepBar.Core.Interop.Contract;
@@ -37,6 +38,10 @@ public sealed class SettingsSessionTests : IDisposable
         _ => key,
     }, CultureInfo.GetCultureInfo("it-IT"), new ParityClock());
     private int _rootStatus = Status.Ok;
+    private Task<string?> _command = Task.FromResult<string?>(@"C:\Users\Mario Rossi\AppData\Local\Programs\BeepBar\beepbar-cli.exe");
+    private readonly List<string> _copied = [];
+    private bool _copies = true;
+    private int _agentsChosen;
 
     public SettingsSessionTests() => _engine = Engine.Create(_native = new FixtureNative(_documents) { Folders = (name, values) => { _folders.Add($"{name}({string.Join(", ", values)})"); return Status.Ok; }, SetRoot = path => { _roots.Add(path); return _rootStatus; }, Set = (setting, value) => { _set.Add($"{setting} {value}"); return _setStatus; }, RefreshCourses = () => { _refreshes++; return _refreshStatus; } }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
     public void Dispose() => _engine.Dispose();
@@ -47,9 +52,9 @@ public sealed class SettingsSessionTests : IDisposable
         return new ParityFixtures(json).Documents("WinHome");
     }
 
-    private SettingsSession Session(bool open = true)
+    private SettingsSession Session(bool open = true, EngineText? texts = null)
     {
-        var session = new SettingsSession(() => _running ? _engine : null, Keys, new SettingsHost
+        var session = new SettingsSession(() => _running ? _engine : null, texts ?? Keys, new SettingsHost
         {
             Read = () => _options,
             SetLogin = on =>
@@ -63,6 +68,13 @@ public sealed class SettingsSessionTests : IDisposable
             SetPalette = palette => _options = _options with { Palette = palette },
             SaveCustom = custom => _options = _options with { Palette = Palette.Custom, Custom = custom },
             ShowFolder = () => { },
+            AgentCommand = () => _command,
+            Copy = words =>
+            {
+                _copied.Add(words);
+                return _copies;
+            },
+            AgentsChosen = () => _agentsChosen++,
             OpenWindowsStartup = () => { },
             SignIn = _signIns.Add, LeaveSignIn = () => _left++, ShowExcluded = id => _opened.Add($"excluded {id}"), Organize = id => _opened.Add($"organize {id}"),
             PickFolder = () => _pick, PickAgentDownloads = () => _pick,
@@ -136,14 +148,14 @@ public sealed class SettingsSessionTests : IDisposable
     {
         var session = Session();
         Assert.Null(Shown.Agents);
-        session.Show(SettingsTab.Advanced);
+        session.Show(SettingsTab.Agents);
         Assert.False(Shown.Agents);
         session.SetAgents(true);
-        Assert.Equal((true, "AgentAccess 1"), (Shown.Agents, _set[^1]));
+        Assert.Equal((true, "AgentAccess 1", 1), (Shown.Agents, _set[^1], _agentsChosen));
         _setStatus = Status.Io;
         int drawn = _drawn.Count;
         session.SetAgents(false);
-        Assert.Equal((true, drawn + 1), (Shown.Agents, _drawn.Count)); // drawn back: the switch already shows it
+        Assert.Equal((true, drawn + 1, 1), (Shown.Agents, _drawn.Count, _agentsChosen)); // drawn back: the switch already shows it
         session.Published(EngineEventKind.Settings); // the engine still says no
         Assert.False(Shown.Agents);
         Change(Model.Settings, "agentAccess", true);
@@ -155,11 +167,74 @@ public sealed class SettingsSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_refused_setup_leaves_agents_off() // #985
+    {
+        var session = Session();
+        session.Show(SettingsTab.Agents);
+        _setStatus = Status.Io;
+        session.SetAgents(true);
+        Assert.Equal((false, 0), (Shown.Agents, _agentsChosen));
+    }
+
+    [Theory]
+    [InlineData("it", "Il comando è: ")]
+    [InlineData("en", "The command is: ")]
+    public void The_instructions_name_the_command_with_its_full_path(string language, string lead) // #985
+    {
+        var words = XDocument.Load(Path.Combine(AppContext.BaseDirectory, $"Resources.{language}.resw")).Root!.Elements("data")
+            .ToDictionary(data => (string)data.Attribute("name")!, data => data.Element("value")!.Value);
+        var session = Session(texts: new EngineText(key => words[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()));
+        session.Show(SettingsTab.Agents);
+        session.CopyInstructions();
+        const string run = @"& ""C:\Users\Mario Rossi\AppData\Local\Programs\BeepBar\beepbar-cli.exe""";
+        string copied = Assert.Single(_copied);
+        Assert.Contains($"{lead}{run}", copied, StringComparison.Ordinal);
+        Assert.Contains($"`{run} capabilities`", copied, StringComparison.Ordinal);
+        Assert.Contains($"`{run} help`", copied, StringComparison.Ordinal);
+        Assert.DoesNotContain("{0}", copied, StringComparison.Ordinal);
+        Assert.True(Shown.Copied);
+        Assert.Empty(_set); // copying allows nothing
+        session.Show(SettingsTab.General);
+        Assert.False(Shown.Copied);
+    }
+
+    [Fact]
+    public void Without_the_command_next_to_the_app_there_is_nothing_to_copy() // #985
+    {
+        _command = Task.FromResult<string?>(null);
+        var session = Session();
+        session.Show(SettingsTab.Agents);
+        Assert.Equal(new SettingsCommand(null), Shown.Command);
+        session.CopyInstructions();
+        Assert.Empty(_copied);
+        _command = Task.FromResult<string?>(@"C:\BeepBar\beepbar-cli.exe");
+        session.Activated(true); // reinstalled meanwhile
+        Assert.Equal(@"C:\BeepBar\beepbar-cli.exe", Shown.Command!.Path);
+        _copies = false;
+        session.CopyInstructions();
+        Assert.False(Shown.Copied); // the clipboard did not take it
+    }
+
+    [Fact]
+    public void The_command_is_looked_for_next_to_the_app_and_quoted_for_PowerShell() // #985
+    {
+        string folder = Directory.CreateTempSubdirectory("beepbar agents ").FullName;
+        try
+        {
+            Assert.Null(AgentSetup.Find(folder));
+            File.WriteAllBytes(Path.Combine(folder, "beepbar-cli.exe"), []);
+            Assert.Equal(Path.Combine(folder, "beepbar-cli.exe"), AgentSetup.Find(folder));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+        Assert.Equal("& \"C:\\a `$b ``c\\beepbar-cli.exe\"", AgentSetup.CommandLine(@"C:\a $b `c\beepbar-cli.exe"));
+    }
+
+    [Fact]
     public void The_folder_of_the_agents_is_chosen_like_the_one_of_the_materials()
     {
         var session = Session();
         Assert.Null(Shown.Downloads);
-        session.Show(SettingsTab.Advanced);
+        session.Show(SettingsTab.Agents);
         Assert.Equal((@"Downloads\BeepBar", @"C:\Users\studente\Downloads\BeepBar"), (Shown.Downloads, Shown.DownloadsPath));
 
         session.ChooseDownloads();
@@ -191,7 +266,7 @@ public sealed class SettingsSessionTests : IDisposable
     public void A_folder_that_comes_when_the_page_shows_another_tab_changes_nothing_on_it()
     {
         var session = Session();
-        session.Show(SettingsTab.Advanced);
+        session.Show(SettingsTab.Agents);
         var pick = new TaskCompletionSource<string?>();
         _pick = pick.Task;
         session.ChooseDownloads();

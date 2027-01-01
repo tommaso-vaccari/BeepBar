@@ -116,22 +116,27 @@ Downloads are installed atomically, so a crash, a closed lid or a lost connectio
 
 ## For scripts and agents
 
-On the Mac, the `beepbar` command is inside the app (**Settings › Advanced › Terminal** shows how to add it to your `PATH`):
+Agents are off by default. **Settings › AI agents** turns them on, gets the command ready and gives you the instructions to paste into your assistant. An assistant can then search courses, list and download their material, choose which courses are synced and ask to enrol you, which you confirm in BeepBar. On a conflict it can only keep both versions.
+
+On the Mac, the `beepbar` command is inside the app; the same tab adds it to your `PATH`:
 
 ```sh
+beepbar help          # What can it do?
 beepbar doctor        # Is BeepBar ready? If not, what is the next step?
 beepbar sync --wait   # Sync now and return that run's outcome
 ```
 
-With **Allow agents** turned on (off by default), an assistant can also search courses, list and download their material, choose which courses are synced and ask to enrol you, which you confirm in BeepBar. On a conflict it can only keep both versions.
-
-On Windows the command is `beepbar-cli.exe`, and every command needs **Allow agents**:
+On Windows the command is `beepbar-cli.exe`. All its commands except `help` and `capabilities` need **Allow agents**:
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\BeepBar\beepbar-cli.exe" sync --wait
 ```
 
 Responses are JSON, with meaningful exit codes. See the [terminal API reference](docs/cli.md).
+
+### Skill
+
+[`skills/beepbar`](skills/beepbar/SKILL.md) is an agent skill that teaches an assistant how to use the command and what to leave to you. To install it for Claude Code, copy the `skills/beepbar` folder of this repository into `~/.claude/skills/`; another agent that supports skills has its own skills folder.
 
 ## FAQ
 

@@ -45,6 +45,8 @@ internal sealed partial class AppHost
     private CourseSession? _course;
     private CourseMenuSession? _menus;
     private SettingsSession? _settings;
+    /// <summary>The guided tour has opened since BeepBar started.</summary>
+    private bool _tourThisLaunch;
     private OrganizeSession? _organize;
     private ModuleFoldersSession? _modules;
     private FrameworkElement? _panelRoot;
@@ -248,8 +250,17 @@ internal sealed partial class AppHost
 
     private void TourOpened()
     {
+        _tourThisLaunch = true;
+        _home?.NoticesChanged();
         if (_look.TourSeen) return;
         _look = _look with { TourSeen = true };
+        _look.Save(LookFile);
+    }
+
+    private void AgentsHandled()
+    {
+        if (_look.AgentsNoticeSeen) return;
+        _look = _look with { AgentsNoticeSeen = true };
         _look.Save(LookFile);
     }
 
@@ -262,7 +273,8 @@ internal sealed partial class AppHost
         _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
         var doubleClick = TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime);
         var clicks = new LessonClicks(TimeProvider.System, doubleClick);
-        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile, command => Perform(new PanelAction(command)), clicks);
+        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile, command => Perform(new PanelAction(command)), clicks,
+            agents: new(() => _look.TourSeen, () => _tourThisLaunch, () => _look.AgentsNoticeSeen, AgentsHandled));
         if (_main is { Visible: false }) _home.Visible(false); // made again while minimised, which raises no event
         _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, ShowFile,
             (root, path) => Task.Run(() => NewsSession.Look(root, path)), TimeProvider.System, doubleClick);
@@ -283,6 +295,7 @@ internal sealed partial class AppHost
             ShowExcluded = course => { _course.ShowExcluded(course); _shell.Go(ShellPage.Course(course)); }, Organize = course => { _shell.Go(ShellPage.Course(course)); _organize!.Open(course, restore: false); },
             SignIn = SignIn, LeaveSignIn = () => _signIn?.Close(), PickFolder = PickFolder, PickAgentDownloads = () => PickFolder("choose_where_files_downloaded_by_agents_are_save_c4ea28"), NotificationsBlocked = _notifications.BlockedAsync,
             OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
+            AgentCommand = () => Task.Run(() => AgentSetup.Find(AppContext.BaseDirectory)), Copy = ClipboardText.TryCopy, AgentsChosen = AgentsHandled,
             Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck, _look.InstallsUpdates), CheckForUpdates = Updater.Check, SetAutomaticUpdates = SetAutomaticUpdates, SetInstallsUpdates = SetInstallsUpdates,
         }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
@@ -292,7 +305,7 @@ internal sealed partial class AppHost
         {
             HomeTimer = () => new TimerHomeButton(_timer, _strings.GetString),
             SidebarResized = width => { _look = _look with { Sidebar = width }; _look.Save(LookFile); },
-            TourHost = new TourHost { Read = ReadTour, Opened = TourOpened, Demo = DemoPalette, OpenTaskbar = OpenTaskbar, Ui = new DispatcherQueueDispatcher(_queue) },
+            TourHost = new TourHost { Read = ReadTour, Opened = TourOpened, Demo = DemoPalette, AgentsShown = AgentsHandled, OpenTaskbar = OpenTaskbar, Ui = new DispatcherQueueDispatcher(_queue) },
         };
         _shell.Open();
         _organize.Start();
@@ -444,6 +457,7 @@ internal sealed partial class AppHost
             case PanelCommand.Quit: Quit(); return true;
             case PanelCommand.OpenSettings: OpenWindow(new(ShellPageKind.Settings)); return true;
             case PanelCommand.OpenAccount: OpenWindow(new(ShellPageKind.Settings), () => _settings?.Show(SettingsTab.Account)); return true;
+            case PanelCommand.OpenAgents: OpenWindow(new(ShellPageKind.Settings), () => _settings?.Show(SettingsTab.Agents)); return true;
             case PanelCommand.RefreshCourses: return LiveEngine?.RefreshCourses() == Status.Ok;
             case PanelCommand.OpenNews: OpenWindow(new(ShellPageKind.News)); return true;
             case PanelCommand.Resolve:

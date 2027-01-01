@@ -490,3 +490,42 @@ struct AgentCLIGoldenTests {
         }
     }
 }
+
+/// `help` (#985).
+extension AgentCLIGoldenTests {
+    @Test func helpDocuments() throws {
+        let topic = try #require(CLIHelp.response(to: ["sync", "cancel", "--help"], host: .windows, language: .english))
+        #expect(topic.exitCode == 0)
+        #expect(golden(topic)
+            == #"{"commands":[{"changes":true,"examples":["sync cancel 00000000-0000-0000-0000-000000000001"],"needsAgentAccess":true,"options":[{"meaning":"the runId sync answered","name":"RUN_ID"}],"summary":"Stops the sync under way.","usage":"sync cancel RUN_ID"}],"schemaVersion":1}"#)
+
+        // On the Mac a shared name shows both commands, and which one needs agents.
+        let shared = try cliObject(try #require(CLIHelp.response(to: ["sync", "--help"], host: .mac, language: .italian)))
+        let commands = try #require(shared["commands"] as? [[String: Any]])
+        #expect(commands.map { $0["usage"] as? String } == ["sync [--wait]", "sync --course COURSE_ID [--wait]"])
+        #expect(commands.map { $0["needsAgentAccess"] as? Bool } == [false, true])
+        #expect((shared["subcommands"] as? [[String: Any]])?.map { $0["usage"] as? String } == ["sync cancel RUN_ID"])
+
+        for host in [CLIHelp.Host.mac, .windows] {
+            let answer = try #require(CLIHelp.response(to: ["help"], host: host, language: .english))
+            let overview = try cliObject(answer)
+            #expect(Set(overview.keys) == ["schemaVersion", "summary", "start", "safety", "exitCodes", "commands"])
+            #expect((overview["exitCodes"] as? [String: String])?.keys.sorted() == ["0", "1", "2", "3", "4"])
+            // An agent pays for every byte: about 1,800 tokens at most.
+            #expect(answer.json.count < 7_000, "\(answer.json.count)")
+        }
+    }
+
+    /// `beepbar-cli.exe` embeds this file and has no text of its own. `BEEPBAR_CONTRACT_RECORD=1`
+    /// rewrites it. Compared as JSON: line ends and spacing depend on the platform.
+    @Test func theWindowsProgramEmbedsTheseTexts() throws {
+        let file = repositoryRoot.appendingPathComponent("windows/app/BeepBar.Cli/cli-help.json")
+        let resource = try CLIHelp.windowsResource()
+        if ReadModelContractTests.recording {
+            let data = try JSONSerialization.data(withJSONObject: resource, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+            try (data + Data("\n".utf8)).write(to: file)
+        }
+        let recorded = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? NSDictionary
+        #expect(recorded == resource as NSDictionary, "cli-help.json is out of date: run this test with BEEPBAR_CONTRACT_RECORD=1")
+    }
+}

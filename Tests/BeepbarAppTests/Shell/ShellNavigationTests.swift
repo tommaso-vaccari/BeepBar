@@ -411,18 +411,18 @@ struct ShellNavigationTests {
         #expect(TerminalSettingsSection.command(bundlePath: "/Applications/Beepbar.app").contains("ln -sf '/Applications/Beepbar.app/Contents/MacOS/Beepbar'"))
     }
 
-    /// The symlink command is offered only for a copy in a lasting place. A translocated or
-    /// Downloads copy, or one on a read-only volume (a disk image), would leave a link that breaks
-    /// (or changes every launch), so Settings asks to move the app first; an app on a writable
-    /// external volume is fine. Fails if any check is dropped, or `/Volumes/` is blocked wholesale.
+    /// The command is set up only for a copy in a lasting place. A translocated or Downloads copy,
+    /// or one on a read-only volume (a disk image), would leave a link that breaks (or changes every
+    /// launch), so Settings asks to move the app first; an app on a writable external volume is
+    /// fine. Fails if any check is dropped, or `/Volumes/` is blocked wholesale.
     @Test func terminalCommandIsNotOfferedFromATemporaryLocation() {
-        func offered(_ path: String, readOnly: Bool = false) -> String? { TerminalSettingsSection.offeredCommand(bundlePath: path, isOnReadOnlyVolume: readOnly) }
-        #expect(offered("/private/var/folders/ab/xyz/AppTranslocation/0A1B-2C3D/d/Beepbar.app") == nil)
-        #expect(offered("/Volumes/Beepbar 3.0/Beepbar.app", readOnly: true) == nil)
-        #expect(offered("/Users/me/Downloads/Beepbar.app") == nil)
-        #expect(offered("/Volumes/External/Applications/BeepBar.app") == TerminalSettingsSection.command(bundlePath: "/Volumes/External/Applications/BeepBar.app"))
-        #expect(offered("/Applications/Beepbar.app") == TerminalSettingsSection.command(bundlePath: "/Applications/Beepbar.app"))
-        #expect(offered("/Users/me/Applications/Beepbar.app") != nil)
+        func temporary(_ path: String, readOnly: Bool = false) -> Bool { TerminalSettingsSection.isTemporaryLocation(bundlePath: path, isOnReadOnlyVolume: readOnly) }
+        #expect(temporary("/private/var/folders/ab/xyz/AppTranslocation/0A1B-2C3D/d/Beepbar.app"))
+        #expect(temporary("/Volumes/Beepbar 3.0/Beepbar.app", readOnly: true))
+        #expect(temporary("/Users/me/Downloads/Beepbar.app"))
+        #expect(!temporary("/Volumes/External/Applications/BeepBar.app"))
+        #expect(!temporary("/Applications/Beepbar.app"))
+        #expect(!temporary("/Users/me/Applications/Beepbar.app"))
     }
 
     @Test func lecturesToWatchCount() {

@@ -704,7 +704,7 @@ public sealed record SyncStatusModel(
     static IReadModel IReadModel.Read(JsonElement json) => ReadModelReader.SyncStatusModel(json);
 }
 
-public enum TourStepsItemScene { Home, Course, Lecture, News, SettingsLook, HelpMenu }
+public enum TourStepsItemScene { Home, Course, Lecture, News, SettingsLook, SettingsAgents, HelpMenu }
 
 public enum TourStepsItemTagsItemSide { Left, Right, Neutral }
 
@@ -1809,6 +1809,7 @@ internal static partial class ReadModelReader
         "lecture" => Contract.TourStepsItemScene.Lecture,
         "news" => Contract.TourStepsItemScene.News,
         "settingsLook" => Contract.TourStepsItemScene.SettingsLook,
+        "settingsAgents" => Contract.TourStepsItemScene.SettingsAgents,
         "helpMenu" => Contract.TourStepsItemScene.HelpMenu,
         _ => throw new JsonException("unknown TourStepsItemScene value"),
     };

@@ -27,13 +27,13 @@ import Foundation
     var recoveryBlocked: Bool { get }
     var rootURL: URL? { get }
     var database: SyncDatabase? { get }
-    var status: String { get set }
     var engineHost: EngineHost { get }
     var notificationCoordinator: SyncNotificationCoordinator { get }
     var isSigningOut: Bool { get set }
     var bootstrapTask: Task<Void, Never>? { get }
-    var syncState: AppSyncState { get }
     func publishSyncState(_ newState: AppSyncState)
+    func followEngine(_ phase: AppSyncState?)
+    var verificationMessage: BilingualText? { get set }
     func configureBackgroundScheduler()
     func setLoadingCourses(_ loading: Bool)
     func applyCourseState()
@@ -148,10 +148,6 @@ import Foundation
     private var recoveryBlocked: Bool { host.recoveryBlocked }
     private var rootURL: URL? { host.rootURL }
     private var database: SyncDatabase? { host.database }
-    private var status: String {
-        get { host.status }
-        set { host.status = newValue }
-    }
     private var credentialVault: CredentialVault { engineHost.credentialVault }
     private var engineHost: EngineHost { host.engineHost }
     private var notificationCoordinator: SyncNotificationCoordinator { host.notificationCoordinator }
@@ -160,7 +156,6 @@ import Foundation
         set { host.isSigningOut = newValue }
     }
     private var bootstrapTask: Task<Void, Never>? { host.bootstrapTask }
-    private var syncState: AppSyncState { host.syncState }
     private func publishSyncState(_ newState: AppSyncState) { host.publishSyncState(newState) }
     private func configureBackgroundScheduler() { host.configureBackgroundScheduler() }
     private func setLoadingCourses(_ loading: Bool) { host.setLoadingCourses(loading) }
@@ -221,7 +216,7 @@ import Foundation
         courseLoadError = nil
         hasStoredCredential = false
         accountState = .notConnected
-        publishSyncState(recoveryBlocked ? .recoveryBlocked : .loginRequired)
+        host.followEngine(nil)
         configureBackgroundScheduler()
         // Whether or not it was on in this launch: a session saved in an earlier one goes too.
         recordings.turnOff()
@@ -230,7 +225,7 @@ import Foundation
     func startLogin() {
         guard !isAuthenticating, !isVerifying, !organizeMoveInProgress, !isSigningOut else { return }
         authenticationFeedback = nil
-        isAuthenticating = true; status = tr("Autenticazione \(selectedSite.displayName) in corso…", "Signing in to \(selectedSite.displayName)…")
+        isAuthenticating = true
 #if DEBUG
         if isTestController { return }
 #endif
@@ -280,15 +275,12 @@ import Foundation
 
     @discardableResult func validateConnection() -> Task<Void, Never>? {
         guard !AppPreferences.isUIPreview, !isVerifying, !isAuthenticating, !organizeMoveInProgress, !isSigningOut else { return nil }
-        isVerifying = true; status = tr("Verifica connessione \(selectedSite.platformName) in corso…", "Checking the \(selectedSite.platformName) connection…")
+        host.verificationMessage = nil
+        isVerifying = true
         let account = engineAccountEpoch
-        let checking = status
         return Task { [weak self] in
-            defer {
-                // A refused or dropped check publishes nothing: what was on screen before comes back.
-                if let self, self.status == checking { self.publishSyncState(self.syncState) }
-                self?.isVerifying = false
-            }
+            // A refused or dropped check writes nothing: the screen already shows what it showed.
+            defer { self?.isVerifying = false }
             do {
                 guard let self else { return }
                 let owner = self.host
@@ -299,7 +291,7 @@ import Foundation
                 // The launch could not read the token, so nothing of the account is on screen yet.
                 if !self.hasStoredCredential {
                     let engineAccount = self.engineHost.engine.snapshot().account
-                    if engineAccount.credentialUnreadable { return self.publishSyncState(.failed(.credentialUnavailable)) }
+                    if engineAccount.credentialUnreadable { return self.host.followEngine(nil) }
                     if engineAccount.state == .notConnected { return self.loseAccountOnScreen() }
                     self.host.showStoredCredential()
                     self.loadCourses()
@@ -309,7 +301,7 @@ import Foundation
                     self.applyAccountInfo()
                     self.accountState = .connected
                     self.notificationCoordinator.clearFailure()
-                    self.publishSyncState(self.recoveryBlocked ? .recoveryBlocked : (self.rootURL == nil ? .needsFolder : .readyUnchecked))
+                    self.host.followEngine(nil)
                     self.configureBackgroundScheduler()
                 case .failed(let error?): throw error
                 case .failed, .running: throw SyncDatabaseError.execution
@@ -320,7 +312,7 @@ import Foundation
             } catch let error as CredentialStorageError {
                 await self?.handleCredentialStorageError(error, account: account)
             } catch {
-                self?.publishSyncState(.failed(.local(BilingualText("Non è stato possibile verificare la piattaforma. Riprova più tardi.", "The platform couldn't be verified. Try again later."))))
+                self?.verificationFailed(BilingualText("Non è stato possibile verificare la piattaforma. Riprova più tardi.", "The platform couldn't be verified. Try again later."))
             }
         }
     }
@@ -405,7 +397,13 @@ import Foundation
     /// arrived (empty for Unipd and when the window had none); they only become Recordings'
     /// session candidate once the token is validated and stored (#234), never before.
     @discardableResult func completeLogin(_ result: Result<URL, LoginWindowError>, polimiCookies: [HTTPCookie] = []) -> Task<Void, Never>? {
-        guard !organizeMoveInProgress, !isSigningOut else { return nil }
+        guard !organizeMoveInProgress, !isSigningOut else {
+            // The browser is done either way: without this the button stays on «signing in» (#918 A09-F02).
+            isAuthenticating = false
+            loginWindow = nil
+            authenticationFeedback = WeBeepAuthenticationController.busyFolderMessage
+            return nil
+        }
         loginWindow = nil
         authenticationFeedback = nil
         // A cancelled or failed login leaves the current account and its course list untouched.
@@ -460,7 +458,7 @@ import Foundation
             self.hasStoredCredential = true
             self.accountState = .connected
             self.notificationCoordinator.clearFailure()
-            self.publishSyncState(self.recoveryBlocked ? .recoveryBlocked : (self.rootURL == nil ? .needsFolder : .readyUnchecked))
+            self.host.followEngine(nil)
             self.configureBackgroundScheduler()
             self.loadCourses()
             // Retiring the previous sign-in took the rows off screen, after the engine had already
@@ -472,10 +470,17 @@ import Foundation
     func handleServiceFailure(_ error: WeBeepAPIError, account: UInt64) async {
         switch SyncServiceFailure(error) {
         case .authenticationExpired: await expireCredential(account: account)
-        case .connectivity: publishSyncState(.failed(.connectivity))
-        case .serviceUnavailable: publishSyncState(.failed(.serviceUnavailable))
-        case .incompatibleResponse: publishSyncState(.failed(.incompatibleResponse))
+        case .connectivity: verificationFailed(AppFailure.connectivity.bilingualDetail)
+        case .serviceUnavailable: verificationFailed(AppFailure.serviceUnavailable.bilingualDetail)
+        case .incompatibleResponse: verificationFailed(AppFailure.incompatibleResponse.bilingualDetail)
         }
+    }
+
+    /// A «Verifica» that could not tell says so beside the button. The icon and the last result
+    /// stay as the engine has them.
+    private func verificationFailed(_ message: BilingualText) {
+        host.followEngine(nil)
+        host.verificationMessage = message
     }
 
     /// `account`: the engine's account epoch when the rejected request started.
@@ -488,7 +493,7 @@ import Foundation
         await engineHost.settle()
         guard courseListEpoch == epoch, engineAccountEpoch == accountEpoch else { return }
         accountState = .expired
-        publishSyncState(.failed(.authenticationExpired))
+        host.followEngine(nil)
         configureBackgroundScheduler()
     }
 

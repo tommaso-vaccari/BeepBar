@@ -110,7 +110,6 @@ import Testing
 
         await controller.validateConnection()?.value
         #expect(controller.syncState == .failed(.credentialUnavailable))
-        #expect(controller.status == controller.syncState.detail)
 
         readable.withLock { $0 = true }
         await controller.validateConnection()?.value
@@ -120,7 +119,6 @@ import Testing
         #expect(controller.accountState == .connected)
         #expect(controller.syncState != .failed(.credentialUnavailable))
         #expect(!controller.credentialUnreadable)
-        #expect(controller.status == controller.syncState.detail)
         #expect(controller.courses.map(\.id).sorted() == [1, 2, 3])
     }
 
@@ -199,6 +197,76 @@ import Testing
     }
 
     /// What Settings and the account menu ask.
+    /// «Verifica» must not replace the last sync's result: it published `.readyUnchecked` and the new
+    /// files disappeared until the next sync; offline it put an error in the icon (#918, step 1).
+    @Test(arguments: [false, true]) func aCheckKeepsTheLastSyncResult(offline: Bool) async throws {
+        let token = MoodleRecordingProtocol.register(courses: Upgrade402Fixture.courses, userID: Upgrade402Fixture.accountID)
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let install = try Upgrade402Fixture.make(.signedIn, token: token)
+        defer { install.remove() }
+        let controller = try await launch(install) { token }
+        await controller.refreshOnWindowOpen().value
+        await settle(controller)
+        let summary = try #require(controller.lastSyncSummary)
+        let state = controller.syncState
+
+        MoodleRecordingProtocol.setOffline(token: token, offline)
+        await controller.validateConnection()?.value
+        await settle(controller)
+
+        #expect(controller.lastSyncSummary == summary)
+        #expect(controller.syncState == state)
+        #expect((controller.verificationMessage != nil) == offline)
+
+        // An error of the app is shown over the result without hiding it.
+        controller.publishSyncState(.failed(.local(WeBeepAuthenticationController.busyFolderMessage)))
+        #expect(controller.lastSyncSummary == summary)
+        controller.followEngine()
+        #expect(controller.syncState == state)
+
+        // A file's warning belongs to the result on screen: it stays with the same one and goes with another.
+        controller.activityItemProblems = ["file": .unavailable]
+        controller.followEngine()
+        #expect(!controller.activityItemProblems.isEmpty)
+
+        // The next sync takes an error of the app off the screen (#918, step 1).
+        MoodleRecordingProtocol.setOffline(token: token, false)
+        controller.publishSyncState(.failed(.local(WeBeepAuthenticationController.busyFolderMessage)))
+        await controller.runAutomaticSyncForTesting()
+        await controller.waitForSyncForTesting()
+        await settle(controller)
+        if case .failed(let failure) = controller.syncState { Issue.record("the app's error survived a sync: \(failure)") }
+
+        controller.followEngine(.readyUnchecked)
+        #expect(controller.activityItemProblems.isEmpty)
+
+        // Nothing said about one account's check reaches the next one.
+        MoodleRecordingProtocol.setOffline(token: token, true)
+        await controller.validateConnection()?.value
+        await settle(controller)
+        #expect(controller.verificationMessage != nil)
+        await controller.signOut()
+        await settle(controller)
+        #expect(controller.verificationMessage == nil)
+        if case .failed(let failure) = controller.syncState { Issue.record("an error survived the sign-out: \(failure)") }
+    }
+
+    /// A sign-in that comes back while folders are moving ends, and says why (A09-F02).
+    @Test func aSignInDuringAFolderMoveDoesNotStayOpen() async throws {
+        let token = MoodleRecordingProtocol.register(courses: Upgrade402Fixture.courses, userID: Upgrade402Fixture.accountID)
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let install = try Upgrade402Fixture.make(.signedIn, token: token)
+        defer { install.remove() }
+        let controller = try await launch(install) { token }
+        controller.isAuthenticating = true
+        controller.setFoldersMovingForTesting(true)
+
+        _ = controller.completeLogin(.failure(.cancelled))
+
+        #expect(!controller.isAuthenticating)
+        #expect(controller.authenticationFeedback == WeBeepAuthenticationController.busyFolderMessage)
+    }
+
     private func offersSignOut(_ controller: WeBeepAuthenticationController) -> Bool {
         AccountPresentation.showsSignOut(hasStoredCredential: controller.hasStoredCredential, credentialUnreadable: controller.credentialUnreadable)
     }

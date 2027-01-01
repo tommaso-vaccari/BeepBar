@@ -41,14 +41,14 @@ struct EngineChoiceFeedbackAppTests {
         defer { fixture.remove() }
         let controller = fixture.controller
         await controller.engineHostForTesting.engine.markRenaming(1)
-        let status = controller.status
+        let shown = controller.syncState
         // Twice: the second refusal changes nothing in the engine and must still be shown.
         for _ in 0..<2 {
             controller.resolve(conflict, with: .keepLocal)
             await finishChoice(controller)
             #expect(controller.resolvingConflictID == nil)
             #expect(controller.conflictChoiceFeedback == WeBeepAuthenticationController.busyFolderMessage)
-            #expect(controller.status == status)
+            #expect(controller.syncState == shown)
         }
         #expect(fixture.runner.resolutions.isEmpty)
     }

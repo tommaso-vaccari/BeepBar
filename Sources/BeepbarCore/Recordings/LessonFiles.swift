@@ -2,16 +2,18 @@ import Foundation
 
 /// Which of a course's files belong to a lesson (the Lecture page's «Materiali di questa lezione», on the Mac and on Windows).
 ///
-/// Two rules, the first that finds something wins; a wrong association is worse than an empty box,
-/// so anything doubtful shows nothing (and the box is hidden):
-/// 1. The week. With the course organized «Per settimana» (`CourseLayout.week`) the files sit in a
-///    folder named after the Monday of the week the teacher published them in
-///    (`WeekLayout.folderName`, «2026-11-23 · Settimana del 23 nov»); a lesson belongs to the week
-///    of its recording date.
-/// 2. The name. Any other layout: the lesson's title says «Lab 4», «Lezione 7»… and a folder or file
-///    is called «lab-04-heat equation». Same kind (lab, lecture, exercise) and same number match;
-///    no fuzzy comparison, no date. A folder wins over single files; two separate matching
-///    folders, or a title without a number, match nothing.
+/// The course's layout picks the one rule that applies. The other is never tried, not even when the first
+/// finds nothing: a wrong association is worse than an empty box, so anything doubtful shows nothing (and
+/// the box is hidden). Trying both let a folder that only looks like a week win in any layout, and a week
+/// without files show those of another one (#1052).
+/// - `CourseLayout.week`: the files sit in a folder named after the Monday of the week the teacher
+///   published them in (`WeekLayout.folderName`, «2026-11-23 · Settimana del 23 nov»); a lesson belongs to
+///   the week of its recording date. What follows the date can be renamed by the student.
+/// - `.module` and `.webeep`: the lesson's title says «Lab 4», «Lezione 7»… and a folder or file
+///   is called «lab-04-heat equation». Same kind (lab, lecture, exercise) and same number match;
+///   no fuzzy comparison, no date. A folder wins over single files; two separate matching
+///   folders, or a title without a number, match nothing.
+/// - Layout not known: nothing.
 /// Files the user excluded or trashed are never offered.
 public enum LessonFiles {
     public enum Kind: String, Sendable { case lab, lecture, exercise }
@@ -21,16 +23,28 @@ public enum LessonFiles {
         public init(kind: Kind, number: Int) { self.kind = kind; self.number = number }
     }
 
-    /// `files`: only the ones that can be offered. `path`: relative to the course, with `/`.
-    public static func files<File>(title: String, recordedAt: Date, in files: [File], timeZone: TimeZone = .current, path: (File) -> String) -> [File] {
+    /// `files`: only the ones that can be offered. `layout`: the one `files` were listed with, `nil` if not known.
+    /// `timeZone`: the one `WeekLayout` names the week folders in. `path`: relative to the course, with `/`.
+    public static func files<File>(
+        title: String, recordedAt: Date, in files: [File], layout: CourseLayout?, timeZone: TimeZone, path: (File) -> String
+    ) -> [File] {
         let paths = files.map(path)
-        let week = WeekLayout.weekStart(of: recordedAt, timeZone: timeZone)
-        let ofWeek = files.indices.filter { index in
+        let matching = switch layout {
+        case .week: ofWeek(recordedAt, in: paths, timeZone: timeZone)
+        case .module, .webeep: named(title, in: paths)
+        case nil: [Int]()
+        }
+        return matching.map { files[$0] }
+    }
+
+    /// The indices of the files in the folder of the week of `date`.
+    private static func ofWeek(_ date: Date, in paths: [String], timeZone: TimeZone) -> [Int] {
+        let week = WeekLayout.weekStart(of: date, timeZone: timeZone)
+        return paths.indices.filter { index in
             guard let slash = paths[index].firstIndex(of: "/") else { return false }
             let folder = paths[index][..<slash]
             return folder == Substring(week) || folder.hasPrefix(week + " ")
         }
-        return (ofWeek.isEmpty ? named(title, in: paths) : ofWeek).map { files[$0] }
     }
 
     /// The (kind, number) a title or a path component names, only when it names exactly one.

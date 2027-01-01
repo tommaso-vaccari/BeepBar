@@ -18,6 +18,8 @@ import Testing
     static let newPreferences: Set<String> = [
         EngineSettings.Key.legacyRootRecord, EngineSettings.Key.verifiedIdentity,
         EngineSettings.Key.savedResultRoots, EngineSettings.Key.notificationQueue,
+        // Whose the notifications of this stay are (#1046); removed at sign-out.
+        NotificationOwnership.key,
     ]
 
     private static func register(userID: Int = Upgrade402Fixture.accountID) -> String {

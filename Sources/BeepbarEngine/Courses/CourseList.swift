@@ -280,6 +280,7 @@ extension BeepbarEngine {
             state.courses.isLoading = false
             state.courses.loadError = nil
             courseListConfirmed()
+            recordCourseHues()
             rebuildCourseSnapshot()
             if state.account.state == .expired {
                 // Moodle accepted the token again.
@@ -603,6 +604,7 @@ extension BeepbarEngine {
         courseRuntime.list = CourseFolders.orderedForDisplay(summaries, enabledCourseIDs: state.settings.enabledCourses)
         state.courses.freshness = .saved(snapshot.savedAt)
         if let owner { recordingsRuntime.savedOwner = (owner, identity.credential, stamp) }
+        recordCourseHues()
         rebuildCourseSnapshot()
         publish(owner == nil ? [.courses] : [.courses, .recordings], rejection: nil)
         return true

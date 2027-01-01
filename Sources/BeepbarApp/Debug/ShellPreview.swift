@@ -475,7 +475,8 @@ import BeepbarCore
         }
     }
 
-    /// `--page=settings [--tab=general|look|sync|lessons|account|advanced] [--forget]`: the Settings window (3h).
+    /// `--page=settings [--tab=general|look|sync|lessons|account|advanced] [--forget] [--signed-out]`: the Settings window (3h).
+    /// `--signed-out` shows the Account pane before the first sign-in, with the university picker (#1066).
     private static func showSettings(_ authentication: WeBeepAuthenticationController) {
         let tab = value("tab").flatMap(SettingsTab.init(rawValue:)) ?? .general
         let section: SettingsSection = switch tab {
@@ -492,6 +493,7 @@ import BeepbarCore
         DefaultSpeedModel.set(1.5, .standard)
         authentication.recordings.setAudioPreference(.levelled)
         if let editor = PreviewFlags.paletteEditor { SettingsWindowController.shared.openEditorForPreview(editor) }
+        if arguments.contains("--signed-out") { authentication.clearStoredCredentialForPreview() }
         SettingsWindowController.shared.show(authentication, section: section, previewForget: arguments.contains("--forget"))
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))

@@ -10,6 +10,8 @@ nonisolated enum OnboardingMetrics {
     static let horizontal: CGFloat = 56
     static let gap: CGFloat = 14
     static let chooserGap: CGFloat = 8
+    /// Search field and list of the first step: what the 560 pt page leaves under the message.
+    static let universityListHeight: CGFloat = 232
     static let title: CGFloat = 22
     /// The board is Chrome text: it draws the system font without SwiftUI's size-dependent optical
     /// tracking, so the same `letter-spacing` leaves SwiftUI's heading ~5% narrower. Tracking and the

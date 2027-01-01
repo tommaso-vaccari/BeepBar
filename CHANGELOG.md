@@ -8,6 +8,10 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 
 - **Study timer:** a countdown (25, 50, 90 or your own minutes), a stopwatch and a Pomodoro, from the menu bar panel and from Home. The time shows beside the menu bar icon, and each end makes one sound.
 
+### Improved
+
+- **Choosing your university:** the small menu is now a list you can search, with every university in alphabetical order and shown the same way, both on first launch and in Settings.
+
 ### Fixed
 
 - A lecture whose video cannot start opens in the browser again, instead of the player closing without a word.

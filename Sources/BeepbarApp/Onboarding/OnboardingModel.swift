@@ -46,9 +46,6 @@ nonisolated struct OnboardingModel: Equatable {
         current.university == university ? current : university.sites.first ?? .polimi
     }
 
-    /// The universities behind «Un altro ateneo con Moodle».
-    static let otherUniversities = MoodleUniversity.allCases.filter { $0 != .polimi }
-
     /// Reject unknown IDs instead of MoodleSite.site(id:)'s Polimi fallback: an invalid choice
     /// must never silently sign the user into a different university.
     static func validatedSite(id: String) -> MoodleSite? { MoodleSite.all.first { $0.id == id } }

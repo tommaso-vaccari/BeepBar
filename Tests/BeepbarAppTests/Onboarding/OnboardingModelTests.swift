@@ -76,10 +76,9 @@ struct OnboardingModelTests {
     /// rejects an invalid ID instead of silently turning it into the default Polimi site.
     @Test func moodleChoicePreservesAllAreasAndRejectsUnknownSites() {
         #expect(OnboardingModel.site(for: .unipd, current: .polimi) == MoodleSite.unipd[0])
-        for university in OnboardingModel.otherUniversities {
+        for university in MoodleUniversity.allCases where university != .polimi {
             #expect(OnboardingModel.site(for: university, current: .polimi) == university.sites.first)
         }
-        #expect(OnboardingModel.otherUniversities.count == MoodleUniversity.allCases.count - 1)
         for site in MoodleSite.all where site != .polimi {
             #expect(OnboardingModel.site(for: site.university, current: site) == site)
             #expect(OnboardingModel.validatedSite(id: site.id) == site)

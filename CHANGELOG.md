@@ -28,6 +28,7 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 - A course keeps the same colour in the sidebar, the menu bar, News and the lecture page as in Settings.
 - Playing a lesson from News with an expired Polimi session asks you to sign in instead of doing nothing.
 - The lessons of Home's Semester chart can be reached with VoiceOver and the keyboard.
+- On the lecture page, the materials shown with a lesson follow how the course's folders are organized: by week, only the files of the lesson's week; otherwise, only the folder or files named after it. With no match, none are shown (#1052).
 
 ## 2026-12-29 (4.1.1)
 

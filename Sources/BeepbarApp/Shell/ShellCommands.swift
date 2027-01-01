@@ -827,7 +827,8 @@ enum ShellMenuCatalog {
     }
 
     private func forwardedToTextView(_ command: ShellCommand) -> Bool {
-        let text = NSApp.keyWindow?.firstResponder as? NSTextView
+        // `NSApp` is nil until an application exists, as in a test run.
+        let text = NSApp?.keyWindow?.firstResponder as? NSTextView
         guard let action = Self.textAction(for: command, isEditingTextView: text?.isEditable == true) else { return false }
         text?.doCommand(by: action)
         return true

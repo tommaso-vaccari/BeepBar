@@ -26,7 +26,9 @@ import Foundation
     }
 
     /// The account may have changed: the alerts of one that is gone are withdrawn (#1046). Also once at
-    /// launch, for what the last one left.
+    /// launch, for what the last one left. It does not ask for a delivery: when a token becomes readable, this
+    /// comes before Moodle has said whose it is and before the app shows an account, so an item that waited
+    /// would be taken for superseded and lost. `showStoredCredential` asks, after both.
     func accountChanged() { _ = currentScope() }
 
     /// Whether a click on this notification may open its page: the current account's, or a study timer's,

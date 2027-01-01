@@ -262,6 +262,29 @@ extension BeepbarEngine {
         #expect(await next.tap(h.center.sent[0]).isEmpty)
     }
 
+    /// What waits for a token that cannot be read is sent once it can, without another sync, and only to the
+    /// person it was queued for: Moodle may say that the token is somebody else's.
+    @Test(.timeLimit(.minutes(1)), arguments: [7, 8]) func whatWaitedForTheTokenIsSentOnceItIsRead(userID: Int) async throws {
+        let h = try await AccountHarness.make()
+        await h.announce()
+        let stored = h.token.withLock { $0 }
+        h.token.withLock { $0 = AccountHarness.unreadable }
+        let next = try await h.launchedAsTheApp()
+        defer { next.remove() }
+        await next.announce()
+        #expect(next.controller.credentialUnreadable && next.pending.count == 1)
+        #expect(h.center.attempted.count == 1 && h.center.delivered == h.center.sent, "nothing is sent or withdrawn meanwhile")
+
+        h.token.withLock { $0 = userID == 7 ? stored : AccountHarness.newToken(userID) }
+        await next.controller.validateConnection()?.value
+        await next.controller.settleCoursesForTesting()
+        await next.controller.waitForNotificationDeliveryForTesting()
+        await next.controller.waitForNotificationWithdrawalForTesting()
+        #expect(next.controller.hasStoredCredential && next.pending.isEmpty)
+        #expect(h.center.attempted.count == (userID == 7 ? 2 : 1))
+        #expect(h.center.delivered == (userID == 7 ? [h.center.sent[0]] : []), "the same name and scope: it replaces the first")
+    }
+
     /// The first launch after the update: the old alerts stay, as they are probably this person's, but
     /// they do not say so. The next one of the same name takes the place of the old.
     @Test(.timeLimit(.minutes(1))) func alertsOfAnOlderVersionStayButOpenNothing() async throws {
@@ -345,6 +368,10 @@ extension BeepbarEngine {
     let token: OSAllocatedUnfairLock<String?>
     let center: GatedCenter
     let controller: WeBeepAuthenticationController
+    private var directory: URL?
+
+    /// In place of a token: the read fails, and says nothing about whether there is one.
+    nonisolated static let unreadable = "unreadable"
 
     /// Signed in as user 7.
     static func make() async throws -> AccountHarness {
@@ -354,14 +381,37 @@ extension BeepbarEngine {
         return h
     }
 
-    private init(defaults: MemoryCountingDefaults, token: OSAllocatedUnfairLock<String?>, center: GatedCenter) {
+    private init(defaults: MemoryCountingDefaults, token: OSAllocatedUnfairLock<String?>, center: GatedCenter,
+                 launchDatabase: (@Sendable () async throws -> SyncDatabase)? = nil) {
         (self.defaults, self.token, self.center) = (defaults, token, center)
         controller = WeBeepAuthenticationController(
             testRootURL: FileManager.default.temporaryDirectory, notificationCenter: center, apiClient: MoodleRecordingProtocol.makeClient(),
             credentialVault: CredentialVault(
-                read: { _ in guard let value = token.withLock({ $0 }) else { throw CredentialStorageError.absent }; return value },
+                read: { _ in
+                    guard let value = token.withLock({ $0 }) else { throw CredentialStorageError.absent }
+                    guard value != Self.unreadable else { throw CredentialStorageError.write }
+                    return value
+                },
                 write: { value in token.withLock { $0 = value } }),
-            deleteCredential: { token.withLock { $0 = nil } }, defaults: defaults)
+            deleteCredential: { token.withLock { $0 = nil } }, defaults: defaults, launchDatabase: launchDatabase)
+    }
+
+    /// A relaunch through the app's own launch (`AppLaunch`), which decides what is on screen from the token.
+    func launchedAsTheApp() async throws -> AccountHarness {
+        await controller.prepareForTermination()?.value
+        let directory = FileManager.default.temporaryDirectory.appending(path: "BeepbarOwnership-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let database = try SyncDatabase(url: directory.appending(path: "sync.sqlite"))
+        var next = AccountHarness(defaults: defaults, token: token, center: center, launchDatabase: { database })
+        next.directory = directory
+        await next.controller.waitForBootstrap()
+        return next
+    }
+
+    func remove() { if let directory { try? FileManager.default.removeItem(at: directory) } }
+
+    nonisolated static func newToken(_ userID: Int) -> String {
+        MoodleRecordingProtocol.register(courses: [(1, "A")], files: [1: []], userID: userID)
     }
 
     func relaunched() async -> AccountHarness {
@@ -372,7 +422,7 @@ extension BeepbarEngine {
     }
 
     func callback(_ userID: Int) -> URL {
-        moodleLoginCallback(token: MoodleRecordingProtocol.register(courses: [(1, "A")], files: [1: []], userID: userID))
+        moodleLoginCallback(token: Self.newToken(userID))
     }
 
     func signInOnly(_ userID: Int) async { await controller.completeLoginForTesting(callback(userID)) }

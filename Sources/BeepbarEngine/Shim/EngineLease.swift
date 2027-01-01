@@ -84,7 +84,7 @@ struct LeasedRootAccess: RootAccess {
 struct LeasedMaterials: MaterialsStore {
     let store: Leased<any MaterialsStore>
 
-    func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> [MaterialInput] {
+    func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> MaterialsListing {
         try await store.value.listing(courseID: courseID, rootID: rootID, rootPath: rootPath)
     }
     func perform(_ action: MaterialsAction, rootID: UUID, rootPath: String) async throws -> MaterialsUndo? {

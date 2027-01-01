@@ -454,6 +454,7 @@ enum Fx {
         let week = WeekLayout.weekStart(of: playing.recordings.recording(player.lessonID)!.recordedAt)
         playing.materials.files[101] = [("in", "\(week) · Settimana/slides.pdf", MaterialState.synced), ("trashed", "\(week) · Settimana/old.pdf", .trashed), ("other", "Esami/slides.pdf", .synced)]
             .map { MaterialInput(id: $0.0, path: $0.1, modified: .distantPast, bytes: 1, state: $0.2) }
+        playing.materials.layouts[101] = .week
         out.append(entry(.playback, "Playback", playing))
         out.append(entry(.playback, "PlaybackOpening", recordings { ($0.playback, $0.link) = (player, LessonLink(lessonID: "2026:058167:a")) }))
         out.append(entry(.playback, "PlaybackStopped", recordings(.english) { r in

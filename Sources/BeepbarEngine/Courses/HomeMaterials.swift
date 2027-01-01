@@ -56,7 +56,7 @@ extension BeepbarEngine {
         homeMaterials.task = Task { [weak self, intake] in
             defer { intake.endWork() }
             await previous?.value
-            var files: [Int64: [MaterialInput]]? = [:]
+            var files: [Int64: MaterialsListing]? = [:]
             do {
                 for id in wanted.courses {
                     try Task.checkCancellation()
@@ -96,7 +96,7 @@ extension BeepbarEngine {
 
     /// `files` is `nil` when a listing failed. A cancelled read has an older serial. Listings are only added,
     /// never replaced: a page or an action that ran meanwhile cancelled this read through `publish`.
-    private func finishHomeRead(_ files: [Int64: [MaterialInput]]?, serial: UInt64) {
+    private func finishHomeRead(_ files: [Int64: MaterialsListing]?, serial: UInt64) {
         guard serial == homeMaterials.serial, !state.isShutDown else { return }
         let request = homeMaterials.reading
         homeMaterials.reading = nil
@@ -106,7 +106,7 @@ extension BeepbarEngine {
             platform.log.log(.info, "the files for Home could not be read")
             return
         }
-        state.materials.files.merge(files) { current, _ in current }
+        for (id, listing) in files where state.materials.files[id] == nil { state.materials.store(listing, for: id) }
         publish([.status], rejection: nil)
     }
 
@@ -117,7 +117,7 @@ extension BeepbarEngine {
         // run, a listing that hides the new files from News and the tray (#744).
         guard platform.dropsListingsAfterRun else { return }
         let open = materialsRuntime.openCourseID
-        state.materials.files = state.materials.files.filter { $0.key == open }
+        for id in state.materials.files.keys where id != open { state.materials.drop(id) }
     }
 
     /// Shutdown: `publish` starts no other read once the intake is closed.

@@ -416,7 +416,7 @@ private final class HomeStore: MaterialsStore, @unchecked Sendable {
     /// Returns once a held listing was cancelled.
     func waitForCancel() async { for await _ in cancelStream.stream { return } }
 
-    func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> [MaterialInput] {
+    func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> MaterialsListing {
         let (files, fails, gate) = lock.withLock { () -> ([MaterialInput], Bool, PlainGate?) in
             _log.append(courseID)
             return (_files[courseID] ?? [], _failing.contains(courseID), held.removeValue(forKey: courseID))
@@ -426,7 +426,7 @@ private final class HomeStore: MaterialsStore, @unchecked Sendable {
             await withTaskCancellationHandler { await gate.wait() } onCancel: { cancelStream.continuation.yield() }
         }
         if fails { throw Injected() }
-        return files
+        return MaterialsListing(files: files, layout: .webeep)
     }
 
     func perform(_ action: MaterialsAction, rootID: UUID, rootPath: String) async throws -> MaterialsUndo? {

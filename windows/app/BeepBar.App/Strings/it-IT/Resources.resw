@@ -122,7 +122,11 @@
   <data name="OnboardingGuideConflict" xml:space="preserve"><value>Se un file cambia sia sul tuo PC sia su {0}, lo trovi in Novità, sotto Da risolvere: decidi tu quale versione tenere.</value><comment>{0=WeBeep or Moodle} How BeepBar works; the Mac says Mac</comment></data>
   <data name="OnboardingGuideTray" xml:space="preserve"><value>Nativo e leggero: vive nell'area di notifica, senza appesantire il PC.</value><comment>How BeepBar works; the Mac says menu bar</comment></data>
   <data name="OnboardingMoodleAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del tuo ateneo. L'accesso resta su questo PC, cifrato da Windows.</value><comment>Windows first-run account board for a Moodle area</comment></data>
+  <data name="OnboardingOtherUniversity" xml:space="preserve"><value>Un altro ateneo con Moodle</value><comment>Onboarding's two choices; the Mac has one list of universities instead (#1066)</comment></data>
+  <data name="OnboardingOtherUniversityDetail" xml:space="preserve"><value>Scegli la tua università dall'elenco</value><comment>Onboarding's two choices; the Mac has one list of universities instead (#1066)</comment></data>
+  <data name="OnboardingPolimi" xml:space="preserve"><value>Politecnico di Milano</value><comment>Onboarding's two choices; the Mac has one list of universities instead (#1066)</comment></data>
   <data name="OnboardingPolimiAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del Politecnico. L'accesso resta su questo PC, cifrato da Windows.</value><comment>Windows first-run account board</comment></data>
+  <data name="OnboardingPolimiDetail" xml:space="preserve"><value>WeBeep, più le registrazioni delle lezioni</value><comment>Onboarding's two choices; the Mac has one list of universities instead (#1066)</comment></data>
   <data name="OnboardingPreviewAccount" xml:space="preserve"><value>Collega account di prova</value><comment>Confirmation for the first-run account fixture</comment></data>
   <data name="OnboardingPreviewAccountNote" xml:space="preserve"><value>L’anteprima usa un account di prova. Non servono credenziali.</value><comment>Makes the fixture boundary visible before sign-in</comment></data>
   <data name="OnboardingPreviewFolderNote" xml:space="preserve"><value>Scegli una cartella di esempio per l’anteprima.</value><comment>The first-run fixture does not touch the user's filesystem</comment></data>
@@ -279,7 +283,6 @@
   <data name="another_file_is_in_its_place_now_9145f4" xml:space="preserve"><value>Al suo posto ora c’è un altro file.</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>
   <data name="another_operation_is_running_download_enrolment_26fddd" xml:space="preserve"><value>È in corso un’altra operazione (download, iscrizione o sincronizzazione). Riprova quando è finita.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="another_operation_is_running_on_the_folder_try_a_8fbae6" xml:space="preserve"><value>Un'altra operazione è in corso sulla cartella. Riprova tra poco.</value><comment>Mac: Sources/BeepbarApp/App/WeBeepAuthenticationController.swift, Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift, Sources/BeepbarEngine/Runs/SyncCopy.swift</comment></data>
-  <data name="another_university_with_moodle_698081" xml:space="preserve"><value>Un altro ateneo con Moodle</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="app_menus_047667" xml:space="preserve"><value>Menu dell'app</value><comment>Mac: Sources/BeepbarApp/Debug/ShellPreview.swift</comment></data>
   <data name="appearance_7c05a2" xml:space="preserve"><value>Aspetto</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsTabs.swift, Sources/BeepbarApp/Shell/ShellCommands.swift, Sources/BeepbarApp/Shell/ShellNavigation.swift</comment></data>
   <data name="applying_31a062" xml:space="preserve"><value>Applicazione…</value><comment>Mac: Sources/BeepbarApp/Materials/ModuleDestinationsSheet.swift</comment></data>
@@ -397,7 +400,6 @@
   <data name="choose_where_files_downloaded_by_agents_are_save_c4ea28" xml:space="preserve"><value>Scegli dove salvare i file scaricati dagli agenti.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="choose_which_version_to_keep_e3b875" xml:space="preserve"><value>Scegli quale versione tenere</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/MenuBar/MenuBarPresenter.swift</comment></data>
   <data name="choose_which_version_to_keep_under_to_resolve_in_bd3bc1" xml:space="preserve"><value>Scegli quale versione mantenere in Novità, sotto Da risolvere.</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
-  <data name="choose_your_university_from_the_list_9b54db" xml:space="preserve"><value>Scegli la tua università dall'elenco</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="circle_marks_done_de1793" xml:space="preserve"><value>Cerchio: segna «Fatta»</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="classic_c4f52c" xml:space="preserve"><value>Classica</value><comment>Mac: Sources/BeepbarApp/Design/AppPalette.swift</comment></data>
   <data name="click_4ba126" xml:space="preserve"><value>clic</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
@@ -932,6 +934,7 @@
   <data name="no_results_a03079" xml:space="preserve"><value>Nessun risultato</value><comment>Mac: Sources/BeepbarApp/Course/LessonPresentation.swift</comment></data>
   <data name="no_synced_courses_049ad5" xml:space="preserve"><value>Nessun corso sincronizzato</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuPanelModel.swift</comment></data>
   <data name="no_synced_courses_choose_which_to_sync_from_not_64be14" xml:space="preserve"><value>Nessun corso sincronizzato. Scegli quali sincronizzare dai corsi «Non sincronizzati» nella barra laterale.</value><comment>Mac: Sources/BeepbarApp/Home/HomeScreen.swift</comment></data>
+  <data name="no_universities_found_115a28" xml:space="preserve"><value>Nessuna università trovata</value><comment>Mac: Sources/BeepbarApp/Onboarding/UniversityPicker.swift</comment></data>
   <data name="none_2b6bf6" xml:space="preserve"><value>Nessuno</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistAddSheet.swift</comment></data>
   <data name="not_checked_yet_63255e" xml:space="preserve"><value>Nessun controllo eseguito</value><comment>Mac: Sources/BeepbarApp/MenuBar/MenuBarPresenter.swift</comment></data>
   <data name="not_every_file_can_be_safely_attributed_to_this_81349f" xml:space="preserve"><value>Non è possibile attribuire con sicurezza tutti i file a questo modulo.</value><comment>Mac: Sources/BeepbarCore/Sync/ModulePathMigrator.swift</comment></data>
@@ -1059,7 +1062,6 @@
   <data name="polimi_sign_in_for_recordings_f6fb3a" xml:space="preserve"><value>Accesso Polimi per le registrazioni</value><comment>Mac: Sources/BeepbarApp/Recordings/RecmanWebSession.swift</comment></data>
   <data name="polimi_sign_in_needed_b3b265" xml:space="preserve"><value>Serve l'accesso al Politecnico</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="polimi_sign_in_needed_lessons_stay_but_to_play_t_1bad45" xml:space="preserve"><value>Serve l'accesso al Politecnico. Le lezioni restano, ma per riprodurle devi accedere di nuovo.</value><comment>Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
-  <data name="politecnico_di_milano_dc14ad" xml:space="preserve"><value>Politecnico di Milano</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="pomodoro_450028" xml:space="preserve"><value>Pomodoro</value><comment>Mac: Sources/BeepbarApp/StudyTimer/StudyTimerText.swift</comment></data>
   <data name="position_312a16" xml:space="preserve"><value>Posizione</value><comment>Mac: Sources/BeepbarApp/Components/ComponentMedia.swift</comment></data>
   <data name="position_unavailable_da2d21" xml:space="preserve"><value>Posizione non disponibile</value><comment>Mac: Sources/BeepbarApp/Player/LectureModel.swift</comment></data>
@@ -1166,6 +1168,7 @@
   <data name="search_courses_lessons_and_files_f_5784d1" xml:space="preserve"><value>Cerca in corsi, lezioni e file (⌘F)</value><comment>Mac: Sources/BeepbarApp/Shell/BeepbarShellView.swift</comment></data>
   <data name="search_courses_lessons_and_files_fdc523" xml:space="preserve"><value>Cerca in corsi, lezioni e file</value><comment>Mac: Sources/BeepbarApp/Shell/ShellCommands.swift</comment></data>
   <data name="search_dd9969" xml:space="preserve"><value>Cerca</value><comment>Mac: Sources/BeepbarApp/Components/ComponentControls.swift, Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Debug/StyleGallery.swift +2</comment></data>
+  <data name="search_for_your_university_1d10d8" xml:space="preserve"><value>Cerca la tua università</value><comment>Mac: Sources/BeepbarApp/Onboarding/UniversityPicker.swift</comment></data>
   <data name="search_lessons_cc768c" xml:space="preserve"><value>Cerca lezioni</value><comment>Mac: Sources/BeepbarApp/Course/CourseLessonsScreen.swift</comment></data>
   <data name="search_lessons_or_courses_d30a67" xml:space="preserve"><value>Cerca lezioni o corsi</value><comment>Mac: Sources/BeepbarApp/Watchlist/WatchlistScreen.swift</comment></data>
   <data name="seconds_dacd10" xml:space="preserve"><value>{0} secondi</value><comment>{0=LessonsSettingsModel.skipSeconds} Mac: Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
@@ -1494,7 +1497,7 @@
   <data name="undo_z_7a300f" xml:space="preserve"><value>Annulla (⌘Z)</value><comment>Mac: Sources/BeepbarApp/Components/StyleComponents.swift</comment></data>
   <data name="unexpected_argument_3573f6" xml:space="preserve"><value>Argomento inatteso{0}.</value><comment>{0=token} Mac: Sources/BeepbarEngine/CLI/CLIArgumentError.swift</comment></data>
   <data name="unexpected_response_try_again_later_9e268d" xml:space="preserve"><value>Risposta inattesa, riprova più tardi</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
-  <data name="university_733946" xml:space="preserve"><value>Università</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift, Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
+  <data name="university_733946" xml:space="preserve"><value>Università</value><comment>Mac: Sources/BeepbarApp/Onboarding/UniversityPicker.swift, Sources/BeepbarApp/Settings/SettingsScreen.swift</comment></data>
   <data name="university_blue_lombard_sky_d298d9" xml:space="preserve"><value>Blu d’ateneo, cielo lombardo</value><comment>Mac: Sources/BeepbarApp/Design/AppPalette.swift</comment></data>
   <data name="unknown_catalog_command_c21269" xml:space="preserve"><value>Comando del catalogo sconosciuto.</value><comment>Mac: Sources/BeepbarApp/CLI/TerminalCatalog.swift</comment></data>
   <data name="unknown_command_3dbbd8" xml:space="preserve"><value>Comando sconosciuto{0}.</value><comment>{0=token} Mac: Sources/BeepbarEngine/CLI/CLIArgumentError.swift</comment></data>
@@ -1561,7 +1564,6 @@ Se il caricamento non va a buon fine, chiudi e riprova, oppure premi Ricarica.</
   <data name="watchlist_c24fbf" xml:space="preserve"><value>Watchlist</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Course/CourseLessonsScreen.swift, Sources/BeepbarApp/Onboarding/TourOverlay.swift +4</comment></data>
   <data name="watchlist_lessons_for_later_70f46c" xml:space="preserve"><value>Watchlist · le lezioni per dopo</value><comment>Mac: Sources/BeepbarApp/Onboarding/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="webeep_isn_t_answering_for_e63abe" xml:space="preserve"><value>WeBeep non risponde per {0}</value><comment>{0=course} Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
-  <data name="webeep_plus_recorded_lectures_e304f9" xml:space="preserve"><value>WeBeep, più le registrazioni delle lezioni</value><comment>Mac: Sources/BeepbarApp/Onboarding/OnboardingView.swift</comment></data>
   <data name="webeep_sign_in_expired_c25ad5" xml:space="preserve"><value>Accesso a WeBeep scaduto</value><comment>Mac: Sources/BeepbarApp/Shell/ShellSyncState.swift</comment></data>
   <data name="webeep_splits_files_into_the_sections_of_the_cou_a83587" xml:space="preserve"><value>WeBeep divide i file nelle sezioni della pagina del corso. Puoi tenerli così o riordinarli in un modo che segue lo studio. In ogni caso i file restano sincronizzati: quando arriva un file nuovo finisce nella cartella giusta.</value><comment>Mac: Sources/BeepbarApp/Materials/CourseOrganizeScreen.swift</comment></data>
   <data name="webeeps_version_will_not_be_downloaded_26f5c6" xml:space="preserve"><value>La versione di WeBeep non viene scaricata</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>

@@ -833,5 +833,25 @@
     "it": "Hai visto tutte le lezioni · nessuna novità",
     "en": "You've watched every lesson · nothing new",
     "comment": "Tray panel, every lesson watched; the Mac panel no longer shows this card"
+  },
+  "OnboardingPolimi": {
+    "it": "Politecnico di Milano",
+    "en": "Politecnico di Milano",
+    "comment": "Onboarding's two choices; the Mac has one list of universities instead (#1066)"
+  },
+  "OnboardingPolimiDetail": {
+    "it": "WeBeep, più le registrazioni delle lezioni",
+    "en": "WeBeep, plus recorded lectures",
+    "comment": "Onboarding's two choices; the Mac has one list of universities instead (#1066)"
+  },
+  "OnboardingOtherUniversity": {
+    "it": "Un altro ateneo con Moodle",
+    "en": "Another university with Moodle",
+    "comment": "Onboarding's two choices; the Mac has one list of universities instead (#1066)"
+  },
+  "OnboardingOtherUniversityDetail": {
+    "it": "Scegli la tua università dall'elenco",
+    "en": "Choose your university from the list",
+    "comment": "Onboarding's two choices; the Mac has one list of universities instead (#1066)"
   }
 }

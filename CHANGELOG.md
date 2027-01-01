@@ -28,6 +28,7 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 - A course keeps the same colour in the sidebar, the menu bar, News and the lecture page as in Settings.
 - Playing a lesson from News with an expired Polimi session asks you to sign in instead of doing nothing.
 - The lessons of Home's Semester chart can be reached with VoiceOver and the keyboard.
+- After a sign-out or a change of account, the previous account's notifications leave Notification Center, and a click on one that remains opens nothing. Clicks on notifications sent before this update open nothing either.
 
 ## 2026-12-29 (4.1.1)
 

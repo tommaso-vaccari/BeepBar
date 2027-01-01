@@ -27,6 +27,7 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
     var remoteChanges: [RemoteChange] { get }
     var recoveryBlocked: Bool { get }
     var isLoadingCourses: Bool { get }
+    var isFolderBusy: Bool { get }
     var menuQuitDrained: Bool { get }
     var database: SyncDatabase? { get }
     var lastRunEndGeneration: UInt64 { get }
@@ -101,6 +102,11 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
                 fields["ready"] = false
                 fields["blocker"] = blocker.code
                 fields["nextAction"] = blocker.message
+            } else if host.isFolderBusy {
+                // `sync` is left as it is: it reaches the start, which refuses with this same code.
+                fields["ready"] = false
+                fields["blocker"] = "unavailable"
+                fields["nextAction"] = Self.notStarted
             } else {
                 fields["ready"] = true
             }
@@ -160,6 +166,8 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
         }
     }
 
+    private static var notStarted: String { tr("BeepBar non ha potuto avviare la sincronizzazione.", "BeepBar could not start a sync.") }
+
     private func terminalSync(wait: Bool) async -> TerminalResponse {
         if let blocker = terminalSyncBlocker() {
             if blocker.code == "already_running", let activeOperationID = host.activeOperationID {
@@ -174,7 +182,7 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
         let sync = started.sync
         guard let operationID = sync.activeOperationID
                 ?? sync.recentRuns.last(where: { $0.generation > floor && $0.trigger == .manual })?.operationID else {
-            return TerminalOutput.error("unavailable", tr("BeepBar non ha potuto avviare la sincronizzazione.", "BeepBar could not start a sync."))
+            return TerminalOutput.error("unavailable", Self.notStarted)
         }
         if !wait { return TerminalOutput.success(["outcome": "started", "runId": operationID.uuidString]) }
         await host.engineHost.finishRun(operationID)

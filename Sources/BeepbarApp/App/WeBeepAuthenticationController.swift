@@ -1472,6 +1472,8 @@ enum AccountState: Equatable {
 }
 
 extension WeBeepAuthenticationController: TerminalHost {
+    var isFolderBusy: Bool { runs.isFolderBusy }
+
     func terminalResponse(_ arguments: [String]) async -> TerminalResponse { await terminal.response(arguments) }
 
     func waitForBootstrap() async { await bootstrapTask?.value }

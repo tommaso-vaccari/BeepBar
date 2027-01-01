@@ -142,6 +142,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private func requestNotificationPermissionIfNeeded() async { await host.requestNotificationPermissionIfNeeded() }
     private func runFinished() { host.runFinished() }
 
+    /// Why a manual start would refuse although nothing else blocks it. One rule for the start and for
+    /// `doctor` (#918, step 6.2): `doctor` said ready while `sync` answered `unavailable`.
+    var isFolderBusy: Bool {
+        guard renamingCourseID == nil else { return true }
+        // A run the engine has and the app does not show yet keeps its state.
+        let engine = engineHost.engine.snapshot()
+        return !engine.sync.isActive && (host.resolvingConflictID != nil || host.resolvingRemoteChangeID != nil
+            || engine.choices.resolvingID != nil || engine.choices.isRecovering)
+    }
+
     func startManual(requestNotificationPermission: Bool, onlyCourseID: Int64? = nil) {
 #if DEBUG
         if AppPreferences.isUIPreview {
@@ -152,12 +162,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #endif
         guard !recoveryBlocked else { publishSyncState(.recoveryBlocked); return }
         guard activeOperationID == nil, !isLoadingCourses, !isSigningOut else { return }
-        // A rename or a folder change runs in the engine, which the run must not overlap.
-        guard renamingCourseID == nil else { publishSyncState(.failed(.local(WeBeepAuthenticationController.busyFolderMessage))); return }
-        // Nor a conflict choice or a recovery. A run the engine has and the app does not show yet keeps its state.
-        let engine = engineHost.engine.snapshot()
-        guard engine.sync.isActive || (host.resolvingConflictID == nil && host.resolvingRemoteChangeID == nil
-            && engine.choices.resolvingID == nil && !engine.choices.isRecovering) else {
+        // A rename or a folder change runs in the engine, which the run must not overlap. Nor a choice or
+        // a recovery.
+        guard !isFolderBusy else {
             publishSyncState(.failed(.local(WeBeepAuthenticationController.busyFolderMessage)))
             return
         }

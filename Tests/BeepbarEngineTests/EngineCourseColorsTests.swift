@@ -39,6 +39,11 @@ struct EngineCourseColorsTests {
     private func store(_ settings: FakeSettingsStore) -> CourseColorStore { CourseColorStore(settings: settings, siteID: "polimi", userID: 1) }
     /// The shape 4.0.x writes; `automaticHueIDs` is absent in the oldest entries.
     private struct Stored: Codable, Equatable { var hueIDs: [String: String]; var automaticHueIDs: [String: String]? }
+    /// A course list is read, then shown.
+    private func reconciled(_ settings: FakeSettingsStore, _ ids: [Int64]) -> [Int64: Int] {
+        store(settings).reconcile(ids)
+        return store(settings).hues(for: ids)
+    }
     private func write(_ entry: Stored, to settings: FakeSettingsStore) throws {
         settings.set(.data(try PropertyListEncoder().encode(entry)), for: Self.key)
     }
@@ -54,21 +59,21 @@ struct EngineCourseColorsTests {
 
     @Test func onlyNewCoursesWrite() {
         let settings = FakeSettingsStore()
-        let first = store(settings).resolve([3, 8, 15])
+        let first = reconciled(settings, [3, 8, 15])
         #expect(first == [3: 0, 8: 1, 15: 2] && settings.writes.count == 1)
-        #expect(store(settings).resolve([3, 8, 15]) == first)
-        _ = store(settings).resolve([8])
-        _ = store(settings).resolve([])
+        #expect(reconciled(settings, [3, 8, 15]) == first)
+        _ = reconciled(settings, [8])
+        _ = reconciled(settings, [])
         #expect(settings.writes.count == 1)
-        _ = store(settings).resolve([3, 8, 15, 16])
+        _ = reconciled(settings, [3, 8, 15, 16])
         #expect(settings.writes.count == 2)
     }
 
     @Test func anOldEntryDecodesAndAnUnknownHueIsKept() throws {
         let settings = FakeSettingsStore()
         try write(Stored(hueIDs: ["1": "turquoise-2030", "2": "sky"], automaticHueIDs: nil), to: settings)
-        #expect(store(settings).resolve([1, 2]) == [1: 0, 2: 9])
-        #expect(store(settings).update { $0.hueIDs["3"] = "blue" })
+        #expect(reconciled(settings, [1, 2]) == [1: 0, 2: 9])
+        #expect(store(settings).update { $0.choose(0, for: 3) })
         #expect(try read(settings) == Stored(hueIDs: ["1": "turquoise-2030", "2": "sky", "3": "blue"], automaticHueIDs: ["1": "blue"]))
     }
 
@@ -76,9 +81,45 @@ struct EngineCourseColorsTests {
     func anUnreadableEntryIsKept(_ garbage: SettingValue) {
         let settings = FakeSettingsStore()
         settings.set(garbage, for: Self.key)
-        #expect(store(settings).resolve([1, 2]) == [1: 0, 2: 1])
-        #expect(!store(settings).update { $0.hueIDs["1"] = "sky" })
+        #expect(reconciled(settings, [1, 2]) == [1: 0, 2: 1])
+        #expect(!store(settings).update { $0.choose(9, for: 1) })
         #expect(settings.value(Self.key) == garbage && settings.writes.count == 1)
+    }
+
+    /// Publishing the list again (a rename, a folder change) reads only (#1051).
+    @Test func showingTheColoursNeverWrites() {
+        let settings = FakeSettingsStore()
+        #expect(store(settings).hues(for: [3, 8]) == [3: 0, 8: 1])
+        #expect(settings.writes.isEmpty)
+    }
+
+    /// The settings file cannot be written: what is on the disk stays whole, unknown hues and the other account
+    /// included, and the next save that works adds the choice and nothing else (#1051).
+    @Test func aFailedSaveLeavesTheFileAndTheNextOneKeepsTheRest() throws {
+        func entry(_ stored: Stored) throws -> Data { try PropertyListEncoder().encode(stored) }
+        let otherKey = "io.github.tvaccari.beepbar.course-colors.v1.polimi.2"
+        let mine = try entry(Stored(hueIDs: [:], automaticHueIDs: ["1": "turquoise-2030"]))
+        let others = SettingValue.data(try entry(Stored(hueIDs: ["1": "turquoise-2030"], automaticHueIDs: ["1": "sky"])))
+        let file = CountingSettingsFile()
+        func open(_ file: any SettingsFile) -> JSONSettingsStore {
+            JSONSettingsStore(file: file, clock: FakeClock(now: Date(timeIntervalSinceReferenceDate: 0)), log: FakeEngineLog())
+        }
+        let seed = open(file)
+        seed.set(.data(mine), for: Self.key)
+        seed.set(others, for: otherKey)
+        #expect(seed.commit())
+        let before = file.contents
+
+        let settings = open(FailingSettingsFile(wrapping: file, failures: 1))
+        let colors = CourseColorStore(settings: settings, siteID: "polimi", userID: 1)
+        #expect(colors.update { $0.choose(7, for: 2) })
+        #expect(!settings.commit() && file.contents == before)
+
+        #expect(settings.commit())
+        let reopened = open(file)
+        #expect(reopened.value(otherKey) == others)
+        #expect(CourseColorStore(settings: reopened, siteID: "polimi", userID: 1).load()
+            == CourseColorPreferences(hueIDs: ["2": "emerald"], automaticHueIDs: ["1": "turquoise-2030"]))
     }
 
     // MARK: Commands
@@ -131,6 +172,49 @@ struct EngineCourseColorsTests {
         #expect(await run(.setCourseColor(id: 2, hue: 9), engine, recorder) == nil)
         #expect(await run(.resetCourseColors, engine, recorder) == nil)
         #expect(hues(engine) == [1: 0, 2: 9])
+    }
+
+    /// Hues of a later version, one recorded and one chosen, and the other account's entry (#1051).
+    @Test func unknownHuesSurviveEveryCommandAndTheNextAccount() async throws {
+        let install = try await EngineCoursesTests.Install.make()
+        defer { install.remove() }
+        let settings = install.fakes.settings
+        let otherKey = "io.github.tvaccari.beepbar.course-colors.v1.polimi.2"
+        let others = SettingValue.data(try PropertyListEncoder().encode(Stored(hueIDs: ["2": "turquoise-2030"], automaticHueIDs: ["1": "turquoise-2030", "2": "sky"])))
+        settings.set(others, for: otherKey)
+        try write(Stored(hueIDs: ["2": "turquoise-2030"], automaticHueIDs: ["1": "turquoise-2030", "2": "violet"]), to: settings)
+        let before = settings.value(Self.key)
+
+        let (engine, recorder) = await ready(install)
+        #expect(hues(engine) == [1: 0, 2: 1])
+        #expect(settings.value(Self.key) == before)
+        #expect(await run(.setCourseColor(id: 1, hue: 7), engine, recorder) == nil)
+        #expect(await run(.resetCourseColors, engine, recorder) == nil)
+        #expect(hues(engine) == [1: 0, 2: 1])
+        #expect(try read(settings) == Stored(hueIDs: ["2": "turquoise-2030"], automaticHueIDs: ["1": "turquoise-2030", "2": "violet"]))
+        #expect(settings.value(otherKey) == others)
+
+        let mine = settings.value(Self.key)
+        try install.fakes.credentials.save("B")
+        install.api.answer("B", userID: 2, .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+        let (second, secondRecorder) = await courses.launch(install)
+        await courses.refreshed(second, secondRecorder)
+        #expect(hues(second) == [1: 0, 2: 9])
+        #expect(settings.value(Self.key) == mine && settings.value(otherKey) == others)
+    }
+
+    /// A course that always had a choice gets its automatic colour when the choice is reset, and keeps it when
+    /// another course then changes (#1051).
+    @Test func aColourGivenByAResetIsRecorded() async throws {
+        let install = try await EngineCoursesTests.Install.make()
+        defer { install.remove() }
+        try write(Stored(hueIDs: ["1": "emerald"], automaticHueIDs: ["2": "blue"]), to: install.fakes.settings)
+        let (engine, recorder) = await ready(install)
+        #expect(hues(engine) == [1: 7, 2: 0])
+        #expect(await run(.resetCourseColors, engine, recorder) == nil)
+        #expect(await run(.setCourseColor(id: 2, hue: 1), engine, recorder) == nil)
+        #expect(hues(engine) == [1: 1, 2: 1])
+        #expect(try read(install.fakes.settings) == Stored(hueIDs: ["2": "violet"], automaticHueIDs: ["1": "violet", "2": "blue"]))
     }
 
     @Test func anotherAccountHasItsOwnColours() async throws {

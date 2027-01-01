@@ -26,6 +26,7 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 - Lecture recordings: a recording linked on two course pages now shows in both courses, and the terminal no longer lists linked lessons that the app hides.
 - Lessons added from a link no longer take a lesson number in Home and News, so a lesson has the same number there as on the course page.
 - A course keeps the same colour in the sidebar, the menu bar, News and the lecture page as in Settings.
+- A course colour saved by a newer version of BeepBar is kept when an older version opens it, instead of being replaced (#1051).
 - Playing a lesson from News with an expired Polimi session asks you to sign in instead of doing nothing.
 - The lessons of Home's Semester chart can be reached with VoiceOver and the keyboard.
 

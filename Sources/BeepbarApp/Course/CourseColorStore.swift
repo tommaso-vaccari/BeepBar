@@ -1,3 +1,4 @@
+import BeepbarCore
 import Foundation
 
 /// Whose course colours these are: the Moodle site and the account on it. Course IDs repeat
@@ -10,70 +11,15 @@ nonisolated struct CourseColorScope: Equatable, Hashable, Sendable {
     var defaultsKey: String { "\(CourseColorStore.keyPrefix)\(siteID).\(accountID)" }
 }
 
-/// The colours a student picked, for one `CourseColorScope`.
-///
-/// Stored as `courseID -> hue id` (strings, see `CourseHue.id`), not as palette positions, so a
-/// future version can add or reorder hues without changing what an old choice means. Values this
-/// version does not know are kept as they are and ignored when resolving: that course falls back
-/// to its automatic colour, nothing else changes, and saving another choice does not erase the
-/// unknown one (a user who goes back and forth between versions keeps their choice).
-nonisolated struct CourseColorPreferences: Codable, Equatable, Sendable {
-    /// What the student picked.
-    private(set) var hueIDs: [String: String] = [:]
-    /// The colour each course was given automatically the first time it was seen, so it never
-    /// changes when other courses come and go (`CoursePalette.resolve`).
-    private(set) var automaticHueIDs: [String: String] = [:]
-
-    init(hueIDs: [String: String] = [:], automaticHueIDs: [String: String] = [:]) {
-        self.hueIDs = hueIDs
-        self.automaticHueIDs = automaticHueIDs
-    }
-
-    /// Entries written before `automaticHueIDs` existed decode with none.
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        hueIDs = try container.decodeIfPresent([String: String].self, forKey: .hueIDs) ?? [:]
-        automaticHueIDs = try container.decodeIfPresent([String: String].self, forKey: .automaticHueIDs) ?? [:]
-    }
-
-    /// The recorded automatic colours as palette indices (unknown hues are skipped).
-    func automatic(for courseIDs: [Int64]) -> [Int64: Int] {
-        var result: [Int64: Int] = [:]
-        for id in courseIDs { if let index = automaticHueIDs[String(id)].flatMap(CoursePalette.index(ofHue:)) { result[id] = index } }
-        return result
-    }
-
-    mutating func recordAutomatic(_ added: [Int64: Int]) {
-        for (id, index) in added where CoursePalette.hues.indices.contains(index) { automaticHueIDs[String(id)] = CoursePalette.hues[index].id }
-    }
-
-    /// The palette index chosen for `courseID`, or nil when nothing valid is stored.
-    func chosenIndex(for courseID: Int64) -> Int? {
-        hueIDs[String(courseID)].flatMap(CoursePalette.index(ofHue:))
-    }
-
-    /// Choices for the given courses, ready for `CoursePalette.resolve`.
-    func chosen(for courseIDs: [Int64]) -> [Int64: Int] {
-        var result: [Int64: Int] = [:]
-        for id in courseIDs { if let index = chosenIndex(for: id) { result[id] = index } }
-        return result
-    }
-
-    mutating func choose(paletteIndex: Int, for courseID: Int64) {
-        guard CoursePalette.hues.indices.contains(paletteIndex) else { return }
-        hueIDs[String(courseID)] = CoursePalette.hues[paletteIndex].id
-    }
-
-    /// Back to the automatic colour.
-    mutating func reset(courseID: Int64) { hueIDs[String(courseID)] = nil }
-}
-
 /// Reads and writes `CourseColorPreferences` in `UserDefaults`, one entry per account and site.
 ///
 /// Compatibility: before this feature nothing is stored, and a missing, unreadable or
 /// wrong-typed entry reads as empty, so an upgrade (or a skipped release) shows the automatic
 /// colours and creates nothing. Nothing is written until the student chooses a colour. Reading
 /// never throws and never deletes: an entry this version cannot decode is left untouched.
+///
+/// The rule and the format are Core's, shared with the engine (#1051). In the app the engine is the one that
+/// writes (`.setCourseColor`, `.resetCourseColors`, the course list); the app only calls `load`.
 nonisolated struct CourseColorStore {
     static let keyPrefix = "io.github.tvaccari.beepbar.course-colors.v1."
 
@@ -88,7 +34,9 @@ nonisolated struct CourseColorStore {
     }
 
     private func decode(_ scope: CourseColorScope) -> CourseColorPreferences? {
-        guard let data = defaults.data(forKey: scope.defaultsKey) else { return CourseColorPreferences() }
+        guard let object = defaults.object(forKey: scope.defaultsKey) else { return CourseColorPreferences() }
+        // `data(forKey:)` is nil for a value of another type too, which would then be replaced (#1051).
+        guard let data = object as? Data else { return nil }
         return try? PropertyListDecoder().decode(CourseColorPreferences.self, from: data)
     }
 
@@ -104,10 +52,8 @@ nonisolated struct CourseColorStore {
     /// course never seen before, i.e. cost stays proportional to new courses. An unreadable stored
     /// entry is left untouched (the colours are then computed but not recorded).
     func resolve(courseIDs: [Int64], in scope: CourseColorScope) -> [Int64: Int] {
-        let preferences = load(scope)
-        let assignment = CoursePalette.resolve(courseIDs: courseIDs, chosen: preferences.chosen(for: courseIDs), automatic: preferences.automatic(for: courseIDs))
-        if !assignment.added.isEmpty { update(scope) { $0.recordAutomatic(assignment.added) } }
-        return assignment.indices
+        update(scope) { $0.recordAutomatic(for: courseIDs) }
+        return load(scope).assignment(for: courseIDs).indices
     }
 
     /// Writes only when the choice changes the stored value. An entry that exists but cannot be
@@ -115,7 +61,7 @@ nonisolated struct CourseColorStore {
     /// made while it is unreadable is reported as not saved.
     @discardableResult
     func choose(paletteIndex: Int, for courseID: Int64, in scope: CourseColorScope) -> Bool {
-        update(scope) { $0.choose(paletteIndex: paletteIndex, for: courseID) }
+        update(scope) { $0.choose(paletteIndex, for: courseID) }
     }
 
     @discardableResult

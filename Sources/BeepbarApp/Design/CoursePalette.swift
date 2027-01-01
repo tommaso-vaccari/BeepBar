@@ -35,7 +35,8 @@ nonisolated struct CourseHue: Equatable, Sendable, Identifiable {
 /// `CourseColorStore`). Everything here is pure, so the assignment is covered by tests.
 nonisolated enum CoursePalette {
     /// The ten hues' stable ids and names, in palette order. The colours depend on the app palette
-    /// (`hues`); the ids are what is stored on disk, so they are the same in every palette.
+    /// (`hues`); the ids are what is stored on disk, so they are the same in every palette. The order is that of
+    /// `CourseHues.ids`: the engine publishes a position in it.
     static let hueNames: [(id: String, italian: String, english: String)] = [
         ("blue", "Blu", "Blue"), ("violet", "Viola", "Violet"), ("magenta", "Magenta", "Magenta"), ("raspberry", "Lampone", "Raspberry"),
         ("orange", "Arancio", "Orange"), ("mustard", "Senape", "Mustard"), ("olive", "Oliva", "Olive"), ("emerald", "Smeraldo", "Emerald"),
@@ -58,49 +59,9 @@ nonisolated enum CoursePalette {
     /// Classica's ten colours, the course colours the app had before palettes existed.
     static let classicHues: [CourseHue] = AppPalette.builtIn(.classica).courseHues
 
-    /// The hue stored under `id`, or nil for a value this version does not know (written by a
-    /// future version, or damaged).
-    static func index(ofHue id: String) -> Int? { hues.firstIndex { $0.id == id } }
-
-    /// The result of `resolve`: every course's palette index, and the automatic colours that were
-    /// allocated just now (the only thing a caller needs to persist).
-    nonisolated struct Assignment: Equatable, Sendable {
-        var indices: [Int64: Int]
-        var added: [Int64: Int]
-    }
-
-    /// The palette index of every course in `courseIDs`.
-    ///
-    /// Identity is stable: a course keeps what it has (a colour the student chose, else the
-    /// automatic colour recorded for it in `automatic`), whatever else is added, removed, filtered
-    /// or reordered. Only a course with neither is allocated a colour, in ascending ID order: the
-    /// next free colour in palette order, and once all ten are in use, the least used one, lowest
-    /// index first (so the eleventh course wraps to the first colour). Only courses present in
-    /// `courseIDs` count as "in use", so a removed course's colour is free again for new ones.
-    ///
-    /// With nothing stored (an upgrade, or a skipped release) the courses are allocated in
-    /// ascending ID order, which is deterministic. The function is pure: `CourseColorStore` records
-    /// `added`, and writes nothing when it is empty.
-    static func resolve(courseIDs: [Int64], chosen: [Int64: Int] = [:], automatic: [Int64: Int] = [:]) -> Assignment {
-        func valid(_ index: Int?) -> Int? { index.flatMap { hues.indices.contains($0) ? $0 : nil } }
-        var indices: [Int64: Int] = [:]
-        var usage = [Int](repeating: 0, count: hues.count)
-        var pending: [Int64] = []
-        for id in Set(courseIDs).sorted() {
-            if let fixed = valid(chosen[id]) ?? valid(automatic[id]) {
-                indices[id] = fixed
-                usage[fixed] += 1
-            } else {
-                pending.append(id)
-            }
-        }
-        var added: [Int64: Int] = [:]
-        for id in pending {
-            let index = usage.indices.min { (usage[$0], $0) < (usage[$1], $1) }!
-            usage[index] += 1
-            indices[id] = index
-            added[id] = index
-        }
-        return Assignment(indices: indices, added: added)
+    /// The palette index of every course in `courseIDs`: the rule is `CourseHues.resolve`, the engine's too
+    /// (#1051). Pure: nothing is recorded.
+    static func resolve(courseIDs: [Int64], chosen: [Int64: Int] = [:], automatic: [Int64: Int] = [:]) -> CourseHues.Assignment {
+        CourseHues.resolve(courseIDs: courseIDs, chosen: chosen, automatic: automatic)
     }
 }

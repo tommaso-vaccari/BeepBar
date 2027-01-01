@@ -96,7 +96,8 @@ enum Fx {
             let left = tally.left
             let next = tally.next
             return TrayLessons(toWatch: left.count, minutes: tally.minutesLeft, new: left.count { $0.isNew },
-                               nextID: next?.id, nextNumber: next?.number, nextTitle: next?.title)
+                               nextID: next?.id, nextNumber: next?.number, nextTitle: next?.title,
+                               nextDate: next?.date, nextStarted: next.map { $0.fraction > 0 } ?? false)
         }
     }
 

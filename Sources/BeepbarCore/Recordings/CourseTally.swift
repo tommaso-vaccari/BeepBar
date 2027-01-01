@@ -27,7 +27,9 @@ public enum CourseProgressStatus: String, Sendable, CaseIterable {
 
 /// What a lesson must say to be counted. The engine's read models and the Mac's Home and course
 /// page each have their own lesson type.
-public protocol CountedLesson {
+/// `SendableMetatype`: `CourseTally` hands its generic `precedes` to `sorted(by:)`, which captures the
+/// lesson's type; without it a clean build of Core warns (#918). The values need not be `Sendable`.
+public protocol CountedLesson: SendableMetatype {
     var id: String { get }
     var date: Date { get }
     var number: Int? { get }

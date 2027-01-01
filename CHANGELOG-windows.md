@@ -4,6 +4,7 @@ Kept apart from CHANGELOG.md: the release notes of `v<version>` have a part from
 
 ## Unreleased
 
+- The next lesson in the tray panel is the one you have already started, else the newest, as on the Mac, not the first course that has one (#918).
 - Uninstalling: a saved sign-in that another program holds open is deleted the next time you sign in to Windows, instead of staying on the PC (#918).
 - A course picture that did not arrive is asked for again when the course list is next refreshed (#918).
 - Home left open past midnight moves to the new day, also after the computer slept (#918).

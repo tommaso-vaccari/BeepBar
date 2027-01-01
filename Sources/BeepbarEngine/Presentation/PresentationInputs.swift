@@ -91,10 +91,16 @@ public struct TrayLessons: Sendable, Equatable {
     public var nextID: String?
     public var nextNumber: Int?
     public var nextTitle: String?
+    /// When the next lesson was recorded, and whether it is already part watched: what the tray ranks
+    /// the courses by.
+    public var nextDate: Date?
+    public var nextStarted: Bool
 
-    public init(toWatch: Int, minutes: Int, new: Int = 0, nextID: String? = nil, nextNumber: Int? = nil, nextTitle: String? = nil) {
+    public init(toWatch: Int, minutes: Int, new: Int = 0, nextID: String? = nil, nextNumber: Int? = nil, nextTitle: String? = nil,
+                nextDate: Date? = nil, nextStarted: Bool = false) {
         self.toWatch = toWatch; self.minutes = minutes; self.new = new
         self.nextID = nextID; self.nextNumber = nextNumber; self.nextTitle = nextTitle
+        self.nextDate = nextDate; self.nextStarted = nextStarted
     }
 }
 

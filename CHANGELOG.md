@@ -12,6 +12,10 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 - The BeepBar repository includes a skill (`skills/beepbar`) that teaches AI assistants how to use BeepBar.
 - **Study timer:** a countdown (25, 50, 90 or your own minutes), a stopwatch and a Pomodoro, from the menu bar panel and from Home. The time shows beside the menu bar icon, and each end makes one sound.
 
+### Changed
+
+- Windows: BeepBar takes about 37 MB less on disk and is smaller to download. The engine no longer carries data that only developers use.
+
 ### Fixed
 
 - A lecture whose video cannot start opens in the browser again, instead of the player closing without a word.

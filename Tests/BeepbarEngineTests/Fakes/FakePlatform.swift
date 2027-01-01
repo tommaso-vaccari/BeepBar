@@ -404,10 +404,12 @@ final class FailingSettingsFile: SettingsFile, @unchecked Sendable {
     private var remaining: Int
     private var attempts = 0
 
+    private var removalsToFail: Int
     private let failReads: Bool
     private let failMoveAside: Bool
 
-    init(wrapping inner: any SettingsFile, failures: Int, failReads: Bool = false, failMoveAside: Bool = false) {
+    init(wrapping inner: any SettingsFile, failures: Int, failReads: Bool = false, failMoveAside: Bool = false, removalFailures: Int = 0) {
+        removalsToFail = removalFailures
         self.failMoveAside = failMoveAside
         self.failReads = failReads
         self.inner = inner
@@ -437,5 +439,13 @@ final class FailingSettingsFile: SettingsFile, @unchecked Sendable {
         try inner.moveAsideCorrupt()
     }
 
-    func removeSetAside() throws { try inner.removeSetAside() }
+    func removeSetAside() throws {
+        let fail = lock.withLock { () -> Bool in
+            guard removalsToFail > 0 else { return false }
+            removalsToFail -= 1
+            return true
+        }
+        if fail { throw Injected() }
+        try inner.removeSetAside()
+    }
 }

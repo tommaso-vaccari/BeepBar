@@ -179,6 +179,7 @@ extension WeBeepAuthenticationController {
     func setOperationForTesting(_ operationID: UUID?) { activeOperationID = operationID }
     func showProgressForTesting(_ progress: SyncProgress) { runs.showProgress(progress) }
     func waitForNotificationDeliveryForTesting() async { await notifications.task?.value }
+    func waitForNotificationWithdrawalForTesting() async { await notificationCoordinator.withdrawal?.value }
     func waitForRecoveryForTesting() async { await recoveryTask?.value }
 
     func setRootIDForTesting(_ id: UUID) { rootID = id }

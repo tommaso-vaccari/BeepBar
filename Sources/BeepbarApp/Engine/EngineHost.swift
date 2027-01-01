@@ -96,6 +96,11 @@ import Foundation
         didSet { onRecordings?(recordingsSnapshot) }
     }
     private(set) var recordingsSnapshot: RecordingsSnapshot
+    /// The engine's account changed, in any way: also one that `viewState` does not show, such as the same person
+    /// back after a sign-out. Called on assignment too, for what the launch found.
+    var onAccount: (@MainActor () -> Void)? {
+        didSet { onAccount?() }
+    }
     /// The study timer (#951), delivered when it changes and on assignment (a session restored at launch).
     var onStudyTimer: (@MainActor (StudyTimerSnapshot) -> Void)? {
         didSet { onStudyTimer?(studyTimer) }
@@ -342,10 +347,12 @@ import Foundation
             if agent.cli != nil, next.settings != inputs.settings || next.account != inputs.account {
                 Task { await confirmations.dialog?.refresh() }
             }
+            let accountChanged = next.account != inputs.account
             inputs = next
             let state = EngineViewState(snapshot, needsOnboardingAtLaunch: needsOnboardingAtLaunch)
             changes = state.changes(from: viewState)
             viewState = state
+            if accountChanged { onAccount?() }
         }
         if !held.isEmpty || !released.isEmpty {
             changes.removeAll { change in MirroredValue(change).map { held[$0] != nil || released.contains($0) } ?? false }

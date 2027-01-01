@@ -814,6 +814,7 @@ enum AccountState: Equatable {
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
         engineHost.onUnheardRecordings = { [weak self] in self?.menuTakes($0) }
         engineHost.onStudyTimer = { [weak self] in self?.studyTimer.receive($0) }
+        engineHost.onAccount = { [weak self] in self?.notifications.accountChanged() }
         if !previewing {
             rootFolder.makeDialog()
             engineHost.confirmations.dialog = AgentEnrolmentDialog(
@@ -925,6 +926,7 @@ enum AccountState: Equatable {
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
         engineHost.onUnheardRecordings = { [weak self] in self?.menuTakes($0) }
         engineHost.onStudyTimer = { [weak self] in self?.studyTimer.receive($0) }
+        engineHost.onAccount = { [weak self] in self?.notifications.accountChanged() }
         if !launching {
             accountState = .connected
             // As the end of the app's launch does.

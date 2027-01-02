@@ -30,6 +30,7 @@ A dated section (`## YYYY-MM-DD (x.y.z)`) starts with `### In short` and one sen
 - A course colour saved by a newer version of BeepBar is kept when an older version opens it, instead of being replaced (#1051).
 - Playing a lesson from News with an expired Polimi session asks you to sign in instead of doing nothing.
 - The lessons of Home's Semester chart can be reached with VoiceOver and the keyboard.
+- After a sign-out or a change of account, the previous account's notifications leave Notification Center, and a click on one that remains opens nothing. Clicks on notifications sent before this update open nothing either.
 
 ## 2026-12-29 (4.1.1)
 

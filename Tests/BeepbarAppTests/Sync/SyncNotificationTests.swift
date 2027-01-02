@@ -47,7 +47,11 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
     func sendWithSound(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool {
         await send(identifier: identifier, title: title, body: body, destination: destination)
     }
+    func identifiers() async -> [String] { [] }
+    func withdraw(identifiers: [String]) async {}
+    /// `sent` keeps the name without the account's scope, a new one each time: `NotificationOwnershipTests` is about it.
     func send(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool {
+        let identifier = identifier.components(separatedBy: "@")[0]
         state.withLock { $0.sent.append(Sent(identifier: identifier, title: title, destination: destination)); $0.bodies.append(body) }
         await onSend?()
         return true
@@ -158,13 +162,13 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
                                    destination: .recordings, createdAt: .distantPast, excluded: [], siteID: nil, rootID: nil)
         }
         for kind: EngineNotificationKind in [.newRecordings, .newRecordings, .recordingsSignInExpired] {
-            #expect(await coordinator.deliver(item(kind)))
+            #expect(await coordinator.deliver(item(kind), scope: UUID()))
         }
         #expect(center.sent.map(\.identifier) == ["beepbar-new-recordings", "beepbar-new-recordings", "beepbar-recordings-session-expired"])
         #expect(center.sent.map(\.destination) == [.recordings, .recordings, .recordings])
-        #expect(await coordinator.deliver(item(.newRecordings), isCurrent: { false }) == false)
+        #expect(await coordinator.deliver(item(.newRecordings), scope: UUID(), isCurrent: { false }) == false)
         turnOff()
-        #expect(await coordinator.deliver(item(.newRecordings)) == false)
+        #expect(await coordinator.deliver(item(.newRecordings), scope: UUID()) == false)
         #expect(center.sent.count == 3)
     }
 
@@ -437,11 +441,11 @@ struct NotificationMappingTests {
         #expect(ShellRoute(NotificationDestination.recordings) == .recordings)
     }
 
-    /// An already-delivered notification still decodes its legacy string and opens the resolver.
+    /// The stored string of a conflict notification still opens the resolver.
     @MainActor @Test func oldConflictNotificationScrollsToPendingChoices() async {
         let router = ShellRouter()
-        let responder = NotificationResponder { router.open(ShellRouter.resolve(ShellRoute($0), storedDestination: nil, showsRecordings: true)) }
-        responder.route(isDefaultAction: true, userInfo: [NotificationPolicy.destinationKey: "conflicts"])
+        let responder = NotificationResponder(accepts: { _ in true }, open: { router.open(ShellRouter.resolve(ShellRoute($0), storedDestination: nil, showsRecordings: true)) })
+        responder.respond(isDefaultAction: true, identifier: "a", userInfo: [NotificationPolicy.destinationKey: "conflicts"]) {}
         for _ in 0..<20 where router.page != .news { await Task.yield() }
         #expect(router.page == .news)
         #expect(router.activityScrollRequest?.target == .toResolve)
@@ -452,10 +456,10 @@ struct NotificationMappingTests {
     /// destination written by another build.
     @Test @MainActor func clickRoutingOpensRecordingsAndFallsBackSafely() async {
         let opened = OSAllocatedUnfairLock(initialState: [NotificationDestination]())
-        let responder = NotificationResponder(open: { destination in opened.withLock { $0.append(destination) } })
-        responder.route(isDefaultAction: true, userInfo: SystemNotificationCenter.userInfo(for: .recordings))
-        responder.route(isDefaultAction: true, userInfo: [NotificationPolicy.destinationKey: "from-a-newer-build"])
-        responder.route(isDefaultAction: false, userInfo: SystemNotificationCenter.userInfo(for: .recordings))
+        let responder = NotificationResponder(accepts: { _ in true }, open: { destination in opened.withLock { $0.append(destination) } })
+        responder.respond(isDefaultAction: true, identifier: "a", userInfo: SystemNotificationCenter.userInfo(for: .recordings)) {}
+        responder.respond(isDefaultAction: true, identifier: "a", userInfo: [NotificationPolicy.destinationKey: "from-a-newer-build"]) {}
+        responder.respond(isDefaultAction: false, identifier: "a", userInfo: SystemNotificationCenter.userInfo(for: .recordings)) {}
         for _ in 0..<20 { await Task.yield() }
         #expect(opened.withLock { $0 } == [.recordings, .home])
     }

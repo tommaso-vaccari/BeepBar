@@ -60,10 +60,12 @@ struct BeepbarApp: App {
     private var statusItemController: StatusItemController?
     private var terminalServer: TerminalServer?
     /// Kept here because `UNUserNotificationCenter.delegate` is weak.
-    private lazy var notificationResponder = NotificationResponder { [weak self] destination in
-        guard let self else { return }
-        ConfigurationWindowController.shared.show(self.authentication, route: ShellRoute(destination))
-    }
+    private lazy var notificationResponder = NotificationResponder(
+        accepts: { [weak self] in self?.authentication.notifications.accepts(identifier: $0) ?? false },
+        open: { [weak self] destination in
+            guard let self else { return }
+            ConfigurationWindowController.shared.show(self.authentication, route: ShellRoute(destination))
+        })
 
     /// Set before launch finishes so a click on a notification that launched BeepBar is delivered.
     /// Not in a UI preview, which must not touch the installed app's notifications.

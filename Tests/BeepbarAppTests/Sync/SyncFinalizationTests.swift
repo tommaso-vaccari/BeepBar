@@ -510,6 +510,8 @@ private actor SuspendedNotificationCenter: NotificationCenterClient {
         if holding == .send && !held { await hold() }
         return true
     }
+    func identifiers() async -> [String] { [] }
+    func withdraw(identifiers: [String]) async {}
 }
 
 extension SyncFinalizationTests {

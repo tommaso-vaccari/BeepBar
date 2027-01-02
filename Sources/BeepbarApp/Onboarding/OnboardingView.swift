@@ -89,6 +89,7 @@ struct OnboardingPresentation<Recordings: View>: View {
     @State private var direction: CGFloat = 1
     /// «Inizia a usare BeepBar» plays the window's exit (`obout`, .26 s) before it completes.
     @State private var leaving = false
+    @State private var universitySearch = UniversitySearch()
 
     /// `.obb > *`: each block slides in (`obin` .38 s ease, 18 pt), the next one 50 ms later.
     private func block(_ index: Int) -> AppearMotion { AppearMotion(style: .fadeUp, delay: Double(index) * 0.07, duration: 0.34) }
@@ -151,7 +152,9 @@ struct OnboardingPresentation<Recordings: View>: View {
                     if let next = model.step.next {
                         ComponentButton(title: tr("Continua", "Continue"), kind: .primary) { move(to: next) }
                             .disabled(!model.canGoNext)
-                            .keyboardShortcut(.defaultAction)
+                            // Return chooses in the university list while it is being searched (#1066):
+                            // as the default button, Continue would take the key before the field does.
+                            .keyboardShortcut(model.step == .welcome && universitySearch.ownsReturn ? nil : .defaultAction)
                             .accessibilityIdentifier("onboarding-next")
                     } else {
                         // Return must not bypass the account's sign-in action. Explicit completion
@@ -220,24 +223,13 @@ struct OnboardingPresentation<Recordings: View>: View {
 
     private var siteChoices: some View {
         Group {
-            ComponentChoice(title: tr("Politecnico di Milano", "Politecnico di Milano"),
-                            subtitle: tr("WeBeep, più le registrazioni delle lezioni", "WeBeep, plus recorded lectures"),
-                            selected: model.site.university == .polimi) { chooseUniversity(.polimi) }
-            ComponentChoice(title: tr("Un altro ateneo con Moodle", "Another university with Moodle"),
-                            subtitle: tr("Scegli la tua università dall'elenco", "Choose your university from the list"),
-                            selected: model.site.university != .polimi) {
-                if model.site.university == .polimi, let first = OnboardingModel.otherUniversities.first { chooseUniversity(first) }
-            }
-            if model.site.university != .polimi {
-                OnboardingSiteMenu(label: tr("Università", "University"), title: model.site.university.displayName,
-                                   options: OnboardingModel.otherUniversities, name: \.displayName,
-                                   selection: Binding(get: { model.site.university }, set: chooseUniversity))
-                let areas = model.site.university.sites
-                if areas.count > 1 {
-                    OnboardingSiteMenu(label: tr("Area Moodle", "Moodle area"), title: model.site.displayName,
-                                       options: areas, name: \.displayName,
-                                       selection: Binding(get: { model.site }, set: { chooseSite($0.id) }))
-                }
+            UniversityList(selection: model.site.university, search: $universitySearch,
+                           height: OnboardingMetrics.universityListHeight, choose: chooseUniversity)
+            let areas = model.site.university.sites
+            if areas.count > 1 {
+                OnboardingSiteMenu(label: tr("Area Moodle", "Moodle area"), title: model.site.displayName,
+                                   options: areas, name: \.displayName,
+                                   selection: Binding(get: { model.site }, set: { chooseSite($0.id) }))
             }
         }.disabled(!model.canChooseSite)
     }
@@ -338,10 +330,8 @@ struct OnboardingRecordingsRow: View {
     }
 }
 
-/// The university and area choice of the first step. It wears the app's popup label but opens a
-/// system menu, not `ComponentPopupMenu`: that one draws every row inside the window without
-/// scrolling, and the universities are far more than fit. The system menu scrolls and jumps to
-/// what is typed.
+/// The area choice of the first step, for a university with more than one Moodle. It wears the app's
+/// popup label but opens a system menu, which scrolls and jumps to what is typed.
 private struct OnboardingSiteMenu<Option: Hashable & Identifiable>: View {
     let label: String
     let title: String
@@ -362,16 +352,12 @@ private struct OnboardingSiteMenu<Option: Hashable & Identifiable>: View {
     }
 }
 
-/// Shared Settings picker: keep its original API and native names outside onboarding.
+/// Settings' picker: the same university list as onboarding, in a popover (#1066).
 struct MoodleSitePicker: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     var body: some View {
         VStack(alignment: .leading, spacing: OnboardingMetrics.chooserGap) {
-            Picker(tr("Università", "University"), selection: Binding(
-                get: { authentication.selectedSite.university }, set: { authentication.selectUniversity($0) }
-            )) {
-                ForEach(MoodleUniversity.allCases) { Text($0.displayName).tag($0) }
-            }
+            UniversityPopoverButton(selection: authentication.selectedSite.university) { authentication.selectUniversity($0) }
             let areas = authentication.selectedSite.university.sites
             if areas.count > 1 {
                 Picker(tr("Area Moodle", "Moodle area"), selection: Binding(

@@ -208,9 +208,9 @@ internal sealed partial class OnboardingView : UserControl
     {
         var universities = _session.Universities;
         bool isPolimi = page.Site?.IsPolimi == true, isOther = page.Site is not null && !isPolimi;
-        University(0, "politecnico_di_milano_dc14ad", "webeep_plus_recorded_lectures_e304f9", isPolimi, universities.FirstOrDefault());
+        University(0, "OnboardingPolimi", "OnboardingPolimiDetail", isPolimi, universities.FirstOrDefault());
         // The first one, until the user chooses another below.
-        University(1, "another_university_with_moodle_698081", "choose_your_university_from_the_list_9b54db", isOther, universities.Skip(1).FirstOrDefault());
+        University(1, "OnboardingOtherUniversity", "OnboardingOtherUniversityDetail", isOther, universities.Skip(1).FirstOrDefault());
         if (!isOther) return;
         var sites = new SitePicker(_text, [.. universities.Skip(1)], "onboarding", true, Choose);
         sites.Show(page.Site, page.CanChooseSite);

@@ -1,6 +1,6 @@
 # Supported universities
 
-BeepBar connects to the Moodle of more than 50 Italian universities. Politecnico di Milano (WeBeep) comes first, then the others by name, as in the app.
+BeepBar connects to the Moodle of more than 50 Italian universities. Politecnico di Milano (WeBeep) comes first, then the others by name.
 
 **Listed means that the university's Moodle accepts connections from apps.** It does not mean that the university has been tried: **only Politecnico di Milano and Università di Padova have been tried with real accounts.**
 

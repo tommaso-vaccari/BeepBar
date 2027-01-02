@@ -46,7 +46,7 @@ public class PlatformTextTests
 
     [Fact]
     public void Politecnico_keeps_its_name_in_the_list_of_the_universities()
-        => Assert.Contains("WeBeep", EngineText.Named("webeep_plus_recorded_lectures_e304f9", Texts("it")["webeep_plus_recorded_lectures_e304f9"], EngineText.Platform("unito")));
+        => Assert.Contains("WeBeep", EngineText.Named("OnboardingPolimiDetail", Texts("it")["OnboardingPolimiDetail"], EngineText.Platform("unito")));
 
     [Fact]
     public void Before_a_university_is_chosen_it_is_Politecnico() => Assert.Equal("WeBeep", EngineText.Platform(null));
